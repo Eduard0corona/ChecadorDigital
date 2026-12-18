@@ -183,15 +183,15 @@ public sealed partial class ArcoAccessExportTests
 
     /// <summary>
     /// One call of the handler of <paramref name="store"/> as the pipeline makes it: in the tenant of A, in the transaction of the unit of work of its scope,
-    /// with the real filter of the legal holds of <c>TimeRecord</c>; what it answered and how many times it asked.
+    /// with the real filter of the legal holds of its category (<c>TimeRecord</c> unless given); what it answered and how many times it asked.
     /// </summary>
     private static async Task<(PersonalDataResult Result, int Asked)> HandlerAsync(
-        TestDatabase database, string store, Func<IPersonalDataHandler, ILegalHoldFilter, Task<PersonalDataResult>> call)
+        TestDatabase database, string store, Func<IPersonalDataHandler, ILegalHoldFilter, Task<PersonalDataResult>> call, DataCategory category = DataCategory.TimeRecord)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
-        var handler = scope.ServiceProvider.GetServices<IPersonalDataHandler>().Single(handler => handler.Category == DataCategory.TimeRecord && handler.Store.Name == store);
-        var filter = new LegalHoldFilter(scope.ServiceProvider.GetRequiredService<ILegalHoldQueries>(), TestDatabase.TenantA, DataCategory.TimeRecord, NullLogger.Instance);
+        var handler = scope.ServiceProvider.GetServices<IPersonalDataHandler>().Single(handler => handler.Category == category && handler.Store.Name == store);
+        var filter = new LegalHoldFilter(scope.ServiceProvider.GetRequiredService<ILegalHoldQueries>(), TestDatabase.TenantA, category, NullLogger.Instance);
         var result = await scope.ServiceProvider.GetRequiredService<Jornada.Application.IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
             async _ => await call(handler, filter),
             Token);

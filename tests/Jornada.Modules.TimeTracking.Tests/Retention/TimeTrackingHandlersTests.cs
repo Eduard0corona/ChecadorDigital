@@ -13,9 +13,9 @@ using Shouldly;
 namespace Jornada.Modules.TimeTracking.Tests.Retention;
 
 /// <summary>
-/// The stores of the punch against the contract of BLK-F1-033 (part 33i-1b-1), in what is decided before any row is read: the six pairs category–store of
-/// the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, that a subject who is no worker finds
-/// nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says under
+/// The stores of time against the contract of BLK-F1-033 (parts 33i-1b-1 and 33i-1b-2), in what is decided before any row is read: the ten pairs
+/// category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, that a subject who is no
+/// worker finds nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says under
 /// which tenant (<see cref="TenantProbe"/>). What they read in SQL Server, under the row-level security and the legal holds, is in
 /// <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.TimeTracking.cs</c>.
 /// </summary>
@@ -25,26 +25,37 @@ public sealed class TimeTrackingHandlersTests
 
     private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b004"));
 
-    // The rows of the chain of the worker (06 §5.1 AppendOnly, 06 §5.3): no measure of retention changes them.
+    // The rows of the chain of the worker (06 §5.1 AppendOnly, 06 §5.3) and the corrections whose content it holds (ContentImmutable): no measure of
+    // retention changes them.
     private static readonly string[] Chained =
-        ["TimeRecord time.Punch", "TimeRecord time.PunchAttempt", "TimeRecord time.PunchAnnotation", "TimeRecord time.PunchStatusChange"];
+    [
+        "TimeRecord time.Punch", "TimeRecord time.PunchAttempt", "TimeRecord time.PunchAnnotation", "TimeRecord time.PunchStatusChange",
+        "TimeRecord time.PunchCorrection", "TimeRecord time.PunchCorrectionEvent",
+    ];
+
+    // Only the retention role suppresses or deletes them (06 §5.1 Suppressible, and the deletion of the signals of 06 ENT-RiskSignal): the privileged path.
+    private static readonly string[] Privileged = ["TimeRecord time.EmployeePunchState", "TimeRecord time.PunchNote", "RiskSignals time.RiskSignal"];
+
+    private const string Signals = "RiskSignals time.RiskSignal";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public static TheoryData<string> Pairs => [.. Handlers(Context()).Select(static handler => Pair(handler))];
 
     [Fact]
-    public void D56_the_punch_has_one_handler_per_pair_of_the_inventory_each_rectified_by_an_event_of_correction()
+    public void D56_time_has_one_handler_per_pair_of_the_inventory_the_record_rectified_by_an_event_of_correction_and_a_signal_not_at_all()
     {
         using var context = Context();
         var handlers = Handlers(context);
 
         handlers.Select(static handler => Pair(handler)).ShouldBe(
-            [.. Chained, "TimeRecord time.EmployeePunchState", "TimeRecord time.PunchView"],
+            [.. Chained, "TimeRecord time.EmployeePunchState", "TimeRecord time.PunchView", "TimeRecord time.PunchNote", Signals],
             ignoreOrder: true);
-        handlers.ShouldAllBe(
+        handlers.Where(static handler => handler.Category == DataCategory.TimeRecord).ShouldAllBe(
             static handler => handler.Rectification == PersonalDataRectification.ByCorrectionEvent,
             "08 §4.10: the record only by an event of correction that the worker accepts or rejects; the original is never touched (PRV-019)");
+        Handler(context, Signals).Rectification.ShouldBe(
+            PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum), "a datum the system captured; the punch is annotated (D30)");
     }
 
     [Theory]
@@ -107,7 +118,7 @@ public sealed class TimeTrackingHandlersTests
     {
         var probe = new TenantProbe();
         using var context = Context(probe);
-        foreach (var handler in Handlers(context))
+        foreach (var handler in Handlers(context).Where(static handler => handler.Category == DataCategory.TimeRecord))
         {
             var holds = new Holds();
             var result = await handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token);
@@ -118,11 +129,28 @@ public sealed class TimeTrackingHandlersTests
     }
 
     [Fact]
-    public async Task SUPUESTO_no_measure_of_retention_changes_the_chain_the_view_keeps_its_rows_and_the_state_of_the_sequence_waits_for_the_privileged_path()
+    public async Task SUPUESTO_the_suppression_of_a_risk_signal_has_no_row_in_the_matrix_and_fails_closed_until_the_privileged_path_asking_no_hold()
     {
-        // The rows of the chain: the dissociation does not apply (the pseudonymous header stays with its hash, 08 §4.4), with its ground. The view: it keeps
-        // its pseudonymous rows (06 §8, R-LAB), touching nothing. The state of the sequence: only the retention role deletes it (06 §5.1, Suppressible), so
-        // the dissociation fails closed until 33g-1. For all: the block by term is of BLK-F2-001, and R-LAB never deletes.
+        // 08 §4.10 has no row for RiskSignals and only the retention role deletes a signal (06 ENT-RiskSignal): nothing is erased, nothing is read.
+        var probe = new TenantProbe();
+        using var context = Context(probe);
+        var holds = new Holds();
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(
+            () => Handler(context, Signals).SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token));
+
+        refused.Message.ShouldContain("part 33g-1, PR #48");
+        refused.Message.ShouldContain("time.RiskSignal");
+        (holds.Asked, probe.Seen.Count).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task SUPUESTO_no_measure_of_retention_changes_the_chain_or_a_correction_the_view_keeps_its_rows_and_the_rest_waits_for_the_privileged_path()
+    {
+        // The rows of the chain and the corrections: the dissociation does not apply (the pseudonymous header stays with its hash, 08 §4.4), with its ground.
+        // The view: it keeps its pseudonymous rows (06 §8, R-LAB), touching nothing. The state of the sequence and the notes: only the retention role
+        // suppresses them (06 §5.1, Suppressible), so the dissociation fails closed until 33g-1. For all of TimeRecord: the block by term is of BLK-F2-001,
+        // and R-LAB never deletes. A risk signal: its deletion and its dissociation (06 ENT-RiskSignal and 08 §4.4) both wait for the privileged path.
         var probe = new TenantProbe();
         using var context = Context(probe);
         foreach (var handler in Handlers(context))
@@ -151,8 +179,14 @@ public sealed class TimeTrackingHandlersTests
                         {
                             RetentionMeasure.Dissociate => "part 33g-1, PR #48",
                             RetentionMeasure.Block => "BLK-F2-001",
+                            _ when pair == Signals => "part 33g-1, PR #48",
                             _ => "never deletes",
                         };
+                        if (measure == RetentionMeasure.Dissociate)
+                        {
+                            Privileged.ShouldContain(pair, "only the stores that the retention role suppresses or deletes wait for 33g-1");
+                        }
+
                         (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain(expected);
                     }
 
@@ -177,7 +211,8 @@ public sealed class TimeTrackingHandlersTests
     private static List<IPersonalDataHandler> Handlers(TimeTrackingDbContext context) =>
     [
         new PunchHandler(context), new PunchAttemptHandler(context), new PunchAnnotationHandler(context), new PunchStatusChangeHandler(context),
-        new EmployeePunchStateHandler(context), new PunchViewHandler(context),
+        new EmployeePunchStateHandler(context), new PunchViewHandler(context), new PunchCorrectionHandler(context), new PunchCorrectionEventHandler(context),
+        new PunchNoteHandler(context), new RiskSignalHandler(context),
     ];
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
