@@ -437,7 +437,7 @@ Ninguna mutación sobrevivió.
 
 **Sin acreditar:** RF-INC-012 y TST-035 no se cierran aquí. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`SEC_028_…`, `SEC_003_…`, `RN_185_…`), sin ids de CA.
 
-**Base:** la rama sale de `main` en `78e27195` (#477). Va después del PR de BLK-F1-033 33i-1e-4 (#478: los handlers ARCO de `req.Request` y `req.RequestEvent`, D56), que se fusiona antes. Esta parte solo lee, así que D56 no exige ese orden; 4e-2b, que escribe, sí. Este PR no toca el inventario, sus pruebas ni `Requests/Retention`.
+**Base:** la rama sale de `main` en `78e27195` (#477). Va después del PR de BLK-F1-033 33i-1e-4 (#478: los handlers ARCO de `req.Request` y `req.RequestEvent`, D56), que se fusionó antes, como `3b19b40c`. Esta parte solo lee, así que D56 no exigía ese orden; 4e-2b, que escribe, sí. `main` se fusionó luego en esta rama, con un solo conflicto en esta nota: el `SUPUESTO` 72, que 33i-1e-4 actualiza, quedaba junto a los 73 a 78 de aquí, y se conservaron los dos. Este PR no toca el inventario, sus pruebas ni `Requests/Retention`.
 
 ## 8. `SUPUESTO`
 
