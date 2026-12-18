@@ -18,7 +18,8 @@ using Microsoft.AspNetCore.Routing;
 namespace Jornada.Modules.Requests.Approvals;
 
 /// <summary>
-/// API-Approvals (07; BLK-F1-019 parts 19h-1 and 19h-3): the unified inbox of the pending steps the person decides, and the decision of one step.
+/// API-Approvals (07; BLK-F1-019 parts 19h-1 and 19h-3, BLK-F2-004 part 4d-2): the unified inbox of the pending steps the person decides, the decision of
+/// one step and its reassignment.
 /// </summary>
 internal static class ApprovalEndpoints
 {
@@ -30,6 +31,9 @@ internal static class ApprovalEndpoints
 
     // RF-INC-012 without x-rf until the decision of the other types of subject (BLK-F1-020); RN-200..204 are covered by ApprovalDecisionTests.
     private static readonly ContractExtensions DecisionContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RN-205 and A-4 are covered by ApprovalReassignTests; 07 gives the operation no RF.
+    private static readonly ContractExtensions ReassignContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapApprovalEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -84,7 +88,47 @@ internal static class ApprovalEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+        api.MapPost("/approvals/{stepId:guid}/reassign", ReassignAsync).WithName("Approvals_Reassign")
+            .WithSummary("Reasignar un paso de aprobación")
+            .WithDescription(
+                "Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del " +
+                "alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones. " +
+                "reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El " +
+                "paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; " +
+                "reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest " +
+                "(RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que " +
+                "ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones, 409 InvalidStateTransition. Con If-Match y " +
+                "el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma " +
+                "llave devuelve la misma respuesta.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalReassign), ReassignContract)
+            .RequireIdempotencyKey()
+            .Produces<ApprovalReassignmentView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
         return endpoints;
+    }
+
+    private static async Task<IResult> ReassignAsync(
+        Guid stepId,
+        ApprovalReassignRequest request,
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        [FromHeader(Name = EntityTags.IfMatchHeader)] string? ifMatch,
+        CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var scope = await scopes.ResolveAsync(user, Permissions.ApprovalReassign, cancellationToken).ConfigureAwait(false);
+        var command = new ReassignApprovalCommand(Person(user), scope, stepId, request.Assignee, request.UserId, request.ReasonCode, ifMatch);
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(view =>
+        {
+            http.Response.Headers.ETag = view.ETag;
+            return TypedResults.Ok(view);
+        });
     }
 
     private static Task<IResult> ApproveAsync(

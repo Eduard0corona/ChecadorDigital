@@ -32,6 +32,8 @@ import type {
   ApprovalDelegationView,
   ApprovalDelegationsListParams,
   ApprovalInboxPage,
+  ApprovalReassignRequest,
+  ApprovalReassignmentView,
   ApprovalRejectRequest,
   ApprovalsInboxParams,
   ProblemDetails
@@ -545,6 +547,82 @@ export const useApprovalsApprove = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getApprovalsApproveMutationOptions(options), queryClient);
+    }
+    export const getApprovalsReassignUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/approvals/${stepId}/reassign`
+}
+
+/**
+ * Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones. reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest (RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones, 409 InvalidStateTransition. Con If-Match y el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Reasignar un paso de aprobación
+ */
+export const approvalsReassign = async (stepId: string,
+    approvalReassignRequest: ApprovalReassignRequest, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalReassignmentView> => {
+
+  return apiFetch<ApprovalReassignmentView>(getApprovalsReassignUrl(stepId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalReassignRequest)
+  }
+);}
+
+
+
+
+
+export const getApprovalsReassignMutationKey = () => ['approvalsReassign'] as const;
+
+export const getApprovalsReassignMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsReassign>>, TError,ApprovalsReassignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalsReassign>>, TError,ApprovalsReassignMutationVariables, TContext> => {
+
+const mutationKey = getApprovalsReassignMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalsReassign>>, ApprovalsReassignMutationVariables> = (props) => {
+          const {stepId,data} = props ?? {};
+
+          return  approvalsReassign(stepId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalsReassignMutationResult = NonNullable<Awaited<ReturnType<typeof approvalsReassign>>>
+    export type ApprovalsReassignMutationBody = BodyType<ApprovalReassignRequest>
+    export type ApprovalsReassignMutationError = ErrorType<ProblemDetails>
+    export type ApprovalsReassignMutationVariables = {stepId: string;data: BodyType<ApprovalReassignRequest>}
+
+    /**
+ * Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones. reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest (RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones, 409 InvalidStateTransition. Con If-Match y el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Reasignar un paso de aprobación
+ */
+export const useApprovalsReassign = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsReassign>>, TError,ApprovalsReassignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalsReassign>>,
+        TError,
+        ApprovalsReassignMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalsReassignMutationOptions(options), queryClient);
     }
     export const getApprovalsRejectUrl = (stepId: string,) => {
 
