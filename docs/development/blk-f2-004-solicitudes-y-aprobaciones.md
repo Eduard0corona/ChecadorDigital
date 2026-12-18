@@ -1,0 +1,198 @@
+# BLK-F2-004 — Solicitudes, aprobaciones y bandeja (Requests)
+
+> **Estado (18-dic-2026):** en curso. En este PR: la parte **4a** (esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), sobre `main` en `e3af0fb7`. Las demás están planeadas en §1.
+>
+> **Qué es** (10 BLK-F2-004): el motor único de solicitudes con rutas, delegación y escalamiento. Módulo `Requests`: `Request` base, `ApprovalStep` como puerto de aprobaciones de ADR-020 (`OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`) para correcciones, extra, justificaciones, excepciones de modalidad y viajes; rutas por política (02 §5.3); RN-200…206 (aprobador, conflicto de interés A-1, delegación, escalamiento en horas laborables con `EscalateRequestJob`, cadena, cambio de jefe con pendientes y acciones masivas); bandeja unificada web (UX-051, UX-052) y móvil con "Mi equipo hoy" sin mapas ni fotos (UX-050 móvil, D31); rutas de aprobación en UX-094. Implementa RF-INC-012, RF-ADM-009 (rutas) y RF-ADM-010; `ENT-Request`, `ENT-ApprovalRoute`, `ENT-ApprovalStep`, `ENT-ApprovalDelegation`, `ENT-RequestEvent`; API-Approvals, API-Requests y API-Team.
+>
+> **Por qué ahora:** 10 lo pone en el paso 4 (motor laboral), después de BLK-F2-003 y del núcleo web de BLK-F1-021, ya en `main`, y sus dependencias (BLK-F1-021 y BLK-F1-002) también lo están. BLK-F2-005, BLK-F2-010 y BLK-F2-011 dependen de este bloque.
+>
+> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a.
+>
+> **Marcas del plan:** **[docs]** espera un PR de documentación (la parte puede empezar con su `SUPUESTO`, salvo que diga lo contrario); **[dueño]** espera una decisión del dueño; **[espera X]** espera otro bloque o parte. Por D60, lo móvil va en paralelo con la app y no detiene lo demás.
+>
+> **Fuera del bloque:** los subtipos de `Request` y sus reglas (permisos en BLK-F2-005, vacaciones en BLK-F2-008 y BLK-F2-009, ausencias en BLK-F2-010, extra en BLK-F2-011), sus proveedores del puerto y sus pantallas de solicitud; la entrega de las notificaciones (BLK-F1-021 y BLK-F2-007); la validación de marcajes en revisión (BLK-F1-026), que RN-206 cita pero no es un paso de aprobación.
+
+## 0. Punto de partida: lo que hereda de 19h
+
+BLK-F1-019 construyó en la parte 19h (#269 a #273) una rebanada mínima del puerto de ADR-020 porque el dueño la eligió (`PA-019-1` = a). Su nota (`blk-f1-019-correcciones.md` §14) deja en este bloque la ruta multinivel, la delegación, el escalamiento y las rutas configurables. ADR-020 sigue "Propuesto"; por D46 se implementa como está, y ninguna parte de este plan cambia sus mensajes.
+
+| Tema | Ya en `main` (19h) | Lo que agrega este bloque |
+|---|---|---|
+| Puerto | `OpenApprovalV1`, `CancelApprovalV1`, `ApprovalDecidedV1` (con `Final`), `IApprovalSubjectProvider` e `IApprovalSubjectValidator` en `Requests.Contracts.Approvals`. TimeTracking aplica solo las decisiones finales. | `Final = false` en los niveles intermedios, que el contrato ya prevé (4i). `ApprovalStepOpenedV1` y `ApprovalEscalatedV1`, que ADR-020 y 07 §5.2 ya nombran (4i y 4j). |
+| Ruta | Un solo nivel: `ApprovalRoute.FirstLevel` con `P.Correction.employee_request_approver` (jefe directo o RH, A-2, RN-161). | El núcleo puro de la ruta congelada (4a); `req.ApprovalRoute` y `/approval-routes` (4h); la ruta multinivel en el puerto (4i). `ApprovalRoute` queda igual y una prueba fija que el núcleo da lo mismo para una ruta de un nivel. |
+| Vencimiento | `ApprovalRoute.DecisionWindow`: 48 h naturales, constante con `SUPUESTO`. Nada escala; `dueAt` solo ordena la bandeja. | La regla de RN-203 por ruta, con reloj natural o laborable en la zona del aprobador (4a), y `EscalateRequestJob` (4j), que reemplaza la constante. |
+| Esquema | `req.ApprovalStep` con todas las columnas de 06 (`DelegatedFromEmployeeId`, `EscalationLevel`, `Skipped` y `Superseded` en el `CHECK`) y `req.RequestNote`. | `req.ApprovalDelegation` y `req.ApprovalEscalation` (4b), `req.ApprovalRoute` (4h), `req.Request` y `req.RequestEvent` (4e). |
+| Decisión | `DecideApproval`: 403 `ConflictOfInterest` cuando decide el propio trabajador; RH de su alcance decide cualquier paso (A-4). | `ApprovalAuthority` (4a): delegado, delegante, destino de un escalamiento, aprobadores distintos y el solicitante; se conecta en 4c y 4i. |
+| Bandeja | `GET /approvals/inbox`; RH ve todos los pasos de su alcance; `escalated=true` no da nada. | "Por delegación de X" (4c), pasos escalados (4j), web (4f) y móvil (4m). |
+| Cambio de jefe | El paso del jefe anterior no se reasigna (`SUPUESTO` de 19h-2, MINOR de #269). | RN-205 y `/approvals/{stepId}/reassign` (4d). |
+
+## 1. Plan por partes
+
+Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas como máximo (sin contar los lockfiles). El orden es núcleo → esquema → API → web, y **lo que espera una decisión va al final** (4h en adelante). Ninguna parte necesita una referencia nueva entre módulos: la regla de arquitectura ya permite a Requests consumir `Platform`, `Organization` y `Scheduling` (05 §3.4, `ContractWhitelist`).
+
+1. **4a — nota y núcleo puro** (este PR, §2).
+   - Implementa: la ruta congelada con umbrales y su aprobador por nivel (RN-200, A-2), el conflicto de interés en todos sus casos (RN-201, A-1, A-4), la delegación (RN-202), el escalamiento en horas laborables (RN-203), la cadena (RN-204), el cambio de jefe sobre los niveles pendientes (RN-205) y qué admite un lote (RN-206). Sin esquema, endpoints, jobs ni EF.
+   - Bloqueo: ninguno.
+   - Tamaño: unas 1 960 líneas sin el lockfile (980 de código, 780 de pruebas y esta nota), más que la medida del plan, porque el encargo pidió el núcleo de las siete reglas junto. Si la revisión lo prefiere, se parte en 4a-1 (rutas, conflicto, cadena y lote) y 4a-2 (delegación y escalamiento, unas 800 líneas con sus pruebas).
+2. **4b — esquema de delegaciones y escalamientos.**
+   - Implementa: `req.ApprovalDelegation` (CK delegante ≠ delegado, `SubjectKindsJson`, `ReassignPending`, `IsDefault`, `Status`) y `req.ApprovalEscalation` (append-only, `DENY UPDATE/DELETE`), con RLS, clases de tabla, auditoría y la migración (expand). La forma canónica de `SubjectKindsJson` desde `RouteSubjectKind`.
+   - Bloqueo: ninguno. El destino "RH del alcance" de un escalamiento se guarda con los dos ids nulos (`SUPUESTO` 28, `PA-F2-004-8`).
+3. **4c — delegaciones: API y aplicación al paso de un nivel.**
+   - Implementa: `GET/POST /approval-delegations` y su fin anticipado (RF-ADM-010), sin traslapes por delegante y tipo; `ApprovalDelegations.Apply` en `OpenApprovalConsumer` y `Reassign` al crear una delegación con `ReassignPending`; `ApprovalAuthority` en `DecideApproval` (delegado, delegante, conflicto); "por delegación de X" en la bandeja y en la decisión. Cubre la mitad (a) de CP-35 con el paso de un nivel de hoy.
+   - Bloqueo: ninguno. La activación de la delegación por defecto al aprobarse las vacaciones del jefe **[espera BLK-F2-008]**. `PA-F2-004-5` y `PA-F2-004-6` se siguen con su elección conservadora.
+4. **4d — cambio de jefe con pendientes y reasignación** (RN-205, A-4).
+   - Implementa: el consumidor del cambio de jefe (`ManagerChangedV1` de 07 §5.2, que Organization todavía no publica: se agrega a `Organization.Contracts` con su prueba), `ApprovalRoutes.AfterManagerChange` sobre los pasos pendientes con `Superseded` y el paso nuevo, y `POST /approvals/{stepId}/reassign` para RH de su alcance, con registro. Cubre la mitad (b) de CP-35.
+   - Bloqueo: ninguno. `PA-F2-004-9` se sigue con su elección conservadora.
+5. **4e — `Request` base, `RequestEvent` y API-Requests genérica.**
+   - Implementa: `req.Request` (TPT, sin subtipos), `req.RequestEvent` (append-only), la máquina de estados común de 03 (`Pending` → `Approved`/`Rejected`/`Cancelled`/`Expired`…) como función pura y los endpoints comunes de API-Requests (lista, detalle, cancelar).
+   - Bloqueo: ninguno; su primer subtipo llega con BLK-F2-005.
+6. **4f — bandeja y detalle en la web** (UX-051, UX-052).
+   - Implementa: la bandeja unificada con filtros y cursor, el detalle de un paso con su tarjeta, aprobar y rechazar con comentario, "por delegación de X" y la reasignación de RH (4d).
+   - Bloqueo: ninguno; usa lo de 19h, 4c y 4d.
+7. **4g — delegaciones en la web** (UX-094, pestaña de delegaciones).
+   - Bloqueo: ninguno; usa 4c.
+8. **4h — rutas configurables** (RF-ADM-009).
+   - Implementa: `req.ApprovalRoute` con su vigencia, la lectura y forma canónica de `LevelsJson` y `EscalationJson` hacia `RouteDefinition` y `EscalationRule`, `/approval-routes` (API-Admin-Policies) con su validación (como máximo el número de escalamientos de RN-203), la ruta más específica por alcance (`PolicyGroup` > `Employer` > `Tenant`) y `GET /employees/{id}/approval-preview`.
+   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§6).
+9. **4i — ruta multinivel en el puerto.**
+   - Implementa: `OpenApprovalConsumer` congela la ruta con `ApprovalRoutes.Freeze` (y la reevalúa con una contrapropuesta, RN-204); `DecideApproval` sigue `ApprovalChain.AfterDecision`: abre el siguiente nivel con `Final = false` o termina; `ApprovalStepOpenedV1`; `Approval.require_distinct_approvers` desde `Organization.Contracts`, como ya se lee `employee_request_approver`.
+   - Bloqueo: **[docs]** `PA-F2-004-2` (dónde se guarda la ruta congelada de un sujeto del puerto); **[espera 4h]**.
+10. **4j — escalamiento** (RN-203, RF-NOT-006).
+    - Implementa: `EscalateRequestJob` (Hangfire, diferido por paso, cola `notifications`, 05 §9.2) con `ApprovalEscalations.Evaluate`; las horas laborables del aprobador desde `ISchedulingQueries` y los festivos de su centro; `req.ApprovalEscalation`, `ApprovalEscalatedV1` y la notificación (`INotificationRequests`); el filtro `escalated` de la bandeja; reemplaza la ventana natural de 48 h de 19h por la regla de la ruta.
+    - Bloqueo: **[espera 4h]** (`PA-F2-004-1`); **[docs]** `PA-F2-004-3` (qué son "48 h laborables") y `PA-F2-004-4` (la lectura de ADR-020 sobre `Scheduling.Contracts`). La fila del permiso de CP-08 **[espera BLK-F2-005]**.
+11. **4k — rutas en la web** (UX-094: editor y simulador con `approval-preview`).
+    - Bloqueo: **[espera 4h]**.
+12. **4l — aprobación en lote** (RN-206, RF-INC-012): `POST /approvals/batch-approve` con `BatchApproval.Admits` y la acción en la bandeja web.
+    - Bloqueo: **[espera BLK-F2-005]** (el primer sujeto que admite lote; hoy solo hay correcciones, que nunca lo admiten). `PA-F2-004-7` se sigue con la lista de 07.
+13. **4m — móvil:** UX-050 "Mi equipo hoy" sin mapas ni fotos (D31) y la bandeja móvil, con aprobar en ≤ 2 toques desde la notificación (RNF-020).
+    - Bloqueo: **[espera app]** (D60: en paralelo, no detiene lo demás).
+14. **4n — cierre:** TST-035, TST-008 (parte de escalamiento, con BLK-F2-005), RNF-020 y el registro de RF-INC-012, RF-ADM-009 y RF-ADM-010 en `tools/gates/implemented-rf.txt` solo con sus CA cubiertos de punta a punta.
+
+## 2. Núcleo puro de rutas, delegación y escalamiento (parte 4a)
+
+Todo vive en `src/Modules/Requests/Jornada.Modules.Requests/Domain/Approvals/`, es `internal` y no lee nada: el organigrama, la política, las delegaciones, las horas laborables, los festivos, los plazos y el "ahora" llegan como argumentos. No hay una sola cifra de RN-203 en `src/`: las 48 h, las 2 h, los 60 min y el horario de 09:00 a 18:00 solo aparecen en las pruebas. El código de 19h no cambia.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Personas y vocabulario | `ApprovalParties.cs` (`ApproverKind`, `RouteSubjectKind`, `Party`, `Assignment`, `ConflictSet`, `OrgChart`, `RouteContext`) | `ApproverKind` y `StepStatus` tienen los nombres de las columnas de 06 (`RequestsVocabulary`); `RouteSubjectKind`, los tipos de `SubjectKind` de `ENT-ApprovalRoute`. Una persona es su usuario, su expediente o ambos, y dos son la misma si comparten cualquiera. `Assignment` es lo que espera un paso: el tipo, la persona (nula para RH del alcance, que es un grupo) y el delegante. `ConflictSet` es el trabajador y el solicitante. |
+| Ruta congelada (RN-200, RN-204) | `ApprovalRoutes.cs` (`ApproverSpec`, `RouteThreshold`, `RouteLevel`, `RouteDefinition`, `FrozenRoute`, `ApprovalRoutes.Freeze`) | La ruta tiene niveles 1…n y el primero no tiene condición. `Freeze` toma los niveles cuyo umbral se cumple con los datos del sujeto al crearlo (`{"days":{"gt":10}}` → `RouteThreshold("days", 10)`), los numera otra vez desde 1 y resuelve cada aprobador en orden con el organigrama de la fecha de creación. |
+| Aprobador y conflicto (RN-201, A-1, A-2) | `ApprovalRoutes.Resolve`, `Climb` y `MayDecide` | `DirectManager` empieza en el jefe directo y `ManagerOfManager` en el jefe de este. Quien no puede decidir (el trabajador, el solicitante o, con `require_distinct_approvers`, el aprobador de un nivel anterior) pasa el nivel a su jefe, y así hacia arriba. Sobre el último jefe o en un ciclo del organigrama, el nivel va a RH del alcance. Un `SpecificUser` en conflicto también va a RH. Ningún nivel queda sin aprobador. |
+| Cambio de jefe (RN-205) | `ApprovalRoutes.AfterManagerChange` | Resuelve otra vez, en orden y con el organigrama desde la fecha del cambio, el nivel pendiente y todos los siguientes, igual que `Freeze`: los que salen de la cadena de jefes se mueven con ella y un nivel de usuario específico se compara otra vez con los aprobadores anteriores, así que con `require_distinct_approvers` pasa a RH si ese usuario es el nuevo jefe y lo recupera si deja de serlo (RN-201 (3), MAJOR de la revisión de #466); los niveles decididos conservan su validez y los de RH no cambian. Quien ya decidió un nivel cuenta para los aprobadores distintos. Si el nuevo jefe es el solicitante, sube (RN-201). |
+| Delegación (RN-202, RN-201 (2), A-3) | `ApprovalDelegations.cs` (`ApprovalDelegation`, `ApprovalDelegations.Apply` y `Reassign`) | Una delegación va a otra persona, entre dos fechas incluidas, para uno o más tipos. `Apply` da el paso al delegado mientras la delegación cubre al aprobador, el tipo y el día, con `DelegatedFrom`; si el delegado no puede decidir, el paso sube al jefe del delegante (o a RH). Un paso delegado no se vuelve a delegar. `Reassign` mueve un paso pendiente solo con `ReassignPending`. |
+| Escalamiento (RN-203, D14) | `ApprovalEscalations.cs` (`EscalationRule`, `WeeklyBusinessHours`, `BusinessTime`, `ApprovalEscalations.Evaluate`) | La regla trae el plazo, el reloj (natural o laborable), los destinos en orden y, para un permiso, la anticipación al inicio: `max(desde, min(vence, inicio − anticipación))`. El reloj laborable cuenta solo dentro de las horas del aprobador en su zona IANA, sin sus festivos, y el vencimiento siempre cae dentro de un tramo o en su final. `Evaluate` da lo que necesita `EscalateRequestJob`: no está pendiente, todavía no vence, escala a quién (resuelto como un nivel) y cuándo vuelve a vencer, o ya no hay destino. Nunca decide. |
+| Cadena y autoridad (RN-204, A-4, D14) | `ApprovalChain.cs` (`StepStatus`, `ApprovalChain`, `ApprovalAuthority`, `BatchApproval`) | Solo un paso pendiente cambia: una persona lo aprueba o lo rechaza; el sistema solo lo cancela o lo reemplaza. Un rechazo termina la cadena en cualquier nivel; la aprobación del último la termina aprobada (`Final`); otra aprobación abre el siguiente nivel. `ApprovalAuthority.Check` dice qué papel tiene alguien en un paso (aprobador, delegado vigente, delegante, destino de un escalamiento o RH del alcance) y lo rechaza con `ConflictOfInterest` si es el trabajador, el solicitante o un aprobador anterior, sea cual sea su papel. |
+| Lote (RN-206) | `BatchApproval.Admits` | Permisos (llegar tarde, salida anticipada, por horas), vacaciones sin conflicto y extra (previa o ratificación). Nunca una corrección, una justificación, una licencia, una incapacidad, una excepción de modalidad ni un viaje. |
+| Proyecto de pruebas | `tests/Jornada.Modules.Requests.Tests` (en `Jornada.slnx`), `InternalsVisibleTo` en el módulo | xUnit v3 y Shouldly, como los demás proyectos de pruebas; sin paquetes nuevos. `FakeClock` es un `IClock` de NodaTime escrito en la prueba (NodaTime.Testing no está en el repositorio). |
+
+**Pruebas** (`tests/Jornada.Modules.Requests.Tests/Approvals/`, 69 casos, sin SQL):
+
+- `ApprovalRoutesTests` (18): el jefe directo de la fecha de creación; los umbrales (12, 10 y sin el dato) y la numeración; sin jefe y jefe sin jefe → RH; el jefe solicitante sube; la misma persona en dos niveles con la política encendida y apagada; conflicto en todos los niveles → RH en cada uno; un ciclo del organigrama → RH; la validación de una ruta; CP-35 (b): dos pendientes con el jefe A pasan a B y la tercera sigue en RH con la aprobación de A; quien decidió un nivel por delegación no decide el siguiente después del cambio; el nuevo jefe solicitante sube; la paridad con `ApprovalRoute.FirstLevel` de 19h (4 casos) y con los vocabularios de las columnas.
+- `ApprovalDelegationsTests` (12): CP-35 (a): "Luis, por delegación de Mariana"; la solicitud de Luis sube al jefe de Mariana o a RH sin él; el delegado que ya decidió un nivel; la vigencia el día antes, el primero, el último, el día después, otro tipo y terminada (6 casos); sin encadenar; `ReassignPending`; la validación.
+- `ApprovalEscalationsTests` (18): fin de semana y paso abierto en sábado; un festivo de la fecha (16-nov-2026); Tijuana a través del cambio de horario del 8-mar-2026; un tramo sobre el cambio cuenta 3 h en marzo y 5 h en noviembre; un oráculo que cuenta minuto a minuto ~950 aperturas con ventanas de 1, 4, 9 y 48 h (el vencimiento siempre es un día hábil, sin festivo, entre 09:01 y 18:00); horas que se acaban o vienen en desorden; CP-08 con `FakeClock` (09:00 al jefe del jefe, 10:00 a RH, a las 11:00 ya no hay destino y nada decide); el permiso pedido con menos de la anticipación; un paso cerrado no escala (5 estados); el destino que no agrega a nadie se salta; el escalamiento nunca va al solicitante ni a quien decidió un nivel anterior; el siguiente vencimiento en la zona del nuevo destino; la validación.
+- `ApprovalChainTests` (21): RN-204; D14 con las 72 transiciones posibles (solo 4 se permiten); quién decide; el trabajador como aprobador, delegado, delegante, destino o RH, y el solicitante, siempre `ConflictOfInterest`; el delegado vigente y vencido y el delegante; el destino de un escalamiento y el aprobador original; aprobadores distintos; RN-206 con los 12 tipos (13 casos) y el número de tipos que admite un lote.
+
+**Mutaciones manuales** (cada una aplicada sobre el código, con su prueba en rojo, y revertida con `git checkout`; 68 pruebas en cada corrida):
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M1 | `ApprovalAuthority` ignora el conflicto: **alguien aprueba lo suyo** | 2 |
+| M2 | El reloj laborable cuenta desde la apertura aunque caiga fuera de un tramo: **escala en hora no laborable** | 5 |
+| M3 | Los festivos no se descuentan | 2 |
+| M4 | `require_distinct_approvers` se ignora al resolver | 5 |
+| M5 | Un paso delegado se vuelve a delegar (encadenar) | 1 |
+| M6 | El delegado decide aunque tenga conflicto | 2 |
+| M7 | El sistema puede aprobar un paso pendiente (aceptación tácita) | 2 |
+| M8 | El último día de la delegación queda fuera | 1 |
+| M9 | El escalamiento repite al aprobador que ya tiene el paso | 1 |
+| M10 | El cambio de jefe vuelve a resolver los niveles decididos | 2 |
+| M11 | La anticipación de un permiso escala antes de abrir el paso | 1 |
+| M12 | El conflicto solo mira al trabajador, no al solicitante | 6 |
+| M13 | El reloj laborable cuenta como natural | 4 |
+| M14 | Un lote admite correcciones | 2 |
+| M15 | El escalamiento ignora a quien decidió un nivel anterior | 1 |
+| M16 | El cambio de jefe ignora a quien decidió un nivel anterior | 1 |
+| M17 | `AfterManagerChange` vuelve a resolver solo los niveles de la cadena de jefes (el MAJOR de la revisión de #466; 69 pruebas) | 1 |
+
+**Sin acreditar:** RN-200…206, TST-035 y TST-008 no se completan aquí: el núcleo no guarda, no publica ni escala nada. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, ninguna prueba lleva un id de CA ni un `Trait` de TST, y las pruebas se nombran por su regla (`RN_201_…`).
+
+## 3. `SUPUESTO`
+
+1. `SUPUESTO:` **el núcleo es puro y recibe todo como argumento** (organigrama de la fecha, política, delegaciones, horas laborables, festivos, plazos, "ahora"). Así los números de RN-203 y el horario por defecto nunca son constantes de `src/`, y 4h y 4j deciden de dónde salen (`PA-F2-004-1`).
+2. `SUPUESTO:` **`ApproverKind` y `StepStatus` usan los nombres de las columnas de 06**, y una prueba lo fija contra `RequestsVocabulary`. `RouteSubjectKind` usa los valores de `SubjectKind` de `ENT-ApprovalRoute`; el mapa desde `ApprovalSubjectKind` del puerto crece cuando crece el puerto.
+3. `SUPUESTO:` **un nivel con umbral aplica cuando el dato del sujeto lo supera, y un sujeto sin ese dato recibe el nivel.** Una aprobación de más nunca decide sola; una de menos podría dejar pasar lo que la ruta quería detener. Una ruta que nombra un dato que su tipo no tiene se rechaza al guardarla (4h).
+4. `SUPUESTO:` **los niveles que aplican se numeran otra vez desde 1**, para que el nivel del paso sea el que cuenta la cadena (RN-204).
+5. `SUPUESTO:` **el primer nivel de una ruta no tiene condición:** una ruta cuyas condiciones fallaran todas dejaría el sujeto aprobado por nadie, y D14 lo prohíbe.
+6. `SUPUESTO:` **dos partes son la misma persona si comparten usuario o expediente.** Quien congela la ruta pasa el usuario del solicitante y su expediente cuando lo tiene; un solicitante conocido solo por su usuario no se reconoce como el jefe que el organigrama da por expediente al congelar, pero `ApprovalAuthority` sí lo detiene al decidir, porque quien decide llega con los dos.
+7. `SUPUESTO:` **un nivel sin aprobador válido sube por la cadena de jefes (A-1) y, sobre el último o en un ciclo, va a RH del alcance (A-2)**, que es un grupo: lo decide cualquier persona de RH del alcance que no tenga conflicto (A-4, RN-201 (4)). Nunca queda un nivel sin aprobador.
+8. `SUPUESTO:` **el jefe directo del trabajador se registra como `DirectManager` y cualquier jefe arriba de él como `ManagerOfManager`**, también cuando un nivel `DirectManager` sube por conflicto: 06 no tiene un tipo para "el jefe del jefe del jefe".
+9. `SUPUESTO:` **un `SpecificUser` en conflicto pasa el nivel a RH del alcance**: una persona que la ruta nombra no tiene "nivel de arriba" en la cadena del trabajador.
+10. `SUPUESTO:` **para `require_distinct_approvers` cuentan los aprobadores de los niveles anteriores de la ruta congelada y quienes de hecho los decidieron** (un delegado, un destino de un escalamiento o una persona de RH). Dos niveles de RH no se resuelven a la misma persona porque RH es un grupo; `ApprovalAuthority` impide que la misma persona de RH decida los dos.
+11. `SUPUESTO:` **la delegación se aplica cuando se abre cada paso** (el primero al crear el sujeto, el siguiente al aprobarse el anterior), con la fecha de ese día en la zona del aprobador: dice quién actúa durante una ausencia, no quién es el aprobador, que la ruta congelada conserva (RN-200). Los pasos ya abiertos solo se mueven con `ReassignPending` (`PA-F2-004-5`).
+12. `SUPUESTO:` **un delegado que no puede decidir (el trabajador, el solicitante o un aprobador anterior con la política encendida) pasa el paso al jefe del delegante**, y desde ahí sube como cualquier nivel (RN-201 (2), RF-ADM-010 CA2); sin jefe, a RH.
+13. `SUPUESTO:` **una delegación da un solo salto:** un paso delegado no se delega otra vez, y el jefe que lo recibe porque el delegado no podía decidirlo tampoco aplica sus delegaciones ("una delegación no se encadena").
+14. `SUPUESTO:` **dos delegaciones del mismo delegante que cubren el mismo tipo y día se rechazan al guardarlas (4c);** si llegaran a existir, gana la que empieza antes y, a igual fecha, la de menor id.
+15. `SUPUESTO:` **el delegante conserva la facultad mientras el paso está delegado, y el delegado decide solo mientras la delegación cubre el día de la decisión.** Un paso delegado cuya delegación terminó lo decide el delegante (o RH); si además vuelve al delegante, lo decide 4c (`PA-F2-004-6`).
+16. `SUPUESTO:` **"48 h laborables" son 48 horas contadas dentro de las horas laborables del aprobador** (con L–V 09:00–18:00, cinco días y un tercio), la lectura literal de RN-203. 19h leyó "dos días hábiles" (una solicitud del viernes a las 17:00 vencería el martes) (`PA-F2-004-3`).
+17. `SUPUESTO:` **las horas laborables las da quien llama:** el horario del aprobador en su zona o, sin horario, L–V 09:00–18:00 sin los festivos de su centro (RN-203, S-18). El núcleo recibe la semana, los tramos y los festivos, y no conoce el 09:00 ni el 18:00.
+18. `SUPUESTO:` **un tramo que cruza un cambio de horario cuenta las horas reales que tiene:** una hora local que no existe se recorre hacia adelante y una repetida toma el primer desfase (`Resolvers.LenientResolver`). El vencimiento siempre cae dentro de un tramo o en su final, y un paso abierto fuera de horario empieza a contar en el siguiente tramo.
+19. `SUPUESTO:` **el siguiente escalamiento cuenta el plazo otra vez desde el vencimiento anterior, en las horas laborables del nuevo destino.**
+20. `SUPUESTO:` **para un permiso, el paso vence en `max(apertura, min(apertura + plazo, inicio − anticipación))`:** si se pide con menos de la anticipación, escala al pedirse. El segundo escalamiento vence con la misma fórmula desde el primero, así que en CP-08 va a RH a las 10:00 (RN-203 no dice cuándo, `PA-F2-004-10`).
+21. `SUPUESTO:` **un destino que no agrega a nadie se salta por el siguiente** (el aprobador que ya tiene el paso, o uno al que ya escaló, como RH para un trabajador sin jefe). El destino se resuelve como un nivel: nunca es el trabajador, el solicitante ni, con la política encendida, quien decidió un nivel anterior.
+22. `SUPUESTO:` **el número máximo de escalamientos es el número de destinos de la regla** (RN-203: dos como máximo); que ninguna ruta tenga más lo valida 4h al guardarla.
+23. `SUPUESTO:` **vencer nunca decide (D14):** solo una persona aprueba o rechaza un paso; el sistema solo lo cancela (el sujeto ya no espera: `CancelApprovalV1`, una solicitud cancelada o `Expired`) o lo reemplaza (una reasignación). `Expired` es un estado de la solicitud (BLK-F2-005), nunca una decisión del paso.
+24. `SUPUESTO:` **la decisión final es la de `ApprovalDecidedV1.Final`:** un rechazo en cualquier nivel o la aprobación del último. No cambia el contrato; TimeTracking ya ignora las decisiones que no son finales.
+25. `SUPUESTO:` **RN-205 se aplica por la especificación del nivel, no por su resultado:** un nivel `DirectManager` que fue a RH porque el trabajador no tenía jefe (A-2) pasa al nuevo jefe. Quien llama compara el nivel pendiente antes y después y, si cambió, reemplaza su paso por uno nuevo con sus propias delegaciones (4d).
+26. `SUPUESTO:` **un lote sigue la lista de 07**, más estrecha que RN-206: permisos, vacaciones sin conflicto y extra. Las licencias (`Leave`, que también incluye licencias legales y suspensiones), las incapacidades, las justificaciones con o sin adjunto médico, las excepciones de modalidad y los viajes van uno por uno (`PA-F2-004-7`).
+27. `SUPUESTO:` **RH del alcance decide cualquier paso de su alcance (A-4), siempre que no tenga conflicto**; el conflicto se revisa antes que cualquier papel (aprobador, delegado, delegante, destino o RH).
+28. `SUPUESTO:` (para 4b) **un escalamiento a RH del alcance se guarda en `req.ApprovalEscalation` con `EscalatedToEmployeeId` y `EscalatedToUserId` nulos**, porque RH es un grupo (`PA-F2-004-8`).
+
+## 4. `PREGUNTA ABIERTA`
+
+1. `PREGUNTA ABIERTA (PA-F2-004-1):` **¿Dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203** (plazos, relojes, destinos, el máximo de 2 escalamientos, las 2 h y los 60 min del permiso) **y el horario por defecto de S-18** (L–V 09:00–18:00)? No son parámetros legales (`RegulatoryParameterSet`), pero no pueden ser constantes. Opciones: (a, recomendada) filas de `req.ApprovalRoute` de alcance `Tenant` que se crean al dar de alta el tenant y se editan con `/approval-routes`, con el horario por defecto como una clave nueva del catálogo de políticas; (b) claves `Approval.*` del catálogo de políticas (03 §12) con sus valores por defecto, que las rutas pueden sobrescribir; (c) las dos. Bloquea 4h y, por ella, 4i, 4j y 4k.
+2. `PREGUNTA ABIERTA (PA-F2-004-2):` **¿Dónde se guarda la ruta congelada de un sujeto del puerto?** 06 solo tiene `RouteSnapshotJson` en `req.Request`, y una corrección, una extra o una justificación no tienen `Request`. Opciones: (a) una tabla `req.ApprovalRouteSnapshot` por sujeto, append-only; (b) `RouteSnapshotJson` en `req.ApprovalStep`; (c) crear todos los pasos al abrir el sujeto, con un estado nuevo "en espera". Recomendada: (a), porque la ruta es del sujeto, no de un paso, y no cambia el vocabulario de estados. Bloquea 4i.
+3. `PREGUNTA ABIERTA (PA-F2-004-3):` **¿Qué son "48 h laborables"?** (a, la que sigue el núcleo) 48 horas dentro de las horas laborables del aprobador; (b) dos días hábiles (48 h que solo corren en días hábiles), como leyó 19h. Con (b), una corrección del viernes a las 17:00 escala el martes a las 17:00; con (a), el lunes de la semana siguiente. Afecta los números de 4j, no el núcleo, que soporta los dos con otra función de horas.
+4. `PREGUNTA ABIERTA (PA-F2-004-4):` **ADR-020 §2 dice que Requests nunca referencia "el resto de `Scheduling.Contracts` para aprobar"**, y 05 §3.4 (y `ContractWhitelist`) le permiten consumir `Scheduling`. Las horas laborables y los festivos del aprobador no son información del sujeto: ¿cabe leerlos con `ISchedulingQueries`? Elección conservadora para 4j: sí, solo del aprobador y nunca del sujeto.
+5. `PREGUNTA ABIERTA (PA-F2-004-5):` **¿La delegación se aplica al abrir cada paso o al congelar la ruta del sujeto?** El núcleo la aplica al abrir cada paso (`SUPUESTO` 11).
+6. `PREGUNTA ABIERTA (PA-F2-004-6):` **¿Qué pasa con los pasos delegados cuando la delegación termina?** Elección conservadora (4c): se quedan como están y los decide el delegante o RH; la alternativa es reemplazarlos por pasos del delegante.
+7. `PREGUNTA ABIERTA (PA-F2-004-7):` **¿Un lote admite permisos con o sin goce y justificaciones sin adjunto médico?** RN-206 permite "permisos" sin decir si incluye los permisos con o sin goce, y solo prohíbe las justificaciones con adjunto médico; 07 dice "solo permisos, vacaciones sin conflicto y extra; **nunca** correcciones ni justificaciones médicas". El núcleo sigue la lista más estrecha (`SUPUESTO` 26).
+8. `PREGUNTA ABIERTA (PA-F2-004-8):` **¿Cómo se registra en `req.ApprovalEscalation` un escalamiento a RH del alcance?** 06 solo tiene `EscalatedToEmployeeId` y `EscalatedToUserId`. Elección conservadora: los dos nulos (`SUPUESTO` 28); la alternativa es una columna `EscalatedToKind` con el vocabulario de `AssigneeKind`.
+9. `PREGUNTA ABIERTA (PA-F2-004-9):` **Cuando RN-205 reasigna un paso, ¿el paso nuevo conserva su vencimiento y su nivel de escalamiento?** Elección conservadora (4d): sí, para que el trabajador no pierda tiempo por un cambio que no pidió.
+10. `PREGUNTA ABIERTA (PA-F2-004-10):` **¿Cuándo vence el segundo escalamiento de un permiso?** RN-203 da un solo plazo (`min(creación + 2 h, inicio solicitado − 60 min)`) y dos destinos. El núcleo aplica la misma fórmula desde el primer escalamiento (`SUPUESTO` 20).
+
+## 5. Trazabilidad por parte
+
+| Parte | RF y CA | RN, A, D | Entidades y API | Pruebas |
+|---|---|---|---|---|
+| 4a | — (sin API ni efecto: RF-INC-012, RF-ADM-009 y RF-ADM-010 se acreditan en 4n) | RN-200, RN-201 (1)–(4), RN-202, RN-203, RN-204, RN-205, RN-206; A-1…A-4; D14, D38; RN-161 (paridad con 19h); CP-08 y CP-35 en su parte pura | — (la forma de `LevelsJson`, `EscalationJson`, `ENT-ApprovalDelegation`, `ENT-ApprovalEscalation` y los estados de `ENT-ApprovalStep`) | `ApprovalRoutesTests`, `ApprovalDelegationsTests`, `ApprovalEscalationsTests`, `ApprovalChainTests` (68, §2) |
+
+## 6. Cambios a docs propuestos
+
+Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
+
+- 03 RN-203: definir "48 h laborables" (`PA-F2-004-3`), cuándo vence el segundo escalamiento de un permiso (`PA-F2-004-10`) y que el máximo de escalamientos es el número de destinos de la ruta.
+- 03 §12 o 06 `ENT-ApprovalRoute`: dónde viven las rutas por defecto, los números de RN-203 y el horario por defecto de S-18 (`PA-F2-004-1`).
+- 06 `ENT-ApprovalRoute`: la forma de un nivel `SpecificUser` (`{"level":3,"assignee":"SpecificUser","userId":"…"}`), que el primer nivel no lleva `when`, que los niveles que aplican se numeran otra vez y la forma de `EscalationJson` (por ejemplo `{"window":"PT48H","clock":"Business","destinations":["ManagerOfManager","HrOfScope"],"leadBeforeStart":null}`).
+- 06: dónde se guarda la ruta congelada de un sujeto del puerto (`PA-F2-004-2`).
+- 06 `ENT-ApprovalEscalation`: el destino RH del alcance (`PA-F2-004-8`).
+- 06 `ENT-ApprovalDelegation`: que `StartDate` y `EndDate` se incluyen las dos y están en la zona del delegante, y que no se traslapan dos delegaciones del mismo delegante para el mismo tipo.
+- 02 §5.3 y 03 RN-203: alinear los destinos (02 escala el permiso solo al jefe del jefe y RN-203 agrega RH; la incapacidad y la licencia legal de 02 avisan a RH y no están en RN-203).
+- ADR-020 §2: aclarar que Requests puede leer de `Scheduling.Contracts` las horas laborables y los festivos del aprobador (`PA-F2-004-4`).
+- 07 API-Approvals: alinear la lista de `batch-approve` con RN-206 (`PA-F2-004-7`).
+
+## 7. Cómo se valida
+
+```bash
+dotnet restore Jornada.slnx --locked-mode
+dotnet build Jornada.slnx -c Release --no-restore -warnaserror
+dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build
+dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build
+python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 tools/check_banned_packages.py
+python3 tools/check_expand_contract.py --base origin/main --head HEAD
+```
+
+La parte 4a no toca SQL ni la composición de los hosts: no tiene pruebas de integración, y las de 19h (`ApprovalInboxTests`, `ApprovalDecisionTests`, `ApprovalApplicationTests`) no cambian porque el código que prueban no cambia.
+
+## 8. Rollback
+
+Revertir el PR. No hay migración, endpoint, job ni mensaje: nada en tiempo de ejecución usa todavía el núcleo, y el proyecto de pruebas sale de la solución con él.
