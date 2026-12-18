@@ -37,8 +37,11 @@ jobs:
     # pasó lo mismo al crecer la suite: el 8-dic-2026 las de integración tardaron 27 min y el job completo de 24 a 30. Con 45 min,
     # el 14-dic-2026 las de integración tardaron de 27 a 29 min en un runner normal (job de 30 a 37), pero en uno lento (donde
     # Jornada.Repo.Tests tarda 11 min en vez de 6 a 7) no terminaron en 42 min y se cancelaron el push a main de 76f214e y de
-    # 4cb5ad3 y el PR #423, sin ninguna prueba roja. 60 min cubren ese runner lento (unas 1.7 veces más lento) con margen.
-    timeout-minutes: 60
+    # 4cb5ad3 y el PR #423, sin ninguna prueba roja. 60 min cubrían ese runner lento (unas 1.7 veces más lento) con margen. El
+    # 18-dic-2026 la suite siguió creciendo: en un runner normal (Jornada.Repo.Tests en 7 min) las de integración tardaron 31 min
+    # y el job 34 a 35; en uno lento (Jornada.Repo.Tests en 11 min) tardaron 48 min (job de 51) y, en otro, no terminaron en 57 y
+    # se canceló el PR #479 sin ninguna prueba roja. 90 min cubren con margen un runner hasta 2.5 veces más lento que el normal.
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
