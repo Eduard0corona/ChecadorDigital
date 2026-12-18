@@ -1,12 +1,12 @@
 # BLK-F2-004 — Solicitudes, aprobaciones y bandeja (Requests)
 
-> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3), la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**) la parte **4c-1** (#476: la API de delegaciones, §5, con los cuatro MINOR de la revisión de #472) y la parte **4e-1** (#477: la base de las solicitudes, sus eventos y la máquina de estados común, §6, con los dos MINOR de la segunda revisión de #476). También están #478 (BLK-F1-033 33i-1e-4: los handlers ARCO de `req.Request` y `req.RequestEvent`), la parte **4e-2a** (#479: las lecturas de API-Requests, §7), la parte **4e-2b** (#482: cancelar y revocar, `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke`, §8) y la parte **4d-2** (#483: reasignar un paso con `POST /approvals/{stepId}/reassign`, y el paso de un usuario nombrado en su bandeja y en su decisión, §9). En #484, sin fusionar: la parte **4g-1** (la pestaña "Delegaciones" en la web, con la lista y el término, §10), con la prueba que pidió la revisión de #483. En este PR, sobre #484: la parte **4f-1a** (la bandeja de aprobaciones en la web, de solo lectura, §11). Las demás están planeadas en §1.
+> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3), la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**) la parte **4c-1** (#476: la API de delegaciones, §5, con los cuatro MINOR de la revisión de #472) y la parte **4e-1** (#477: la base de las solicitudes, sus eventos y la máquina de estados común, §6, con los dos MINOR de la segunda revisión de #476). También están #478 (BLK-F1-033 33i-1e-4: los handlers ARCO de `req.Request` y `req.RequestEvent`), la parte **4e-2a** (#479: las lecturas de API-Requests, §7), la parte **4e-2b** (#482: cancelar y revocar, `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke`, §8) y la parte **4d-2** (#483: reasignar un paso con `POST /approvals/{stepId}/reassign`, y el paso de un usuario nombrado en su bandeja y en su decisión, §9). En #484, sin fusionar: la parte **4g-1** (la pestaña "Delegaciones" en la web, con la lista y el término, §10), con la prueba que pidió la revisión de #483. En su PR, sin fusionar, sobre #484: la parte **4f-1a** (la bandeja de aprobaciones en la web, de solo lectura, §11). En este PR, sobre 4f-1a: la parte **4f-1b** (aprobar y rechazar desde la tarjeta de la bandeja, §11). Las demás están planeadas en §1.
 >
 > **Qué es** (10 BLK-F2-004): el motor único de solicitudes con rutas, delegación y escalamiento. Módulo `Requests`: `Request` base, `ApprovalStep` como puerto de aprobaciones de ADR-020 (`OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`) para correcciones, extra, justificaciones, excepciones de modalidad y viajes; rutas por política (02 §5.3); RN-200…206 (aprobador, conflicto de interés A-1, delegación, escalamiento en horas laborables con `EscalateRequestJob`, cadena, cambio de jefe con pendientes y acciones masivas); bandeja unificada web (UX-051, UX-052) y móvil con "Mi equipo hoy" sin mapas ni fotos (UX-050 móvil, D31); rutas de aprobación en UX-094. Implementa RF-INC-012, RF-ADM-009 (rutas) y RF-ADM-010; `ENT-Request`, `ENT-ApprovalRoute`, `ENT-ApprovalStep`, `ENT-ApprovalDelegation`, `ENT-RequestEvent`; API-Approvals, API-Requests y API-Team.
 >
 > **Por qué ahora:** 10 lo pone en el paso 4 (motor laboral), después de BLK-F2-003 y del núcleo web de BLK-F1-021, ya en `main`, y sus dependencias (BLK-F1-021 y BLK-F1-002) también lo están. BLK-F2-005, BLK-F2-010 y BLK-F2-011 dependen de este bloque.
 >
-> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1, 4c-1, 4e-1, 4e-2a, 4e-2b, 4d-2, 4g-1 ni 4f-1a.
+> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1, 4c-1, 4e-1, 4e-2a, 4e-2b, 4d-2, 4g-1, 4f-1a ni 4f-1b.
 >
 > **Marcas del plan:** **[docs]** espera un PR de documentación (la parte puede empezar con su `SUPUESTO`, salvo que diga lo contrario); **[dueño]** espera una decisión del dueño; **[espera X]** espera otro bloque o parte. Por D60, lo móvil va en paralelo con la app y no detiene lo demás.
 >
@@ -57,10 +57,11 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Bloqueo: ninguno para 4e-1, 4e-2a ni 4e-2b. En 4e-2b, `PA-F2-004-20` se sigue con su elección conservadora, y `PA-F2-004-25` y `PA-F2-004-26` con la opción que eligió el dueño en el encargo (`SUPUESTO` 79, 80 y 82); las dos siguen abiertas. Los handlers ARCO de las dos tablas (#478, 33i-1e-4 de BLK-F1-033) se fusionan antes que esta parte, la primera que escribe `req.RequestEvent` (D56).
 6. **4f — bandeja y detalle en la web** (UX-051, UX-052). Se parte en cuatro PR: la bandeja con sus decisiones pasaba de 1 500 líneas, y el detalle necesita antes una lectura de la API que no existe.
    - **4f-1a** (§11): "Aprobaciones" en el menú para quien tiene `Approval.Decide` sobre otros; la bandeja con todas sus páginas en el orden de la API, los filtros por tipo y "Vencen hoy" con sus contadores, y una tarjeta por paso (iniciales, nombre y tipo, el dato clave de la corrección, el contexto que 07 define, la urgencia y "Escalada a ti"), de solo lectura y con un aviso. `SUPUESTO` 103 a 110.
-   - **4f-1b:** "Aprobar" y "Rechazar" (con comentario obligatorio) desde la tarjeta, con `If-Match` e `Idempotency-Key`, el texto de cada respuesta de la API y el foco cuando una tarjeta sale; quita el aviso. Sin modo selección (4l), sin "Ver más" (4f-3) y sin "Delegar mis aprobaciones" (4g-2).
+   - **4f-1b** (§11): "Aprobar" y "Rechazar" (con comentario obligatorio) desde la tarjeta, con `If-Match` e `Idempotency-Key`, el texto de cada respuesta de la API y el foco cuando una tarjeta sale; quita el aviso. Sin modo selección (4l), sin "Ver más" (4f-3) y sin "Delegar mis aprobaciones" (4g-2). `SUPUESTO` 111 a 113.
    - **4f-2:** `GET /approvals/{stepId}` en la API: el paso con el contexto de su tipo y, si ya no está pendiente, quién lo resolvió y cuándo (UX-052: "ya la resolvió Roberto a las 10:12"). Backend, contrato y cliente.
    - **4f-3:** el detalle UX-052 en la web, con "Ver más" desde la tarjeta; "Aprobar con otro valor" para una corrección (`changes`, RN-187); el filtro de alcance de RH y su reasignación (A-4, la operación de 4d-2).
    - Tamaño de 4f-1a, contra #484 (`7133e260`): unas 1 000 líneas agregadas, sin generados (471 de código: 257 de la página, 137 de sus funciones, 61 de textos y 16 de la ruta y el menú; 386 de pruebas, 23 de ellas del recorrido E2E; y unas 145 de esta nota), y 22 borradas. Sin cambios en la API, el contrato, el cliente ni la base. 4f-1b sumará unas 850 (la decisión en la página y en sus funciones, con sus textos, unas 400, y sus pruebas, unas 350).
+   - Tamaño de 4f-1b, contra 4f-1a (`a9cf0951`): unas 860 líneas agregadas, sin generados (422 de código: 308 de la página, 77 de sus funciones, 36 de textos y 1 de la ruta; 364 de pruebas; y unas 80 de esta nota), y 46 borradas, sobre todo el aviso de solo lectura y lo que cambia en las pruebas y los textos de 4f-1a. Sin cambios en la API, el contrato, el cliente, la base ni el recorrido E2E. Juntas, 4f-1a y 4f-1b suman unas 1 860 líneas: por eso son dos PR.
    - Bloqueo: ninguno para 4f-1a ni 4f-1b, que usan lo de 19h, 4c y 4d; `PA-F2-004-34` a `PA-F2-004-37` se siguen con la opción (a). 4f-3 **[espera 4f-2]**.
 7. **4g — delegaciones en la web** (UX-094, pestaña "Delegaciones"). Se parte en dos PR por tamaño: con el alta, la parte pasaba de 1 500 líneas.
    - **4g-1** (§10): la pestaña en Estructura para quien tiene `Approval.Decide` sobre otros; la lista de las delegaciones que da la API (todas sus páginas: las programadas y las vigentes, y las demás si se piden) con sus días, tipos, pendientes y fase; y el término anticipado con confirmación, `If-Match` e `Idempotency-Key`. Mientras 4c-2 no llegue, avisa que las delegaciones aún no se aplican. `SUPUESTO` 96 a 102.
@@ -743,15 +744,15 @@ Buscar al jefe y al delegado usa `GET /employees`, que pide `Organization.Manage
 
 ## 11. Bandeja en la web (parte 4f-1)
 
-UX-051 "Bandeja de aprobaciones" (RN-200, RN-203; RF-INC-012) sobre la API de 19h, que no cambia. 4f-1 se parte en dos PR por tamaño (§1): **4f-1a**, en este PR, trae la ruta, el menú y la bandeja de solo lectura con sus filtros y sus tarjetas (`GET /approvals/inbox`); **4f-1b**, "Aprobar" y "Rechazar" desde la tarjeta (`POST /approvals/{stepId}/approve` y `/reject`). Solo cambian la web, sus textos y el recorrido E2E: ni la API, ni `openapi/v1.json`, ni el cliente, ni la base.
+UX-051 "Bandeja de aprobaciones" (RN-200, RN-203; RF-INC-012) sobre la API de 19h, que no cambia. 4f-1 se parte en dos PR por tamaño (§1): **4f-1a** trae la ruta, el menú y la bandeja de solo lectura con sus filtros y sus tarjetas (`GET /approvals/inbox`); **4f-1b**, en este PR, "Aprobar" y "Rechazar" desde la tarjeta (`POST /approvals/{stepId}/approve` y `/reject`). Solo cambian la web, sus textos y el recorrido E2E: ni la API, ni `openapi/v1.json`, ni el cliente, ni la base.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
 | Ruta y menú | `apps/web/src/app/menu.ts`, `App.tsx` | `/aprobaciones`, generada desde el menú con `RequirePermission` de `Approval.Decide`. La entrada "Aprobaciones" va tras "Mi equipo hoy" (09 §3.4) para quien tiene el permiso sobre otros: el jefe, RH y ADM (`SUPUESTO` 109). La API decide de todos modos. |
 | Bandeja | `pages/approvals/approvals.ts` (`useInbox`), `ApprovalsPage.tsx` | Lee todas las páginas (200 por página, `usePages`) en el orden de la API. Los filtros son botones con `aria-pressed`: "Todas", "Correcciones" y "Otras" (solo si hay alguna) en el grupo "Filtrar por tipo", y "Vencen hoy". Cada uno lleva el número de tarjetas que dejaría a la vista junto con el otro filtro (`SUPUESTO` 103 y 104). Estados: cargando, error con "Reintentar" (el foco va al título de la lista, que se queda), sesión vencida, "Todo al día. No tienes solicitudes pendientes." y "No hay solicitudes con estos filtros". |
 | Tarjeta | `ApprovalsPage.tsx` (`ApprovalCard`), `approvals.ts` (`correctionCardOf`, `urgencyOf`, `contextTexts`) | Una región por paso con su título "Nombre · Tipo" (nivel 3) y las iniciales. Muestra el dato clave de la corrección (`SUPUESTO` 106), el contexto (`SUPUESTO` 107), la urgencia y "Escalada a ti" (`SUPUESTO` 104 y 108). El `summary` se lee con un esquema de zod: el que no lo cumple da la tarjeta genérica (`SUPUESTO` 105). |
-| Aviso | `ApprovalsPage.tsx` | Mientras 4f-1b no llegue, la página dice que por ahora solo muestra las solicitudes (`SUPUESTO` 110). |
-| Textos | `packages/i18n/src/es-MX.ts` | `nav.approvals` y `page.approvals`. Reusa los de `page.corrections` (qué cambia, "Vigente:", "Propuesto:", extemporánea) y los motivos de `correction.reason`. Los de la decisión llegan con 4f-1b. |
+| Aviso | `ApprovalsPage.tsx` | En 4f-1a, mientras 4f-1b no llegaba, la página decía que por ahora solo muestra las solicitudes (`SUPUESTO` 110). 4f-1b lo quita. |
+| Textos | `packages/i18n/src/es-MX.ts` | `nav.approvals` y `page.approvals`. Reusa los de `page.corrections` (qué cambia, "Vigente:", "Propuesto:", extemporánea) y los motivos de `correction.reason`. Los de la decisión llegan con 4f-1b (abajo). |
 | Recorrido E2E | `tests/e2e/specs/web-admin.spec.ts`, paso 19 | El administrador abre "Aprobaciones" desde el menú; la bandeja responde 200 y muestra "Todo al día" o los filtros, con axe y captura a 360 y 1280. |
 
 **Contra 07 y 09.** La bandeja usa `GET /approvals/inbox` tal como está. Lo que no dicen o no cuadra:
@@ -764,7 +765,7 @@ UX-051 "Bandeja de aprobaciones" (RN-200, RN-203; RF-INC-012) sobre la API de 19
 
 No se cambiaron 07 ni 09; las propuestas están en §15.
 
-**Pruebas:** `apps/web/src/pages/approvals/Approvals.test.tsx` (6) monta la app con su router y su cliente de consultas contra un `fetch` falso de la API, que pagina con un cursor. `approvals.test.ts` (8) prueba las funciones.
+**Pruebas de 4f-1a:** `apps/web/src/pages/approvals/Approvals.test.tsx` (6) monta la app con su router y su cliente de consultas contra un `fetch` falso de la API, que pagina con un cursor. `approvals.test.ts` (8) prueba las funciones.
 
 - la bandeja:
   - lee las tres páginas (de dos en dos) y muestra las cinco tarjetas en el orden de la API, cada una como región con su título, y el aviso de solo lectura;
@@ -778,7 +779,7 @@ No se cambiaron 07 ni 09; las propuestas están en §15.
 
 También en verde, sin cambios: las demás pruebas de la web (typecheck, lint y la suite completa, salvo la de `zip.test.ts`, que falla con Node 22, §16) y las de `@jornada/i18n`, que revisan las palabras prohibidas en los textos. El paso 19 del E2E corre en CI; aquí se revisan su tipo y su lint.
 
-**Mutaciones manuales.** Cada una se aplicó, compiló (`tsc --noEmit`), dejó al menos una prueba en rojo y se revirtió con `git checkout`:
+**Mutaciones manuales de 4f-1a.** Cada una se aplicó, compiló (`tsc --noEmit`), dejó al menos una prueba en rojo y se revirtió con `git checkout`:
 
 | # | Mutación | Pruebas en rojo |
 |---|---|---|
@@ -803,15 +804,56 @@ También en verde, sin cambios: las demás pruebas de la web (typecheck, lint y 
 
 Ninguna mutación sobrevivió.
 
-**Sin acreditar:** RF-INC-012 se acredita en 4n (§1). Faltan la decisión desde la web (4f-1b), el detalle (4f-2 y 4f-3), el aviso de una solicitud cancelada (`SUPUESTO` 84), el lote (4l) y la bandeja móvil con RNF-020 (4m). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas no llevan ids de CA.
+**La decisión (4f-1b).** "Aprobar" y "Rechazar" en cada tarjeta que la web sabe leer, según `allowedActions`; la página quita el aviso de solo lectura.
 
-**La decisión (4f-1b).** "Aprobar" y "Rechazar" en cada tarjeta que la web sabe leer, según `allowedActions`:
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Decidir | `ApprovalsPage.tsx`, `approvals.ts` (`decisionFailure`, `keepsAttempt`, `readsAgain`, `leaves`) | "Aprobar" (si `allowedActions` trae `Approve`) en un toque, sin comentario. "Rechazar" (si trae `Reject`) abre `ConfirmWithReasonDialog` con el comentario obligatorio, recortado, de 1 a 1 000 caracteres. Los dos mandan `If-Match` con el `etag` de la bandeja e `Idempotency-Key` por paso, `etag`, acción y comentario (`useIdempotencyKey`). Sus nombres dicen de quién y qué día ("Aprobar la corrección de Lupita García del jueves 14/01/2027"). Una tarjeta genérica no tiene botones (`SUPUESTO` 105). Qué hace cada respuesta, en `SUPUESTO` 111. |
+| Foco y anuncios | `ApprovalsPage.tsx` | El resultado, en una región `status`; un rechazo, también en una `alert`; el foco, a la tarjeta siguiente o al título de la lista (`SUPUESTO` 112). |
+| Textos | `packages/i18n/src/es-MX.ts` | `page.approvals.card` (los botones y sus nombres), `reject`, `result`, `refused` y `retry`. |
 
-- "Aprobar" en un toque, sin comentario; "Rechazar" con `ConfirmWithReasonDialog` y el comentario obligatorio, recortado, de 1 a 1 000 caracteres. Sus nombres dicen de quién y qué día ("Aprobar la corrección de Lupita García del jueves 14/01/2027");
-- `If-Match` con el `etag` de la bandeja e `Idempotency-Key` por paso, `etag`, acción y comentario: la misma llave tras una respuesta perdida o en curso, y otra tras una respuesta decidida;
-- cada respuesta de 07 con su texto: 409 `RequestAlreadyResolved` ("Esta solicitud ya la resolvió otra persona"), 412, 404, 403 `ConflictOfInterest`, 422 con su `detail`, 401 y el 409 `Conflict` de la llave, con o sin `Retry-After`;
-- el resultado en una región `status`, y el foco al título de la tarjeta siguiente o al de la lista cuando la decidida sale (WCAG 2.4.3);
-- quita el aviso de solo lectura.
+Contra 07: `allowedActions` trae siempre las tres acciones, y la tarjeta ofrece "Aprobar" y "Rechazar"; "Aprobar con otro valor" es del detalle (4f-3). Sin la lectura de un paso (4f-2), un 409 `RequestAlreadyResolved` dice "Esta solicitud ya la resolvió otra persona", sin el nombre ni la hora de UX-052.
+
+**Pruebas de 4f-1b:** `Approvals.test.tsx` pasa a 23 y `approvals.test.ts` a 22, con el mismo `fetch` falso, que ahora decide un paso solo con su `etag` vigente:
+
+- en la bandeja, los botones de Lupita con sus nombres, "una persona sin nombre" en los de Carla, ningún botón en las dos tarjetas genéricas, y solo las acciones que la API permite;
+- aprobar manda `If-Match`, una llave UUID y `{ "comment": null, "changes": null }`, dice "Aprobada: …", saca la tarjeta, pasa el foco al título de la siguiente y vuelve a leer la bandeja;
+- la tarjeta sale en cuanto llega la respuesta, también si la bandeja leída otra vez falla;
+- rechazar pide el comentario (el botón no sirve vacío) y lo manda recortado; dice "Rechazada: …" y, sin más tarjetas, lleva el foco al título de la lista y muestra "Todo al día";
+- tras una respuesta perdida o un 409 `Conflict` con `Retry-After`, "Intentar de nuevo" manda la misma llave y el mismo comentario, y la decisión siguiente usa otra llave;
+- 409 `RequestAlreadyResolved`, 404, 412, 403 `ConflictOfInterest`, 403, 422 con su `detail` y 422 `IdempotencyKeyReused` (con el código de soporte) dicen su motivo sin reintento, y el intento siguiente usa otra llave. Con los dos primeros, la tarjeta sale y el foco pasa a la siguiente;
+- un reintento rechazado deja el foco en el título de su tarjeta;
+- un 412 vuelve a leer la bandeja;
+- un 409 `Conflict` sin `Retry-After` dice que ya se había registrado, y la tarjeta sale;
+- un 401 pide volver a entrar, sin reintento, y la tarjeta se queda;
+- la lectura de cada respuesta de una decisión, en `approvals.test.ts`.
+
+**Mutaciones de 4f-1b**, con las mismas reglas:
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M45 | **Sin `If-Match`** | 5 (`approves with one tap…`, `takes the card out at once…` y 3 más) |
+| M46 | **La llave sigue tras un rechazo** | 5 (`says why a 412 decided nothing…`, `says why a 403 ConflictOfInterest decided nothing…` y 3 más) |
+| M47 | **Llave nueva tras cualquier error** | 2 (`sends it again with the same key when its answer was lost…` y `…when its first request is still running…`) |
+| M48 | **Sin "Intentar de nuevo"** | 3 (`sends it again with the same key when its answer was lost…`, `…when its first request is still running…` y `keeps the focus on its card when the retry is refused…`) |
+| M49 | **La tarjeta no sale al aprobar o rechazar** (solo con la bandeja leída otra vez) | 1 (`takes the card out at once…`) |
+| M50 | **La bandeja no se vuelve a leer tras un rechazo** | 1 (`reads the inbox again after a refusal that may have changed it`) |
+| M51 | **Ya resuelta o fuera del alcance, la tarjeta se queda** | 3 (`says why a 409 RequestAlreadyResolved decided nothing…`, `says why a 404 decided nothing…` y `asks to sign in again when the session ended…`) |
+| M52 | **Sin "ya se había registrado"** (el 409 `Conflict` sin `Retry-After` como un rechazo más) | 2 (`says it had been decided already when its answer was lost…` y `reads a 409 Conflict (Retry-After: null) as applied`) |
+| M53 | **El 401 de una decisión como un rechazo más** | 2 (`asks to sign in again when the session ended…` y `reads a 401 Unauthorized (Retry-After: null) as session`) |
+| M54 | **Sin foco tras salir una tarjeta** | 6 (`approves with one tap…`, `rejects with its mandatory comment…` y 4 más) |
+| M55 | **El foco siempre al título de la lista** | 5 (`approves with one tap…`, `sends it again with the same key when its answer was lost…` y 3 más) |
+| M56 | **"Intentar de nuevo" no lleva el foco a su tarjeta** | 1 (`keeps the focus on its card when the retry is refused…`) |
+| M57 | **Rechazar sin comentario** | 1 (`rejects with its mandatory comment…`) |
+| M58 | **Acciones en una tarjeta que la web no lee** | 1 (`shows each step of every page as a card in the order of the API…`) |
+| M59 | **Acciones sin ver `allowedActions`** | 1 (`offers only the actions the API allows`) |
+| M60 | **`ConflictOfInterest` como falta de permiso** | 2 (`says why a 403 ConflictOfInterest decided nothing…` y `reads a 403 ConflictOfInterest (Retry-After: null) as ownRecord`) |
+| M61 | **Un 422 sin su `detail`** | 1 (`says why a 422 with its detail decided nothing…`) |
+| M62 | **Sin código de soporte** | 1 (`says why a 422 IdempotencyKeyReused decided nothing…`) |
+
+Ninguna mutación sobrevivió.
+
+**Sin acreditar:** RF-INC-012 se acredita en 4n (§1). Faltan el detalle (4f-2 y 4f-3), el aviso de una solicitud cancelada (`SUPUESTO` 84), el lote (4l) y la bandeja móvil con RNF-020 (4m). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas no llevan ids de CA.
 
 ## 12. `SUPUESTO`
 
@@ -1084,6 +1126,24 @@ Los `SUPUESTO` 91 a 95 y la pregunta `PA-F2-004-30` son de 4d-2; el `SUPUESTO` 4
      - "Delegar mis aprobaciones", de 4g-2;
      - la actualización sola: la bandeja no usa `If-None-Match` ni se lee cada tanto, sino al entrar y con "Reintentar".
 
+     **Actualización (4f-1b):** el aviso sale y la tarjeta ofrece "Aprobar" y "Rechazar" (`SUPUESTO` 111 a 113); lo demás de esta lista sigue fuera.
+111. `SUPUESTO:` (4f-1b) **Qué hace una decisión con cada respuesta** (07 API-Approvals, §1.4 y §1.6). La llave es una por paso, `etag`, acción y comentario:
+     - 200: dice "Aprobada: la corrección de … del …" o "Rechazada: …", saca la tarjeta, olvida la llave y vuelve a leer la bandeja;
+     - sin respuesta, o un 5xx: no se sabe si se registró. Conserva la llave, vuelve a leer la bandeja y ofrece "Intentar de nuevo" con la misma llave, el mismo `If-Match` y el mismo comentario;
+     - 409 `Conflict` con `Retry-After` (la primera sigue en curso): conserva la llave y ofrece "Intentar de nuevo", sin volver a leer;
+     - 409 `Conflict` sin `Retry-After` (ya se registró y su respuesta no se guardó): dice que ya se había registrado, saca la tarjeta, olvida la llave y vuelve a leer. Nunca lo reintenta;
+     - 409 `RequestAlreadyResolved` ("Esta solicitud ya la resolvió otra persona") y 404 (cancelada o fuera del alcance): sacan la tarjeta, olvidan la llave y vuelven a leer;
+     - 412: dice que la solicitud cambió, olvida la llave y vuelve a leer; la tarjeta se queda con su `etag` nuevo;
+     - 403 `ConflictOfInterest` y otro 403 dicen su motivo. Un 422 dice el `detail` de la API (por ejemplo, la relación laboral del trabajador). Cualquier otro 4xx, también 422 `IdempotencyKeyReused`, dice que no se pudo, con el código de soporte. Todos olvidan la llave;
+     - 401: estas operaciones no llevan `x-reauth`, así que es una sesión terminada. La página ofrece volver a entrar, y la tarjeta se queda.
+112. `SUPUESTO:` (4f-1b) **El foco** (WCAG 2.4.3 y 4.1.3). A diferencia de 4g-1, no va al resultado: la bandeja sigue, y quien decide pasa a la solicitud siguiente.
+     - El resultado se dice en una región `status` con nombre que siempre está en la página, y un rechazo, además, en una `alert`.
+     - Cuando la tarjeta decidida sale, el foco pasa al título de la que toma su lugar o, si era la última, al título de la lista; nunca al `body`. Si el foco ya está en otro control, no se mueve.
+     - "Intentar de nuevo" lleva el foco al título de su tarjeta antes de irse con el error que reintenta.
+     - "Cancelar" en el diálogo de "Rechazar" devuelve el foco a su botón.
+     - Mientras una decisión está en curso, los botones de las tarjetas no hacen nada (`aria-disabled`), pero conservan el foco.
+113. `SUPUESTO:` (4f-1b) **El comentario de un rechazo no se guarda como borrador si la sesión vence** (09 §2.5): el diálogo se cierra con cualquier respuesta, como en UX-072, y tras volver a entrar el comentario se escribe otra vez. Tras una respuesta perdida, "Intentar de nuevo" manda el mismo comentario sin abrir el diálogo.
+
 ## 13. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-004-1):` **¿Dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203** (plazos, relojes, destinos, el máximo de 2 escalamientos, las 2 h y los 60 min del permiso) **y el horario por defecto de S-18** (L–V 09:00–18:00)? No son parámetros legales (`RegulatoryParameterSet`), pero no pueden ser constantes. Opciones: (a, recomendada) filas de `req.ApprovalRoute` de alcance `Tenant` que se crean al dar de alta el tenant y se editan con `/approval-routes`, con el horario por defecto como una clave nueva del catálogo de políticas; (b) claves `Approval.*` del catálogo de políticas (03 §12) con sus valores por defecto, que las rutas pueden sobrescribir; (c) las dos. Bloquea 4h y, por ella, 4i, 4j y 4k.
@@ -1200,6 +1260,7 @@ Las preguntas 13 a 15 son de 4d.
 | 4d-2 | — (RF-INC-012 se acredita en 4n: la reasignación en la web es de 4f y el aviso de 4i) | A-4 y RN-205 (reasignación manual por RH o ADM), RN-201 (ni quien reasigna ni el destino en conflicto), RN-203 (la primera decisión gana sobre una reasignación concurrente), D14 (reasignar nunca decide); SEC-002, SEC-003, SEC-028 (404 fuera del alcance de `Approval.Reassign`), SEC-029 (TST-050); 07 §1.3, §1.4 (`Idempotency-Key`) y §1.6 (`If-Match` opcional); `PA-F2-004-9`, `PA-F2-004-15` (b) y `PA-F2-004-30` | 07 API-Approvals `POST /approvals/{stepId}/reassign`, `GET /approvals/inbox` y la decisión (el paso de un `SpecificUser`); 07 §2.3 (`Approval.Reassign`, sin cambios en la matriz); 06 ENT-ApprovalStep (`Superseded`, `SpecificUser`), ENT-AuditEntry (`ApprovalStepReassigned` con la causa `Reassign` y el motivo en `Reason`) | `ApprovalReassignmentsTests` (11), `ApprovalReassignTests` (4), `Tst050Tests` (1 operación nueva) (§9) |
 | 4g-1 | — (RF-ADM-010 se acredita en 4n: faltan el alta en la web, de 4g-2, y la aplicación de la delegación con su aviso, de 4c-2) | RN-202 (ver y terminar una delegación); SEC-028 (la API decide el alcance; la interfaz no es la barrera); 07 §1.4 (`Idempotency-Key`), §1.5 (cursor) y §1.6 (`If-Match`); 09 §2.5 (confirmación, sesión vencida y código de soporte) y §8.5; WCAG 2.4.3 y 4.1.3; `PA-F2-004-16`, `PA-F2-004-31` y `PA-F2-004-33` | UX-094 (pestaña "Delegaciones"); 07 API-Approvals `GET /approval-delegations` y `POST /approval-delegations/{id}/end`, sin cambios; de 4d-2, RN-203 (la decisión gana a una reasignación en curso, `SUPUESTO` 95) | `Delegations.test.tsx` (17) y `ApprovalReassignTests` (1 nueva) (§10) |
 | 4f-1a | — (RF-INC-012 se acredita en 4n: faltan la decisión desde la web, de 4f-1b, el detalle, de 4f-2 y 4f-3, el aviso al aprobador, el lote de 4l y la bandeja móvil de 4m) | RN-200 (lo que ve cada quien lo dice la API), RN-203 (el vencimiento y el escalamiento de cada paso); D50 (la hora propuesta, siempre estimada); SEC-028 (la interfaz no es la barrera); 07 §1.5 (cursor); 09 §2.4 (`ApprovalCard`), §2.5 (estados vacío, de error y de sesión vencida), §8.2 y §8.10; WCAG 2.4.3 y 4.1.2; `PA-F2-004-34` a `PA-F2-004-37` | UX-051; 07 API-Approvals `GET /approvals/inbox`, sin cambios | `Approvals.test.tsx` (6), `approvals.test.ts` (8) y el paso 19 de `web-admin.spec.ts` (§11) |
+| 4f-1b | — (RF-INC-012 se acredita en 4n: faltan el detalle, de 4f-2 y 4f-3, el aviso al aprobador, el lote de 4l y la bandeja móvil de 4m) | RN-200 y RN-201 (quién decide lo dice la API; 403 `ConflictOfInterest`), RN-203 (la primera decisión gana: 409 `RequestAlreadyResolved`), RN-206 (sin lote para las correcciones); D14 (aprobar y rechazar son actos de una persona); SEC-028 (la interfaz no es la barrera); 07 §1.4 (`Idempotency-Key`) y §1.6 (`If-Match`); 09 §2.5 (confirmación con motivo, sesión vencida y código de soporte), §8.2; WCAG 2.4.3 y 4.1.3 | UX-051; 07 API-Approvals `POST /approvals/{stepId}/approve` y `POST /approvals/{stepId}/reject`, sin cambios | `Approvals.test.tsx` (23), `approvals.test.ts` (22) (§11) |
 
 ## 15. Cambios a docs propuestos
 
@@ -1371,7 +1432,7 @@ npx --no-install prettier --check apps/web/src/app/App.tsx apps/web/src/pages/st
 python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 tools/check_banned_packages.py
 ```
 
-La parte 4f-1a solo cambia la web, sus textos y el recorrido E2E, sin API, contrato, cliente ni migración. Con Node 22, `src/pages/verify/zip.test.ts > Deflate with bytes after its end` falla siempre (el repositorio pide Node 24); es la única que se ignora. El paso 19 del E2E necesita la API, Identity y la base, así que corre en CI:
+Las partes 4f-1a y 4f-1b solo cambian la web y sus textos, y 4f-1a también el recorrido E2E, sin API, contrato, cliente ni migración. Con Node 22, `src/pages/verify/zip.test.ts > Deflate with bytes after its end` falla siempre (el repositorio pide Node 24); es la única que se ignora. El paso 19 del E2E necesita la API, Identity y la base, así que corre en CI:
 
 ```bash
 pnpm install --frozen-lockfile --offline
@@ -1394,3 +1455,4 @@ python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 t
 - **4d-2:** revertir el PR. No hay migración y la matriz no cambia. Los pasos ya reasignados se quedan: el viejo `Superseded` y el nuevo pendiente, que el código N-1 sigue leyendo y decidiendo como cualquier otro. Un paso de RH lo decide RH del alcance (A-4). Un paso `SpecificUser` vuelve a no verse en la bandeja de su usuario ni a poder decidirlo él, y solo RH del alcance o el administrador lo resuelven, como en 19h. Las entradas `ApprovalStepReassigned` se quedan (append-only). `openapi/v1.json`, el cliente de la API y el caso de TST-050 vuelven con la reversión.
 - **4g-1:** revertir el PR. Solo cambia la web: la pestaña, su ruta, sus textos y sus pruebas. Las delegaciones que se terminaron desde la web se quedan terminadas, con su auditoría (append-only), como si se hubieran terminado por la API, y se siguen leyendo y terminando por ella.
 - **4f-1a:** revertir el PR. Solo cambia la web: la entrada del menú, la página, sus textos, sus pruebas y el paso 19 del recorrido E2E. La página solo lee la bandeja, así que no deja nada que deshacer.
+- **4f-1b:** revertir el PR. Vuelve la bandeja de solo lectura de 4f-1a, con su aviso. Las decisiones tomadas desde la web se quedan, con su auditoría y su efecto en el sujeto (la corrección aplicada o rechazada), como si se hubieran tomado por la API, y se siguen tomando por ella.
