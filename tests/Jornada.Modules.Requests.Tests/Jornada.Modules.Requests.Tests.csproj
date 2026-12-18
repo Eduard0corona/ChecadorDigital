@@ -4,7 +4,9 @@
     Pruebas unitarias del módulo Requests (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
     BLK-F2-004 (parte 4a): el núcleo puro de Domain/Approvals/ (RN-200…206: la ruta congelada, el aprobador y el conflicto de interés, la delegación,
     el escalamiento en horas laborables con zonas IANA y festivos, la cadena, el cambio de jefe y las acciones masivas) y el primer nivel de
-    BLK-F1-019 parte 19h. Lo que toca SQL vive en tests/Jornada.IntegrationTests.
+    BLK-F1-019 parte 19h. Desde BLK-F1-033 parte 33i-1e-2b: los handlers de la categoría Requests (D56) en Retention/, sin SQL: qué entrega el
+    acceso de cada fila de req y lo que se decide antes de leer una (los pares del inventario, la rectificación, el bloqueo, la supresión, la retención
+    por plazo y el tenant de la lectura). Lo que toca SQL vive en tests/Jornada.IntegrationTests.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
