@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { draftKey, saveDraft } from '../../app/drafts';
 
 /** A session of the tenant with the permissions given, all held over others. */
 const tenantSession = (roles: string[], permissions: string[]) => ({
@@ -230,6 +231,15 @@ const LUPITA = 'Lupita García · Corrección de registro';
 const BETO = 'Beto Ruiz · Corrección de registro';
 const APPROVE_LUPITA = 'Aprobar la corrección de Lupita García del jueves 14/01/2027';
 const REJECT_LUPITA = 'Rechazar la corrección de Lupita García del jueves 14/01/2027';
+const REJECT_BETO = 'Rechazar la corrección de Beto Ruiz del miércoles 13/01/2027';
+
+/** Where the draft of "Rechazar" is kept for the way to the sign-in (app/drafts.ts), and what it holds. */
+const ME = { tenantId: 't', userId: manager.userId };
+const DRAFT = draftKey(ME, 'approval.reject');
+const drafted = () => {
+  const text = window.sessionStorage.getItem(DRAFT);
+  return text === null ? null : (JSON.parse(text) as { fields: unknown }).fields;
+};
 
 /** Rejects the step of Lupita with the comment given, through its dialog. */
 async function rejectLupita(user: ReturnType<typeof userEvent.setup>, comment: string) {
@@ -242,6 +252,7 @@ async function rejectLupita(user: ReturnType<typeof userEvent.setup>, comment: s
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.sessionStorage.clear();
 });
 
 describe('UX-051, the approvals inbox', () => {
@@ -647,5 +658,66 @@ describe('UX-051, a decision from its card', () => {
     expect(within(alert).getByRole('heading', { name: 'Tu sesión terminó' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Intentar de nuevo' })).not.toBeInTheDocument();
     expect(card(LUPITA)).toBeVisible();
+    // An approval has nothing written to keep.
+    expect(drafted()).toBeNull();
   });
+
+  it('keeps the comment of a rejection refused because the session ended for the way to the sign-in, and says so', async () => {
+    const user = userEvent.setup();
+    renderInbox(manager, { steps: [lupita], decide: () => problem(401, 'Unauthorized') });
+
+    await rejectLupita(user, '  Sí llegó  ');
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'Tu sesión terminó' })).toBeVisible();
+    expect(alert).toHaveTextContent(
+      'Guardamos tu comentario solo en esta pestaña del navegador, por 15 minutos: al volver lo verás para rechazar la solicitud.',
+    );
+    expect(drafted()).toEqual({ stepId: 's1', comment: 'Sí llegó' });
+    expect(card(LUPITA)).toBeVisible();
+  });
+
+  it('opens "Rechazar" again with the comment kept before signing in again, still unsent, and forgets the draft', async () => {
+    const user = userEvent.setup();
+    saveDraft(ME, 'approval.reject', { stepId: 's2', comment: 'Sí llegó' });
+    const { sent } = renderInbox(manager, { steps: [lupita, beto] });
+
+    const dialog = await screen.findByRole('dialog', { name: REJECT_BETO });
+    expect(dialog).toHaveTextContent(
+      'Recuperamos el comentario que escribiste antes de volver a entrar. Todavía no se envía.',
+    );
+    expect(within(dialog).getByRole('textbox', { name: /Comentario/ })).toHaveValue('Sí llegó');
+    // Read once: the draft is out of the browser, and nothing was sent.
+    expect(window.sessionStorage.length).toBe(0);
+    expect(decisions(sent)).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Rechazada: la corrección de Beto Ruiz del miércoles 13/01/2027.',
+      );
+    });
+    const [request] = decisions(sent);
+    expect(request?.path).toBe('/api/v1/approvals/s2/reject');
+    expect(request?.body).toEqual({ comment: 'Sí llegó' });
+  });
+
+  it.each([
+    ['is no longer in the inbox', 's9', lupita],
+    [
+      'can no longer be rejected',
+      's1',
+      step('s1', 'Lupita García', { allowedActions: ['Approve'] }),
+    ],
+  ] as const)(
+    'forgets without showing it a kept rejection whose step %s',
+    async (_case, stepId, shown) => {
+      saveDraft(ME, 'approval.reject', { stepId, comment: 'Sí llegó' });
+      renderInbox(manager, { steps: [shown] });
+
+      expect(await screen.findByRole('button', { name: APPROVE_LUPITA })).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(window.sessionStorage.length).toBe(0);
+    },
+  );
 });

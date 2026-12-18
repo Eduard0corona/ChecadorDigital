@@ -1,7 +1,7 @@
 import { ApiProblem } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { describe, expect, it } from 'vitest';
-import { contextTexts, decisionFailure, isDueSoon, urgencyOf } from './approvals';
+import { contextTexts, decisionFailure, isDueSoon, keptRejectionOf, urgencyOf } from './approvals';
 
 const t = createI18n().t;
 const NOW = Date.parse('2027-01-14T18:00:00Z');
@@ -62,5 +62,28 @@ describe('the failure of a decision', () => {
     [428, 'IdempotencyKeyRequired', null, 'other'],
   ] as const)('reads a %i %s (Retry-After: %s) as %s', (status, code, retryAfter, failure) => {
     expect(decisionFailure(new ApiProblem(status, { status, code }, retryAfter))).toBe(failure);
+  });
+});
+
+describe('a rejection kept for the way to the sign-in', () => {
+  it.each([
+    ['nothing kept', null, null],
+    [
+      'its comment, trimmed',
+      { stepId: 's1', comment: '  Sí llegó  ' },
+      { stepId: 's1', comment: 'Sí llegó' },
+    ],
+    [
+      'a comment of 1,000 characters',
+      { stepId: 's1', comment: 'a'.repeat(1000) },
+      { stepId: 's1', comment: 'a'.repeat(1000) },
+    ],
+    ['no step', { comment: 'Sí llegó' }, null],
+    ['an empty step', { stepId: '', comment: 'Sí llegó' }, null],
+    ['no comment', { stepId: 's1' }, null],
+    ['a blank comment', { stepId: 's1', comment: '   ' }, null],
+    ['a comment over 1,000 characters', { stepId: 's1', comment: 'a'.repeat(1001) }, null],
+  ] as const)('reads %s', (_case, fields, kept) => {
+    expect(keptRejectionOf(fields)).toEqual(kept);
   });
 });
