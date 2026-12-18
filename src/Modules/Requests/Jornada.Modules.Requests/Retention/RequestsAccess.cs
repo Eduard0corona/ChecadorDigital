@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.Modules.Requests.Persistence;
@@ -7,7 +8,7 @@ using NodaTime;
 namespace Jornada.Modules.Requests.Retention;
 
 /// <summary>
-/// What the access of a titular delivers of each row of <c>req</c> (BLK-F1-033 parts 33i-1e-2b and 33i-1e-3; 08 §4.10, "Solicitudes": the access
+/// What the access of a titular delivers of each row of <c>req</c> (BLK-F1-033 parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4; 08 §4.10, "Solicitudes": the access
 /// "Procede"): every column of the row as it is stored, except what is not the titular's.
 /// </summary>
 /// <remarks>
@@ -22,9 +23,18 @@ namespace Jornada.Modules.Requests.Retention;
 /// delegation, the other person is delivered by their id: they are its counterpart (part 33i-1e-3).
 /// </para>
 /// <para>
+/// Of a request and its events (part 33i-1e-4), never delivered: the tenant and the worker, which the package names; who filed it, who created or changed
+/// it, who acted in an event and on whose behalf, when it was not a user of the titular (a manager or HR who filed it for them, an approver), as of a
+/// delegation (part 33i-1e-3); the manager whose delegate decided (<c>DelegatedFromEmployeeId</c>), never the titular (RN-201); its frozen route
+/// (<c>RouteSnapshotJson</c>), which names who decides each level, and what an event carries (<c>PayloadJson</c>), whose shape is of the subtypes still to
+/// come; the key of the client of someone else who filed it (<c>ClientRequestId</c>), part of their act; its version (<c>RowVersion</c>).
+/// </para>
+/// <para>
 /// What is withheld is said by its mark, true only when there was something to withhold: <c>requesterWithheld</c> (someone else asked for the step),
 /// <c>assigneeWithheld</c>, <c>decidedByWithheld</c>, <c>changesWithheld</c> and <c>summaryWithheld</c> of a step, <c>textWithheld</c> of a note,
-/// <c>createdByWithheld</c> and <c>updatedByWithheld</c> of a delegation, <c>escalatedToWithheld</c> and <c>actorWithheld</c> of an escalation.
+/// <c>createdByWithheld</c> and <c>updatedByWithheld</c> of a delegation, <c>escalatedToWithheld</c> and <c>actorWithheld</c> of an escalation;
+/// <c>requesterWithheld</c>, <c>routeWithheld</c>, <c>createdByWithheld</c> and <c>updatedByWithheld</c> of a request; <c>delegatedFromWithheld</c>,
+/// <c>payloadWithheld</c>, <c>actorWithheld</c> and <c>onBehalfOfWithheld</c> of an event.
 /// </para>
 /// <para>
 /// The card of the inbox (<c>SummaryJson</c>) and the changes of an approval (<c>DecisionPayloadJson</c>) copy values of the subject of the step, which its
@@ -178,6 +188,113 @@ internal static class RequestsAccess
             ("recordedAt", Utc(row.RecordedAtUtc)),
             ("actorKind", PersonalDataValue.Text(row.ActorKind)),
             ("actorWithheld", PersonalDataValue.Boolean(row.ActorUserId is not null || row.OnBehalfOfUserId is not null))));
+    }
+
+    /// <summary>
+    /// A request of the titular (06 ENT-Request, RN-182..186), its beneficiary (<c>EmployeeId</c>), by its id, whatever its status: its type, where it came
+    /// from, who filed it and the key of their client when it was the titular, its status, its two days, when it was submitted, resolved and when it
+    /// expires, the level that is open, whether it had a route, its reason, the note of its text, and when it was created and changed, with who did it
+    /// when it was the titular. Who filed, created or changed it when it was someone else, and its route, are withheld, each with its mark.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (part 33i-1e-4): the frozen route names who decides each level (RN-200), and its shape is of part 4i of BLK-F2-004
+    /// (<c>PA-F2-004-2</c>), so it is withheld whole; the steps of its subject say how it travelled, each with its level and the kind of who decides it
+    /// (<see cref="Record(ApprovalStep, bool)"/>). <c>routeWithheld</c> is true when there was a route: anything but the empty array a request without one
+    /// keeps (BLK-F2-004 <c>SUPUESTO</c> 70). A route that does not read as JSON cannot say so, and the access fails closed.
+    /// </remarks>
+    /// <param name="row">The request.</param>
+    /// <param name="users">The users of the titular, which say whether they filed, created or changed it.</param>
+    /// <exception cref="InvalidOperationException">Its route does not read as JSON: the access fails closed (§16 of the note).</exception>
+    public static PersonalDataRecord Record(RequestRecord row, IReadOnlyCollection<UserId> users)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(users);
+        var route = Json(row.RouteSnapshotJson) ?? throw new InvalidOperationException(
+            "The route of a request of req.Request does not read as JSON (RouteSnapshotJson, BLK-F2-004 part 4e-1); nothing is delivered.");
+        var filedByTitular = users.Contains(row.RequesterUserId);
+        var createdByTitular = row.CreatedByUserId is { } creator && users.Contains(creator);
+        var updatedByTitular = row.UpdatedByUserId is { } updater && users.Contains(updater);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("requestType", PersonalDataValue.Text(row.RequestType)),
+            ("origin", PersonalDataValue.Text(row.Origin)),
+            ("requesterUserId", PersonalDataValue.Id(filedByTitular ? row.RequesterUserId.Value : null)),
+            ("requesterWithheld", PersonalDataValue.Boolean(!filedByTitular)),
+            ("clientRequestId", PersonalDataValue.Id(filedByTitular ? row.ClientRequestId : null)),
+            ("status", PersonalDataValue.Text(row.Status)),
+            ("effectiveFrom", Day(row.EffectiveFrom)),
+            ("effectiveTo", Day(row.EffectiveTo)),
+            ("submittedAt", Utc(row.SubmittedAtUtc)),
+            ("resolvedAt", Utc(row.ResolvedAtUtc)),
+            ("expiresAt", Utc(row.ExpiresAtUtc)),
+            ("currentLevel", PersonalDataValue.WholeNumber(row.CurrentLevel)),
+            ("routeWithheld", PersonalDataValue.Boolean(route.ValueKind != JsonValueKind.Array || route.GetArrayLength() > 0)),
+            ("reasonCode", PersonalDataValue.Text(row.ReasonCode)),
+            ("noteId", PersonalDataValue.Id(row.NoteId)),
+            ("createdAt", Utc(row.CreatedAtUtc)),
+            ("createdByUserId", PersonalDataValue.Id(createdByTitular ? row.CreatedByUserId!.Value.Value : null)),
+            ("createdByWithheld", PersonalDataValue.Boolean(!createdByTitular && row.CreatedByUserId is not null)),
+            ("updatedAt", Utc(row.UpdatedAtUtc)),
+            ("updatedByUserId", PersonalDataValue.Id(updatedByTitular ? row.UpdatedByUserId!.Value.Value : null)),
+            ("updatedByWithheld", PersonalDataValue.Boolean(!updatedByTitular && row.UpdatedByUserId is not null))));
+    }
+
+    /// <summary>
+    /// An event of a request of the titular (06 ENT-RequestEvent; 03 §10), by its id: its request, what happened, its two statuses, the level an approver
+    /// decided, the note of its comment, when it was recorded, the kind of its actor, whether the titular acted, and the user who acted and the one acted
+    /// on behalf of when they are users of the titular. Any other user, the manager whose delegate decided and what the act carries are withheld, each
+    /// with its mark.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (part 33i-1e-4): what an act carries (<c>PayloadJson</c>; 06: "p. ej. hora autorizada distinta") is of its subtype (BLK-F2-005 and
+    /// next), which may carry a time without its evidence (RN-007, D50) or the dates an approver proposed; so it is withheld, as the changes of a step
+    /// (part 33i-1e-2b), and only read to know it is JSON: one that does not read fails closed.
+    /// </remarks>
+    /// <param name="row">The event, of a request whose beneficiary is the titular.</param>
+    /// <param name="users">The users of the titular, which say whether they acted or were acted on behalf of.</param>
+    /// <exception cref="InvalidOperationException">What it carries does not read as JSON: the access fails closed (§16 of the note).</exception>
+    public static PersonalDataRecord Record(RequestEventRecord row, IReadOnlyCollection<UserId> users)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(users);
+        if (row.PayloadJson is { } payload && Json(payload) is null)
+        {
+            throw new InvalidOperationException(
+                "What an event of req.RequestEvent carries does not read as JSON (PayloadJson, BLK-F2-004 part 4e-1); nothing is delivered.");
+        }
+
+        var titularActed = row.ActorUserId is { } actor && users.Contains(actor);
+        var onBehalfOfTitular = row.OnBehalfOfUserId is { } principal && users.Contains(principal);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("requestId", PersonalDataValue.Id(row.RequestId)),
+            ("eventType", PersonalDataValue.Text(row.EventType)),
+            ("fromStatus", PersonalDataValue.Text(row.FromStatus)),
+            ("toStatus", PersonalDataValue.Text(row.ToStatus)),
+            ("level", row.Level is { } level ? PersonalDataValue.WholeNumber(level) : PersonalDataValue.Null),
+            ("delegatedFromWithheld", PersonalDataValue.Boolean(row.DelegatedFromEmployeeId is not null)),
+            ("payloadWithheld", PersonalDataValue.Boolean(row.PayloadJson is not null)),
+            ("noteId", PersonalDataValue.Id(row.NoteId)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind)),
+            ("titularActed", PersonalDataValue.Boolean(titularActed)),
+            ("actorUserId", PersonalDataValue.Id(titularActed ? row.ActorUserId!.Value.Value : null)),
+            ("actorWithheld", PersonalDataValue.Boolean(!titularActed && row.ActorUserId is not null)),
+            ("onBehalfOfUserId", PersonalDataValue.Id(onBehalfOfTitular ? row.OnBehalfOfUserId!.Value.Value : null)),
+            ("onBehalfOfWithheld", PersonalDataValue.Boolean(!onBehalfOfTitular && row.OnBehalfOfUserId is not null))));
+    }
+
+    // A column of JSON as it is read before saying anything of it: one value, no comments, no trailing commas, no property twice in an object; null when
+    // it does not read so (a damaged row, never delivered as something close to it).
+    private static JsonElement? Json(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static Dictionary<string, PersonalDataValue> Fields(params (string Name, PersonalDataValue Value)[] fields) =>

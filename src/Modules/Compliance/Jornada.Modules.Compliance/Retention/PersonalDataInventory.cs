@@ -262,9 +262,9 @@ internal static class PersonalDataInventory
         // (part 33i-1e-3), registered by Requests before part 4c writes a delegation or part 4j an escalation of real data (D56).
         Handled(DataCategory.Requests, "req.ApprovalDelegation", "req.ApprovalEscalation");
 
-        // The requests and their events (BLK-F2-004 part 4e-1 creates their base, with no writer yet). SUPUESTO 72 of the note of BLK-F2-004: their handlers
-        // come with a part of 33i-1, before the first subtype (BLK-F2-005) writes a request of real data (D56), as those of part 4b did.
-        Pending(DataCategory.Requests, AccessPart, "req.Request", "req.RequestEvent");
+        // The requests and their events (BLK-F2-004 part 4e-1 creates their base, with no writer yet), with their handlers (part 33i-1e-4), registered by
+        // Requests before the first subtype (BLK-F2-005) writes a request of real data (D56; SUPUESTO 72 of the note of BLK-F2-004).
+        Handled(DataCategory.Requests, "req.Request", "req.RequestEvent");
 
         // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");

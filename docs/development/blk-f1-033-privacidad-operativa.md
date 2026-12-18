@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27). En este PR: una corrección, una sola entrega de acceso a la vez por solicitud ARCO (§26).
+> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27), y una corrección (PR #474: una sola entrega de acceso a la vez por solicitud ARCO, §26). En este PR: la parte **33i-1e-4** (los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4e-1, las solicitudes y sus eventos, con su acceso, §28).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -40,7 +40,8 @@
 >       - **33i-1e-2:** la bitácora, el legal hold, la bitácora de purga y Requests, partida otra vez en dos por tamaño:
 >         - **33i-1e-2a** (§24, PR #463): los cuatro almacenes de Compliance (`AuditEntry`, `AuditEntryNetwork`, `LegalHold` y `PurgeLogEntry`); **[#48]** para la supresión de `AuditEntryNetwork`;
 >         - **33i-1e-2b** (§25, PR #464): Requests (`ApprovalStep` y `RequestNote`); **[#48]** para la supresión y la disociación de `RequestNote`;
->       - **33i-1e-3** (§27, este PR): Requests, las dos tablas de BLK-F2-004 parte 4b (`ApprovalDelegation` y `ApprovalEscalation`), antes de que sus partes 4c y 4j escriban datos reales;
+>       - **33i-1e-3** (§27, PR #475): Requests, las dos tablas de BLK-F2-004 parte 4b (`ApprovalDelegation` y `ApprovalEscalation`), antes de que sus partes 4c y 4j escriban datos reales;
+>       - **33i-1e-4** (§28, este PR): Requests, las dos tablas de BLK-F2-004 parte 4e-1 (`Request` y `RequestEvent`), antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales;
 >     - **33i-1f:** Identity.
 >
 >     Cada rebanada escribe completos los handlers de sus almacenes (`SUPUESTO` de §16, que responde la `PREGUNTA ABIERTA` 27 sin cerrarla). `Location` y `Network` siguen en 33g-1.
@@ -1093,7 +1094,8 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 | **33i-1e-1 — Compliance: convenio, consentimientos, DPA y solicitudes ARCO** (§21, PR #458) | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun` | Los actos del titular que guarda Compliance. Se partió de 33i-1e porque sus catorce almacenes pasaban de 1 500 líneas. |
 | **33i-1e-2a — la bitácora, el legal hold y la purga** (§24, PR #463) | `compl.AuditEntry`, `LegalHold`, `PurgeLogEntry` (`Audit`) y `compl.AuditEntryNetwork` (`Network`) | De la bitácora, 08 §4.10 da "la parte que identifica al titular": las entradas donde actuó y las que son sobre él, sin quién más actuó. Del hold, que existe y qué congela. `SUPUESTO:` se partió de 33i-1e-2 porque sus seis almacenes de dos módulos pasaban de 1 500 líneas; va primero la mitad de Compliance, que no cambia referencias ni lockfiles y fija cómo se retiene al actor (§24). **[#48]** para la supresión de `AuditEntryNetwork`. |
 | **33i-1e-2b — Requests** (§25, PR #464) | `req.ApprovalStep`, `req.RequestNote` (`Requests`) | Quién decide o decidió un paso se retiene, como el actor de la bitácora (§24); el resultado y su fecha se entregan. El comentario de quien aprueba se entrega cuando responde a lo que pidió el titular (RN-187, 09 F-11), como `CorrectionResponse` en §22; otro texto ajeno se retiene (`PREGUNTA ABIERTA` 90). Requests referencia la parte de retención de `Compliance.Contracts`. **[#48]** para la supresión y la disociación de `RequestNote`. |
-| **33i-1e-3 — Requests, delegaciones y escalamientos** (§27, este PR) | `req.ApprovalDelegation`, `req.ApprovalEscalation` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4b (#472), antes de que se escriban con datos reales (D56). De una delegación, el papel del titular y el id de su contraparte; quién la creó o cambió solo si fue él (§24). De un escalamiento, el paso, el nivel y cuándo, sin a dónde escaló (`PREGUNTA ABIERTA` 100). Tipos que no son su texto canónico fallan cerrado. Se conservan como el paso: nada se borra. |
+| **33i-1e-3 — Requests, delegaciones y escalamientos** (§27, PR #475) | `req.ApprovalDelegation`, `req.ApprovalEscalation` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4b (#472), antes de que se escriban con datos reales (D56). De una delegación, el papel del titular y el id de su contraparte; quién la creó o cambió solo si fue él (§24). De un escalamiento, el paso, el nivel y cuándo, sin a dónde escaló (`PREGUNTA ABIERTA` 100). Tipos que no son su texto canónico fallan cerrado. Se conservan como el paso: nada se borra. |
+| **33i-1e-4 — Requests, solicitudes y sus eventos** (§28, este PR) | `req.Request`, `req.RequestEvent` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4e-1 (#477), antes de que el primer subtipo escriba una solicitud con datos reales (D56). El titular es el beneficiario. Quién presentó, creó, cambió o actuó solo si fue él (§24, §27). La ruta congelada, el jefe por cuya delegación se decidió y lo que lleva un acto se retienen con su marca (`PREGUNTA ABIERTA` 102, 103 y 106). Una ruta o una carga que no se leen como JSON fallan cerrado. Se conservan como el paso: nada se borra. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
 
 `Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork` y `RejectedSubmission`) siguen en 33g-1, con la supresión privilegiada (plan, punto 10). Su handler trae su `DeliverAsync`.
@@ -3086,3 +3088,248 @@ Revertir los tres commits. Sin migraciones, no queda nada en el esquema.
 - Las dos líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
 - `ApprovalStepHandler` vuelve a declarar su supresión y su retención, que son las mismas.
 - Ningún handler de esta parte borra ni cambia nada, y las dos tablas siguen sin escritor: no hay datos que restaurar.
+
+## 28. Acceso ARCO de las solicitudes y sus eventos (parte 33i-1e-4)
+
+**Numeración.** §27 y las preguntas 97 a 101 son de 33i-1e-3 (PR #475), y §26 es del PR #474. Esta sección es §28 y sus preguntas empiezan en la 102.
+
+**Base.** Esta parte sale de la rama de BLK-F2-004 parte 4e-1 (PR #477, `d986275e`), que crea las dos tablas y trae `main` con #476. Cuando #477 se fusionó en `main` (`78e27195`), `main` se fusionó en la rama de esta parte (`11799555`) sin cambiar el árbol que se verificó: el árbol de `d986275e` y el de `78e27195` son el mismo.
+
+La parte 4e-1 de BLK-F2-004 creó `req.Request` (la base de toda solicitud, sin subtipos) y `req.RequestEvent` (sus transiciones, append-only), sin escritor todavía, y las dejó en el inventario como `HandlerPending 33i-1` (su `SUPUESTO` 72). Esta parte escribe sus handlers antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales (D56: "antes de usarse con datos reales"). Con ella, de `req` vuelve a no quedar nada pendiente.
+
+Construye dos cosas:
+
+- los dos handlers completos de `Requests`, cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`, sobre la base seudónima de §27;
+- sus dos líneas del inventario, de `HandlerPending 33i-1` a `Handled`.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas, paquetes ni referencias nuevas. `db/security/table-classes.json` y los `packages.lock.json` no cambian.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Qué se entrega de cada fila | `Requests/Retention/RequestsAccess.cs` | `Record(RequestRecord, …)` y `Record(RequestEventRecord, …)`: un `PersonalDataRecord` por fila, campo por campo (abajo), y la lectura estricta de una columna JSON que decide si falla cerrado. |
+| Los dos handlers | `Requests/Retention/RequestHandlers.cs` (nuevo) | `RequestHandler` y `RequestEventHandler`, los dos sobre `PseudonymousRequestsStoreHandler` (§27). Solo piden `RequestsDbContext` (regla R10) e `IEmployeeAccounts`. |
+| Registro | `RequestsModule.cs` | Los dos como `IPersonalDataHandler`, con alcance `Scoped`, como los de §25 y §27. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | Las dos líneas pasan a `Handled`. |
+| Documentación de la base | `RequestsStoreHandler.cs`, `RequestsHandlers.cs` | Solo los comentarios: el titular de una solicitud y de sus eventos, y que una solicitud tampoco se edita. Ningún comportamiento cambia. |
+| Pruebas | `tests/Jornada.Modules.Requests.Tests/Retention/` y `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs` | Abajo. La prueba del paquete de Compliance ve ahora los seis almacenes de `req` `Delivered` y vacíos. |
+
+Los hosts de la API y del Worker ya componen Requests, así que el gate de D56 encuentra los dos handlers sin otro cambio.
+
+### El titular y sus usuarios
+
+- **De una solicitud,** el titular es su beneficiario (`EmployeeId`; 06 ENT-Request: "beneficiario"), la haya presentado él, su jefe o RH (`Origin` `Employee`, `Manager`, `Hr`, `Collective` o `NoticeClassification`). Es la regla del paso, cuyo titular es el trabajador de su sujeto (§25). La consulta usa el índice `IX_Request_TenantId_EmployeeId_EffectiveFrom`.
+- **De un evento,** el titular es el beneficiario de su solicitud, como el del escalamiento es el trabajador de su paso (§27). El handler une el evento con su solicitud por la llave foránea, que incluye el tenant (`FK_RequestEvent_Request`), con los dos lados bajo el filtro de EF y la RLS de `req`. Lee los eventos por el agrupado `CIX_RequestEvent` (tenant, solicitud, instante).
+- **Quien aprueba una solicitud ajena no es su titular.** Un jefe o RH que decidió la solicitud de otra persona no recibe esa solicitud ni ese evento como suyos, como no recibe el paso (pregunta 93) ni el escalamiento (pregunta 98). Su acto le llega por la bitácora (§24).
+- **Un sujeto dado solo por usuario no encuentra nada y no se lee nada,** como en §25 y §27. Un usuario aparece en las dos tablas solo como quien presentó, creó, cambió o actuó.
+- **Los usuarios del titular** son los de §25 (el del sujeto y el de su cuenta en el tenant, en cualquier estado). Solo sirven para saber si él presentó, creó o cambió la solicitud, o si actuó, o se actuó en su nombre, en un evento.
+
+### Qué entrega cada almacén
+
+Se entregan todas las solicitudes del titular en cualquier estado, en el orden en que se presentaron (`SubmittedAtUtc`, luego el id), y todos los eventos de sus solicitudes en el orden en que se registraron (`RecordedAtUtc`, luego el id). El paquete los ordena después por id (§16).
+
+**`req.Request`** (el id del registro es el de la solicitud):
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `requestType` | `RequestType` | texto | Uno de los siete tipos de 06. |
+| `origin` | `Origin` | texto | De dónde vino: el trabajador, su jefe, RH, una colectiva o la clasificación de un aviso. |
+| `requesterUserId` | `RequesterUserId` | id o nulo | Su usuario, solo si él la presentó. |
+| `requesterWithheld` | — | booleano | Verdadero cuando la presentó otra persona (su jefe o RH, en su nombre). Cubre también la llave de su cliente (abajo). |
+| `clientRequestId` | `ClientRequestId` | id o nulo | La llave de idempotencia de su cliente, solo si él la presentó, como `clientPunchId` del marcaje (§20) (pregunta 104). |
+| `status` | `Status` | texto | Uno de los diez estados de 06. |
+| `effectiveFrom` | `EffectiveFrom` | fecha | El primer día que afecta. |
+| `effectiveTo` | `EffectiveTo` | fecha | El último, incluido (BLK-F2-004, `SUPUESTO` 58). |
+| `submittedAt` | `SubmittedAtUtc` | instante | Por el reloj confiable del servidor. |
+| `resolvedAt` | `ResolvedAtUtc` | instante o nulo | Cuándo tuvo su resolución. |
+| `expiresAt` | `ExpiresAtUtc` | instante o nulo | Cuándo vence si nadie la decide. |
+| `currentLevel` | `CurrentLevel` | entero | El nivel de su ruta que está abierto. |
+| `routeWithheld` | — | booleano | Verdadero cuando tenía ruta: todo lo que no es el arreglo vacío que guarda una solicitud sin ruta (BLK-F2-004, `SUPUESTO` 70). La ruta nunca se entrega (abajo). |
+| `reasonCode` | `ReasonCode` | texto o nulo | El código de su motivo, del catálogo del subtipo; no es texto libre. |
+| `noteId` | `NoteId` | id o nulo | Su texto, que es una nota de `req.RequestNote` y entrega o retiene su propio handler (§25; pregunta 107). |
+| `createdAt` | `CreatedAtUtc` | instante | |
+| `createdByUserId` | `CreatedByUserId` | id o nulo | Su usuario, solo si él la creó. |
+| `createdByWithheld` | — | booleano | Verdadero cuando la creó otra persona. |
+| `updatedAt` | `UpdatedAtUtc` | instante o nulo | El último cambio. |
+| `updatedByUserId` | `UpdatedByUserId` | id o nulo | Su usuario, solo si él la cambió (al cancelarla, por ejemplo). |
+| `updatedByWithheld` | — | booleano | Verdadero cuando la cambió otra persona (quien la aprobó o la rechazó, RH). |
+
+Son todas las columnas salvo `Id`, `TenantId`, `EmployeeId`, `RouteSnapshotJson` y `RowVersion`, más las cuatro marcas (22 − 5 + 4 = 21). La prueba lo comprueba con la reflexión de la entidad.
+
+**`req.RequestEvent`** (el id del registro es el del evento):
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `requestId` | `RequestId` | id | Su solicitud: su registro en `req.Request`. |
+| `eventType` | `EventType` | texto | Qué pasó: el envío o una fila de la máquina común (`Approved`, `Expired`, …). |
+| `fromStatus` | `FromStatus` | texto o nulo | Nulo solo en el envío. |
+| `toStatus` | `ToStatus` | texto | |
+| `level` | `Level` | entero o nulo | El nivel que decidió un aprobador; nulo en cualquier otro evento. |
+| `delegatedFromWithheld` | — | booleano | Verdadero cuando decidió el delegado de un jefe ("por delegación de X", RN-202): el jefe se retiene (pregunta 106). |
+| `payloadWithheld` | — | booleano | Verdadero cuando el acto lleva algo más que su estado (`PayloadJson`; 06: "p. ej. hora autorizada distinta"), que se retiene (pregunta 103). |
+| `noteId` | `NoteId` | id o nulo | Su comentario, una nota de `req.RequestNote` (pregunta 107). |
+| `recordedAt` | `RecordedAtUtc` | instante | Por el reloj confiable del servidor. |
+| `actorKind` | `ActorKind` | texto | `User` o `System` (el sistema solo vence una solicitud, D14). |
+| `titularActed` | — | booleano | Si actuó un usuario del titular, como en la bitácora (§24). Falso para el sistema y para otra persona. |
+| `actorUserId` | `ActorUserId` | id o nulo | Su usuario, solo si él actuó. |
+| `actorWithheld` | — | booleano | Verdadero cuando actuó otra persona: su jefe, el delegado, RH. |
+| `onBehalfOfUserId` | `OnBehalfOfUserId` | id o nulo | Su usuario, solo si se actuó en su nombre (RH que presenta por él). |
+| `onBehalfOfWithheld` | — | booleano | Verdadero cuando se actuó en nombre de otra persona (el delegado, en nombre de su jefe). |
+
+Son todas las columnas salvo `Id`, `TenantId`, `DelegatedFromEmployeeId` y `PayloadJson`, más `titularActed` y las cuatro marcas (14 − 4 + 5 = 15).
+
+No se entregan:
+
+- el tenant ni el beneficiario, que nombra el paquete;
+- quién presentó, creó o cambió una solicitud, y quién actuó en un evento o en nombre de quién, cuando no fue un usuario del titular: su jefe, RH, el delegado o el aprobador. Es la regla del actor de la bitácora (§24) y de la delegación (§27), cada uno con su marca (pregunta 105);
+- la llave del cliente de quien la presentó por él (`ClientRequestId`): es parte de su acto, y la cubre `requesterWithheld` (pregunta 104);
+- la ruta congelada (`RouteSnapshotJson`): nombra a quién decide cada nivel (RN-200), y su forma es de la parte 4i (`PA-F2-004-2`). Los pasos de su sujeto ya dicen cómo viajó, cada uno con su nivel y la categoría de quién lo decide (§25) (pregunta 102);
+- el jefe por cuya delegación se decidió (`DelegatedFromEmployeeId`), que nunca es el titular: nadie decide su propia solicitud (RN-201);
+- lo que lleva un acto (`PayloadJson`): su forma es de cada subtipo, puede llevar una hora sin su evidencia (RN-007, D50) o las fechas que propuso un aprobador, como los cambios de un paso (§25, pregunta 91);
+- `RowVersion` de la solicitud, el control de concurrencia, que no es dato personal.
+
+Lo demás sigue la forma de §21: los días como fecha ISO, los instantes en UTC al milisegundo, el nivel como entero, los ids como id, y cada marca `…Withheld` verdadera solo cuando había algo que retener. Nada de esto llega a un log.
+
+### Cómo falla cerrado
+
+- **Una ruta que no se lee como JSON.** `RequestsAccess` lee `RouteSnapshotJson` con el lector estricto de `System.Text.Json`: un solo valor, sin comentarios, sin comas finales y sin una propiedad repetida en un objeto. Sin leerla no puede decir si había ruta, así que no la entrega como algo parecido ni calla la marca. Lanza `InvalidOperationException` con un motivo sin ids ni el texto guardado. El `CHECK` de la columna (`ISJSON`) deja pasar una propiedad repetida, y una fila escrita a mano, o por un error futuro, puede traerla.
+- **Lo que lleva un acto y no se lee como JSON.** Igual con `PayloadJson`, aunque se retiene entero: se lee para saber que es JSON, como pide §16, y uno que no se lee falla cerrado.
+- **Qué sigue.** La tubería revierte la operación de la categoría, y la exportación la reintenta y al final falla con `ExportGenerationFailed`, como un handler que rompe el contrato (§16, §27). El log del motor lleva solo el tipo de la excepción. La prueba de integración 2 lo comprueba: no hay archivo, y el log no trae el id de las filas, de Ana ni el texto.
+- **Una ruta de otra forma** (un objeto, por ejemplo, si 4i la guarda así) se lee y se retiene con la marca verdadera: no falla, porque no se entrega nada de ella.
+- **Otro tenant abierto en el flujo:** la base de §25 lo rechaza antes de leer nada (`TenantScope.Begin` con el tenant de la operación).
+
+### Retención, supresión y bloqueo
+
+06 §5.1 hace mutable la solicitud ("Configuración y solicitudes"; su estado, su nivel y su resolución cambian, y cada cambio es también un evento) y append-only el evento (`DENY UPDATE, DELETE` y su trigger). 06 §8 da a las solicitudes R-LAB con disociación ("notas borradas"), y 08 §4.10 les da la cancelación por bloqueo "mientras sirvan de soporte laboral". Ninguna de las dos tablas tiene texto libre: el texto de una solicitud y el comentario de un evento son notas de `req.RequestNote`, con su propio handler (§25). Sus datos personales son ids. Por eso las dos siguen lo que §25 decidió para el paso, por la base de §27:
+
+| Almacén | Rectificación | `SuppressAsync` (resolución) | `ExpireAsync` (plazo) | `BlockAsync` (resolución) |
+|---|---|---|---|---|
+| `req.Request` | `ByCorrectionEvent` | `NotApplicable(LegalObligation)`, sin leer ni preguntar al filtro | `Dissociate`: no toca nada (`Of([])`; sus ids quedan seudónimos al disociar al trabajador en `org.Employee`, §17); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra) | Solo se registra la resolución |
+| `req.RequestEvent` | `ByCorrectionEvent` | `NotApplicable(LegalObligation)`, sin leer ni preguntar al filtro | Igual. Además ninguna operación puede cambiar la fila: es append-only | Solo se registra la resolución |
+
+- **`IsHeld()` antes de borrar (D28).** Ningún camino de esta parte borra, así que ninguno pregunta al filtro. La prueba con un hold activo sobre las solicitudes de Ana, con el filtro real de `Requests`, recorre ahora los seis almacenes de `req`:
+  - ninguna operación toca una fila de las seis tablas, ni en A ni en B. Se compara cada columna, con el `RowVersion` del paso, de la delegación y de la solicitud, y se exige que cada tabla tenga filas en cada tenant;
+  - el filtro no se consulta ni una vez y no se escribe ninguna entrada de purga;
+  - el acceso sigue entregando lo que el hold conserva (25 elementos).
+- **La rectificación** es `ByCorrectionEvent`, fijada para toda la categoría en la base de §25. 08 §4.10 dice "Procede si no afecta un registro ya cerrado; si lo afecta, por corrección". Una solicitud no se edita: cada cambio es un evento append-only (03 §10), y otros días son otra solicitud.
+- **Consecuencia:** ninguna. Una resolución que suprime `Requests` ya fallaba cerrado por `req.RequestNote` (§25), una que bloquea sigue registrando solo la resolución, y la disociación por plazo de la categoría ya fallaba cerrado por `compl.ArcoRequest` (§21) y `req.RequestNote`. Ningún job de retención corre todavía.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El titular de una solicitud es su beneficiario,** la haya presentado quien sea, y el de un evento es el beneficiario de su solicitud. Un sujeto dado solo por usuario no encuentra nada.
+- `SUPUESTO:` **Quien aprueba una solicitud ajena no la recibe como suya, ni sus eventos,** como el paso (pregunta 93) y el escalamiento (pregunta 98). La prueba de integración lo comprueba con una solicitud de Bruno que rechazó el usuario de Ana.
+- `SUPUESTO:` **Quién presentó, creó, cambió o actuó, solo si fue el titular,** como el actor de la bitácora (§24) y la delegación (§27). Se aparta del paso (§25), que nunca entrega quién lo creó o cambió, porque una solicitud es un acto del titular o de alguien en su nombre (pregunta 105, que se une a la 99).
+- `SUPUESTO:` **`ClientRequestId` es del acto de quien presentó la solicitud:** se entrega cuando fue el titular, como `clientPunchId` (§20), y la cubre `requesterWithheld` cuando no (pregunta 104).
+- `SUPUESTO:` **La ruta congelada se retiene entera,** con una marca que dice si había ruta. Su forma es de 4i y nombra aprobadores; los pasos ya entregan el nivel y la categoría de cada decisión. Una ruta que no se lee falla cerrado (pregunta 102).
+- `SUPUESTO:` **Lo que lleva un acto se retiene,** con su marca, mientras ningún subtipo fije su forma (pregunta 103).
+- `SUPUESTO:` **El jefe por cuya delegación se decidió se retiene siempre;** nunca es el titular (RN-201) (pregunta 106).
+- `SUPUESTO:` **`noteId` se entrega como id;** el texto lo entrega o lo retiene el handler de las notas (§25). Hoy ese handler solo reconoce como "respuesta al titular" el comentario de un paso que él pidió, así que el comentario de un evento de su solicitud se retendría (pregunta 107). Nada escribe todavía esas notas.
+- `SUPUESTO:` **Las dos tablas se conservan como el paso:** la supresión no procede, la disociación por plazo las deja seudónimas, el bloqueo por plazo espera BLK-F2-001 y nada se borra. Las dos derivan de `PseudonymousRequestsStoreHandler` (§27), con esas operaciones selladas.
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1, y RN-182 a RN-186 esperan sus subtipos. No se citan ids de criterios de aceptación.
+
+### `PREGUNTA ABIERTA` (continúan las de §27, que llegan a la 101)
+
+102. **La ruta congelada.** ¿Entrega el acceso la forma de la ruta (cuántos niveles y la categoría de quién decide cada uno), o se queda retenida entera? (Así: retenida, con su marca, y la forma la dan los pasos. Recomendación: cuando 4i fije su forma (`PA-F2-004-2`), entregar por nivel su número y su categoría, nunca un id, como el paso; y que la lectura estricta de `RequestsAccess` siga la forma que 4i fije, con su prueba.)
+103. **Lo que lleva un acto.** ¿Qué entrega el acceso de `PayloadJson`? (Así: nada, con su marca. Recomendación: que cada subtipo (BLK-F2-005 y siguientes) lo decida al fijar su forma, campo por campo: lo del titular con la evidencia de cada hora, como la contrapropuesta de §22; lo que nombra a otra persona, retenido.)
+104. **La llave del cliente.** ¿Es `ClientRequestId` dato del titular? (Así: sí cuando él presentó la solicitud, como `clientPunchId`; de quien la presentó por él, no. Recomendación: mantenerlo.)
+105. **Una sola regla para quién actuó.** Con esta parte, `RequesterUserId`, las columnas `[C]` y las de `[E]` (`ActorUserId`, `OnBehalfOfUserId`) de las solicitudes siguen la regla de §24: el usuario del titular se entrega y el de otra persona se retiene. El paso nunca entrega `CreatedByUserId` ni `UpdatedByUserId`. (Recomendación: decidir una sola regla para todas las tablas de `req` en 08 §4.10, junto con la pregunta 99.)
+106. **"Por delegación de X".** ¿Ve el trabajador por cuya delegación se decidió su solicitud? (Así: no; solo la marca. Recomendación: decidirlo con la pregunta 92, una sola regla para la pantalla y el acceso.)
+107. **Los comentarios de las solicitudes.** El texto de una solicitud y el comentario de un evento son notas de `req.RequestNote`, pero su handler (§25) decide si responden al titular buscando el paso que nombran. (Así: hoy se retendría el comentario de quien decide su solicitud. Recomendación: que la parte que escriba la primera nota de una solicitud (4e-2 o BLK-F2-005) amplíe `RequestNoteHandler` para reconocer como respuesta el comentario de un evento de una solicitud del titular, con su prueba, antes de escribirla (D56).)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso a las solicitudes: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | `RequestHandler`, `RequestEventHandler`, `RequestsAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_the_requests_she_is_the_beneficiary_of_and_their_events_and_nothing_of_who_else_filed_or_acted_the_route_a_request_she_decided_or_tenant_B`; `PRV_018_a_user_alone_finds_no_request_nor_event_each_beneficiary_finds_hers_and_a_route_or_what_an_act_carries_that_does_not_read_fail_the_access_closed`; `RequestAccessTests` (16) |
+| 03 §10 y RN-182 a RN-186 (la solicitud y sus transiciones, con actor y hora confiable), D14 (el vencimiento no es aprobación) | `RequestsAccess` (estados, nivel, actor) | Las dos pruebas de integración nuevas (el evento `Expired` del sistema); `RequestAccessTests` |
+| RN-201 y RN-202 (nadie decide lo suyo; "por delegación de X") | `RequestsAccess` (`delegatedFromWithheld`, `onBehalfOfWithheld`) | `RequestAccessTests`; la prueba de integración 1 nueva |
+| Protección de datos de terceros | `RequestsAccess` (quién presentó, creó, cambió o actuó; la ruta; el delegante; lo que lleva un acto), los filtros por beneficiario | La prueba de integración 1 nueva (nada del jefe, de RH, del delegado, de la ruta, de la llave del cliente de RH, ni de la solicitud de Bruno que Ana rechazó); `RequestAccessTests` |
+| Integridad del dato entregado (fallar cerrado) | `RequestsAccess` (lectura estricta de `RouteSnapshotJson` y `PayloadJson`) | Las dos teorías de `RequestAccessTests` (6 rutas y 4 cargas); la prueba de integración 2 nueva (la exportación falla con `ExportGenerationFailed`) |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF, la RLS de `req`, la unión por tenant, `TenantScope.Begin` en la base | La prueba de integración 1 nueva (la solicitud y el evento con el id de Ana en B no salen); la prueba de tenant de `RequestsHandlersTests` (×6) |
+| D28 (`IsHeld()` antes de suprimir) | Ningún handler borra | `ArcoAccessExportTests.D28_under_a_legal_hold_the_access_of_the_requests_still_delivers_and_no_operation_changes_a_row_of_req_nor_asks_a_hold`, ahora con las seis tablas |
+| 06 §5.1 y §8 (R-LAB con disociación, el evento append-only), 08 §4.10, §4 `SUPUESTO` 11, D56 | `PseudonymousRequestsStoreHandler` | `RequestsHandlersTests`; la prueba de D28 |
+| Invariante 9, PRV-002 (sin datos personales en logs) | Los handlers no registran nada; el motivo de la falla cerrada no lleva ids | Las dos pruebas de integración nuevas (los logs no traen ids de Ana, de sus filas ni el texto dañado) |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `RequestsModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests), `RequestsHandlersTests` (el registro) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Requests.Tests/Retention/RequestAccessTests.cs` (16, nuevo):
+  - los 21 campos exactos de una vacación que Ana presentó desde su cliente, en orden: todas las columnas salvo las cinco excluidas, más las cuatro marcas (lo comprueba la reflexión de la entidad), con su usuario, su llave, la ruta retenida y quién la cambió (su jefe) retenido;
+  - la misma presentada por RH sin ruta: quién la presentó, la llave del cliente de RH y quién la creó, retenidos; la ruta vacía, con la marca falsa;
+  - una sin quién la creó ni la cambió: las marcas falsas; y una ruta de otra forma (un objeto), retenida;
+  - la teoría de las rutas que no se leen (6 casos: vacío, sin cerrar, coma final, comentario, propiedad repetida y dos valores): `InvalidOperationException`, sin ids en el mensaje;
+  - los 15 campos exactos del envío de Ana con su usuario anterior, por la reflexión de la entidad;
+  - una aprobación del delegado en nombre del jefe, con lo que lleva el acto y su comentario: el delegado, el jefe y lo que lleva, retenidos;
+  - un envío de RH en nombre de Ana (su usuario se entrega, RH se retiene) y un vencimiento del sistema (nada que retener);
+  - la teoría de lo que lleva un acto y no se lee (4 casos): `InvalidOperationException`, sin ids en el mensaje.
+- `tests/Jornada.Modules.Requests.Tests/Retention/RequestsHandlersTests.cs` (de 16 a 22), sin SQL, con la sonda del tenant:
+  - los seis pares, su rectificación y el registro de los seis handlers en `AddRequestsModule`;
+  - el bloqueo que no toca nada, el sujeto sin trabajador que no lee nada y el tenant de la solicitud (×6 cada uno). La prueba del tenant falla si se quita `TenantScope.Begin`;
+  - la supresión del paso, la delegación, el escalamiento, la solicitud y el evento, que no procede, y la de la nota, que espera 33g-1, sin preguntar al filtro;
+  - la matriz de `ExpireAsync` de los seis, por personas y por fecha, sin leer nada.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs` (de 5 a 7), con SQL Server en Testcontainers y el motor real. Las filas se insertan con SQL directo, dentro de los `CHECK` de la máquina, como las pruebas de esquema de 4e-1, sobre el mundo de §25:
+  - **Las solicitudes de Ana y sus eventos:**
+    - una vacación que Ana presentó desde su cliente, con una ruta de dos niveles que nombra a su jefe y a RH, aprobada en el primer nivel por un delegado en nombre de su jefe (con lo que lleva el acto y un comentario) y en el segundo por RH;
+    - un permiso que su jefe presentó por ella y que venció el sistema;
+    - una incapacidad que RH capturó por ella desde su cliente, sin ruta;
+    - una vacación de Bruno cuya ruta nombra a Ana, rechazada por el usuario de Ana como su aprobadora;
+    - en B, una solicitud con el id de Ana y su envío.
+
+    El paquete trae 20 elementos (los 11 de §25, 3 solicitudes y 6 eventos). Cada campo y cada marca se comprueban. Nada del jefe, de su usuario, de RH, del delegado, de la llave del cliente de RH, de lo que lleva el acto, de la solicitud de Bruno ni de B sale. Ningún id de Ana ni de sus filas llega a un log.
+  - **Por el usuario, por cada beneficiario y con filas dañadas:**
+    - el usuario de Ana solo no encuentra nada;
+    - Ana recibe sus solicitudes y sus eventos en orden, sin la de Bruno;
+    - Bruno recibe la suya, con quién la cambió (el usuario de Ana) retenido, y sus eventos, con el rechazo de Ana retenido como acto ajeno;
+    - Carla no tiene solicitudes.
+
+    Después se inserta a mano un evento de la solicitud de Bruno cuya carga repite una propiedad, y una solicitud de Ana cuya ruta repite una propiedad; `ISJSON` deja pasar las dos. El acceso de Bruno a sus eventos y el de Ana a sus solicitudes fallan cerrado, y lo demás no cambia. La exportación de Ana falla con `ExportGenerationFailed`, sin archivo y sin nada de las filas en el log.
+  - **La prueba de D28** recorre los seis almacenes, con filas en cada tabla en A y en B. El paquete trae 25.
+- `ArcoAccessExportTests` tiene ahora 33 pruebas. La del paquete de Compliance ve los seis almacenes de `req` `Delivered` y vacíos. `PersonalDataInventoryTests` refleja las dos líneas nuevas: de `req` ya no queda nada pendiente.
+
+**Mutaciones**, diez, cada una detectada y revertida. Se revirtió con `git checkout` de `src/` y se comprobó `git status` sin cambios en `src/`. Al final, la solución recompila con `-warnaserror` sin advertencias. Cada una corrió con las pruebas unitarias de Requests y las siete de integración de `ArcoAccessExportTests.Requests.cs` (la 8 también con `Api.Tests`):
+
+1. `RequestsAccess` **entrega siempre quién presentó la solicitud** (`requesterUserId`): fallan la prueba de la solicitud que presentó RH de `RequestAccessTests` y la primera de integración nueva (el permiso que presentó su jefe sale con el usuario del jefe).
+2. `RequestEventHandler` sin el filtro del beneficiario: **entrega los eventos de una solicitud ajena** (la de Bruno que Ana rechazó como aprobadora). Fallan tres de integración: las dos nuevas y la de D28 (el paquete trae más de 25 elementos). Ninguna unitaria, porque la consulta solo corre con SQL.
+3. `RequestsAccess` entrega la ruta congelada en lugar de su marca: **sale el id de un aprobador de la ruta**. Fallan las tres pruebas de solicitudes de `RequestAccessTests` y las dos de integración nuevas (salen el id del jefe y el de RH).
+4. `RequestsAccess` entrega siempre el usuario que actuó en un evento: fallan las dos pruebas de eventos ajenos de `RequestAccessTests` y las dos de integración nuevas (sale el delegado y, en el rechazo de la solicitud de Bruno, el usuario de Ana).
+5. `RequestsStoreHandler` sin `TenantScope.Begin`: fallan las seis variantes de la prueba del tenant de `RequestsHandlersTests`, entre ellas las de la solicitud y el evento. Las de integración siguen en verde porque ahí el flujo ya trae el tenant de la operación; la sonda es la que lo exige.
+6. `RequestsAccess` acepta lo que lleva un acto aunque no se lea como JSON: fallan los cuatro casos de su teoría y la segunda de integración nueva (el acceso de Bruno a sus eventos ya no falla).
+7. `RequestsAccess` lee el JSON aceptando propiedades repetidas: fallan los dos casos de propiedad repetida de las teorías (la ruta y la carga) y la segunda de integración nueva.
+8. `RequestsModule` sin registrar `RequestEventHandler`: fallan la prueba del registro, el gate de Api.Tests y cinco de las siete de integración (el paquete no se arma con un almacén `Handled` sin handler).
+9. `RequestsAccess` calla la marca del jefe por cuya delegación se decidió (`delegatedFromWithheld` siempre falso): fallan la prueba del delegado de `RequestAccessTests` y la primera de integración nueva.
+10. `RequestsAccess` entrega siempre la llave del cliente (`clientRequestId`): fallan la prueba de la solicitud que presentó RH y la primera de integración nueva (sale la llave del cliente de RH).
+
+Las mutaciones 1, 2 y 3 son las que pide la parte: entregar al usuario de RH (o del jefe) que presentó la solicitud, un evento de una solicitud ajena y el id de un aprobador de la ruta.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet restore Jornada.slnx --locked-mode`: sin cambios en los `packages.lock.json`.
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build`: 196 (antes 174: 16 de `RequestAccessTests` y 6 casos más de `RequestsHandlersTests`, que pasa de 16 a 22).
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 503.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 241.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 313, con el gate del inventario.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests`: 33 pruebas, tres corridas en verde sobre el código final: una antes de las mutaciones y dos seguidas después, con la solución recompilada; las dos últimas junto con `RequestSchemaTests` (5), 38 de 38 cada una. Las siete de `ArcoAccessExportTests.Requests.cs` corrieron además con cada una de las diez mutaciones.
+  - Las clases que componen Requests o usan sus tablas, y los hosts de la API y del Worker, que registran Requests: 17 clases y 253 pruebas en verde en una corrida (27 min). Son `ApprovalInboxTests` y `WorkdayEndToEndTests` (que llaman a `AddRequestsModule`, como `ArcoAccessExportTests`), `ApprovalApplicationTests`, `ApprovalDecisionTests`, `ApprovalDelegationEndpointsTests`, `ApprovalDelegationSchemaTests`, `ApprovalEscalationSchemaTests`, `ApprovalManagerChangeTests`, `ApprovalStepSchemaTests`, `RequestNoteSchemaTests`, `CorrectionCounterProposalTests`, `CorrectionRequestTests`, `StructureEndpointsTests`, `LegalHoldEndpointsTests`, `AuditLogEndpointTests` (el host de la API), y `TenantIsolationTests` y `AnchorDailyRootsJobTests` (el del Worker).
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 10 archivos C# tocados: sin cambios. Prettier no toca esta nota: `.prettierignore` deja fuera `docs/`.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO de las solicitudes y sus eventos (33i-1e-4)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` (revisa la migración de 4e-1, que trae la base: 0 hallazgos) y `python3 tools/check_banned_packages.py`: los cinco en OK.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10, fila "Solicitudes":** qué entrega el acceso de una solicitud y de sus eventos, campo por campo (arriba); la ruta (pregunta 102); lo que lleva un acto (pregunta 103); la llave del cliente (pregunta 104); una sola regla para quién actuó (pregunta 105, con la 99); y "por delegación de X" (pregunta 106).
+- **06 ENT-RequestEvent:** que `PayloadJson` lo define cada subtipo con su forma, y qué de él es del titular (pregunta 103).
+
+### Rollback
+
+Revertir los cuatro commits (el de código, el de pruebas y los dos de las notas). Sin migraciones, no queda nada en el esquema.
+
+- Las dos líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
+- Ningún handler de esta parte borra ni cambia nada, y las dos tablas siguen sin escritor: no hay datos que restaurar.
+- Si BLK-F2-005 ya escribió solicitudes con datos reales, revertir esta parte las deja sin acceso, contra D56 ("antes de usarse con datos reales"): primero hay que revertir esa escritura.
