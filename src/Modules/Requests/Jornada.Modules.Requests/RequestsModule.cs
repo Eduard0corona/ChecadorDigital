@@ -1,7 +1,9 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
+using Jornada.Modules.Requests.Retention;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,14 +22,21 @@ public static class RequestsModule
     internal const string Schema = "req";
 
     /// <summary>
-    /// Registers the module in the container: the context of the <c>req</c> schema (BLK-F1-019 part 19h-1) and the command and query handlers and
-    /// validators of this assembly (today the inbox of approvals).
+    /// Registers the module in the container: the context of the <c>req</c> schema (BLK-F1-019 part 19h-1), the handlers of the personal data of its
+    /// stores (BLK-F1-033 part 33i-1e-2b) and the command and query handlers and validators of this assembly (today the inbox of approvals).
     /// </summary>
     public static IServiceCollection AddRequestsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddTenantDbContext<RequestsDbContext>(Schema);
+
+        // The personal data of the stores of req (part 33i-1e-2b, D56): one handler per pair category–store of the inventory, which the pipeline and the
+        // package of the access resolve. They read only through the context of the module, and find the user of the worker in identity.TenantMembership
+        // (IEmployeeAccounts, registered once whatever the order of the modules).
+        services.AddEmployeeAccounts();
+        services.AddScoped<IPersonalDataHandler, ApprovalStepHandler>();
+        services.AddScoped<IPersonalDataHandler, RequestNoteHandler>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 

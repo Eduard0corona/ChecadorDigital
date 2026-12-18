@@ -254,9 +254,9 @@ internal static class PersonalDataInventory
         // The acts of the worker before the agreements, their standing and their consents, with their handlers (part 33i-1e-1), registered by Compliance.
         Handled(DataCategory.TimeRecord, "compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus");
 
-        // Requests: the approvals and notes that exist, whose handlers wait for part 33i-1e-2b, the ARCO requests (SUPUESTO above), and the requests and
-        // incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
-        Pending(DataCategory.Requests, AccessPart, "req.ApprovalStep", "req.RequestNote");
+        // Requests: the steps of the approvals and their notes, with their handlers (part 33i-1e-2b), registered by Requests; the ARCO requests (SUPUESTO
+        // above); and the requests and incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
+        Handled(DataCategory.Requests, "req.ApprovalStep", "req.RequestNote");
 
         // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
