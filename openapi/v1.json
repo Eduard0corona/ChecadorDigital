@@ -22469,7 +22469,7 @@
           "API-Requests"
         ],
         "summary": "Revocar un permiso aprobado",
-        "description": "RH de su alcance revoca un permiso aprobado (llegada tarde, salida anticipada o por horas; RN-182), aunque ya haya empezado: queda Cancelled, con un evento Revoked que guarda solo el código del motivo (reasonCode: OperationalNeed, WorkerRequest, ApprovedInError u Other; otro, 400). Nadie revoca su propia solicitud: 403 ConflictOfInterest (RN-201). Una solicitud pendiente, de otro tipo o en otro estado, 409 InvalidStateTransition; una ya cancelada, rechazada o vencida, 409 RequestAlreadyResolved. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.",
+        "description": "RH de su alcance revoca un permiso aprobado (llegada tarde, salida anticipada o por horas; RN-182) antes de su día: queda Cancelled, con un evento Revoked que guarda solo el código del motivo (reasonCode: OperationalNeed, WorkerRequest, ApprovedInError u Other; otro, 400). Nadie revoca su propia solicitud: 403 ConflictOfInterest (RN-201). Un permiso que ya empezó (RN-182 pide recálculo, que llega con las incidencias), una solicitud pendiente, de otro tipo o en otro estado, 409 InvalidStateTransition; una ya cancelada, rechazada o vencida, 409 RequestAlreadyResolved. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.",
         "operationId": "Requests_Revoke",
         "parameters": [
           {

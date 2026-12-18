@@ -105,8 +105,8 @@ internal sealed class WithdrawRequestHandler(
         var now = clock.GetCurrentInstant();
         var parts = await PartsAsync(command, request, cancellationToken).ConfigureAwait(false);
 
-        // Only the cancellation of an approved request asks whether it started (RN-182, RN-108); the other rows have no such guard.
-        var hasStarted = from == RequestStatus.Approved && command.Act == RequestAct.Cancel
+        // Only the cancellation and the revocation of an approved request ask whether it started (RN-182, RN-108); the other rows have no such guard.
+        var hasStarted = from == RequestStatus.Approved
             && await HasStartedAsync(request, now, cancellationToken).ConfigureAwait(false);
         var (refusal, transition) = RequestWithdrawals.Decide(type, from, command.Act, parts, hasStarted);
         if (Refused(refusal, command.Act) is { } error)
@@ -181,7 +181,7 @@ internal sealed class WithdrawRequestHandler(
         RequestRefusal.InvalidStateTransition => Error.Conflict(
             ApprovalDelegationRules.InvalidStateTransition,
             act == RequestAct.Revoke
-                ? "Solo se revoca un permiso aprobado."
+                ? "Solo se revoca un permiso aprobado, antes de su día."
                 : "Esta solicitud ya no se puede cancelar desde aquí: ya empezó, o su cancelación la resuelve su tipo."),
         RequestRefusal.Forbidden => Error.Forbidden(
             ErrorCodes.Forbidden,
