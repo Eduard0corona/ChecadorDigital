@@ -1,12 +1,14 @@
+using Jornada.Infrastructure.Identity.Accounts;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Compliance.Persistence;
+using Jornada.SharedKernel;
 
 namespace Jornada.Modules.Compliance.Retention;
 
 /// <summary>
-/// The contract of BLK-F1-033 (§2; part 33c-1) over one table of <c>compl</c> (part 33i-1e-1): what the eight stores of the agreements, the consents, the
-/// DPA and the ARCO requests share. The pipeline of this module and the package <c>jornada-arco-access/v1</c> call it, in the scope of the tenant of the
+/// The contract of BLK-F1-033 (§2; part 33c-1) over one table of <c>compl</c> (parts 33i-1e-1 and 33i-1e-2a): what the stores of the agreements, the
+/// consents, the DPA, the ARCO requests, the audit log, the legal holds and the purge log share. The pipeline of this module and the package <c>jornada-arco-access/v1</c> call it, in the scope of the tenant of the
 /// operation, under the row-level security of <c>compl</c>, through the context of the module enlisted in the connection and the transaction of the unit of
 /// work of the scope (rule R10).
 /// </summary>
@@ -15,7 +17,8 @@ namespace Jornada.Modules.Compliance.Retention;
 /// No handler of this part changes, dissociates or deletes a row: the acts of the agreement and of the consents enter the chain (06 §5.3), the DPA is the
 /// evidence of PRV-001, and the ARCO request with its events, its resolution and its runs is the record of how the responsible answered. The access
 /// delivers them (<see cref="ComplianceAccess"/>); the suppression of a titular does not apply, because the law keeps them; the block of an ARCO resolution
-/// only records the resolution (§4, <c>SUPUESTO</c> 11). Nothing is erased, so no legal hold is asked (D28).
+/// only records the resolution (§4, <c>SUPUESTO</c> 11). Nothing is erased, so no legal hold is asked (D28). A store whose suppression is another one
+/// says so in its own <see cref="SuppressAsync"/>.
 /// </para>
 /// <para>
 /// The retention by term, by default (06 §8, R-LAB): the dissociation erases the personal data of the worker elsewhere and keeps these pseudonymous rows as
@@ -73,7 +76,7 @@ internal abstract class ComplianceStoreHandler(ComplianceDbContext context) : IP
     /// the evidence of the DPA (PRV-001) and the record of the ARCO procedure (08 §4.10, cancellation "improcedente: bloquear"). Nothing is erased, so no
     /// legal hold is asked.
     /// </summary>
-    public Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
+    public virtual Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         return Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.LegalObligation));
@@ -105,6 +108,40 @@ internal abstract class ComplianceStoreHandler(ComplianceDbContext context) : IP
     /// </summary>
     internal static InvalidOperationException PrivilegedPathPending(PersonalDataStore store, RetentionMeasure measure) => new(
         $"The measure {measure} on {store} goes through the signed procedures of retention (part 33g-1, PR #48); the application does not run it.");
+
+    /// <summary>
+    /// The suppression of a store whose rows the application only inserts and the retention deletes (06 §5.1, suppressible): it goes through the signed
+    /// procedures of retention (part 33g-1, PR #48) and fails closed until then, so nothing is deleted and no legal hold is asked; the pipeline rolls the
+    /// operation back.
+    /// </summary>
+    internal static InvalidOperationException SuppressionPending(PersonalDataStore store) => new(
+        $"The suppression of {store} goes through the signed procedures of retention (part 33g-1, PR #48); the application does not run it; nothing is deleted.");
+
+    /// <summary>
+    /// The users of the titular in the tenant of the scope: the one given and that of the account of their worker, whatever its status (D56: a datum of
+    /// theirs went to it), each once. Read in the tenant scope the caller opened.
+    /// </summary>
+    /// <param name="subject">The titular.</param>
+    /// <param name="accounts">The accounts of the workers (identity.TenantMembership).</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    protected static async Task<IReadOnlyCollection<UserId>> UsersAsync(
+        PersonalDataSubject subject, IEmployeeAccounts accounts, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(accounts);
+        var users = new HashSet<UserId>();
+        if (subject.User is { } user)
+        {
+            users.Add(user);
+        }
+
+        if (subject.Employee is { } employee && await accounts.FindUserAsync(employee, cancellationToken).ConfigureAwait(false) is { } account)
+        {
+            users.Add(account);
+        }
+
+        return users;
+    }
 
     /// <summary>The records of the titular in this store, each with its id (<see cref="PersonalDataItems"/>) and its fields.</summary>
     /// <param name="subject">The titular.</param>

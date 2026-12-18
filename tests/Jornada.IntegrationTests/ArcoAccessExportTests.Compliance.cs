@@ -47,7 +47,7 @@ public sealed partial class ArcoAccessExportTests
         var bytes = world.Blobs.Read((await FilesAsync(database, job.Id)).Single().BlobPath, "application/json");
         var text = Encoding.UTF8.GetString(bytes);
         var package = JsonNode.Parse(bytes)!.AsObject();
-        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 17), "the stores of the other modules and of 33i-1e-2 are still to be written");
+        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 17), "the stores of the other modules and of 33i-1e-2b are still to be written");
         Categories(package).ShouldBe(["Account", "Requests", "TimeRecord"]);
         ComplianceStores.Select(pair => $"{pair.Store}|{(string?)Store(Category(package, pair.Category)["stores"]!.AsArray(), pair.Store)["status"]}|"
             + $"{(int?)Store(Category(package, pair.Category)["stores"]!.AsArray(), pair.Store)["items"]}").ShouldBe(
@@ -59,7 +59,7 @@ public sealed partial class ArcoAccessExportTests
         var requests = Category(package, "Requests")["stores"]!.AsArray();
         foreach (var pending in new[] { "Sql:req.ApprovalStep", "Sql:req.RequestNote" })
         {
-            ((string?)Store(requests, pending)["status"], (string?)Store(requests, pending)["pendingIn"]).ShouldBe(("HandlerPending", "33i-1"), "33i-1e-2");
+            ((string?)Store(requests, pending)["status"], (string?)Store(requests, pending)["pendingIn"]).ShouldBe(("HandlerPending", "33i-1"), "33i-1e-2b");
         }
 
         // TimeRecord: her own act on the web with the commitment of her address; the one HR registered on paper without theirs nor their reference.
