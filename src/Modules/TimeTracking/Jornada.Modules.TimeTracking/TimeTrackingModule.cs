@@ -52,15 +52,19 @@ public static class TimeTrackingModule
         services.AddScoped<IApprovalSubjectProvider, CorrectionApprovalSubject>();
         services.AddScoped<IApprovalSubjectValidator, CorrectionApprovalValidator>();
 
-        // The personal data of the stores of time (BLK-F1-033 part 33i-1b-1, D56): one handler per pair category–store of the inventory of Compliance, which
-        // the pipeline and the package of the access resolve: the punch and what surrounds it; the corrections, the notes and the signals come with part
-        // 33i-1b-2. They read only through the context of the module.
+        // The personal data of the stores of time (BLK-F1-033 parts 33i-1b-1 and 33i-1b-2, D56): one handler per pair category–store of the inventory of
+        // Compliance, which the pipeline and the package of the access resolve: the punch and what surrounds it, the corrections with their events and the
+        // notes (TimeRecord), and the risk signals (RiskSignals). They read only through the context of the module.
         services.AddScoped<IPersonalDataHandler, PunchHandler>();
         services.AddScoped<IPersonalDataHandler, PunchAttemptHandler>();
         services.AddScoped<IPersonalDataHandler, PunchAnnotationHandler>();
         services.AddScoped<IPersonalDataHandler, PunchStatusChangeHandler>();
         services.AddScoped<IPersonalDataHandler, EmployeePunchStateHandler>();
         services.AddScoped<IPersonalDataHandler, PunchViewHandler>();
+        services.AddScoped<IPersonalDataHandler, PunchCorrectionHandler>();
+        services.AddScoped<IPersonalDataHandler, PunchCorrectionEventHandler>();
+        services.AddScoped<IPersonalDataHandler, PunchNoteHandler>();
+        services.AddScoped<IPersonalDataHandler, RiskSignalHandler>();
 
         // What the module publishes that no module consumes yet (ADR-IMP-008): the worker marks their messages processed instead of retrying them until
         // they are poison. 07 §5.2 gives them to Attendance and Notifications; the block of the first consumer of each one removes its line

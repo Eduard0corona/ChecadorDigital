@@ -14,9 +14,16 @@ namespace Jornada.Modules.TimeTracking.Retention;
 /// <para>
 /// <c>SUPUESTO</c> (§2 of the note of BLK-F1-033; part 33i-1b-1): the punches of a worker, their attempts, their annotations, the changes of their status,
 /// the state of their sequence and the status in force of each punch are the record of their workday (<see cref="DataCategory.TimeRecord"/>; 08 §4.10,
-/// "Registro de jornada: marcajes, cadena de hashes, correcciones"). Their titular is the worker (<see cref="PersonalDataSubject.Employee"/>); no row of
-/// <c>time</c> names a user but as the author of an act (<see cref="DataCategory.Audit"/>, part 33i-1e), so a subject given only by a user finds nothing
-/// here, and nothing is read for it.
+/// "Registro de jornada: marcajes, cadena de hashes, correcciones"), and so are the corrections of their record, the events of their life and the notes
+/// about the punches and corrections of the worker (part 33i-1b-2). Their titular is the worker (<see cref="PersonalDataSubject.Employee"/>), so a subject
+/// given only by a user finds nothing here, and nothing is read for it. A row of <c>time</c> names a user only as the author of an act
+/// (<see cref="DataCategory.Audit"/>, part 33i-1e), with one exception: the provisional punches of the walking skeleton recorded before BLK-F1-002 (part
+/// 2e-4) stored the <c>UserId</c> of the person in <c>time.Punch.EmployeeId</c> (append-only, so they stay); no worker finds them, and the package does not
+/// name them (the open question 66 of the note).
+/// </para>
+/// <para>
+/// A store of another category (<see cref="DataCategory.RiskSignals"/>) overrides <see cref="Category"/>, <see cref="Rectification"/>,
+/// <see cref="SuppressAsync"/> and <see cref="ExpireAsync"/>.
 /// </para>
 /// <para>
 /// The access delivers what <see cref="TimeTrackingAccess"/> says of each row of the titular, whatever its status: a punch under review or invalidated is
@@ -39,7 +46,7 @@ namespace Jornada.Modules.TimeTracking.Retention;
 internal abstract class TimeTrackingStoreHandler(TimeTrackingDbContext context) : IPersonalDataHandler
 {
     /// <inheritdoc />
-    public DataCategory Category => DataCategory.TimeRecord;
+    public virtual DataCategory Category => DataCategory.TimeRecord;
 
     /// <inheritdoc />
     public abstract PersonalDataStore Store { get; }
@@ -49,7 +56,7 @@ internal abstract class TimeTrackingStoreHandler(TimeTrackingDbContext context) 
     /// touched (D14, PRV-019; BLK-F1-019). What derives from a punch (its status in force, the state of the sequence) follows the correction; an annotation
     /// of the worker never modifies the punch (D30).
     /// </summary>
-    public PersonalDataRectification Rectification => PersonalDataRectification.ByCorrectionEvent;
+    public virtual PersonalDataRectification Rectification => PersonalDataRectification.ByCorrectionEvent;
 
     /// <summary>The context of the module, in the scope of the operation.</summary>
     protected TimeTrackingDbContext Context { get; } = context;
@@ -89,7 +96,7 @@ internal abstract class TimeTrackingStoreHandler(TimeTrackingDbContext context) 
     /// The suppression of the titular does not apply: the law keeps the record of the workday (LFT art. 804; LFPDPPP art. 25; 08 §4.10, cancellation
     /// "improcedente: se bloquea"). Nothing is erased, so no legal hold is asked.
     /// </summary>
-    public Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
+    public virtual Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         return Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.LegalObligation));
