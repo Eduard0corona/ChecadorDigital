@@ -715,6 +715,18 @@ También en verde, sin cambios: las demás pruebas de la web (typecheck, lint y 
 
 Ninguna mutación sobrevivió.
 
+**De la revisión de #483 (4d-2).** Su MINOR pedía la prueba de la carrera entre una decisión y una reasignación (`SUPUESTO` 95): la decisión no toma el candado del sujeto, así que solo las separan el `RowVersion` del paso y el `catch` de `DbUpdateConcurrencyException` en `ReassignApprovalHandler`. La trae esta parte, porque 4d-2 ya estaba fusionado, en `ApprovalReassignTests.RN_203_a_decision_that_lands_while_a_reassignment_waits_to_save_wins_…`:
+
+- La base usa `READ_COMMITTED_SNAPSHOT`, como Azure SQL.
+- Una transacción abierta aprueba el paso.
+- La reasignación, con el `etag` vigente, lee la versión pendiente, pasa sus revisiones y `If-Match`, y espera a reemplazarlo (`WaitUntilBlockedAsync`, que ahora comparte `RequestEndpointsTests`).
+- Al confirmarse la decisión, responde 409 `InvalidStateTransition`. Queda un solo paso, `Approved` por quien decidió, sin paso nuevo y sin `ApprovalStepReassigned` en la bitácora.
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M25 | De 4d-2: el `catch` no atrapa `DbUpdateConcurrencyException` | 1 (`RN_203_a_decision_that_lands_…`: 500 en vez de 409) |
+| M26 | De 4d-2: `SupersedeAsync` reemplaza el paso con `ExecuteUpdate` sin `RowVersion` | 1 (`RN_203_a_decision_that_lands_…`: 200, y el paso aprobado queda `Superseded` con uno nuevo `Pending`) |
+
 **Sin acreditar:** RF-ADM-010 se acredita en 4n (§1): faltan el alta en la web (4g-2), la aplicación de la delegación y su aviso (4c-2). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas no llevan ids de CA.
 
 **El alta (4g-2).** Una página `configuracion/estructura/delegaciones/nueva` y "Nueva delegación" en la pestaña:
