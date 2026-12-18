@@ -9,9 +9,9 @@ Desde BLK-F1-008 (parte 8i) una segunda cuenta, la del administrador, configura 
 tercera cuenta sin roles, con axe y una captura de cada pantalla. Desde BLK-F1-009 (parte 9d-2) el segundo factor es por
 rol (SEC-024): el trabajador entra solo con su contraseña, y el administrador da de alta la app autenticadora, ve sus
 códigos de recuperación y vuelve a entrar con el código de la app. Desde BLK-F1-032 (parte 32g-1) el administrador
-termina en su página de inicio, el tablero de RH (UX-070 básico); como el job no corre `Jornada.Worker`, no hay hechos
-diarios y la página muestra el camino al asistente. Desde la parte 32g-2 abre después "Mi equipo hoy" (UX-050), que por
-lo mismo muestra su estado vacío, y exporta la lista en CSV: dentro de la autenticación reciente del segundo inicio se
+termina en su página de inicio, el tablero de RH (UX-070 básico); como nadie del _tenant_ ha marcado cuando corre ese
+archivo, no hay hechos diarios y la página muestra el camino al asistente. Desde la parte 32g-2 abre después "Mi equipo
+hoy" (UX-050), que por lo mismo muestra su estado vacío, y exporta la lista en CSV: dentro de la autenticación reciente del segundo inicio se
 descarga con su BOM y el nombre que da la API; pasada, la página pide confirmar la identidad. Desde BLK-F1-021 (parte
 21d) la siembra deja al trabajador tres notificaciones sin leer, escritas en `notif.Notification` como las escribirán
 los productores de la parte 21e, y `specs/web-notifications.spec.ts` sigue la campana del encabezado hasta la bandeja
@@ -27,9 +27,24 @@ por dirección; varias corridas seguidas en local pueden recibir 429.
 Desde BLK-F1-022 (parte 22e-1) `specs/web-jornada.spec.ts` recorre como el trabajador "Mi historial" (UX-020), el día
 de ayer (UX-021) y un cambio que no existe (UX-023), y el paso 18 de `specs/web-admin.spec.ts` lleva al administrador a
 "Correcciones y disputas" (UX-072), "Nueva corrección" con el trabajador de la siembra, la hoja "Proponer corrección" y
-el día y la semana de ese trabajador (UX-055), cada pantalla con axe y su captura. Como el job no corre `Jornada.Worker`,
-no hay jornadas calculadas: todas muestran su estado vacío o "no encontrada". TST-026 y esas pantallas con contenido
-necesitan una siembra con una jornada calculada y una corrección (parte 22e-2).
+el día y la semana de ese trabajador (UX-055), cada pantalla con axe y su captura. Ese trabajador todavía no marca
+(`specs/web-sign-in.spec.ts` corre después), así que no tiene jornadas calculadas: todas muestran su estado vacío o "no
+encontrada".
+Desde la parte 22e-2 el job corre también `Jornada.Worker`, que calcula las jornadas y entrega las notificaciones como en
+producción, y la siembra deja un segundo trabajador, solo para TST-026, y una cuenta de RH (`HrGeneralist` de su centro
+de trabajo, sin segundo factor: la prueba enrola la app y su clave no sale de la corrida). La segunda prueba de
+`specs/web-jornada.spec.ts` es TST-026 en la web, con un navegador para cada uno: el trabajador marca su entrada desde
+"Mi jornada", espera con un sondeo acotado a que el Worker calcule su jornada y la ve en su día (UX-021); RH propone en
+"Nueva corrección" (F-10) una hora más temprana, que el trabajador recibe (N-07) y no acepta con su comentario y su
+propia hora, la contrapropuesta (UX-023); RH la ve en el detalle y en "Solicitadas por trabajadores" (UX-072), la
+rechaza por API-Approvals desde su navegador (la web aún no tiene la bandeja de aprobaciones, UX-051), aplica su
+propuesta sin acuerdo con justificación y evidencia, confirmando su identidad con la contraseña y el código de la app, y
+ambos la ven "en disputa": RH en la pestaña y en el día de UX-055, el trabajador en su cambio, con la justificación de
+RH (N-10), y en su día. Antes de enviar su respuesta, la sesión de cada uno termina (se borra la cookie
+del BFF): la página dice "Tu sesión terminó", guarda lo escrito en la pestaña y lo devuelve sin enviar al volver a
+entrar. Cada pantalla con contenido, con axe y su captura a 360 y 1280 px. El caso "Sin respuesta" (`NoResponse`) no
+está: el plazo vence, como pronto, al terminar el día siguiente al de la propuesta, y la prueba no mueve el reloj (lo
+cubre `WorkdayEndToEndTests.CP_26_a_proposal_the_worker_does_not_answer_is_NoResponse_…`, con reloj de prueba).
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.
@@ -50,8 +65,16 @@ migrador y en la API.
    export E2E_ADMIN_EMAIL=admin.e2e@example.test
    export E2E_ADMIN_PASSWORD="E2e-$(openssl rand -hex 16)-Ad9!"
    export E2E_TARGET_EMAIL=sin.rol.e2e@example.test
+   export E2E_DISPUTE_EMAIL=disputa.e2e@example.test
+   export E2E_DISPUTE_PASSWORD="E2e-$(openssl rand -hex 16)-Di9!"
+   export E2E_HR_EMAIL=rh.e2e@example.test
+   export E2E_HR_PASSWORD="E2e-$(openssl rand -hex 16)-Rh9!"
    export E2E_TENANT="$(cat /proc/sys/kernel/random/uuid)"
+   export Encryption__LocalRootKey="$(openssl rand -base64 32)"
    ```
+
+   `Encryption__LocalRootKey` es la llave raíz de los KEK locales de Development, la misma para la API y el Worker: sin
+   ella cada proceso hace la suya y el Worker no puede leer lo que la API cifró (las coordenadas de un marcaje).
 
 2. Migraciones con el cliente BFF registrado para el origen local de la API:
 
@@ -62,17 +85,22 @@ migrador y en la API.
      dotnet run --project src/Hosts/Jornada.DbMigrator
    ```
 
-3. Las cuentas de la prueba: la del trabajador, la del administrador y la cuenta sin roles a la que el administrador
-   asigna uno. `tests/Jornada.E2E.Seed` las borra si existen y las vuelve a crear sin segundo factor, así que se corre
-   antes de cada ejecución. También registra un trabajador nuevo con el número de `E2E_EMPLOYEE_NUMBER`, y la prueba
-   del administrador lo busca por ese número: los de corridas anteriores se quedan en la base, así que el número es
-   nuevo en cada ejecución (la misma razón social no repite números). Solo corre en Development:
+3. Las cuentas de la prueba: la del trabajador, la del administrador, la cuenta sin roles a la que el administrador
+   asigna uno, la del trabajador de TST-026 y la de RH. `tests/Jornada.E2E.Seed` las borra si existen y las vuelve a
+   crear sin segundo factor, así que se corre antes de cada ejecución. También registra dos trabajadores nuevos, con
+   los números de `E2E_EMPLOYEE_NUMBER` y `E2E_DISPUTE_EMPLOYEE_NUMBER`, y las pruebas los buscan por ese número: los de
+   corridas anteriores se quedan en la base, con sus marcajes y sus correcciones (_append-only_), así que los números
+   son nuevos en cada ejecución (la misma razón social no repite números). Solo corre en Development:
 
    ```bash
    export E2E_EMPLOYEE_NUMBER="E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
+   export E2E_DISPUTE_EMPLOYEE_NUMBER="E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
    DOTNET_ENVIRONMENT=Development E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" \
      E2E__AdminEmail="$E2E_ADMIN_EMAIL" E2E__AdminPassword="$E2E_ADMIN_PASSWORD" E2E__TargetEmail="$E2E_TARGET_EMAIL" \
-     E2E__Tenant="$E2E_TENANT" E2E__EmployeeNumber="$E2E_EMPLOYEE_NUMBER" dotnet run --project tests/Jornada.E2E.Seed
+     E2E__Tenant="$E2E_TENANT" E2E__EmployeeNumber="$E2E_EMPLOYEE_NUMBER" \
+     E2E__DisputeEmail="$E2E_DISPUTE_EMAIL" E2E__DisputePassword="$E2E_DISPUTE_PASSWORD" \
+     E2E__DisputeEmployeeNumber="$E2E_DISPUTE_EMPLOYEE_NUMBER" E2E__HrEmail="$E2E_HR_EMAIL" E2E__HrPassword="$E2E_HR_PASSWORD" \
+     dotnet run --project tests/Jornada.E2E.Seed
    ```
 
 4. El certificado HTTPS de desarrollo. En Linux, `--trust` termina con código 4 porque no puede confiarlo en los
@@ -84,8 +112,8 @@ migrador y en la API.
    export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:/usr/lib/ssl/certs"
    ```
 
-5. Los dos _hosts_, cada uno en su terminal (perfil `https`: Identity en `https://localhost:7280`, la API en
-   `https://localhost:7180`):
+5. Los tres _hosts_, cada uno en su terminal (perfil `https`: Identity en `https://localhost:7280`, la API en
+   `https://localhost:7180`; el Worker no tiene perfil y escucha `/alive` donde diga `ASPNETCORE_URLS`):
 
    ```bash
    dotnet run --project src/Hosts/Jornada.Identity --launch-profile https
@@ -94,6 +122,10 @@ migrador y en la API.
    ```bash
    Identity__Authority=https://localhost:7280/ Identity__Bff__ClientSecret="$BFF_SECRET" \
      dotnet run --project src/Hosts/Jornada.Api --launch-profile https
+   ```
+
+   ```bash
+   DOTNET_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:7380 dotnet run --project src/Hosts/Jornada.Worker
    ```
 
 6. Las pruebas (la primera vez, `pnpm --filter @jornada/e2e exec playwright install chromium`):
