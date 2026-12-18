@@ -488,7 +488,7 @@ No se cambió 07; las propuestas están en §12.
   - el tipo y el estado de la fila se leen por su nombre exacto, y uno dañado falla.
 - `RequestAccessTests` (+1 prueba y +6 casos): el campo nuevo `reasonCode` en la lista exacta de campos del evento. Un `Revoked` con exactamente `{"reasonCode":"OperationalNeed"}` entrega el código y no retiene la carga (RH sigue retenido). Cualquier otra forma, o la forma exacta en otro evento, queda retenida y sin código. Una propiedad repetida hace fallar el acceso. `Jornada.Modules.Requests.Tests` pasa de 201 a 217.
 - `PermissionMatrixTranscriptionTests` (+2 casos): `Request.Cancel` es de "Employee HrGeneralist" y `Request.Revoke` de "HrGeneralist". `Jornada.SharedKernel.Tests` pasa de 423 a 425.
-- `tests/Jornada.IntegrationTests/RequestEndpointsTests.cs` (+2, ahora 4; SQL Server en Testcontainers, tokens reales, roles de `org.RoleAssignment` y el reloj a las 09:00 del 1 de marzo de 2027 en la Ciudad de México):
+- `tests/Jornada.IntegrationTests/RequestEndpointsTests.cs` (+3, ahora 5; SQL Server en Testcontainers, tokens reales, roles de `org.RoleAssignment` y el reloj a las 09:00 del 1 de marzo de 2027 en la Ciudad de México):
   - `SEC_028_…_cancel_…`:
     - sin llave o sin `If-Match`, 428, y con otra versión, 412, sin que nada cambie;
     - el trabajador cancela su vacación pendiente: queda `Cancelled` con `ResolvedAtUtc` a la hora del reloj, `UpdatedByUserId` suyo y el nivel que tenía; el evento `Cancelled` es de `User`, con su usuario y sin carga, nivel, "en nombre de", delegación ni nota; el `ETag` es nuevo y se ve en la línea de tiempo;
@@ -504,6 +504,7 @@ No se cambió 07; las propuestas están en §12.
     - un permiso pendiente y una vacación aprobada dan 409;
     - RH que también es trabajador del tenant no revoca su propio permiso (403 `ConflictOfInterest`, RN-201), y sí cancela su propia solicitud pendiente;
     - la bitácora tiene la revocación con el código como motivo y la cancelación sin él.
+  - `The_cursor_walks_…` (MINOR de la revisión de #479, sobre las lecturas de 4e-2a): cuatro solicitudes del mismo primer día, de dos trabajadores, entre una que empieza después y otra antes, con ids que .NET y SQL Server ordenan al revés. Con páginas de una y el cursor hasta el final salen todas, una sola vez, en el orden de `ORDER BY EffectiveFrom DESC, Id DESC` leído de SQL Server. Así corre contra SQL Server la rama del keyset de `ListRequests.cs` que desempata por `Id`, que el recorrido de `SEC_028_…` de las listas no alcanzaba porque sus solicitudes empiezan en días distintos.
 - `ArcoAccessExportTests` (`ArcoAccessExportTests.Requests.cs`): `reasonCode` en la lista de campos de un evento, y nulo en el `LevelApproved` sembrado, cuya carga sigue retenida.
 - `Tst050Tests` (3 pruebas): la matriz de roles y el aislamiento llaman las dos operaciones nuevas.
 - En verde, además: `RequestSchemaTests`, `MigrationsModelTests`, `RlsCoverageTests`, `AppendOnlyTests`, `DatabasePermissionsTests`, `ApprovalInboxTests`, `ApprovalDecisionTests`, `ApprovalApplicationTests`, `ApprovalManagerChangeTests` y `ApprovalDelegationEndpointsTests`; `Jornada.Modules.Compliance.Tests` (503), `Jornada.ArchitectureTests` (241), `Jornada.Api.Tests` (313, con el gate de OpenAPI y el de D56), `Jornada.Repo.Tests` (42), `Jornada.Modules.Platform.Tests` (477) y `Jornada.Application.Tests` (97); el cliente de la API (typecheck, lint y 61 pruebas) y el typecheck de la web.
@@ -521,6 +522,8 @@ No se cambió 07; las propuestas están en §12.
 | M7 | **`IgnoreQueryFilters`** al leer la solicitud (el filtro del tenant) | 1 de `Jornada.ArchitectureTests` (regla 11). Como en M6 de §7, RLS sigue cerrando el tenant B en la base |
 | M8 | **El permiso empieza al día siguiente** de su primer día (`>` en vez de `>=`) | 1 (`SEC_028_…_cancel_…`) |
 | M9 | **El motivo se lee de una carga con más propiedades** (sin exigir una sola) | 2 unitarias: `The_reason_is_written_…` y un caso de `PRV_018_any_other_payload_…` |
+| M10 | **Sin el desempate del cursor** de `GET /requests` (solo `EffectiveFrom < …`; código de 4e-2a) | 1 (`The_cursor_walks_…`: salen tres de seis). El `SEC_028_…` de las listas sigue en verde: es el hueco que señaló la revisión de #479 |
+| M11 | **El desempate al revés** (`row.Id > after.Id`) | 1 (`The_cursor_walks_…`: salen tres de seis) |
 
 Ninguna mutación sobrevivió.
 
