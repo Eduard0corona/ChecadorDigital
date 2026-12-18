@@ -3432,6 +3432,7 @@ export const esMX = {
         departments: 'Áreas',
         teams: 'Equipos',
         managers: 'Jefes',
+        delegations: 'Delegaciones',
       },
       departments: {
         title: 'Áreas',
@@ -3706,6 +3707,83 @@ export const esMX = {
               title: 'No se puede cambiar',
               body: 'Alguien más pudo cambiar su jefe, o el trabajador o el jefe pudo darse de baja. Revisa el historial actualizado.',
             },
+          },
+        },
+      },
+      // The delegations of approvals (RN-202, RF-ADM-010; BLK-F2-004 part 4g): a manager, or HR for a manager of their scope, passes some kinds of
+      // requests to another person for some days, both included.
+      delegations: {
+        title: 'Delegaciones',
+        intro:
+          'Quién aprueba por un jefe mientras está ausente: del primer al último día, ambos incluidos, y solo en los tipos de solicitud elegidos.',
+        notApplied:
+          'Por ahora las delegaciones quedan registradas, pero aún no cambian quién recibe las solicitudes ni pasan las pendientes.',
+        ended: 'Se terminó la delegación de {{delegator}} en {{delegate}}.',
+        showAll: 'Ver también las concluidas y las terminadas',
+        unnamed: 'Sin nombre',
+        empty: {
+          open: 'No hay delegaciones activas ni programadas',
+          all: 'Aún no hay delegaciones',
+          body: 'Aquí aparecen las delegaciones de los jefes de tu alcance y las que das o recibes.',
+        },
+        list: {
+          caption: 'Delegaciones de aprobación',
+          delegator: 'Jefe que delega',
+          delegate: 'Aprueba en su lugar',
+          days: 'Días',
+          range: 'Del {{from}} al {{to}}',
+          kinds: 'Tipos de solicitud',
+          pending: 'Pendientes',
+          withPending: 'También las pendientes',
+          onlyNew: 'Solo las nuevas',
+          status: 'Estado',
+          actions: 'Acciones',
+          end: 'Terminar',
+          endLabel: 'Terminar la delegación de {{delegator}} en {{delegate}}',
+        },
+        phases: {
+          Scheduled: 'Programada',
+          Current: 'Vigente',
+          Past: 'Concluida',
+          Ended: 'Terminada',
+        },
+        kinds: {
+          LateArrivalPermission: 'Permiso para llegar tarde',
+          EarlyDeparture: 'Salida anticipada',
+          HourlyLeave: 'Permiso por horas',
+          Vacation: 'Vacaciones',
+          Leave: 'Permisos y licencias',
+          MedicalLeave: 'Incapacidad',
+          Overtime: 'Horas extra',
+          PunchCorrection: 'Corrección de registro',
+          OvertimeRatification: 'Ratificación de horas extra',
+          Justification: 'Justificación de retardo o falta',
+          WorkModeException: 'Trabajo desde otro lugar',
+          BusinessTrip: 'Viaje o comisión',
+        },
+        session: {
+          title: 'Tu sesión terminó',
+          body: 'Vuelve a entrar para continuar.',
+          action: 'Volver a entrar',
+        },
+        end: {
+          title: '¿Terminar la delegación de {{delegator}} en {{delegate}}?',
+          body: 'Deja de aplicar desde ahora y queda en la lista como terminada, con sus días. Si estaba programada, ya no empieza.',
+          confirm: 'Terminar delegación',
+          resultLabel: 'Resultado de terminar la delegación',
+          applied: 'La delegación ya se había terminado. La lista está actualizada.',
+          retry: 'Intentar de nuevo',
+          refused: {
+            forbidden: 'No tienes permiso para terminar delegaciones.',
+            notFound:
+              'Esta delegación ya no existe o está fuera de tu alcance. La lista está actualizada.',
+            ended: 'Esta delegación ya terminó o su último día ya pasó. La lista está actualizada.',
+            changed:
+              'Alguien cambió esta delegación mientras la veías. La lista está actualizada: revísala y vuelve a intentarlo.',
+            running: 'La delegación se sigue terminando. Intenta de nuevo en unos segundos.',
+            unknown:
+              'No sabemos si se terminó porque se perdió la respuesta. Intenta de nuevo: no se terminará dos veces.',
+            other: 'No se pudo terminar la delegación.',
           },
         },
       },

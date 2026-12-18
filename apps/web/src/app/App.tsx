@@ -90,6 +90,7 @@ import { TerminationPage } from '../pages/people/TerminationPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
+import { DelegationsPage } from '../pages/structure/DelegationsPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
 import { ManagersPage } from '../pages/structure/ManagersPage';
 import { TeamFormPage } from '../pages/structure/TeamFormPage';
@@ -577,6 +578,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <ManagersPage />
+          </RequirePermission>
+        ),
+      },
+      // The delegations of approvals (BLK-F2-004 part 4g-1): reading and ending them ask for Approval.Decide (07 API-Approvals).
+      {
+        path: 'configuracion/estructura/delegaciones',
+        element: (
+          <RequirePermission permission="Approval.Decide">
+            <DelegationsPage />
           </RequirePermission>
         ),
       },
