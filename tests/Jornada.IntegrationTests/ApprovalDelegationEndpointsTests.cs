@@ -79,9 +79,11 @@ public sealed class ApprovalDelegationEndpointsTests(SqlServerFixture sql)
         listed.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
         Ids(page).ShouldBe([Guid.Parse((string)overtime.Body["id"]!), id]);
 
-        // The end: conditional (428 without If-Match, 412 with another version), once (409), and the row keeps its dates.
-        (await SendAsync(manager, HttpMethod.Post, $"{Path}/{id}/end", null, key: null, ifMatch: null)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
-        var stale = await SendAsync(manager, HttpMethod.Post, $"{Path}/{id}/end", null, key: null, ifMatch: (string?)overtime.Body["etag"]);
+        // The end: with its key (07: K) and conditional (428 without If-Match, 412 with another version), once (409), and the row keeps its dates.
+        (await SendAsync(manager, HttpMethod.Post, $"{Path}/{id}/end", null, key: null, ifMatch: created.ETag)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
+        var unconditional = await SendAsync(manager, HttpMethod.Post, $"{Path}/{id}/end", null, Guid.NewGuid(), ifMatch: null);
+        (unconditional.Status, (string?)unconditional.Body["code"]).ShouldBe((HttpStatusCode.PreconditionRequired, "PreconditionRequired"));
+        var stale = await SendAsync(manager, HttpMethod.Post, $"{Path}/{id}/end", null, Guid.NewGuid(), ifMatch: (string?)overtime.Body["etag"]);
         (stale.Status, (string?)stale.Body["code"]).ShouldBe((HttpStatusCode.PreconditionFailed, "ConcurrencyConflict"));
         var ended = await SendAsync(manager, HttpMethod.Post, $"{Path}/{id}/end", null, Guid.NewGuid(), ifMatch: created.ETag);
         ended.Status.ShouldBe(HttpStatusCode.OK, ended.Body.ToJsonString());

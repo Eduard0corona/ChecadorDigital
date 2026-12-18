@@ -58,9 +58,9 @@ internal static class ApprovalDelegationEndpoints
             .WithDescription(
                 "La termina su jefe, o RH de su alcance: queda Ended con sus días como estaban. Una que no existe o fuera de tu alcance da 404 (el " +
                 "delegado no la termina); una ya terminada o cuyo último día ya pasó, 409 InvalidStateTransition. Pide If-Match con su etag (412 si " +
-                "cambió) y acepta Idempotency-Key.")
+                "cambió) e Idempotency-Key, como las decisiones de la bandeja: reenviar la misma llave devuelve la misma respuesta.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalDecide), DelegationContract)
-            .AcceptIdempotencyKey()
+            .RequireIdempotencyKey()
             .RequireIfMatch()
             .Produces<ApprovalDelegationView>()
             .ProducesProblem(StatusCodes.Status404NotFound)

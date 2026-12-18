@@ -1880,7 +1880,7 @@
           "API-Approvals"
         ],
         "summary": "Terminar una delegación antes de su último día",
-        "description": "La termina su jefe, o RH de su alcance: queda Ended con sus días como estaban. Una que no existe o fuera de tu alcance da 404 (el delegado no la termina); una ya terminada o cuyo último día ya pasó, 409 InvalidStateTransition. Pide If-Match con su etag (412 si cambió) y acepta Idempotency-Key.",
+        "description": "La termina su jefe, o RH de su alcance: queda Ended con sus días como estaban. Una que no existe o fuera de tu alcance da 404 (el delegado no la termina); una ya terminada o cuyo último día ya pasó, 409 InvalidStateTransition. Pide If-Match con su etag (412 si cambió) e Idempotency-Key, como las decisiones de la bandeja: reenviar la misma llave devuelve la misma respuesta.",
         "operationId": "ApprovalDelegations_End",
         "parameters": [
           {
@@ -1895,7 +1895,8 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Recomendada: UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -1993,7 +1994,7 @@
             }
           },
           "428": {
-            "description": "PreconditionRequired: falta la cabecera If-Match.",
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
             "content": {
               "application/problem+json": {
                 "schema": {
