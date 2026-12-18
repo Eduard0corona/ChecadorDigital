@@ -12,7 +12,8 @@ namespace Jornada.ArchitectureTests;
 /// <summary>
 /// Rule 10 (BLK-F1-033 part 33c-2b; D28): a handler of personal data reads and writes only through the connection and the transaction of the unit of work
 /// of its scope. The samples are types of this test project, not a fixture project: they implement the real contract of
-/// <c>Compliance.Contracts</c>, which no fixture references, and no other test scans this assembly.
+/// <c>Compliance.Contracts</c>, which no fixture references, and no other test scans this assembly for handlers (rule 11 scans it for
+/// <c>IgnoreQueryFilters</c>, which these samples never call).
 /// </summary>
 public partial class FixtureTests
 {

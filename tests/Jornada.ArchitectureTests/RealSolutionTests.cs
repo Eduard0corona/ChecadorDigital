@@ -362,6 +362,27 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void R11_no_code_of_src_drops_the_tenant_filter_of_ef_core()
+    {
+        // CLAUDE.md invariant 1: a tenant table has row-level security and the named filter "Tenant" of TenantDbContext; IgnoreQueryFilters would leave only the first.
+        ArchitectureRules.QueryFilterBypass(RealSolution.Subject).ShouldBeNone("Rule 11 (BLK-F0-004)");
+    }
+
+    [Fact]
+    public void R11_is_not_vacuous_the_queries_of_the_modules_use_the_queryable_extensions_of_ef_core_and_no_use_is_reviewed()
+    {
+        // The rule looks for one method of EntityFrameworkQueryableExtensions; TimeTracking, where a mutation of BLK-F1-022 part 22a-2 put IgnoreQueryFilters and
+        // passed every other test, calls others of that class (ToListAsync, AsNoTracking...), so the rule reads those calls in the real assemblies.
+        RealSolution.Subject.TypesOf("Jornada.Modules.TimeTracking")
+            .SelectMany(type => type.Dependencies.OfType<MethodCallDependency>())
+            .Where(call => call.TargetMember.DeclaringType.FullName == "Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions")
+            .ShouldNotBeEmpty();
+
+        // The reviewed list starts empty: an entry is a decision, so it changes this test too.
+        ReviewedQueryFilterBypasses.Official.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void R7_integration_events_carry_only_ids_and_enumerations()
     {
         ArchitectureRules.IntegrationEvents(RealSolution.Subject).ShouldBeNone("Rule 7 (05 §3.5)");
