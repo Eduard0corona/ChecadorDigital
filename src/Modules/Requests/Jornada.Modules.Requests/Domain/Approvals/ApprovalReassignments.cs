@@ -18,7 +18,10 @@ internal enum ReassignmentRefusal
     /// <summary>The step already waits for that person, or for HR of the scope (409 <c>InvalidStateTransition</c>).</summary>
     SameApprover,
 
-    /// <summary>The new approver does not hold <c>Approval.Decide</c>, so they would never see nor decide the step (409 <c>InvalidStateTransition</c>).</summary>
+    /// <summary>
+    /// The new approver does not hold <c>Approval.Decide</c> over the worker of the step (SEC-028: their scope does not reach them), so the step is never
+    /// theirs (409 <c>InvalidStateTransition</c>).
+    /// </summary>
     TargetMayNotDecide,
 }
 
@@ -38,7 +41,7 @@ internal static class ApprovalReassignments
     /// <param name="target">Who it would wait for: HR of the scope or a specific user, without a delegation.</param>
     /// <param name="conflicts">The worker and the requester of its subject.</param>
     /// <param name="reassigner">Who reassigns.</param>
-    /// <param name="targetMayDecide">Whether the specific user holds <c>Approval.Decide</c> in the tenant; true for HR of the scope.</param>
+    /// <param name="targetMayDecide">Whether the specific user holds <c>Approval.Decide</c> with a scope that reaches the worker; true for HR of the scope.</param>
     /// <exception cref="ArgumentException">A target that is a manager of the chain, a specific user without a person, or a delegation.</exception>
     public static ReassignmentRefusal Check(
         StepStatus status, Assignment current, Assignment target, ConflictSet conflicts, Party reassigner, bool targetMayDecide)

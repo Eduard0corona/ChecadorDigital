@@ -96,15 +96,15 @@ internal sealed class ReassignApprovalValidator : IValidator<ReassignApprovalCom
 
 /// <summary>
 /// Reassigns a pending step (A-4, RN-205): HR whose units reach its worker, or an administrator, gives it to HR of the scope or to one user of the tenant
-/// who holds <c>Approval.Decide</c>, with a code of the reason. The step is <c>Superseded</c> and a new pending step of the same level waits for the new
+/// whose <c>Approval.Decide</c> reaches that worker (SEC-028: role and scope, denied by default), with a code of the reason. The step is <c>Superseded</c> and a new pending step of the same level waits for the new
 /// approver with its date of escalation (<see cref="PendingStepReplacement"/>, the mechanics of part 4d-1); nobody decides either (D14), and the module
 /// of the subject is told nothing, because it still waits for one decision. The audit log gets ids and the code only.
 /// </summary>
 /// <remarks>
 /// In this order: 400 for the body (the pipeline); 404 for a step that does not exist or out of the scope of the permission (07 §2.3, SEC-028), and for a
 /// user who is not an active member of the tenant; under the lock of the subject, 403 <c>ConflictOfInterest</c> for a reassigner or a new approver who is
-/// the worker or the requester (RN-201), 409 <c>InvalidStateTransition</c> for a step no longer pending, for the same approver and for a user without
-/// <c>Approval.Decide</c>; 412 for an <c>If-Match</c> that is not the version in force (<c>SUPUESTO</c> 91 to 95 of the note).
+/// the worker or the requester (RN-201), 409 <c>InvalidStateTransition</c> for a step no longer pending, for the same approver and for a user whose
+/// <c>Approval.Decide</c> does not reach its worker; 412 for an <c>If-Match</c> that is not the version in force (<c>SUPUESTO</c> 91 to 95 of the note).
 /// </remarks>
 internal sealed class ReassignApprovalHandler(
     RequestsDbContext context,
@@ -112,6 +112,7 @@ internal sealed class ReassignApprovalHandler(
     ITenantMembers members,
     IPersonAccess people,
     IEmployeeScopeFilter scopeFilter,
+    IManagerReachPolicy reachPolicy,
     IAuditTrail audit,
     IClock clock,
     TimeProvider timeProvider)
@@ -144,7 +145,7 @@ internal sealed class ReassignApprovalHandler(
             return Error.NotFound(ErrorCodes.NotFound, "No hay un paso de aprobación con ese id a tu alcance.");
         }
 
-        var (target, mayDecide) = await TargetAsync(command, cancellationToken).ConfigureAwait(false);
+        var (target, mayDecide) = await TargetAsync(command, found.SubjectEmployeeId, cancellationToken).ConfigureAwait(false);
         if (target is null)
         {
             return Error.NotFound(ErrorCodes.NotFound, "No hay una persona activa con ese usuario en la empresa.");
@@ -236,14 +237,16 @@ internal sealed class ReassignApprovalHandler(
         ReassignmentRefusal.SameApprover =>
             Error.Conflict(ApprovalDelegationRules.InvalidStateTransition, "El paso ya espera a ese aprobador."),
         ReassignmentRefusal.TargetMayNotDecide =>
-            Error.Conflict(ApprovalDelegationRules.InvalidStateTransition, "Esa persona no decide aprobaciones en la empresa: elige a otra o a RH del alcance."),
+            Error.Conflict(ApprovalDelegationRules.InvalidStateTransition, "Esa persona no decide aprobaciones de este trabajador: elige a otra o a RH del alcance."),
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "A refusal of a reassignment."),
     };
 
     // The new approver: HR of the scope, or an active member of the tenant (a user of another tenant, or of nobody, does not exist here). A specific user
-    // decides only with Approval.Decide in one of their roles in force (any scope: the step is theirs), counted as in a session with a second factor,
-    // because every role that holds it asks for one (SEC-024).
-    private async ValueTask<(Assignment? Target, bool MayDecide)> TargetAsync(ReassignApprovalCommand command, CancellationToken cancellationToken)
+    // decides only with Approval.Decide in one of their roles in force whose scope reaches the worker of the step (SEC-028; SUPUESTO 92 of the note: a
+    // person never gets a step about someone their scope does not reach), counted as in a session with a second factor, because every role that holds it
+    // asks for one (SEC-024), and with the reach of a manager of the tenant.
+    private async ValueTask<(Assignment? Target, bool MayDecide)> TargetAsync(
+        ReassignApprovalCommand command, EmployeeId worker, CancellationToken cancellationToken)
     {
         if (command.Assignee != RequestsVocabulary.SpecificUser)
         {
@@ -257,14 +260,15 @@ internal sealed class ReassignApprovalHandler(
             return (null, false);
         }
 
-        var (_, held) = await PermissionReach.ResolveAsync(
+        var (scope, held) = await PermissionReach.ResolveAsync(
             PermissionReach.Counting(access.Roles, multiFactor: true),
             Permissions.ApprovalDecide,
             PermissionCondition.None,
             audience: null,
             _ => ValueTask.FromResult(access.Employee),
-            static _ => ValueTask.FromResult(ManagerReach.DirectReports),
+            reachPolicy.GetAsync,
             cancellationToken).ConfigureAwait(false);
-        return (new Assignment(ApproverKind.SpecificUser, new Party(user, access.Employee)), held);
+        var reaches = held && await scope.IncludesAsync(worker, scopeFilter, cancellationToken).ConfigureAwait(false);
+        return (new Assignment(ApproverKind.SpecificUser, new Party(user, access.Employee)), reaches);
     }
 }

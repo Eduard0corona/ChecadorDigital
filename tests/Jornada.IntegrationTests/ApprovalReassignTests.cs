@@ -13,9 +13,9 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The reassignment of a pending step (BLK-F2-004 part 4d-2; 07 API-Approvals <c>POST /approvals/{stepId}/reassign</c>, A-4, RN-205): HR of the scope or
-/// an administrator gives it to HR of the scope or to one user who decides approvals, with a code of the reason. The step is superseded and a new one of
-/// the same level waits for the new approver with its date of escalation; nobody decides it (D14), the module of the subject hears nothing, and the audit
-/// log keeps ids and the code. The user named sees the step in their inbox and decides it, whatever their scope.
+/// an administrator gives it to HR of the scope or to one user whose scope for deciding approvals reaches its worker (SEC-028), with a code of the reason.
+/// The step is superseded and a new one of the same level waits for the new approver with its date of escalation; nobody decides it (D14), the module of
+/// the subject hears nothing, and the audit log keeps ids and the code. The user named sees the step in their inbox as theirs and decides it.
 /// </summary>
 public sealed class ApprovalReassignTests(SqlServerFixture sql)
 {
@@ -35,13 +35,10 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
-        var (_, boss, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        var (bossUser, boss, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
         var site = await ReviewPunchTests.SiteAsync(identity.Database, employee);
         var (hrUser, _, hr) = await PersonAsync(identity, api, "HrGeneralist", "WorkSite", site);
         var (adminUser, _, admin) = await PersonAsync(identity, api, "TenantAdmin", "Tenant", scopeId: null);
-
-        // The user it will be given to decides approvals as HR of another work site, which does not reach the worker.
-        var (namedUser, namedEmployee, named) = await PersonAsync(identity, api, "HrGeneralist", "WorkSite", Guid.NewGuid(), hired: true);
         clock.Now = Evening;
         var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         var (stepId, tag) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
@@ -117,12 +114,9 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
             ("AssigneeUserId", null, null),
         ]);
 
-        // The user named neither sees it nor decides it yet: it is out of their scope.
-        (await ApprovalInboxTests.ItemsAsync(named)).ShouldBeEmpty();
-        (await ApprovalDecisionTests.DecideAsync(named, firstId, "approve", [], Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.NotFound);
-
-        // An administrator (whole tenant) gives it to that user, without If-Match: it waits for them, by their user and their employee record.
-        var (named200, namedView, namedTag, _) = await ReassignAsync(admin, firstId, User(namedUser, "WrongApprover"), Guid.NewGuid(), ifMatch: null);
+        // An administrator (whole tenant) gives it back to the manager by name, without If-Match: a step of one user (SpecificUser), whose team reaches the
+        // worker (SEC-028), which waits for their user and their employee record and no longer for a manager of the worker.
+        var (named200, namedView, namedTag, _) = await ReassignAsync(admin, firstId, User(bossUser, "WrongApprover"), Guid.NewGuid(), ifMatch: null);
         named200.ShouldBe(HttpStatusCode.OK, namedView.ToJsonString());
         steps = await ApprovalManagerChangeTests.StepsAsync(identity.Database, correction);
         steps.Count.ShouldBe(3);
@@ -130,21 +124,21 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
         var second = steps[2];
         var secondId = (Guid)second["Id"]!;
         Pick(second, "Status", "AssigneeKind", "AssigneeUserId", "AssigneeEmployeeId", "CreatedByUserId", "DueAtUtc")
-            .ShouldBe(["Pending", "SpecificUser", namedUser, namedEmployee, adminUser, opened["DueAtUtc"]]);
+            .ShouldBe(["Pending", "SpecificUser", bossUser, boss, adminUser, opened["DueAtUtc"]]);
         ((string?)namedView["stepId"], (string?)namedView["supersededStepId"], (string?)namedView["assignee"], (string?)namedView["userId"])
-            .ShouldBe((secondId.ToString(), firstId.ToString(), "SpecificUser", namedUser.ToString()));
+            .ShouldBe((secondId.ToString(), firstId.ToString(), "SpecificUser", bossUser.ToString()));
         namedTag.ShouldBe(ApprovalDecisionTests.EntityTag((byte[])second["RowVersion"]!));
 
-        // Their inbox has it now, and HR of the scope still sees it (A-4); they decide it with its etag.
-        (await ApprovalInboxTests.ItemsAsync(named)).ShouldBe([correction]);
+        // Their inbox has it now, as theirs by name, and HR of the scope still sees it (A-4); they decide it with its etag.
+        (await ApprovalInboxTests.ItemsAsync(manager)).ShouldBe([correction]);
         (await ApprovalInboxTests.ItemsAsync(hr)).ShouldBe([correction]);
         clock.Now = Decided;
-        var (decided, decision, _) = await ApprovalDecisionTests.DecideAsync(named, secondId, "approve", [], Guid.NewGuid(), namedTag);
+        var (decided, decision, _) = await ApprovalDecisionTests.DecideAsync(manager, secondId, "approve", [], Guid.NewGuid(), namedTag);
         decided.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
-        Pick((await ApprovalManagerChangeTests.StepsAsync(identity.Database, correction))[2], "Status", "DecidedByUserId").ShouldBe(["Approved", namedUser]);
+        Pick((await ApprovalManagerChangeTests.StepsAsync(identity.Database, correction))[2], "Status", "DecidedByUserId").ShouldBe(["Approved", bossUser]);
         var published = (await EventsAsync(identity.Database)).Skip(events).ShouldHaveSingleItem();
         var approved = Read<ApprovalDecidedV1>(published);
-        (approved.StepId, approved.Decision, approved.DecidedByUserId.Value).ShouldBe((secondId, ApprovalDecision.Approved, namedUser));
+        (approved.StepId, approved.Decision, approved.DecidedByUserId.Value).ShouldBe((secondId, ApprovalDecision.Approved, bossUser));
 
         var reassigned = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Where(static entry => entry.Action == "ApprovalStepReassigned").ToList();
@@ -154,8 +148,8 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
         [
             ("Status", "Pending", "Superseded"),
             ("AssigneeKind", "HrOfScope", "SpecificUser"),
-            ("AssigneeEmployeeId", null, namedEmployee!.Value.ToString("D")),
-            ("AssigneeUserId", null, namedUser.ToString("D")),
+            ("AssigneeEmployeeId", null, boss.ToString("D")),
+            ("AssigneeUserId", null, bossUser.ToString("D")),
         ]);
     }
 
@@ -223,7 +217,8 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
         (await ReassignAsync(hr, step, User(decider, "Other"), key: null, ifMatch: null)).Status.ShouldBe((HttpStatusCode)428);
 
         // HR of the scope to HR of the scope moves nothing; a user who is not an active member of the tenant does not exist here; a member without
-        // Approval.Decide (the worker of another record, or a member without roles) would never see it.
+        // Approval.Decide (the worker of another record, or a member without roles) would never see it, and HR of another work site decides approvals,
+        // but not of this worker (SEC-028: their scope does not reach them).
         await RefusedAsync(hr, step, Hr("WrongApprover"), HttpStatusCode.Conflict, "InvalidStateTransition");
         await RefusedAsync(hr, step, User(Guid.NewGuid(), "Other"), HttpStatusCode.NotFound, "NotFound");
         var foreigner = await identity.CreateUserAsync();
@@ -238,6 +233,8 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
         var bare = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(bare, TestDatabase.TenantA.Value);
         await RefusedAsync(hr, step, User(bare, "Other"), HttpStatusCode.Conflict, "InvalidStateTransition");
+        var (outsider, _, _) = await PersonAsync(identity, api, "HrGeneralist", "WorkSite", Guid.NewGuid(), hired: true);
+        await RefusedAsync(hr, step, User(outsider, "Other"), HttpStatusCode.Conflict, "InvalidStateTransition");
 
         // An etag that is no longer the version of the step: 412.
         await RefusedAsync(hr, step, User(decider, "Other"), HttpStatusCode.PreconditionFailed, "ConcurrencyConflict", "\"AAAAAAAAAAA\"");
