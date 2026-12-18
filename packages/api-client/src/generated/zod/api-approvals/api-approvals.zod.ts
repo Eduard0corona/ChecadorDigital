@@ -188,6 +188,43 @@ export const ApprovalsApproveResponse = zod.object({
 })
 
 /**
+ * Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones de ese trabajador (su alcance lo incluye). reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest (RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones de ese trabajador, 409 InvalidStateTransition. Con If-Match y el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Reasignar un paso de aprobación
+ */
+export const ApprovalsReassignParams = zod.object({
+  "stepId": zod.uuid()
+})
+
+export const ApprovalsReassignHeader = zod.object({
+  "If-Match": zod.string().optional(),
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ApprovalsReassignBody = zod.object({
+  "assignee": zod.string().nullable(),
+  "reasonCode": zod.string().nullable(),
+  "userId": zod.uuid().nullish()
+})
+
+export const approvalsReassignResponseLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ApprovalsReassignResponse = zod.object({
+  "stepId": zod.uuid(),
+  "supersededStepId": zod.uuid(),
+  "subjectType": zod.string(),
+  "subjectId": zod.uuid(),
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalsReassignResponseLevelRegExpTwo)]),
+  "assignee": zod.string(),
+  "userId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "dueAt": zod.string(),
+  "reassignedAt": zod.string(),
+  "etag": zod.string()
+})
+
+/**
  * Rechaza un paso pendiente con un comentario obligatorio de hasta 1,000 caracteres (RN-182, RN-184). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y la aplica unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
  * @summary Rechazar un paso de la bandeja
  */

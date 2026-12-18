@@ -1,12 +1,12 @@
 # BLK-F2-004 — Solicitudes, aprobaciones y bandeja (Requests)
 
-> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3), la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**) la parte **4c-1** (#476: la API de delegaciones, §5, con los cuatro MINOR de la revisión de #472) y la parte **4e-1** (#477: la base de las solicitudes, sus eventos y la máquina de estados común, §6, con los dos MINOR de la segunda revisión de #476). Antes de este PR se fusionan #478 (BLK-F1-033 33i-1e-4: los handlers ARCO de `req.Request` y `req.RequestEvent`) y #479 (la parte **4e-2a**: las lecturas de API-Requests, §7), que esta rama ya trae. En este PR: la parte **4e-2b** (cancelar y revocar: `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke`, §8). Las demás están planeadas en §1.
+> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3), la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**) la parte **4c-1** (#476: la API de delegaciones, §5, con los cuatro MINOR de la revisión de #472) y la parte **4e-1** (#477: la base de las solicitudes, sus eventos y la máquina de estados común, §6, con los dos MINOR de la segunda revisión de #476). Antes de este PR se fusionan #478 (BLK-F1-033 33i-1e-4: los handlers ARCO de `req.Request` y `req.RequestEvent`), #479 (la parte **4e-2a**: las lecturas de API-Requests, §7) y el PR de la parte **4e-2b** (cancelar y revocar: `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke`, §8), del que sale esta rama. En este PR: la parte **4d-2** (reasignar un paso: `POST /approvals/{stepId}/reassign`, y el paso de un usuario nombrado en su bandeja y en su decisión, §9). Las demás están planeadas en §1.
 >
 > **Qué es** (10 BLK-F2-004): el motor único de solicitudes con rutas, delegación y escalamiento. Módulo `Requests`: `Request` base, `ApprovalStep` como puerto de aprobaciones de ADR-020 (`OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`) para correcciones, extra, justificaciones, excepciones de modalidad y viajes; rutas por política (02 §5.3); RN-200…206 (aprobador, conflicto de interés A-1, delegación, escalamiento en horas laborables con `EscalateRequestJob`, cadena, cambio de jefe con pendientes y acciones masivas); bandeja unificada web (UX-051, UX-052) y móvil con "Mi equipo hoy" sin mapas ni fotos (UX-050 móvil, D31); rutas de aprobación en UX-094. Implementa RF-INC-012, RF-ADM-009 (rutas) y RF-ADM-010; `ENT-Request`, `ENT-ApprovalRoute`, `ENT-ApprovalStep`, `ENT-ApprovalDelegation`, `ENT-RequestEvent`; API-Approvals, API-Requests y API-Team.
 >
 > **Por qué ahora:** 10 lo pone en el paso 4 (motor laboral), después de BLK-F2-003 y del núcleo web de BLK-F1-021, ya en `main`, y sus dependencias (BLK-F1-021 y BLK-F1-002) también lo están. BLK-F2-005, BLK-F2-010 y BLK-F2-011 dependen de este bloque.
 >
-> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1, 4c-1, 4e-1, 4e-2a ni 4e-2b.
+> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1, 4c-1, 4e-1, 4e-2a, 4e-2b ni 4d-2.
 >
 > **Marcas del plan:** **[docs]** espera un PR de documentación (la parte puede empezar con su `SUPUESTO`, salvo que diga lo contrario); **[dueño]** espera una decisión del dueño; **[espera X]** espera otro bloque o parte. Por D60, lo móvil va en paralelo con la app y no detiene lo demás.
 >
@@ -43,13 +43,14 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Bloqueo: ninguno para 4c-1. 4c-2: **[docs]** `PA-F2-004-17`. La activación de la delegación por defecto al aprobarse las vacaciones del jefe **[espera BLK-F2-008]**. `PA-F2-004-5` y `PA-F2-004-6` se siguen con su elección conservadora.
 4. **4d — cambio de jefe con pendientes y reasignación** (RN-205, A-4). Se parte en dos PR por tamaño: las dos mitades juntas pasaban de 1 500 líneas.
    - **4d-1** (#473, §4): `ManagerChangedV1` de 07 §5.2 en `Organization.Contracts`, publicado por el cambio de jefe, y su consumidor en Requests, que aplica `ApprovalRoutes.AfterManagerChange` a los pasos pendientes del trabajador con `Superseded` y el paso nuevo. Cubre la mitad (b) de CP-35 con el paso de un nivel de hoy. `PA-F2-004-9` se sigue con su elección conservadora.
-   - **4d-2:** `POST /approvals/{stepId}/reassign` para RH de su alcance y ADM (A-4), con motivo, `Idempotency-Key`, el conflicto de `ApprovalAuthority` y registro; el paso de un `SpecificUser` en la bandeja y en la decisión de su usuario, que 19h no muestra. 07 no define el cuerpo ni la respuesta: `SUPUESTO` 47 y `PA-F2-004-15`.
-   - Bloqueo: ninguno.
+   - **4d-2** (este PR, §9): `POST /approvals/{stepId}/reassign` para RH de su alcance y ADM (A-4), con un código de motivo, `Idempotency-Key`, el conflicto de RN-201 y registro; el paso de un `SpecificUser` en la bandeja y en la decisión de su usuario, que 19h no muestra. 07 no define el cuerpo ni la respuesta: `SUPUESTO` 47 y 91 a 95, `PA-F2-004-15` y `PA-F2-004-30`.
+   - Tamaño de 4d-2, contra `main` (`9c66740e`, con #482): unas 1 380 líneas agregadas sin lo generado (499 de código, un tercio en comentarios, descripciones del contrato y líneas en blanco; 697 de pruebas, 113 de ellas las dos que trae de la revisión de #482; y 185 de esta nota), más lo generado: 266 de `openapi/v1.json` y 156 del cliente; 65 borradas. Sin migración.
+   - Bloqueo: ninguno. `PA-F2-004-15` se sigue con la opción (b) que pidió el encargo y `PA-F2-004-30` con la conservadora; las dos siguen abiertas.
 5. **4e — `Request` base, `RequestEvent` y API-Requests genérica.** Se parte en dos PR por tamaño: juntas pasaban de 1 500 líneas.
    - **4e-1** (#477, §6): `req.Request` (TPT, sin subtipos) y `req.RequestEvent` (append-only) con sus `CHECK` escritos desde la máquina de estados común de 03 §10, que es una función pura (`RequestMachine`), y las dos tablas en el inventario de D56 como `HandlerPending 33i-1`.
    - **4e-2:** los endpoints comunes de API-Requests. Se parte otra vez en dos PR por tamaño: las cinco operaciones con sus pruebas pasaban de 1 500 líneas.
      - **4e-2a** (#479, §7): `GET /me/requests`, `GET /requests` y `GET /requests/{requestId}` con alcance, filtros, cursor, `ETag` y los casos de TST-050; también los dos MINOR de la revisión de #477.
-     - **4e-2b** (este PR, §8): `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke` con dos permisos nuevos, alcance, `Idempotency-Key`, `If-Match`, el evento, la proyección, la auditoría, el motivo de la revocación en la línea de tiempo y en el acceso ARCO, y los casos de TST-050. El aviso al aprobador (RF-INC-012 CA2) pasa a 4n (`SUPUESTO` 84).
+     - **4e-2b** (§8; va antes que 4d-2): `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke` con dos permisos nuevos, alcance, `Idempotency-Key`, `If-Match`, el evento, la proyección, la auditoría, el motivo de la revocación en la línea de tiempo y en el acceso ARCO, y los casos de TST-050. El aviso al aprobador (RF-INC-012 CA2) pasa a 4n (`SUPUESTO` 84).
    - Tamaño de 4e-1: unas 1 900 líneas sin la migración generada (850 de código, más de la mitad en comentarios y líneas en blanco; 890 de pruebas y 170 de esta nota). Pasa de la medida por las pruebas, que el encargo pide exhaustivas; si la revisión lo prefiere, la máquina pura y sus pruebas unitarias se pueden separar del esquema.
    - Tamaño de 4e-2a: unas 1 200 líneas sin lo generado (unas 660 de código, más de la mitad en comentarios y descripciones del contrato; unas 400 de pruebas y unas 140 de esta nota), más lo generado: 739 de `openapi/v1.json`, 710 del cliente y 711 de la migración.
    - Tamaño de 4e-2b, contra `main` tras #479 (`93b75a4a`): unas 1 280 líneas agregadas sin lo generado (502 de código, más de la mitad en comentarios y descripciones del contrato; 571 de pruebas, con las tres que pidió la revisión de #479, y unas 200 de esta nota), más lo generado: 409 de `openapi/v1.json` y 268 del cliente. Sin migración.
@@ -61,7 +62,7 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Bloqueo: ninguno; usa 4c-1 (y muestra lo de 4c-2 cuando llegue).
 8. **4h — rutas configurables** (RF-ADM-009).
    - Implementa: `req.ApprovalRoute` con su vigencia, la lectura y forma canónica de `LevelsJson` y `EscalationJson` hacia `RouteDefinition` y `EscalationRule`, `/approval-routes` (API-Admin-Policies) con su validación (como máximo el número de escalamientos de RN-203), la ruta más específica por alcance (`PolicyGroup` > `Employer` > `Tenant`) y `GET /employees/{id}/approval-preview`.
-   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§12).
+   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§13).
 9. **4i — ruta multinivel en el puerto.**
    - Implementa: `OpenApprovalConsumer` congela la ruta con `ApprovalRoutes.Freeze` (y la reevalúa con una contrapropuesta, RN-204); `DecideApproval` sigue `ApprovalChain.AfterDecision`: abre el siguiente nivel con `Final = false` o termina; `ApprovalStepOpenedV1`; `Approval.require_distinct_approvers` desde `Organization.Contracts`, como ya se lee `employee_request_approver`.
    - Bloqueo: **[docs]** `PA-F2-004-2` (dónde se guarda la ruta congelada de un sujeto del puerto); **[espera 4h]**.
@@ -327,7 +328,7 @@ La base de toda solicitud de 06 (`req.Request`, TPT sin subtipos) y sus eventos 
 - Los valores de `EventType`, que 06 no da (`SUPUESTO` 60).
 - `ActorKind` sin `Kiosk` ni `Support` (`SUPUESTO` 69, `PA-F2-004-22`).
 
-De 03 §10 la máquina toma las filas de RN-182 a RN-186, RN-108 y RN-122. Lo que 03 no dice está en los `SUPUESTO` 59 a 66. La única diferencia con 07 es de alcance: `/cancel` dice "EMP, HR" y 03 solo pone al trabajador (`SUPUESTO` 63, `PA-F2-004-20`). No se cambió 06, 07 ni 03; las propuestas están en §12.
+De 03 §10 la máquina toma las filas de RN-182 a RN-186, RN-108 y RN-122. Lo que 03 no dice está en los `SUPUESTO` 59 a 66. La única diferencia con 07 es de alcance: `/cancel` dice "EMP, HR" y 03 solo pone al trabajador (`SUPUESTO` 63, `PA-F2-004-20`). No se cambió 06, 07 ni 03; las propuestas están en §13.
 
 **Lo que 4e-1 no hace:** endpoints, comandos, el job de vencimiento, eventos de integración, subtipos, adjuntos, el `ApprovalStep` ligado a una `Request`, la web y los handlers ARCO de las dos tablas.
 
@@ -391,7 +392,7 @@ Las tres lecturas comunes de API-Requests sobre `req.Request` y `req.RequestEven
 | Contrato y cliente | `openapi/v1.json`, `packages/api-client` | Se regeneran (Orval: `hooks/api-requests`, `zod/api-requests` y siete modelos). |
 | TST-050 | `Tst050/OperationFixtures.cs`, `Tst050Tests` | `Requests_ListMine` no tiene ids. `Requests_List` (`employeeId`) y `Requests_Get` (`requestId`) siembran un trabajador vigente y una vacación pendiente suya (`RequestRowAsync`). |
 | MINOR 1 de #477 | `RequestChecks.ApproverRows`, migración `20261218141539_RequestEventApproverRows` | `CK_RequestEvent_Level` y `CK_RequestEvent_DelegatedFrom` admiten nivel y delegación solo en las filas de aprobador de la máquina, por el par `(EventType, FromStatus)`. Así un `Rejected` de RH desde `PendingValidation` (RN-185) ya no pasa con nivel ni con delegación. La migración es nueva (no se tocó la de 4e-1): borra y vuelve a crear los dos `CHECK`, y su `Down` deja los de 4e-1. Es compatible con N-1 porque el código de `main` no escribe `req.RequestEvent` (la tabla está vacía en todos los ambientes) y porque la regla nueva es la que la máquina ya cumplía. `check_expand_contract.py` revisa 1 migración: 0 hallazgos. |
-| MINOR 2 de #477 | §6 y §11 | `RequestMachineTests` tiene 13 pruebas, no 12, y `Jornada.Modules.Requests.Tests` tenía 158 antes de 4e-1, no 159 (158 + 13 + 3 = 174). |
+| MINOR 2 de #477 | §6 y §12 | `RequestMachineTests` tiene 13 pruebas, no 12, y `Jornada.Modules.Requests.Tests` tenía 158 antes de 4e-1, no 159 (158 + 13 + 3 = 174). |
 
 **Contra 07.** De las cinco operaciones de API-Requests, aquí están las tres de lectura. Las diferencias:
 
@@ -400,7 +401,7 @@ Las tres lecturas comunes de API-Requests sobre `req.Request` y `req.RequestEven
 - El detalle de 07 trae "ruta congelada, pasos, contexto y línea de tiempo". Aquí solo hay línea de tiempo, porque la forma de la ruta es de 4i (`PA-F2-004-2`), ninguna solicitud abre pasos todavía y el contexto es de los subtipos (`PA-F2-004-24`).
 - Los filtros son los de la fila más `limit` y `cursor` (07 §1.5). Los errores son los de 07 §1.3: 400 `ValidationFailed`, 404 `NotFound`, 403 sin `Request.View` y 429 por la política `read`.
 
-No se cambió 07; las propuestas están en §12.
+No se cambió 07; las propuestas están en §13.
 
 **Pruebas:**
 
@@ -472,7 +473,7 @@ Las dos operaciones que escriben de API-Requests, sobre `req.Request` y `req.Req
   - 428 `IdempotencyKeyRequired` y `PreconditionRequired`.
 - No hay aviso al aprobador (RF-INC-012 CA2; `SUPUESTO` 84).
 
-No se cambió 07; las propuestas están en §12.
+No se cambió 07; las propuestas están en §13.
 
 **Pruebas:**
 
@@ -537,7 +538,108 @@ Ninguna mutación sobrevivió.
 
 **Base:** la rama sale de 4e-2a (#479) en `91a1c7fd`, que ya trae fusionado #478 (BLK-F1-033 33i-1e-4: los handlers ARCO de `req.Request` y `req.RequestEvent`). Por D56 este PR, que escribe `req.RequestEvent`, se fusiona después de los dos. Luego se fusionaron aquí la cabeza de #479 (`d98fdbb2`, que trae #480, BLK-F0-003) sin conflictos y `main` tras #479 (`93b75a4a`). En esta última, el árbol de `main` era idéntico al de `d98fdbb2`; los choques del _squash_ se resolvieron con el lado de esta rama, y el árbol no cambió. El tamaño se mide contra `93b75a4a`.
 
-## 9. `SUPUESTO`
+## 9. Reasignar un paso (parte 4d-2)
+
+La reasignación manual de A-4 y RN-205: RH de su alcance o un administrador pasa un paso pendiente a RH del alcance o a un usuario de la empresa que decide aprobaciones de ese trabajador, con un código de motivo. Usa la misma mecánica que el cambio de jefe de 4d-1 (§4): el paso viejo queda `Superseded`, nadie lo decide (D14), y uno nuevo del mismo nivel espera al nuevo aprobador con el mismo vencimiento. También cierra lo que 19h no hacía: el paso de un usuario nombrado (`SpecificUser`) aparece en su bandeja y ese usuario lo decide.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Approvals/ApprovalEndpoints.cs` | `POST /api/v1/approvals/{stepId}/reassign` (`Approvals_Reassign`) con `Approval.Reassign`. La matriz ya lo tenía (HR con alcance O y ADM con alcance A), así que `x-roles` es `HR, ADM`, como la fila de 07, y no cambia la matriz. Pide `Idempotency-Key`: sin ella da 428, y la misma llave repite la respuesta con `Idempotent-Replayed: true`. `If-Match` es opcional, como en la decisión. `x-sec` es SEC-002, SEC-003, SEC-028 y SEC-029; `x-rf` va vacío. Responde 200 con el paso nuevo y su `ETag` (`SUPUESTO` 47). |
+| Núcleo | `Domain/Approvals/ApprovalReassignments.cs` | `ApprovalReassignments.Check` es una función pura. Recibe el estado del paso, a quién espera, el destino, el conflicto del sujeto, quién reasigna y si el destino decide. Rechaza en este orden: quién reasigna está en conflicto, el paso ya no está pendiente (`ApprovalChain.Allows` hacia `Superseded` por el sistema), el destino está en conflicto, es el mismo aprobador, o es un usuario que no decide. Un destino que no sea RH del alcance o un usuario, o que venga con delegación, es un error de programación. `ApprovalReassignmentReasons` es el catálogo cerrado del motivo. |
+| Handler | `Approvals/ReassignApproval.cs` | Valida el cuerpo (400) y lee el paso: si no existe o el alcance de `Approval.Reassign` no llega a su trabajador, 404. Después resuelve el destino. Un usuario que no es miembro activo del tenant da 404; si lo es, se revisa si tiene `Approval.Decide` con un alcance que llegue al trabajador del paso (SEC-028), con el alcance de jefe de la empresa (`IManagerReachPolicy`). Luego toma el candado del sujeto (`RequestsLocks`, como 4d-1), vuelve a leer el paso, aplica `Check` y compara `If-Match`. Reemplaza el paso con `PendingStepReplacement` y deja la auditoría al final (`SUPUESTO` 91 a 95). |
+| Reemplazo compartido | `Approvals/ManagerChange.cs` (`PendingStepReplacement`) | El `SupersedeAsync` privado de 4d-1 pasa a ser un helper que también usa la reasignación. Recibe quien actúa: `null` para el sistema, que deja las columnas como 4d-1, o la persona, que queda en `UpdatedByUserId` del viejo y en `CreatedByUserId` del nuevo. Un `SpecificUser` guarda su usuario y, si lo tiene, su expediente. |
+| Bandeja | `Approvals/ApprovalInbox.cs` | Suma los pasos `SpecificUser` cuyo `AssigneeUserId` es la persona, por asignación, como los pasos de un delegado; su alcance se revisó al reasignar (`SUPUESTO` 92 y 93). Ya no termina vacía cuando la persona no es jefe ni RH: un usuario nombrado no necesita ninguno de los dos. |
+| Decisión | `Approvals/DecideApproval.cs` | `ReachesAsync` admite al usuario de un paso `SpecificUser` antes de mirar el equipo y las unidades. El conflicto (403 si es el trabajador) y el resto de la decisión no cambian. |
+| Contrato y cliente | `openapi/v1.json`, `packages/api-client` | Se regeneran con Orval: un hook y un esquema zod en `api-approvals`, y los modelos `ApprovalReassignRequest` (`userId` opcional) y `ApprovalReassignmentView`. |
+| TST-050 | `Tst050/OperationFixtures.cs`, `Tst050Tests` | `Approvals_Reassign` siembra el paso de RH de `Approvals_Approve` y un miembro del tenant con `TenantAdmin` (`userId`, un id del cuerpo), y repite la llave para los mismos ids (`SameKey`). La lista de operaciones con ids suma la nueva. En la prueba mixta, el paso propio ya reemplazado con el `userId` del tenant B da 404, porque el destino se resuelve antes que el estado (`SUPUESTO` 91). |
+
+**Contra 07.** La fila es "Reasignar a otro aprobador con motivo | HR, ADM | K | A-4, RN-205", y la operación la cumple. Lo que 07 no dice:
+
+- 07 no da el cuerpo, la respuesta ni los errores (`SUPUESTO` 47, `PA-F2-004-15`).
+- El motivo es un código de catálogo, sin texto libre (la opción (b) de `PA-F2-004-15`). Se guarda en el `Reason` de la auditoría, así que no hay migración ni cambio en el inventario de D56.
+- Los errores son los de 07 §1.3:
+  - 400 `ValidationFailed`;
+  - 403 `Forbidden` sin el permiso, y `ConflictOfInterest` (RN-201);
+  - 404 `NotFound`;
+  - 409 `InvalidStateTransition`;
+  - 412 `ConcurrencyConflict`;
+  - 422 `IdempotencyKeyReused`;
+  - 428 `IdempotencyKeyRequired`.
+- No hay aviso al nuevo aprobador ni al anterior: llega con `ApprovalStepOpenedV1` en 4i (`SUPUESTO` 42).
+
+No se cambió 07; las propuestas están en §13.
+
+**Pruebas:**
+
+- `tests/Jornada.Modules.Requests.Tests/Approvals/ApprovalReassignmentsTests.cs` (11, sin SQL):
+  - RH pasa un paso pendiente a RH o a un usuario que decide, también uno delegado de vuelta a su delegante, y a un usuario sin expediente;
+  - RN-201: nadie reasigna un paso sobre sí mismo ni uno que pidió, ni lo pasa al trabajador o al solicitante, por usuario o por expediente;
+  - D14: solo un paso pendiente se reasigna, para todos los demás estados, y solo el sistema reemplaza, nunca aprueba ni rechaza;
+  - se rechaza el aprobador al que ya espera: RH a RH, el jefe por su nombre, el delegado de un paso delegado, el mismo usuario;
+  - un usuario que no decide da `TargetMayNotDecide`, y RH del alcance siempre decide;
+  - los rechazos van en su orden;
+  - un destino que no es RH ni un usuario, o que viene con delegación, lanza;
+  - cada rechazo da su código de 07 §1.3;
+  - el catálogo se compara por el nombre exacto;
+  - el validador revisa el cuerpo, sin repetir lo enviado.
+
+  `Jornada.Modules.Requests.Tests` pasa de 217 a 228.
+- `tests/Jornada.IntegrationTests/ApprovalReassignTests.cs` (4, sobre SQL Server en Testcontainers, con tokens reales y roles de `org.RoleAssignment`):
+  - `RN_205_HR_gives_the_step_…_and_decides_it`:
+    - RH del centro pasa a RH del alcance el paso del jefe de una corrección, con el `etag` de la bandeja.
+    - El viejo queda `Superseded` con `UpdatedByUserId` de RH y sin decisión. El nuevo es `HrOfScope` con `CreatedByUserId` de RH y conserva sujeto, nivel, vencimiento, nivel de escalamiento y tarjeta. La respuesta es exacta y el `ETag` es la versión del nuevo.
+    - La misma llave repite la respuesta (`Idempotent-Replayed: true`) y no crea otra fila.
+    - No se publica ningún evento y la corrección sigue `PendingApproval`. El jefe ya no lo ve (404 al decidirlo) y RH sí.
+    - Hay una entrada `ApprovalStepReassigned` de RH, con el alcance exacto, los cuatro cambios y `ApproverUnavailable` en `Reason`.
+    - Después, un administrador devuelve el paso, sin `If-Match`, al jefe por su nombre, porque su equipo llega al trabajador: queda `SpecificUser` con su usuario y su expediente. El jefe, que tras la primera reasignación ya no lo veía ni lo decidía, ahora lo tiene en su bandeja como suyo y lo aprueba con su `etag`; sin la cláusula de `SpecificUser`, la bandeja y la decisión del jefe solo miran sus pasos de `DirectManager`. `ApprovalDecidedV1` sale con su usuario, y la segunda entrada lleva `WrongApprover`.
+  - `RN_201_…`: RH que también es trabajador no reasigna un paso suyo, ni a un colega. Otra persona de RH no se lo pasa al trabajador, aunque decide como RH. Las dos llamadas dan 403 `ConflictOfInterest`, sin cambios ni auditoría.
+  - `RN_205_a_step_that_no_longer_waits_…`:
+    - 400 en cada campo del cuerpo, también con un miembro desconocido, y 428 sin llave;
+    - 409 de RH a RH;
+    - 404 para un usuario que no existe y para uno solo del tenant B;
+    - 409 para otro trabajador, para un miembro sin roles y para RH de otro centro, que decide aprobaciones pero no de este trabajador (SEC-028);
+    - 412 con otra versión;
+    - después de una reasignación, 409 en el paso reemplazado, en el nuevo hacia el mismo usuario, y en uno aprobado y uno cancelado, que siguen igual. Hay una sola entrada de auditoría.
+  - `SEC_028_…`: RH de otro centro, un paso que no existe y un paso del tenant B sobre el mismo trabajador dan 404, también para el administrador, y el paso del tenant B no cambia. El jefe y el trabajador, sin `Approval.Reassign`, reciben 403. El administrador sí reasigna (A).
+- `Tst050Tests` (4 pruebas): la matriz de roles, el aislamiento y el UUID vacío llaman la operación nueva.
+- `tests/Jornada.IntegrationTests/RequestEndpointsTests.cs` (de 5 a 7): las dos pruebas que pidieron los MINOR de la revisión de #482 (4e-2b, §8), sobre su código, que esta parte no cambia:
+  - `A_permission_starts_on_its_first_day_in_the_zone_of_the_work_site_in_force_or_in_the_reference_zone_without_one_never_in_UTC`: a las 01:00 UTC del 2 de marzo, un trabajador sin centro vigente (contratado el 5) todavía cancela su permiso aprobado del 2, porque en la zona de referencia es el 1, y no el del 1. A las 07:00 UTC, uno de un centro de Tijuana (UTC−8 hasta su horario de verano) cancela el del 2, que en Ciudad de México y en UTC ya empezó, y no el del 1 (`SUPUESTO` 83).
+  - `A_cancellation_that_another_change_of_the_request_overtakes_after_its_If_Match_answers_412_and_writes_nothing`: otra transacción cambia la fila de la solicitud sin confirmar; la cancelación lee la versión anterior (con `READ_COMMITTED_SNAPSHOT`, como Azure SQL), pasa `If-Match` y espera para escribir. La prueba confirma la otra transacción cuando ve a la API bloqueada por ella (`sys.dm_exec_requests`). La cancelación da 412 `ConcurrencyConflict`, sin evento ni entrada de auditoría, y vuelve a leer y cancela (`SUPUESTO` 86). Sin la versión por fila, la lectura esperaría y el 412 vendría de `If-Match`, no de la carrera.
+- También en verde, sin cambios en sus pruebas:
+  - `ApprovalInboxTests` (5), `ApprovalDecisionTests` (4), `ApprovalManagerChangeTests` (2; sus helpers de pasos pasan a `internal` para reusarlos) y `ApprovalDelegationEndpointsTests` (6);
+  - `Jornada.Api.Tests` (313, con el gate de OpenAPI y el de D56) y `Jornada.ArchitectureTests` (241);
+  - el cliente de la API (typecheck, lint y 61 pruebas) y el typecheck de la web.
+
+**Mutaciones manuales.** Cada una se aplicó, dejó al menos una prueba en rojo y se revirtió con `git checkout`:
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M1 | **Sin alcance**: el handler no pregunta si el alcance de `Approval.Reassign` llega al trabajador | 1 (`SEC_028_…`) |
+| M2 | **Sin conflicto de interés**: ni para quien reasigna ni para el destino | 3 unitarias (las dos `RN_201_…` y la del orden) y 1 de integración (`RN_201_…`) |
+| M3 | **Paso no pendiente aceptado** | 2 unitarias (`D14_…` y la del orden) y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
+| M4 | **Reasignar decide**: el paso viejo queda `Approved` por quien reasigna | 1 (`RN_205_HR_gives_the_step_…`) |
+| M5 | **El `SpecificUser` fuera de la bandeja** | 1 (`RN_205_HR_gives_the_step_…`); `ApprovalInboxTests` sigue en verde |
+| M6 | **El `SpecificUser` no decide su paso** | 1 (`RN_205_HR_gives_the_step_…`) |
+| M7 | **El destino no necesita `Approval.Decide`** | 1 (`RN_205_a_step_that_no_longer_waits_…`) |
+| M8 | **El destino no necesita ser miembro activo** (un usuario desconocido o del tenant B llega a la revisión del permiso) | 1 de `ApprovalReassignTests` y `SEC_003_…` de `Tst050Tests` (la prueba mixta) |
+| M9 | **`If-Match` sin comparar** | 1 (`RN_205_a_step_that_no_longer_waits_…`) |
+| M10 | **El motivo fuera de la bitácora** (`Reason` nulo) | 1 (`RN_205_HR_gives_the_step_…`) |
+| M11 | **El mismo aprobador aceptado** | 2 unitarias y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
+| M12 | **Motivo libre**: cualquier texto pasa como código | 2 unitarias (catálogo y validador) y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
+| M13 | **El alcance del destino no se revisa**: basta `Approval.Decide` en cualquier alcance, y RH de otro centro recibe el paso | 1 (`RN_205_a_step_that_no_longer_waits_…`) |
+| M14 | De 4e-2b: **sin centro vigente, el día se toma en UTC** (`now.InUtc()` en lugar de la zona de referencia) | 1 (`A_permission_starts_…`) |
+| M15 | De 4e-2b: **el centro vigente se ignora** (siempre la zona de referencia) | 1 (`A_permission_starts_…`) |
+| M16 | De 4e-2b: **sin `catch` de `DbUpdateConcurrencyException`** (la carrera da 500) | 1 (`A_cancellation_that_another_change_…`) |
+
+Ninguna mutación sobrevivió.
+
+**Inventario D56:** no hay tabla, columna ni dato personal nuevo. Los pasos nuevos son filas de `req.ApprovalStep`, que el inventario ya tiene, y el motivo es un código en el `Reason` de la auditoría.
+
+**Sin acreditar:** RN-205, A-4 y TST-035 (CP-35) no se cierran. Faltan el aviso (4i), la ruta multinivel (4i) y la reasignación en la web (4f). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_205_…`, `RN_201_…`, `SEC_028_…`, `D14_…`), sin ids de CA.
+
+**Base:** la rama salió de 4e-2b en `0d3b1092` (§8), que va antes por D56 y por la matriz. 4e-2b es la primera parte que escribe `req.RequestEvent`, después de sus handlers ARCO, y sube la versión de la matriz. Esta parte agrega una operación a la lista de TST-050 que 4e-2b también toca. Después se fusionó la cabeza de #482 (`dafaad92`, con la corrección del MAJOR de RN-182) y, al fusionarse #482, `main`.
+
+## 10. `SUPUESTO`
 
 1. `SUPUESTO:` **el núcleo es puro y recibe todo como argumento** (organigrama de la fecha, política, delegaciones, horas laborables, festivos, plazos, "ahora"). Así los números de RN-203 y el horario por defecto nunca son constantes de `src/`, y 4h y 4j deciden de dónde salen (`PA-F2-004-1`).
 2. `SUPUESTO:` **`ApproverKind` y `StepStatus` usan los nombres de las columnas de 06**, y una prueba lo fija contra `RequestsVocabulary`. `RouteSubjectKind` usa los valores de `SubjectKind` de `ENT-ApprovalRoute`; el mapa desde `ApprovalSubjectKind` del puerto crece cuando crece el puerto.
@@ -568,7 +670,7 @@ Ninguna mutación sobrevivió.
 27. `SUPUESTO:` **RH del alcance decide cualquier paso de su alcance (A-4), siempre que no tenga conflicto**; el conflicto se revisa antes que cualquier papel (aprobador, delegado, delegante, destino o RH).
 28. `SUPUESTO:` (para 4b) **un escalamiento a RH del alcance se guarda en `req.ApprovalEscalation` con `EscalatedToEmployeeId` y `EscalatedToUserId` nulos**, porque RH es un grupo (`PA-F2-004-8`).
 29. `SUPUESTO:` (4b) **`Status` de una delegación es `Active` o `Ended`.** 06 nombra la columna sin valores. Programada, vigente o vencida salen de las fechas, no del estado. Terminarla antes (`POST /approval-delegations/{id}/end`, 07) la deja en `Ended` con sus fechas planeadas; `UpdatedAtUtc` y `UpdatedByUserId`, y la auditoría de 4c, dicen cuándo y quién. Es el estado que lee el núcleo de 4a (`ApprovalDelegation.Ended`).
-30. `SUPUESTO:` (4b) **las dos fechas se incluyen y `EndDate >= StartDate`**: una delegación de un día es válida. No sigue el `ValidTo` exclusivo de 06 §1.4, porque 06 nombra `StartDate` y `EndDate` y RN-202 dice "desde, hasta" (como en 4a; propuesta en §12).
+30. `SUPUESTO:` (4b) **las dos fechas se incluyen y `EndDate >= StartDate`**: una delegación de un día es válida. No sigue el `ValidTo` exclusivo de 06 §1.4, porque 06 nombra `StartDate` y `EndDate` y RN-202 dice "desde, hasta" (como en 4a; propuesta en §13).
 31. `SUPUESTO:` (4b) **`IsDefault` y `ReassignPending` se guardan como 06 los da**, `bit` sin un CHECK que los relacione. Qué es una delegación por defecto queda abierto (`PA-F2-004-11`). Mientras tanto 4c no crea filas con `IsDefault = 1` ni las aplica de otro modo, y su activación al aprobarse las vacaciones del jefe espera BLK-F2-008, como ya dice el plan.
 32. `SUPUESTO:` (4b) **la forma canónica de `SubjectKindsJson` es un arreglo no vacío de los nombres exactos de `RouteSubjectKind`, sin repetidos y en orden ordinal**, no en el del enum: agregar un tipo no cambia ningún texto guardado ni cómo se compara. La lectura es estricta: un texto que no es el canónico da `null`, y quien lo lea (4c) lo trata como un dato dañado y falla cerrado, sin aplicar la delegación a medias. El CHECK de la tabla solo garantiza un texto JSON válido (`ISJSON`) que empieza con `["` y termina con `"]` (el `LIKE N'[[]"%"]'`), es decir, un arreglo no vacío cuyo primer y último elemento son cadenas: no mira los elementos de en medio (`["Leave",1,"Vacation"]` pasa) ni que cada cadena sea un tipo (`[""]` y `["vacation"]` pasan). Un CHECK no puede leer cada elemento, el único que escribe la columna es `SubjectKindsJson.Write` y lo demás lo rechaza la lectura.
 33. `SUPUESTO:` (4b) **las dos tablas son de la categoría `Requests` con `HandlerPending 33i-1`.** Sus handlers los escribe una rebanada de 33i-1 posterior a 33i-1e-2b (por ejemplo 33i-1e-3), en `Requests/Retention` sobre `RequestsStoreHandler`, como los de #464, antes de que 4c escriba una delegación o 4j un escalamiento con datos reales (D56: "antes de usarse con datos reales"). Mientras tanto las tablas están vacías. Esa rebanada decide también la retención de los escalamientos: la tabla es `AppendOnly` sin `retentionDelete`, así que si la retención llega a borrar pasos, primero tendrá que borrar sus escalamientos (la llave foránea es `NO ACTION`) y su clase necesitará `retentionDelete`, como `time.RiskSignal` (`PA-F2-004-12`). **Actualización (BLK-F1-033 parte 33i-1e-3, §27 de su nota):** los handlers existen ya, en `Requests/Retention` sobre `RequestsStoreHandler`, y las dos líneas están `Handled`. Las dos tablas se conservan como el paso: la supresión no procede, la disociación por plazo las deja seudónimas, el bloqueo por plazo espera BLK-F2-001 y nada se borra. Como R-LAB nunca borra un paso, tampoco sus escalamientos, y la clase `AppendOnly` no necesita `retentionDelete`.
@@ -593,12 +695,13 @@ Los `SUPUESTO` 29 a 38 y las preguntas `PA-F2-004-11` y `PA-F2-004-12` son de la
 44. `SUPUESTO:` (4d) **solo se revisan los pasos del trabajador cuyo jefe cambió**, no los de quienes dependen de él con un nivel `ManagerOfManager`. 19h solo abre pasos de un nivel, y un paso del jefe del jefe solo aparece si el jefe directo está en conflicto, lo que no pasa mientras el solicitante sea el trabajador. Con la ruta multinivel (4i) ese caso se revisa.
 45. `SUPUESTO:` (4d) **solo publica el cambio de jefe (`POST /employees/{id}/manager`).** La baja de un jefe termina las asignaciones de quienes dependen de él (`ManagerTree.EndAsync`), pero no les da un jefe nuevo. Sus pasos pendientes se quedan con el jefe dado de baja hasta que RH los resuelva (A-4) o los reasigne (4d-2) (`PA-F2-004-14`).
 46. `SUPUESTO:` (4d) **al reubicar, el solicitante se reconoce solo por su usuario**, porque el paso no guarda su expediente (`SUPUESTO` 6): un nuevo jefe que fuera el solicitante sin ser el trabajador no se detecta. En esta versión el solicitante de una corrección siempre es el trabajador, y `DecideApproval` le impide decidir sobre lo suyo.
-47. `SUPUESTO:` (para 4d-2) **el cuerpo de `POST /approvals/{stepId}/reassign`, que 07 no define:**
-    - el cuerpo es `{"assignee":"HrOfScope","reason":"…"}` o `{"assignee":"SpecificUser","userId":"…","reason":"…"}`, con el motivo obligatorio;
-    - la respuesta es el paso nuevo, como en la decisión (`stepId`, `etag`);
-    - el paso viejo queda `Superseded` y el nuevo conserva su vencimiento (`PA-F2-004-9`);
-    - el destino nunca es el trabajador ni el solicitante (`ConflictOfInterest`);
-    - un paso que ya no está pendiente da 409 `InvalidStateTransition`;
+47. `SUPUESTO:` (4d-2) **el contrato de `POST /approvals/{stepId}/reassign`, que 07 no define** (`PA-F2-004-15`):
+    - el cuerpo es `{"assignee":"HrOfScope","reasonCode":"…"}` o `{"assignee":"SpecificUser","userId":"…","reasonCode":"…"}`. Con `SpecificUser`, `userId` es obligatorio y nunca el UUID vacío; con `HrOfScope` no va. Cualquier otro miembro, u otro valor de `assignee`, da 400, y los mensajes nunca repiten lo enviado;
+    - el motivo es obligatorio: `reasonCode`, un código de un catálogo cerrado (`ApproverUnavailable`, `WrongApprover`, `ApproverConflict`, `Other`) con su nombre exacto y sin texto libre, que se guarda en el `Reason` de la auditoría (la opción (b) de `PA-F2-004-15`). No hay migración ni cambio en el inventario de D56;
+    - la respuesta es 200 con el paso nuevo, como en la decisión: `stepId`, `supersededStepId`, `subjectType`, `subjectId`, `level`, `assignee`, `userId`, `status` (`Pending`), `dueAt`, `reassignedAt` (07 `Instant`) y `etag`, más la cabecera `ETag`;
+    - el paso viejo queda `Superseded` y el nuevo conserva su vencimiento y su nivel de escalamiento (`PA-F2-004-9`), sin delegación (`SUPUESTO` 42);
+    - el destino nunca es el trabajador ni el solicitante, y nadie reasigna un paso sobre su propio registro o que pidió: 403 `ConflictOfInterest` (RN-201);
+    - un paso que ya no está pendiente da 409 `InvalidStateTransition`, igual que el mismo aprobador y un usuario que no decide aprobaciones de ese trabajador (`SUPUESTO` 92);
     - reasignar nunca decide (D14).
 48. `SUPUESTO:` (4d) **un `OpenApprovalV1` de un sujeto creado antes del día del cambio, entregado después de que se reubicaron los pasos, abre el paso con el jefe de la fecha de creación** (RN-200), y ese paso ya no se reubica. Hace falta que la entrega se retrase de un día a otro, porque el organigrama se lee por día local y el cambio vale desde su primer día. RH del alcance lo puede decidir (A-4), y 4d-2 lo puede reasignar.
 
@@ -732,7 +835,38 @@ Los `SUPUESTO` 39 a 48 y las preguntas `PA-F2-004-13` a `PA-F2-004-15` son de 4d
 89. `SUPUESTO:` (4e-2b) **la bitácora:** `RequestCancelled` o `RequestRevoked` sobre `Request`, con su id, el alcance (`employeeId`, `requestType`, `eventType`), el cambio de `Status` y, en la revocación, el código del motivo en `Reason`. Nunca nombres ni texto libre.
 90. `SUPUESTO:` (4e-2b) **cancelar una pendiente no toca pasos**, porque ninguna solicitud abre uno todavía. Cuando 4i abra los pasos de las solicitudes, cancelar o revocar tendrá que cancelar el paso abierto en la misma transacción, como `CancelApprovalV1` en 19h-2.
 
-## 10. `PREGUNTA ABIERTA`
+Los `SUPUESTO` 91 a 95 y la pregunta `PA-F2-004-30` son de 4d-2; el `SUPUESTO` 47, de 4d, se reescribió con lo que 4d-2 implementa.
+
+91. `SUPUESTO:` (4d-2) **quién y en qué orden se responde.**
+    - Reasigna quien tiene `Approval.Reassign`: RH sobre los trabajadores de sus unidades (O) y el administrador sobre todo el tenant (A). Sin el permiso, 403. El jefe decide, pero no reasigna.
+    - El orden:
+      1. 400 por el cuerpo, en el pipeline.
+      2. 404 si el paso no existe o el alcance no llega a su trabajador (SEC-028, 07 §2.3).
+      3. 404 si el usuario de destino no es miembro activo del tenant, sea de otro tenant o de ninguno.
+      4. Bajo el candado del sujeto, 403 `ConflictOfInterest` para quien reasigna.
+      5. 409 si el paso ya no está pendiente.
+      6. 403 `ConflictOfInterest` para el destino.
+      7. 409 si es el mismo aprobador o un usuario que no decide aprobaciones de ese trabajador.
+      8. 412 por `If-Match`.
+    - El destino se resuelve antes que el estado del paso. Así, un `userId` de otro tenant da 404 también sobre un paso propio ya reemplazado (la prueba mixta de TST-050).
+92. `SUPUESTO:` (4d-2) **a quién se reasigna** (`PA-F2-004-30`).
+    - A RH del alcance (un grupo) o a un usuario activo del tenant que tenga `Approval.Decide` en alguno de sus roles vigentes con un alcance que llegue al trabajador del paso (SEC-028: rol y alcance, con denegación por defecto): su jefe, si el alcance de jefe de la empresa lo incluye (`IManagerReachPolicy`; hoy, los reportes directos), RH de sus unidades o un administrador. Así nadie recibe en su bandeja la tarjeta de alguien fuera de su alcance. El permiso se cuenta como en una sesión con segundo factor, porque todos los roles que lo tienen lo piden (SEC-024).
+    - Un usuario sin el permiso, o cuyo alcance no llega al trabajador, da 409 `InvalidStateTransition`: el paso nunca sería suyo. Es el mismo criterio que `SUPUESTO` 51 usa para un delegado sin relación vigente: un estado que no admite la transición.
+    - Nunca se reasigna a un jefe de la cadena por su tipo (`DirectManager`, `ManagerOfManager`), porque eso es la reubicación automática de RN-205 (4d-1), ni por delegación. A un jefe se le nombra como usuario.
+    - El paso de un `SpecificUser` guarda el usuario y, si lo tiene, su expediente. Con el expediente, `CK_ApprovalStep_NotOwnSubject` también impide en la base que el trabajador sea su propio aprobador.
+    - El mismo aprobador da 409: RH a RH, el jefe por su nombre, el delegado de un paso delegado (`SUPUESTO` 43) o el mismo usuario.
+93. `SUPUESTO:` (4d-2) **el paso de un usuario nombrado es suyo**: entra en su bandeja y él lo decide por su usuario, no por su equipo ni por sus unidades. Su alcance se revisa al reasignar (`SUPUESTO` 92) y no en cada lectura, como el paso de un delegado (RN-202): si después lo pierde, el paso lo sigue esperando hasta que RH lo reasigne o lo decida. RH del alcance lo sigue viendo y lo puede decidir (A-4).
+    - Un paso que RH manda a RH puede volver a moverse con un `ManagerChangedV1` posterior, si la política del trabajador manda al jefe (`SUPUESTO` 25 y 41).
+    - Un paso de un `SpecificUser` nunca se mueve por un cambio de jefe (4d-1).
+94. `SUPUESTO:` (4d-2) **`If-Match` es opcional**, como en la decisión de 19h-3 en la misma API: sin él se usa la versión vigente, y con otra versión da 412 `ConcurrencyConflict`. `Idempotency-Key` es obligatoria (la `K` de 07): sin ella da 428, y la misma llave repite la respuesta con `Idempotent-Replayed: true`.
+95. `SUPUESTO:` (4d-2) **lo que escribe**, en una sola transacción y bajo el candado del sujeto (`RequestsLocks`):
+    - el paso viejo queda `Superseded`, con `UpdatedByUserId` de quien reasigna;
+    - el nuevo, con `CreatedByUserId` de quien reasigna;
+    - en la bitácora, `ApprovalStepReassigned` sobre el paso viejo, con el usuario como actor; el alcance (`subjectType`, `subjectId`, `employeeId`, `replacementStepId` y `cause` = `Reassign`); los cambios de `Status`, `AssigneeKind`, `AssigneeEmployeeId` y `AssigneeUserId`; y el código del motivo en `Reason`. Solo ids y códigos.
+
+    No escribe en el outbox: ni `ApprovalDecidedV1` (D14) ni un aviso, que llega con `ApprovalStepOpenedV1` en 4i (`SUPUESTO` 42). La decisión no toma el candado: si llega entre la lectura y el guardado, gana (RN-203), y la reasignación da 409 por `RowVersion`.
+
+## 11. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-004-1):` **¿Dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203** (plazos, relojes, destinos, el máximo de 2 escalamientos, las 2 h y los 60 min del permiso) **y el horario por defecto de S-18** (L–V 09:00–18:00)? No son parámetros legales (`RegulatoryParameterSet`), pero no pueden ser constantes. Opciones: (a, recomendada) filas de `req.ApprovalRoute` de alcance `Tenant` que se crean al dar de alta el tenant y se editan con `/approval-routes`, con el horario por defecto como una clave nueva del catálogo de políticas; (b) claves `Approval.*` del catálogo de políticas (03 §12) con sus valores por defecto, que las rutas pueden sobrescribir; (c) las dos. Bloquea 4h y, por ella, 4i, 4j y 4k.
 2. `PREGUNTA ABIERTA (PA-F2-004-2):` **¿Dónde se guarda la ruta congelada de un sujeto del puerto?** 06 solo tiene `RouteSnapshotJson` en `req.Request`, y una corrección, una extra o una justificación no tienen `Request`. Opciones: (a) una tabla `req.ApprovalRouteSnapshot` por sujeto, append-only; (b) `RouteSnapshotJson` en `req.ApprovalStep`; (c) crear todos los pasos al abrir el sujeto, con un estado nuevo "en espera". Recomendada: (a), porque la ruta es del sujeto, no de un paso, y no cambia el vocabulario de estados. Bloquea 4i.
@@ -752,6 +886,8 @@ Las preguntas 11 y 12 son de 4b (#472).
 13. `PREGUNTA ABIERTA (PA-F2-004-13):` **¿Con qué política se lee el nivel de un paso de RH de 19h al reubicarlo?** (a, la que sigue 4d-1) la del día del cambio; (b) la de la fecha del sujeto, que guardará la ruta congelada (`PA-F2-004-2`). Solo difieren si el tenant cambió `Correction.employee_request_approver` entre la solicitud y el cambio de jefe.
 14. `PREGUNTA ABIERTA (PA-F2-004-14):` **¿La baja de un jefe reubica los pasos pendientes de quienes dependían de él?** RN-205 habla de "un nuevo ManagerAssignment", y la baja termina las asignaciones sin crear otras (D38): los pasos se quedan con quien se fue. Opciones: (a, la conservadora de 4d-1) no se mueven, y RH del alcance los decide (A-4) o los reasigna (4d-2); (b) Organization publica también el fin de la asignación y los pasos van a RH (A-2) desde el día de la baja.
 15. `PREGUNTA ABIERTA (PA-F2-004-15):` (para 4d-2) **¿Cómo se guarda el motivo de una reasignación?** 07 solo dice "con motivo". Opciones: (a, recomendada) texto libre en `req.RequestNote` con un tipo nuevo (`ReassignmentReason`), como el comentario de una decisión, lo que cambia `CK_RequestNote_Kind` (migración expand) y el inventario D56; (b) un código de catálogo en `Reason` de la auditoría, sin texto libre.
+
+    **Elección en 4d-2** (la conservadora del encargo): (b). El código es de un catálogo cerrado (`ApproverUnavailable`, `WrongApprover`, `ApproverConflict`, `Other`), va en `reasonCode` y se guarda en el `Reason` de la auditoría, sin migración ni cambio del inventario (`SUPUESTO` 47). Sigue abierta: falta confirmar si basta un código o hace falta texto libre (a), y de quién es el catálogo, como en `PA-F2-004-28`.
 
 Las preguntas 13 a 15 son de 4d.
 
@@ -799,8 +935,14 @@ Las preguntas 13 a 15 son de 4d.
     - cuando RH revoca un permiso (al trabajador).
 
     Elección conservadora para 4n: solo la cancelación del trabajador avisa al aprobador, y lo demás espera a que 09 agregue el evento (`SUPUESTO` 84).
+30. `PREGUNTA ABIERTA (PA-F2-004-30):` (4d-2) **¿A quién se puede reasignar un paso?** A-4 dice "reasignar" sin decir a quién. Opciones:
+    - (a) RH del alcance o cualquier usuario activo del tenant con `Approval.Decide`, aunque su alcance no llegue al trabajador. Ese usuario vería en su bandeja la tarjeta y el nombre de un trabajador fuera de su alcance, lo que SEC-028 no admite sin una decisión;
+    - (b, la que sigue 4d-2) solo una persona cuyo alcance de `Approval.Decide` llegue al trabajador al reasignar: su jefe, RH de sus unidades o un administrador; otro jefe de la cadena, solo si el alcance de jefe de la empresa llega a toda la cadena (`SUPUESTO` 92 y 93);
+    - (c) cualquier miembro, autorizado por el paso y no por un rol, como la opción (b) de `PA-F2-004-17`.
 
-## 11. Trazabilidad por parte
+    También falta confirmar si reasignar a RH un paso que ya está en RH debe dar 409 o no hacer nada, y si ADM, que la fila de 07 nombra, reasigna en todo el tenant.
+
+## 12. Trazabilidad por parte
 
 | Parte | RF y CA | RN, A, D | Entidades y API | Pruebas |
 |---|---|---|---|---|
@@ -811,8 +953,9 @@ Las preguntas 13 a 15 son de 4d.
 | 4e-1 | — (sin API: RF-INC-012 se acredita en 4n) | RN-182, RN-183, RN-184, RN-185, RN-186, RN-108, RN-111 y RN-122 (sus filas y con qué estado nace cada tipo); RN-201 (conflicto en la máquina); RN-204 (niveles); D14 (el sistema solo vence, también en la base); D56 (inventario); SEC-002 (RLS); SEC-005 (append-only) | 06 ENT-Request, ENT-RequestEvent; 06 §1.4, §5.1 y §5.2; los códigos de 07 §1.3 | `RequestMachineTests` (13), `RequestChecksTests` (3), `RequestSchemaTests` (5), `PersonalDataInventoryTests` (§6) |
 | 4e-2a | — (RF-INC-012 se acredita en 4n: sus CA son de la bandeja y de la cancelación) | SEC-002 (RLS), SEC-003 (404 con ids de otro tenant), SEC-028 (alcance de `Request.View`; 404 fuera de él, 07 §2.3), SEC-029 (TST-050); 07 §1.5 (cursor y filtros), §1.6 (`ETag`) y §1.7 (`read`); el MINOR de #477: RN-185 y D14 en `CK_RequestEvent_Level` y `_DelegatedFrom` | 07 API-Requests `GET /me/requests`, `GET /requests`, `GET /requests/{requestId}`; 06 ENT-Request y ENT-RequestEvent (lectura) | `RequestListsTests` (4), `RequestEndpointsTests` (2), `RequestChecksTests` (+1), `RequestSchemaTests` (+2 casos), `Tst050Tests` (3 operaciones nuevas) (§7) |
 | 4e-2b | — (RF-INC-012 se acredita en 4n: falta el aviso al aprobador de su CA2, `SUPUESTO` 84) | RN-182, RN-183, RN-184 y RN-185 (quién cancela y revoca, y cuándo), RN-108 (la base no cancela una vacación ni una licencia aprobadas), RN-201 (RH no revoca la suya), D14 (ninguna transición del sistema); D56 (escribe `req.RequestEvent` después de #478; `reasonCode` en el acceso, PRV-018); SEC-002, SEC-003, SEC-028 (404 fuera del alcance del permiso), SEC-029 (TST-050); 07 §1.3, §1.4 (`Idempotency-Key`) y §1.6 (`If-Match`); `PA-F2-004-25` y `PA-F2-004-26` | 07 API-Requests `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke`; 07 §2.3 (`Request.Cancel`, `Request.Revoke`); 06 ENT-Request (proyección), ENT-RequestEvent (`Cancelled`, `Revoked`), ENT-AuditEntry (`RequestCancelled`, `RequestRevoked`) | `RequestWithdrawalsTests` (9), `RequestAccessTests` (+1 y +6 casos), `PermissionMatrixTranscriptionTests` (+2 casos), `RequestEndpointsTests` (+2), `ArcoAccessExportTests` (lista de campos), `Tst050Tests` (2 operaciones nuevas) (§8) |
+| 4d-2 | — (RF-INC-012 se acredita en 4n: la reasignación en la web es de 4f y el aviso de 4i) | A-4 y RN-205 (reasignación manual por RH o ADM), RN-201 (ni quien reasigna ni el destino en conflicto), RN-203 (la primera decisión gana sobre una reasignación concurrente), D14 (reasignar nunca decide); SEC-002, SEC-003, SEC-028 (404 fuera del alcance de `Approval.Reassign`), SEC-029 (TST-050); 07 §1.3, §1.4 (`Idempotency-Key`) y §1.6 (`If-Match` opcional); `PA-F2-004-9`, `PA-F2-004-15` (b) y `PA-F2-004-30` | 07 API-Approvals `POST /approvals/{stepId}/reassign`, `GET /approvals/inbox` y la decisión (el paso de un `SpecificUser`); 07 §2.3 (`Approval.Reassign`, sin cambios en la matriz); 06 ENT-ApprovalStep (`Superseded`, `SpecificUser`), ENT-AuditEntry (`ApprovalStepReassigned` con la causa `Reassign` y el motivo en `Reason`) | `ApprovalReassignmentsTests` (11), `ApprovalReassignTests` (4), `Tst050Tests` (1 operación nueva) (§9) |
 
-## 12. Cambios a docs propuestos
+## 13. Cambios a docs propuestos
 
 Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
 
@@ -829,7 +972,9 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
 - ADR-020 §2: aclarar que Requests puede leer de `Scheduling.Contracts` las horas laborables y los festivos del aprobador (`PA-F2-004-4`).
 - 07 API-Approvals: alinear la lista de `batch-approve` con RN-206 (`PA-F2-004-7`).
 - 07 §5.2 `ManagerChangedV1`: los campos cambiados como enumeración (`ManagerAssignmentField`), no como texto (`SUPUESTO` 39).
-- 07 API-Approvals `reassign`: el cuerpo, la respuesta y los errores (`SUPUESTO` 47, `PA-F2-004-15`).
+- 07 API-Approvals `reassign`: el cuerpo con `reasonCode` y su catálogo, la respuesta, los errores y su orden, y que `If-Match` es opcional como en la decisión (`SUPUESTO` 47, 91 y 94, `PA-F2-004-15`); a quién se reasigna (`SUPUESTO` 92, `PA-F2-004-30`).
+- 07 API-Approvals, bandeja y decisión: que el paso de un `SpecificUser` está en la bandeja de su usuario y lo decide él por asignación, con su alcance revisado al reasignar (`SUPUESTO` 92 y 93).
+- 03 A-4 y RN-205: que la reasignación manual reemplaza el paso (`Superseded`) sin decidirlo y conserva su vencimiento, y que no avisa hasta 4i (`SUPUESTO` 95).
 - 03 RN-205: que el paso nuevo conserva el vencimiento y el nivel de escalamiento (`PA-F2-004-9`), que un paso de RH porque no había jefe pasa al primero (`SUPUESTO` 25) y qué pasa con la baja de un jefe (`PA-F2-004-14`).
 - 06 `ENT-ApprovalStep`: que un paso `Superseded` y su reemplazo se relacionan por el sujeto y por la auditoría (`ApprovalStepReassigned`), sin columna, o una columna `ReplacesStepId` si se quiere el enlace en la tabla.
 - 07 API-Approvals `/approval-delegations`: el cuerpo, la vista, la lista y los errores (`SUPUESTO` 49 a 51, `PA-F2-004-16`); el código `ApprovalDelegationOverlap` en 07 §1.3; ADM en la fila, como en la matriz de §2.3.
@@ -848,7 +993,7 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
 - 06 ENT-RequestEvent: la forma de `PayloadJson` en un `Revoked` (`{"reasonCode":"…"}`, `SUPUESTO` 80), y 08 §4.10: que el acceso entrega ese código al titular (`SUPUESTO` 88).
 - 09 §7.2: quién recibe un aviso cuando RH cancela o revoca (`PA-F2-004-29`).
 
-## 13. Cómo se valida
+## 14. Cómo se valida
 
 ```bash
 dotnet restore Jornada.slnx --locked-mode
@@ -950,7 +1095,22 @@ done
 python3 tools/check_expand_contract.py --base origin/main --head HEAD
 ```
 
-## 14. Rollback
+La parte 4d-2 agrega una operación que escribe y no tiene migración: `openapi/v1.json` se regenera al compilar `Jornada.Api`, el cliente con Orval, TST-050 llama la operación nueva y la matriz no cambia. Con Docker, por clase (nunca la suite completa):
+
+```bash
+pnpm install --frozen-lockfile --offline && pnpm --filter @jornada/api-client generate
+pnpm --filter @jornada/api-client typecheck && pnpm --filter @jornada/api-client lint && pnpm --filter @jornada/api-client test
+pnpm --filter @jornada/web typecheck
+dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build
+dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+for c in ApprovalReassignTests Tst050Tests ApprovalInboxTests ApprovalDecisionTests ApprovalManagerChangeTests ApprovalDelegationEndpointsTests; do
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.$c"
+done
+python3 tools/check_expand_contract.py --base 0d3b1092 --head HEAD
+```
+
+## 15. Rollback
 
 - **4a:** revertir el PR. No hay migración, endpoint, job ni mensaje: nada en tiempo de ejecución usa todavía el núcleo, y el proyecto de pruebas sale de la solución con él.
 - **4b:** las tablas están vacías y nada en tiempo de ejecución las usa. Si la migración no se aplicó en ningún ambiente, revertir el PR. Si ya se aplicó, revertir solo el código y dejar la migración y las dos líneas de `db/security/table-classes.json`: el código N-1 no conoce las tablas (_expand_), y una tabla en la base que `table-classes.json` no clasifica hace fallar el gate del migrador. Quitarlas de verdad es una migración nueva con `DropTable` y `DropUniqueConstraint` y la marca `// expand-contract: contract after …`, y después las dos líneas de clase y las dos del inventario.
@@ -959,3 +1119,4 @@ python3 tools/check_expand_contract.py --base origin/main --head HEAD
 - **4e-1:** las dos tablas están vacías y nada en tiempo de ejecución las usa. Si la migración no se aplicó en ningún ambiente, revertir el PR. Si ya se aplicó, revertir solo el código y dejar la migración, las dos líneas de `db/security/table-classes.json` y las dos del inventario: una tabla en la base que `table-classes.json` no clasifica hace fallar el gate del migrador, y el gate de D56 no admite una línea `Future` (`StorePending`) de una tabla que ya existe. Quitarlas de verdad es una migración nueva con `DropTable` (primero `req.RequestEvent`, por su llave foránea) y la marca `// expand-contract: contract after …`, y después las líneas de clase y de inventario.
 - **4e-2a:** revertir el PR. Las lecturas no escriben nada, y `openapi/v1.json`, el cliente de la API y los casos de TST-050 vuelven con la reversión. La migración `RequestEventApproverRows` solo estrecha dos `CHECK` de una tabla vacía: si ya se aplicó, se puede dejar (el código N-1 no escribe `req.RequestEvent`, y la regla nueva es la que la máquina de 4e-1 ya cumple), o deshacer con una migración nueva que vuelva a los `CHECK` de 4e-1, como su `Down`.
 - **4e-2b:** revertir el PR. No hay migración. La matriz vuelve a la versión 10 y el migrador vuelve a sincronizar `plat.RolePermission`, así que nadie conserva `Request.Cancel` ni `Request.Revoke`. Las cancelaciones y revocaciones ya escritas se quedan: sus eventos en `req.RequestEvent` y sus entradas de auditoría son append-only, y la proyección en `req.Request` sigue siendo la que la máquina dejó. El código N-1 las lee sin cambios, salvo que el acceso ARCO vuelve a retener la carga `{"reasonCode":"…"}` de un `Revoked` con su marca, y el detalle deja de mostrar el código. `openapi/v1.json`, el cliente de la API y los casos de TST-050 vuelven con la reversión.
+- **4d-2:** revertir el PR. No hay migración y la matriz no cambia. Los pasos ya reasignados se quedan: el viejo `Superseded` y el nuevo pendiente, que el código N-1 sigue leyendo y decidiendo como cualquier otro. Un paso de RH lo decide RH del alcance (A-4). Un paso `SpecificUser` vuelve a no verse en la bandeja de su usuario ni a poder decidirlo él, y solo RH del alcance o el administrador lo resuelven, como en 19h. Las entradas `ApprovalStepReassigned` se quedan (append-only). `openapi/v1.json`, el cliente de la API y el caso de TST-050 vuelven con la reversión.

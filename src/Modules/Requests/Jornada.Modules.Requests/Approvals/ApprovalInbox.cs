@@ -111,8 +111,8 @@ internal sealed class ApprovalInboxValidator : IValidator<ApprovalInboxQuery>
 
 /// <summary>
 /// Reads one page of the inbox: the pending steps assigned to the person as a manager, when they hold the permission for their team (T) or for the whole
-/// tenant (A), and every pending step whose worker is in the units the person reaches as HR or in the whole tenant (A-2, A-4); never a step about the
-/// person themselves (A-1, RN-201). The step that escalates first comes first, then by id.
+/// tenant (A), the ones reassigned to the person as a specific user (part 4d-2), and every pending step whose worker is in the units the person reaches as
+/// HR or in the whole tenant (A-2, A-4); never a step about the person themselves (A-1, RN-201). The step that escalates first comes first, then by id.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -152,17 +152,20 @@ internal sealed class ApprovalInboxHandler(
         var asManager = query.Scope.IncludesTeam || query.Scope.IsWholeTenant ? me : null;
         var hr = HrScope(query.Scope);
         var reached = hr.IsNothing ? [] : await hr.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
-        if ((asManager is null && reached is { Count: 0 }) || query.Escalated == true)
+        if (query.Escalated == true)
         {
             return new ApprovalInboxPage([], NextCursor: null);
         }
 
+        // A step reassigned to one user (part 4d-2) is theirs, whatever their scope: neither a team nor units are needed to see it.
+        UserId? person = query.Person;
         var steps = context.ApprovalSteps.AsNoTracking().Where(static step => step.Status == RequestsVocabulary.Pending);
         var hrAll = reached is null;
         var workers = reached?.ToList() ?? [];
         var managerKinds = new[] { RequestsVocabulary.DirectManager, RequestsVocabulary.ManagerOfManager };
         steps = steps.Where(step =>
             (asManager != null && managerKinds.Contains(step.AssigneeKind) && step.AssigneeEmployeeId == asManager)
+            || (step.AssigneeKind == RequestsVocabulary.SpecificUser && step.AssigneeUserId == person)
             || hrAll
             || workers.Contains(step.SubjectEmployeeId));
         if (me is { } self)

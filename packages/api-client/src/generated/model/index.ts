@@ -42,6 +42,8 @@ export * from './approvalDelegationView';
 export * from './approvalEmployee';
 export * from './approvalInboxItem';
 export * from './approvalInboxPage';
+export * from './approvalReassignmentView';
+export * from './approvalReassignRequest';
 export * from './approvalRejectRequest';
 export * from './approvalsInboxParams';
 export * from './assignmentChangeDraft';
