@@ -53,16 +53,15 @@ public sealed class PersonalDataInventoryTests
                 "Network Sql:compl.AuditEntryNetwork Handled",
                 .. ComplianceAudit.Select(static table => $"Audit Sql:{table} Handled"),
                 "Requests Sql:notif.MissingPunchEscalationNotice Handled",
+                "Requests Sql:req.ApprovalStep Handled",
+                "Requests Sql:req.RequestNote Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (part 33i-1e-2b) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
-            .Select(entry => entry.ToString()).ShouldBe(
-            ["Requests Sql:req.ApprovalStep HandlerPending 33i-1", "Requests Sql:req.RequestNote HandlerPending 33i-1"],
-            ignoreOrder: true,
-            "the approvals and notes of req wait for part 33i-1e-2b (SUPUESTO of the split)");
+            .ShouldBeEmpty("every store of req that exists has its handler (part 33i-1e-2b); the rest come with phase 2");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
