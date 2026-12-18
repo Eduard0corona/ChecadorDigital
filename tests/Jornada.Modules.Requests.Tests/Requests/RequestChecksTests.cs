@@ -42,13 +42,31 @@ public sealed class RequestChecksTests
     public void D14_the_system_records_only_the_expiry_and_only_an_approver_decides_a_level_or_acts_by_delegation()
     {
         RequestChecks.SystemEvents.ShouldBe([RequestEventType.Expired]);
-        RequestChecks.ApproverEvents.ShouldBe(
+        RequestChecks.ApproverRows.ShouldBe(
             [
-                RequestEventType.LevelApproved, RequestEventType.Approved, RequestEventType.Rejected, RequestEventType.CounterProposed,
-                RequestEventType.CancellationApproved, RequestEventType.CancellationRejected,
+                (RequestEventType.LevelApproved, RequestStatus.Pending), (RequestEventType.Approved, RequestStatus.Pending),
+                (RequestEventType.Rejected, RequestStatus.Pending), (RequestEventType.CounterProposed, RequestStatus.Pending),
+                (RequestEventType.CancellationApproved, RequestStatus.CancellationRequested),
+                (RequestEventType.CancellationRejected, RequestStatus.CancellationRequested),
             ],
             ignoreOrder: true);
         RequestChecks.ActorCheck.ShouldContain("[ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL AND [EventType] IN ('Expired')");
         RequestChecks.ActorCheck.ShouldContain("[ActorKind] = 'User' AND [ActorUserId] IS NOT NULL AND [EventType] NOT IN ('Expired')");
+    }
+
+    [Fact]
+    public void RN_185_HR_rejects_a_medical_leave_with_the_event_of_an_approver_but_without_a_level_nor_a_delegation()
+    {
+        // The same event is an approver's from Pending and HR's from PendingValidation (MINOR of the review of #477): the checks go by the pair.
+        RequestMachine.Transitions.Where(static row => row.Event == RequestEventType.Rejected).Select(static row => (row.From, row.Role))
+            .ShouldBe([(RequestStatus.Pending, RequestRole.Approver), (RequestStatus.PendingValidation, RequestRole.Hr)], ignoreOrder: true);
+        RequestChecks.EventRows.ShouldContain((RequestEventType.Rejected, RequestStatus.PendingValidation, RequestStatus.Rejected));
+        RequestChecks.ApproverRows.ShouldNotContain((RequestEventType.Rejected, RequestStatus.PendingValidation));
+        foreach (var check in new[] { RequestChecks.LevelCheck, RequestChecks.DelegatedFromCheck })
+        {
+            check.ShouldContain("([EventType] = 'Rejected' AND [FromStatus] IN ('Pending'))");
+            check.ShouldContain("([EventType] = 'CancellationApproved' AND [FromStatus] IN ('CancellationRequested'))");
+            check.ShouldNotContain("'PendingValidation')");
+        }
     }
 }

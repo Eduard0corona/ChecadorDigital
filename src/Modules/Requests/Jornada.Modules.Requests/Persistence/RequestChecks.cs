@@ -25,8 +25,13 @@ internal static class RequestChecks
         .. RequestMachine.Transitions.Select(static row => (row.Event, (RequestStatus?)row.From, row.To)).Distinct(),
     ];
 
-    /// <summary>The events an approver records (the rows of <see cref="RequestRole.Approver"/>): the only ones with a level or a delegation.</summary>
-    public static IReadOnlyList<RequestEventType> ApproverEvents { get; } = EventsOf(RequestRole.Approver);
+    /// <summary>
+    /// The events an approver records, each with the status it comes from (the rows of <see cref="RequestRole.Approver"/>): the only ones with a level or a
+    /// delegation. By the pair and not by the event, because an event may also be another role's: <see cref="RequestEventType.Rejected"/> from
+    /// <see cref="RequestStatus.PendingValidation"/> is HR's, which decides no level and acts by no delegation (MINOR of the review of #477).
+    /// </summary>
+    public static IReadOnlyList<(RequestEventType Event, RequestStatus From)> ApproverRows { get; } =
+        [.. RequestMachine.Transitions.Where(static row => row.Role == RequestRole.Approver).Select(static row => (row.Event, row.From)).Distinct().Order()];
 
     /// <summary>The events the system records (the rows of <see cref="RequestRole.System"/>): the expiry.</summary>
     public static IReadOnlyList<RequestEventType> SystemEvents { get; } = EventsOf(RequestRole.System);
@@ -106,18 +111,31 @@ internal static class RequestChecks
         + $"OR ([ActorKind] = '{RequestsVocabulary.SystemActor}' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL "
         + $"AND [EventType] IN ({Quoted(SystemEvents.Select(static type => type.ToString()))}))";
 
-    /// <summary><c>CK_RequestEvent_Level</c>: only an approver decides a level (<see cref="ApproverEvents"/>), from 1.</summary>
+    /// <summary>
+    /// <c>CK_RequestEvent_Level</c>: only an approver decides a level (<see cref="ApproverRows"/>, by its event and the status it comes from), from 1.
+    /// </summary>
     public static string LevelCheck { get; } =
-        $"[Level] IS NULL OR [EventType] NOT IN ({Quoted(RequestsVocabulary.RequestEventTypes)}) "
-        + $"OR ([Level] >= 1 AND [EventType] IN ({Quoted(ApproverEvents.Select(static type => type.ToString()))}))";
+        $"[Level] IS NULL OR {OutsideVocabulary} OR ([Level] >= 1 AND {ApproverRow})";
 
-    /// <summary><c>CK_RequestEvent_DelegatedFrom</c>: only an approver acts by delegation (RN-202, <see cref="ApproverEvents"/>).</summary>
-    public static string DelegatedFromCheck { get; } =
-        $"[DelegatedFromEmployeeId] IS NULL OR [EventType] NOT IN ({Quoted(RequestsVocabulary.RequestEventTypes)}) "
-        + $"OR [EventType] IN ({Quoted(ApproverEvents.Select(static type => type.ToString()))})";
+    /// <summary><c>CK_RequestEvent_DelegatedFrom</c>: only an approver acts by delegation (RN-202, <see cref="ApproverRows"/>).</summary>
+    public static string DelegatedFromCheck { get; } = $"[DelegatedFromEmployeeId] IS NULL OR {OutsideVocabulary} OR {ApproverRow}";
 
     /// <summary><c>CK_RequestEvent_PayloadJson</c> (06 §1.3).</summary>
     public const string PayloadJsonCheck = "[PayloadJson] IS NULL OR ISJSON([PayloadJson]) = 1";
+
+    // An event or a status before it outside its vocabulary, which the check of the vocabulary refuses.
+    private static string OutsideVocabulary =>
+        $"[EventType] NOT IN ({Quoted(RequestsVocabulary.RequestEventTypes)}) "
+        + $"OR ([FromStatus] IS NOT NULL AND [FromStatus] NOT IN ({Quoted(RequestsVocabulary.RequestStatuses)}))";
+
+    // One of the approver rows: its event from one of its statuses, never from nothing (a null is split first, so it is never compared).
+    private static string ApproverRow =>
+        "([FromStatus] IS NOT NULL AND ("
+        + string.Join(
+            " OR ",
+            ApproverRows.GroupBy(static row => row.Event)
+                .Select(static group => $"([EventType] = '{group.Key}' AND [FromStatus] IN ({Quoted(group.Select(static row => row.From.ToString()))}))"))
+        + "))";
 
     private static IReadOnlyList<RequestEventType> EventsOf(RequestRole role) =>
         [.. RequestMachine.Transitions.Where(row => row.Role == role).Select(static row => row.Event).Distinct().Order()];
