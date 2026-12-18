@@ -24,6 +24,7 @@ import { useWorkSites } from '../employers/EmployerRegistrationsPage';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
 import { useAllDepartments } from '../structure/department';
+import { useEmailInvitations } from './EmailInvitations';
 import {
   INVITATIONS,
   MAX_PRINTED,
@@ -48,6 +49,8 @@ interface PersonRow {
   account: AccountState;
   chosen: boolean;
   toggle: () => void;
+  /** Asks to invite the worker by e-mail, or null when they cannot get an invitation (the same rule as the printed one). */
+  invite: (() => void) | null;
 }
 
 /** The filters of the list: the start of a name or a whole number, the status (both when `all`) and the work site (any when empty). */
@@ -105,7 +108,9 @@ function usePeople(filters: Filters) {
  * the work mode, the account and the agreement of each worker arrive with the reads that give them (see the note of the block).
  *
  * Workers in force who do not mark only at a kiosk can be chosen, across filters and pages, to print their invitations (BLK-F1-009 part 9c, RF-ADM-008):
- * up to 100 at a time, as the API takes them.
+ * up to 100 at a time, as the API takes them. The same workers can be invited by e-mail, one by one (part 9e-2): the API invites one worker a request
+ * (07: POST /employees/{employeeId}/invitations), so UX-077 "acciones masivas: invitar" is not offered by e-mail. The summary does not say whether a
+ * worker has an e-mail: the API says so (422 `EmployeeWithoutEmail`), and so whether e-mail is on in the environment (422, D58).
  */
 export function PeoplePage() {
   const { t } = useTranslation();
@@ -113,6 +118,7 @@ export function PeoplePage() {
   const filtersId = useId();
   const chosenId = useId();
   const navigate = useNavigate();
+  const email = useEmailInvitations();
   const saved = personSavedOf(useLocation().state);
   // The chosen workers by id, with their name for the page of the sheets, in the order they were chosen.
   const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -188,6 +194,14 @@ export function PeoplePage() {
         toggle: () => {
           toggle(person);
         },
+        invite: canInvite(person)
+          ? () => {
+              email.ask({
+                kind: 'invite',
+                worker: { employeeId: person.id, name: person.displayName },
+              });
+            }
+          : null,
       })) ?? [];
   const namesFailed = sites.query.isError
     ? sites.query
@@ -274,6 +288,28 @@ export function PeoplePage() {
         header: t(($) => $.page.people.accounts.column),
         id: 'account',
         cell: ({ row }) => accountLabel(t, row.original.account),
+      },
+      {
+        header: t(($) => $.page.people.invitations.email.inviteColumn),
+        id: 'invite',
+        // Who can get a printed invitation can get one by e-mail; the API says whether they have an e-mail and whether e-mail is on (D58).
+        cell: ({ row }) =>
+          row.original.invite === null ? (
+            <span className="text-muted-foreground">
+              {t(($) => $.page.people.invitations.notApplicable)}
+            </span>
+          ) : (
+            <Button
+              aria-label={t(($) => $.page.people.invitations.email.inviteRowLabel, {
+                name: row.original.person.displayName,
+              })}
+              onClick={row.original.invite}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.page.people.invitations.email.inviteRow)}
+            </Button>
+          ),
       },
     ],
     [t],
@@ -405,6 +441,7 @@ export function PeoplePage() {
           }
         />
       )}
+      {email.view}
       {chosen.size > 0 && (
         <div
           aria-labelledby={chosenId}

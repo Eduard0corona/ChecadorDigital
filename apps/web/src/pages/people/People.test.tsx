@@ -331,6 +331,7 @@ describe('UX-077, the workers', () => {
         'App y kiosco',
         'Vigente',
         'Sin invitar',
+        'Invitar',
       ]);
     });
     // A work site no longer listed is said in words, never with its identifier; a worker without a number, department or position says so.
@@ -344,6 +345,7 @@ describe('UX-077, the workers', () => {
       'Solo kiosco',
       'Vigente',
       'Sin cuenta (kiosco)',
+      'No aplica',
     ]);
     // The list starts with the current workers.
     expect(screen.queryByRole('row', { name: /Carla Díaz/ })).not.toBeInTheDocument();
@@ -389,7 +391,8 @@ describe('UX-077, the workers', () => {
     await screen.findByRole('row', { name: /Ana López/ });
     await user.selectOptions(screen.getByLabelText('Situación'), 'Todos');
     expect(await screen.findByRole('row', { name: /Carla Díaz/ })).toBeVisible();
-    expect(cells(screen.getByRole('row', { name: /Carla Díaz/ })).at(-1)).toBe('Baja');
+    // The column "Cuenta" goes before the invitation by e-mail (part 9e-2).
+    expect(cells(screen.getByRole('row', { name: /Carla Díaz/ })).at(-2)).toBe('Baja');
     expect(requests(sent, 'GET', '/api/v1/employees').at(-1)?.search.has('status')).toBe(false);
 
     await user.selectOptions(screen.getByLabelText('Situación'), 'De baja');
@@ -475,7 +478,8 @@ describe('UX-077, the account of each worker (part 9i-2)', () => {
     ];
     renderPeople(PEOPLE, hr, { stored });
 
-    const account = (name: RegExp) => cells(screen.getByRole('row', { name })).at(-1);
+    // The column "Cuenta" goes before the invitation by e-mail (part 9e-2).
+    const account = (name: RegExp) => cells(screen.getByRole('row', { name })).at(-2);
     await screen.findByRole('row', { name: /Ana López/ });
     expect(screen.getByRole('columnheader', { name: 'Cuenta' })).toBeInTheDocument();
     expect(account(/Ana López/)).toBe('Invitación enviada');
