@@ -11,8 +11,8 @@ namespace Jornada.Modules.Requests.Requests;
 
 /// <summary>
 /// A request with its timeline (07 API-Requests <c>GET /requests/{requestId}</c>, UX-038: "tipo, <c>StatusBadge</c>, datos enviados, línea de tiempo").
-/// The frozen route, the steps, the context of the approver, the payload of each type and the free texts arrive with the parts that write them
-/// (<c>SUPUESTO</c> 76 of the note).
+/// The reason, the frozen route, the steps, the context of the approver, the payload of each type and the free texts arrive with the parts that write
+/// them and decide who sees them (<c>SUPUESTO</c> 76 of the note).
 /// </summary>
 /// <param name="Id">The request.</param>
 /// <param name="Type">Its type (06 <c>RequestType</c>).</param>
@@ -26,7 +26,6 @@ namespace Jornada.Modules.Requests.Requests;
 /// <param name="ResolvedAt">When it reached a resolved status; null while it has not.</param>
 /// <param name="ExpiresAt">When it expires without a decision; null when no time counts.</param>
 /// <param name="CurrentLevel">The level of its route that decides it now (RN-204); 0 when none does.</param>
-/// <param name="ReasonCode">The code of its reason in the catalog of its type; null without one.</param>
 /// <param name="Timeline">Its events (06 ENT-RequestEvent), the oldest first.</param>
 /// <param name="ETag">The version of the row, for the <c>If-Match</c> of a cancellation; <c>etag</c> on the wire.</param>
 internal sealed record RequestDetail(
@@ -42,7 +41,6 @@ internal sealed record RequestDetail(
     string? ResolvedAt,
     string? ExpiresAt,
     int CurrentLevel,
-    string? ReasonCode,
     IReadOnlyList<RequestEventView> Timeline,
     [property: JsonPropertyName("etag")] string ETag);
 
@@ -128,7 +126,6 @@ internal sealed class GetRequestHandler(RequestsDbContext context, IEmployeeScop
             summary.ResolvedAt,
             summary.ExpiresAt,
             summary.CurrentLevel,
-            request.ReasonCode,
             [.. events.Select(row => Event(row, names, people))],
             summary.ETag);
     }

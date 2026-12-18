@@ -25,8 +25,6 @@ export interface RequestDetail {
   expiresAt: string | null;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   currentLevel: number | string;
-  /** @nullable */
-  reasonCode: string | null;
   timeline: RequestEventView[];
   etag: string;
 }

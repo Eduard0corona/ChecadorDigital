@@ -88,7 +88,7 @@ export const RequestsListResponse = zod.object({
 })
 
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó, el código de su motivo y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. La ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export const RequestsGetParams = zod.object({
@@ -115,7 +115,6 @@ export const RequestsGetResponse = zod.object({
   "resolvedAt": zod.string().nullable(),
   "expiresAt": zod.string().nullable(),
   "currentLevel": zod.union([zod.int(),zod.stringFormat('int32', requestsGetResponseCurrentLevelRegExpTwo)]),
-  "reasonCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
   "id": zod.uuid(),
   "eventType": zod.string(),

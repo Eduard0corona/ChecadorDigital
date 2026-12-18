@@ -118,8 +118,9 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
 
         var (status, detail, etag) = await DetailAsync(workerClient, id);
         status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
-        ((Guid)detail["id"]!, (string?)detail["type"], (string?)detail["origin"], (string?)detail["requestedBy"], (string?)detail["status"], (string?)detail["reasonCode"])
-            .ShouldBe((id, "Vacation", "Hr", "Rosa de RH", "Approved", "Family"));
+        ((Guid)detail["id"]!, (string?)detail["type"], (string?)detail["origin"], (string?)detail["requestedBy"], (string?)detail["status"])
+            .ShouldBe((id, "Vacation", "Hr", "Rosa de RH", "Approved"));
+        detail.ContainsKey("reasonCode").ShouldBeFalse("SUPUESTO 76: the reason arrives with the subtype that defines its catalog and who sees it");
         ((Guid)detail["employee"]!["id"]!, (string?)detail["employee"]!["displayName"]).ShouldBe((worker, "Persona De Prueba"));
         etag.ShouldBe((string?)detail["etag"], "07 §1.6: the ETag of the resource");
         var timeline = detail["timeline"]!.AsArray().Select(static step => step!.AsObject()).ToList();
