@@ -692,6 +692,14 @@ export const esMX = {
         comment: 'Comentario',
         confirm: 'Rechazar',
       },
+      // 09 §2 "Sesión vencida": the comment of a rejection refused by a 401 is kept for the way to the sign-in and back (app/drafts.ts).
+      draft: {
+        kept: 'Guardamos tu comentario solo en esta pestaña del navegador, por {{minutes}} minutos: al volver lo verás para rechazar la solicitud.',
+        notKept:
+          'Este navegador no nos dejó guardar tu comentario: cópialo antes de volver a entrar.',
+        restored:
+          'Recuperamos el comentario que escribiste antes de volver a entrar. Todavía no se envía.',
+      },
       result: {
         label: 'Resultado de tu decisión',
         approved: 'Aprobada: la corrección de {{name}} del {{day}}.',

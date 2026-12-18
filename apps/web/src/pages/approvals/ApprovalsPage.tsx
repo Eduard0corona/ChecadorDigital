@@ -11,7 +11,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, ListFilter, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DRAFT_TTL_MINUTES, discardDraft, readDraft, saveDraft } from '../../app/drafts';
 import { useIdempotencyKey } from '../../app/idempotency';
+import { useSession } from '../../app/session';
 import { kindText, proposedText, punchValueText, reasonText } from '../corrections/corrections';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
@@ -20,18 +22,21 @@ import {
   COMMENT_MAX,
   INBOX_ROOT,
   KNOWN_TYPES,
+  REJECT_DRAFT,
   contextTexts,
   correctionCardOf,
   dayInSentence,
   decisionFailure,
   isDueSoon,
   keepsAttempt,
+  keptRejectionOf,
   leaves,
   readsAgain,
   typeOf,
   urgencyOf,
   useInbox,
   type DecisionFailure,
+  type KeptRejection,
   type TypeFilter,
 } from './approvals';
 
@@ -76,7 +81,9 @@ function subjectOf(t: Translate, item: ApprovalInboxItem) {
  * running keeps the key, and "Intentar de nuevo" sends it again; any other answer is final and the next decision takes a new key. "Rechazar" asks for
  * its comment first (09 §2.5). The API decides who decides what (404 outside the scope, 403, 409 when someone else decided first): the page is never the
  * barrier. The result is said in a live region; when the card leaves, the focus goes to the heading of the card that takes its place, or to the title
- * of the list, never to the body of the page (WCAG 2.4.3).
+ * of the list, never to the body of the page (WCAG 2.4.3). A rejection refused because the session ended keeps its comment for the way to the sign-in
+ * and back (09 §2 "Sesión vencida", `app/drafts.ts`), and "Rechazar" opens again with it, still unsent, when its step is still in the inbox (SUPUESTO
+ * 113).
  */
 export function ApprovalsPage() {
   const { t } = useTranslation();
@@ -96,6 +103,19 @@ export function ApprovalsPage() {
   // The card a decision was about, and where it was: once it leaves, the focus goes to the card in its place (or to the title of the list).
   const refocus = useRef<{ stepId: string; index: number } | null>(null);
   const keys = useIdempotencyKey();
+  const { tenantId, userId } = useSession();
+  // What the person wrote to reject a step before signing in again: read once, then out of the browser at once.
+  const [kept] = useState(() => keptRejectionOf(readDraft({ tenantId, userId }, REJECT_DRAFT)));
+  useEffect(() => {
+    if (kept !== null) {
+      discardDraft({ tenantId, userId }, REJECT_DRAFT);
+    }
+  }, [kept, tenantId, userId]);
+  // The kept rejection while "Rechazar" shows it again; checked once, when the whole inbox was read.
+  const [restoring, setRestoring] = useState<KeptRejection | null>(null);
+  const [checked, setChecked] = useState(false);
+  // Whether the comment of a rejection refused by a 401 is kept: true, false when the browser refused, null when nothing is kept.
+  const [drafted, setDrafted] = useState<boolean | null>(null);
   const readAgain = () => void queryClient.invalidateQueries({ queryKey: [INBOX_ROOT] });
   const leave = (stepId: string) => {
     setLeft((before) => new Set(before).add(stepId));
@@ -126,6 +146,22 @@ export function ApprovalsPage() {
       ? (['other'] as const)
       : []),
   ];
+
+  // A rejection kept before signing in again opens once the whole inbox was read, if its step is still there and can be rejected; otherwise it is
+  // forgotten without being shown (decided, cancelled or out of the person's reach meanwhile). The state is adjusted while rendering (React: "storing
+  // information from previous renders"), not in an effect, and only once.
+  if (kept !== null && !checked && query.isSuccess && !query.hasNextPage) {
+    setChecked(true);
+    const item = visible.find((candidate) => candidate.stepId === kept.stepId);
+    if (
+      item !== undefined &&
+      correctionCardOf(item) !== null &&
+      item.allowedActions.includes('Reject')
+    ) {
+      setRestoring(kept);
+      setRejecting(item);
+    }
+  }
 
   useEffect(() => {
     const target = refocus.current;
@@ -164,6 +200,8 @@ export function ApprovalsPage() {
     },
     onMutate: ({ item }) => {
       setOutcome(null);
+      discardDraft({ tenantId, userId }, REJECT_DRAFT);
+      setDrafted(null);
       refocus.current = {
         stepId: item.stepId,
         index: Math.max(
@@ -198,6 +236,15 @@ export function ApprovalsPage() {
 
       if (!keepsAttempt(failure)) {
         keys.reset();
+      }
+
+      if (failure === 'session' && attempt.action === 'Reject' && attempt.comment !== null) {
+        setDrafted(
+          saveDraft({ tenantId, userId }, REJECT_DRAFT, {
+            stepId: attempt.item.stepId,
+            comment: attempt.comment,
+          }),
+        );
       }
 
       if (leaves(failure)) {
@@ -235,6 +282,8 @@ export function ApprovalsPage() {
     expired: t(($) => $.page.approvals.session.body),
     action: t(($) => $.page.approvals.session.action),
   };
+  // The comment kept for the step "Rechazar" shows, if any.
+  const restored = restoring !== null && restoring.stepId === rejecting?.stepId ? restoring : null;
   const start = (attempt: Attempt) => {
     if (!decide.isPending) {
       decide.mutate(attempt);
@@ -259,7 +308,15 @@ export function ApprovalsPage() {
       {refused !== null &&
         (refused.failure === 'session' ? (
           <div className="rounded-card border border-border p-4">
-            <ReauthNotice expired sessionEnded texts={session} />
+            <ReauthNotice expired sessionEnded texts={session}>
+              {drafted !== null && (
+                <p className="max-w-prose">
+                  {drafted
+                    ? t(($) => $.page.approvals.draft.kept, { minutes: DRAFT_TTL_MINUTES })
+                    : t(($) => $.page.approvals.draft.notKept)}
+                </p>
+              )}
+            </ReauthNotice>
           </div>
         ) : (
           <div
@@ -414,9 +471,11 @@ export function ApprovalsPage() {
             // Said by its outcome; the dialog closes on any answer.
           }
         }}
+        initialReason={restored === null ? undefined : { text: restored.comment }}
         onOpenChange={(open) => {
           if (!open) {
             setRejecting(null);
+            setRestoring(null);
           }
         }}
         open={rejecting !== null}
@@ -424,7 +483,11 @@ export function ApprovalsPage() {
         title={
           rejecting === null ? '' : t(($) => $.page.approvals.reject.title, subjectOf(t, rejecting))
         }
-        warningText={t(($) => $.page.approvals.reject.warning)}
+        warningText={
+          restored === null
+            ? t(($) => $.page.approvals.reject.warning)
+            : `${t(($) => $.page.approvals.draft.restored)} ${t(($) => $.page.approvals.reject.warning)}`
+        }
       />
     </section>
   );
