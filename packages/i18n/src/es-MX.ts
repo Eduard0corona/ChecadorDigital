@@ -4350,6 +4350,91 @@ export const esMX = {
             personal: 'Este código es personal y sirve una sola vez. No lo compartas.',
           },
         },
+        // The invitations by e-mail (BLK-F1-009 part 9e-2; RF-ADM-008, 05 §8.4 step 1, D58): "Invitar por correo" in the record and in the list of the
+        // workers, and "Reenviar" in the list of the invitations. The API answers no code: only the e-mail carries it.
+        email: {
+          invite: 'Invitar por correo',
+          inviteColumn: 'Invitar por correo',
+          inviteRow: 'Invitar',
+          inviteRowLabel: 'Invitar por correo a {{name}}',
+          noEmail:
+            'No tiene correo en sus datos: agrégalo en Datos para invitarlo por correo, o imprime su invitación desde Personas.',
+          inviteDialog: {
+            title: '¿Invitar por correo a {{name}}?',
+            body: 'Le enviaremos un correo, a la dirección de sus datos, con un código de activación nuevo, personal y de un solo uso, que vence en 7 días. Si tenía otra invitación sin activar, ese código deja de servir.',
+            confirm: 'Enviar invitación',
+          },
+          resendColumn: 'Reenviar por correo',
+          resendRow: 'Reenviar',
+          resendRowLabel: 'Reenviar por correo la invitación de {{name}}',
+          resendAll: 'Reenviar por correo a todos ({{count}})',
+          resendTooMany: 'Se reenvían hasta {{max}} a la vez: filtra por más días para ver menos.',
+          resendDialog: {
+            title: '¿Reenviar por correo la invitación de {{name}}?',
+            titleMany: '¿Reenviar por correo {{count}} invitaciones?',
+            body: 'Recibirá un correo con un código de activación nuevo, que vence en 7 días; el código anterior deja de servir.',
+            bodyMany:
+              'Cada trabajador recibirá un correo con un código de activación nuevo, que vence en 7 días; el código anterior deja de servir.',
+            confirm: 'Reenviar invitación',
+            confirmMany: 'Reenviar {{count}} invitaciones',
+          },
+          resultLabel: 'Resultado del envío por correo',
+          invited:
+            'Listo: pedimos el correo de invitación de {{name}}. Debería llegarle en unos minutos.',
+          resent:
+            'Listo: pedimos reenviar por correo la invitación de {{name}}. Debería llegarle en unos minutos, con un código nuevo.',
+          resentMany:
+            'Listo: pedimos reenviar por correo {{count}} invitaciones. Cada correo debería llegar en unos minutos, con un código nuevo.',
+          applied:
+            'Ya se había pedido el correo, pero su respuesta se perdió. Mostramos los datos al día.',
+          retry: 'Intentar de nuevo',
+          printInstead: 'Imprimir su invitación',
+          printInsteadMany: 'Imprimir sus invitaciones',
+          someone: 'uno de los trabajadores',
+          // 401 ReauthenticationRequired: the sign-in that confirms the identity, back to this page.
+          reauth: {
+            title: 'Confirma tu identidad',
+            expired:
+              'No se pidió el correo: tu confirmación de identidad venció. Confírmala y vuelve a pedirlo.',
+          },
+          // 09 §2.5 "Sesión vencida": any other 401 (the session of the browser ended), a plain sign-in back to this page.
+          session: {
+            title: 'Tu sesión terminó',
+            expired:
+              'No se pidió el correo: tu sesión terminó. Vuelve a entrar; regresarás a esta página.',
+            action: 'Volver a entrar',
+          },
+          failure: {
+            offline:
+              'No sabemos si se pidió: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no se pedirá dos veces.',
+            serverError:
+              'No sabemos si se pidió: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no se pedirá dos veces.',
+            running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+            channelOff:
+              'No se envió: el envío por correo todavía no está disponible. Imprime la invitación: el trabajador escanea la hoja o escribe el código en la app.',
+            kioskOnly:
+              'No se envió: {{name}} marca solo en el kiosco, sin correo ni celular, así que no tiene cuenta que activar.',
+            withoutEmail:
+              'No se envió: {{name}} no tiene correo en sus datos. Agrégalo en su ficha o imprime su invitación.',
+            sentRecently:
+              'No se envió: {{name}} recibió un correo de invitación hace unos minutos. Espera a que le llegue antes de pedir otro.',
+            terminated: 'No se envió: {{name}} tiene la baja registrada y no recibe invitación.',
+            activated: 'No se envió: {{name}} ya activó su cuenta y no necesita invitación.',
+            revoked:
+              'No se envió: la invitación de {{name}} ya no está abierta; se canceló o se reemplazó por otra. Mostramos las invitaciones al día.',
+            notByEmail:
+              'No se envió: la invitación de {{name}} no salió por correo. Vuelve a imprimirla, o invítalo por correo desde Personas.',
+            changed:
+              'No se envió: la invitación cambió mientras tanto. Mostramos los datos al día.',
+            forbidden:
+              'No se envió: {{name}} no está en tu alcance, o no tienes permiso para invitar.',
+            notFound:
+              'No se envió: el trabajador o la invitación ya no existe. Mostramos los datos al día.',
+            invalid:
+              'No se envió: la solicitud no es válida. Recarga la página e intenta de nuevo.',
+            failed: 'No se envió. Intenta de nuevo más tarde.',
+          },
+        },
       },
     },
     // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.
@@ -6386,6 +6471,9 @@ export const esMX = {
         AllowedIpRangeCreated: 'Red de la oficina agregada',
         AllowedIpRangeDeactivated: 'Red de la oficina desactivada',
         InvitationSent: 'Invitación enviada',
+        // BLK-F1-009 part 9e: human resources asked for the invitation of a worker by e-mail, a first one or again; the worker host records
+        // `InvitationSent` once the e-mail went out.
+        InvitationRequested: 'Invitación por correo pedida',
         InvitationActivated: 'Invitación activada',
         GeofenceCreated: 'Zona para registrar creada',
         GeofenceChanged: 'Zona para registrar modificada',

@@ -67,6 +67,7 @@ export const AUDIT_ACTIONS = [
   'AllowedIpRangeCreated',
   'AllowedIpRangeDeactivated',
   'InvitationSent',
+  'InvitationRequested',
   'InvitationActivated',
   'GeofenceCreated',
   'GeofenceChanged',
