@@ -63,9 +63,9 @@ public static class ComplianceModule
         // The package of the access of an ARCO request, which the export engine of Reporting writes and records (part 33i-1a).
         services.AddScoped<IArcoAccessPackages, ArcoAccessPackages>();
 
-        // The personal data of the stores of compl (part 33i-1e-1, D56): one handler per pair category–store of the inventory, which the pipeline and the
-        // package of the access resolve. They read only through the context of the module; the one of the DPA finds the user of the worker in
-        // identity.TenantMembership (IEmployeeAccounts, registered once whatever the order of the modules).
+        // The personal data of the stores of compl (parts 33i-1e-1 and 33i-1e-2a, D56): one handler per pair category–store of the inventory, which the
+        // pipeline and the package of the access resolve. They read only through the context of the module; those of the DPA, the audit log and its
+        // network find the user of the worker in identity.TenantMembership (IEmployeeAccounts, registered once whatever the order of the modules).
         services.AddEmployeeAccounts();
         services.AddScoped<IPersonalDataHandler, AgreementAcceptanceHandler>();
         services.AddScoped<IPersonalDataHandler, EmployeeAgreementStatusHandler>();
@@ -75,6 +75,10 @@ public static class ComplianceModule
         services.AddScoped<IPersonalDataHandler, ArcoRequestEventHandler>();
         services.AddScoped<IPersonalDataHandler, ArcoResolutionHandler>();
         services.AddScoped<IPersonalDataHandler, ArcoCommandRunHandler>();
+        services.AddScoped<IPersonalDataHandler, AuditEntryHandler>();
+        services.AddScoped<IPersonalDataHandler, AuditEntryNetworkHandler>();
+        services.AddScoped<IPersonalDataHandler, LegalHoldHandler>();
+        services.AddScoped<IPersonalDataHandler, PurgeLogEntryHandler>();
 
         // The events of the legal hold (part 33d): published in the transaction of the hold, and no module consumes them yet (ADR-IMP-008).
         services.AddIntegrationEventWithoutConsumer<LegalHoldPlacedV1>();
