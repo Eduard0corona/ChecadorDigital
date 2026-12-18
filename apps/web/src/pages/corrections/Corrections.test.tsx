@@ -748,12 +748,17 @@ describe('"Aplicar sin acuerdo" (RN-162, RN-164; 07 POST /corrections/{correctio
       resolve: (attempt) => (attempt === 1 ? problem(401, 'Unauthenticated') : undefined),
     });
     await fill(user, await openDialog(user));
+    const read = () =>
+      sent.filter((each) => each.path === `/api/v1/corrections/${REJECTED}`).length;
+    const readBefore = read();
     await user.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Aplicar sin acuerdo' }),
     );
 
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByRole('heading', { name: 'Tu sesión terminó' })).toBeVisible();
+    // The correction is not read again: with the session ended it would answer 401 as well, and the page would hide this notice (TST-026, 22e-2).
+    expect(read()).toBe(readBefore);
     expect(alert).toHaveTextContent(
       'No se hizo: tu sesión terminó. Vuelve a entrar para continuar.',
     );
