@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-14",
+  "date": "2026-12-17",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 16836,
-      "sha256": "389f7e2c8137000a4d7e12f105edc2a9a4500a99a5f98a864b51c34695017143"
+      "bytes": 17907,
+      "sha256": "e49d3a56a320295216dbf43667445371d13b5a6db72fb238de0699e058459bea"
     },
     {
       "path": "README.md",
@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 146292,
-      "sha256": "6198e799d342e3b03d3b4ddf059a0d3723b261ac9997b0f64681c34ea0de8468"
+      "bytes": 146680,
+      "sha256": "03d96665bc869bff20000922af05fdbf83cedec6274772070bdc5f31fb645b5a"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 178874,
-      "sha256": "6ad3d0f0e05f68b20dff46f344681e9c88fc38c71b9ae5a856486e3f9759fe46"
+      "bytes": 178851,
+      "sha256": "27d32be9c80ad8e8ffa4791553d09c0a5d04b6ddc4716450afb7d523e6cedef5"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29752,
-      "sha256": "9a025f9660268adb7484b48370bd0455f426378ac8e1858b861f4ff55f2cd2c5"
+      "sha256": "1e499b36e1954375229a70f2c77d01471062090167070e6216f11b213b65a6ad"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
