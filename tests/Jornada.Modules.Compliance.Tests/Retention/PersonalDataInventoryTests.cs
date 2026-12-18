@@ -63,8 +63,10 @@ public sealed class PersonalDataInventoryTests
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
-            .ShouldBeEmpty(
-            "the steps and notes of req have their handlers (part 33i-1e-2b), and the delegations and escalations of BLK-F2-004 part 4b theirs (part 33i-1e-3); the rest come with phase 2");
+            .Select(entry => entry.ToString()).ShouldBe(
+            ["Requests Sql:req.Request HandlerPending 33i-1", "Requests Sql:req.RequestEvent HandlerPending 33i-1"],
+            ignoreOrder: true,
+            "the steps and notes of req have their handlers (part 33i-1e-2b), and the delegations and escalations of BLK-F2-004 part 4b theirs (part 33i-1e-3); the requests and their events of part 4e-1 wait for a part of 33i-1 before the first subtype; the rest come with phase 2");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,

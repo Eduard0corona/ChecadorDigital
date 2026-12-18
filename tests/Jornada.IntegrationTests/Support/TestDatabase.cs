@@ -142,6 +142,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("req.ApprovalDelegation", TableClass.Mutable),
         new TableRule("req.ApprovalEscalation", TableClass.AppendOnly),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
+        new TableRule("req.Request", TableClass.Mutable),
+        new TableRule("req.RequestEvent", TableClass.AppendOnly),
         new TableRule("req.RequestNote", TableClass.Suppressible),
         new TableRule("notif.Notification", TableClass.Suppressible, AppUpdateColumns: ["ReadAtUtc", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule(
