@@ -74,13 +74,13 @@ public static class RequestsModule
     }
 
     /// <summary>
-    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): today the inbox of approvals (API-Approvals, BLK-F1-019 part 19h-1). Returns
-    /// the same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the inbox and the decisions of approvals (API-Approvals, BLK-F1-019 parts 19h-1
+    /// and 19h-3) and the delegations (BLK-F2-004 part 4c-1). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapRequestsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapApprovalEndpoints();
+        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints();
     }
 }

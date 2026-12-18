@@ -271,6 +271,29 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Approvals_Reject", ids),
         },
 
+        // The delegations (BLK-F2-004 part 4c-1): the list has no ids. A creation names a manager and a delegate, two seeded workers in force, and starts in
+        // a month; it applies once per manager, kind and day, so it repeats the same key for the same ids. An end, of a seeded delegation, with its etag.
+        ["ApprovalDelegations_List"] = new(),
+        ["ApprovalDelegations_Create"] = new()
+        {
+            Seed = static (database, tenant) => DelegationPeopleAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                delegatorEmployeeId = ids["delegatorEmployeeId"],
+                delegateEmployeeId = ids["delegateEmployeeId"],
+                startDate = DelegationDay(30),
+                endDate = DelegationDay(40),
+                subjectKinds = new[] { "Vacation" },
+                reassignPending = false,
+            },
+            Headers = static ids => SameKey("ApprovalDelegations_Create", ids),
+        },
+        ["ApprovalDelegations_End"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalDelegationAsync(database, tenant),
+            Headers = static ids => IfMatchSameKey("ApprovalDelegations_End", ids),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -2123,6 +2146,40 @@ internal static class OperationFixtures
         ids["stepId"] = step.ToString();
         return ids;
     }
+
+    /// <summary>Two seeded workers in force, by the names of the body of a delegation: the manager who delegates and their delegate.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> DelegationPeopleAsync(TestDatabase database, TenantId tenant) =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["delegatorEmployeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+            ["delegateEmployeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+        };
+
+    /// <summary>An active delegation of two seeded workers from a month ahead (06 ENT-ApprovalDelegation), with its etag.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ApprovalDelegationAsync(TestDatabase database, TenantId tenant)
+    {
+        var people = await DelegationPeopleAsync(database, tenant);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO req.ApprovalDelegation (Id, TenantId, DelegatorEmployeeId, DelegateEmployeeId, StartDate, EndDate, SubjectKindsJson, ReassignPending, IsDefault, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, @delegator, @delegate, @start, @end, N'["Vacation"]', 0, 0, 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@delegator", Guid.Parse(people["delegatorEmployeeId"]));
+        command.Parameters.AddWithValue("@delegate", Guid.Parse(people["delegateEmployeeId"]));
+        command.Parameters.AddWithValue("@start", DelegationDay(30));
+        command.Parameters.AddWithValue("@end", DelegationDay(40));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["delegationId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
+    }
+
+    /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
+    private static string DelegationDay(int days) =>
+        SystemClock.Instance.GetCurrentInstant().InUtc().Date.PlusDays(days).ToString("uuuu-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A canonical punch of the caller with a proposal of HR to invalidate it that waits for them.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> OwnCorrectionAsync(TestDatabase database, TenantId tenant, Guid employee)

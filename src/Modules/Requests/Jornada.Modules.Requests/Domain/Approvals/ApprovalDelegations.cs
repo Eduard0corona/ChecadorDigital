@@ -142,4 +142,30 @@ internal static class ApprovalDelegations
         var moved = Apply(assignment, kind, on, [delegation], context, taken);
         return moved.IsSameAs(assignment) && moved.DelegatedFrom == assignment.DelegatedFrom ? null : moved;
     }
+
+    /// <summary>
+    /// Whether a new delegation of <paramref name="delegator"/> for <paramref name="kinds"/> from <paramref name="startDate"/> to <paramref name="endDate"/>
+    /// (both included) shares a kind and a day with <paramref name="existing"/>: two of them would give the same step two delegates, so the second one is
+    /// refused where it is saved (BLK-F2-004 part 4c-1). One that was ended no longer applies, and another delegator never collides.
+    /// </summary>
+    public static bool Overlaps(ApprovalDelegation existing, EmployeeId delegator, LocalDate startDate, LocalDate endDate, IReadOnlySet<RouteSubjectKind> kinds)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        ArgumentNullException.ThrowIfNull(kinds);
+        return !existing.Ended
+            && existing.Delegator == delegator
+            && existing.StartDate <= endDate
+            && startDate <= existing.EndDate
+            && existing.SubjectKinds.Overlaps(kinds);
+    }
+
+    /// <summary>
+    /// Whether a delegation may still be ended on <paramref name="today"/>, the date in the zone of its delegator (07 <c>POST /approval-delegations/{id}/end</c>):
+    /// not one already ended, nor one whose last day already went by (it ended by itself).
+    /// </summary>
+    public static bool MayEnd(ApprovalDelegation delegation, LocalDate today)
+    {
+        ArgumentNullException.ThrowIfNull(delegation);
+        return !delegation.Ended && today <= delegation.EndDate;
+    }
 }

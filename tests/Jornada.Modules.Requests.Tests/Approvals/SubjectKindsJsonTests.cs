@@ -79,8 +79,21 @@ public sealed class SubjectKindsJsonTests
     [InlineData("[\"Vacation\" /* note */]", "a comment")]
     [InlineData("[\"Vacation\"]x", "text after it")]
     [InlineData("[\"\\u0056acation\"]", "an escaped character of a kind")]
+    [InlineData("[\"\\uD800\"]", "a lone surrogate, escaped: valid JSON whose string has no UTF-16 form (MINOR of the review of #472)")]
+    [InlineData("[\"Vacation\\uDC00\"]", "a kind followed by a lone low surrogate, escaped")]
     public void Reading_refuses_any_text_that_is_not_exactly_the_canonical_one(string json, string why)
     {
         SubjectKindsJson.Read(json).ShouldBeNull(why);
+    }
+
+    [Fact]
+    public void Reading_refuses_a_text_with_a_lone_surrogate_and_never_throws()
+    {
+        // An nvarchar column keeps a lone surrogate as it was written by hand; the text is then not even well-formed UTF-16 (the theory above cannot carry it,
+        // its data are serialized as text).
+        foreach (var json in new[] { "[\"\uD800\"]", "[\"Vacation\uDC00\"]", "[\"Vacation\"]\uD800" })
+        {
+            Should.NotThrow(() => SubjectKindsJson.Read(json)).ShouldBeNull();
+        }
     }
 }
