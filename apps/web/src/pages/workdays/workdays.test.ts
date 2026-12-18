@@ -18,24 +18,36 @@ import {
 import {
   actorText,
   byDate,
+  calendarDayText,
+  calendarOf,
   changeOf,
+  countOfMetric,
+  dayKindChipOf,
   dayKindText,
+  dayMarkOf,
+  dayStateText,
   employeeDayPath,
   employeeWeekPath,
   failureOf,
   hasEstimated,
+  historySearchOf,
+  historyViewOf,
   hoursText,
+  minutesOfMetric,
   monthRange,
   myDayPath,
   myHistoryPath,
+  myWeekPath,
   proposedText,
   proposerText,
+  signedDuration,
   spanText,
   statusLook,
   statusText,
   timelineOf,
   validMonth,
   weekRange,
+  weekdaysFrom,
 } from './workdays';
 
 const t = createI18n().t;
@@ -45,6 +57,7 @@ describe('the routes of the workdays', () => {
     expect(myDayPath('2026-12-10')).toBe('/mi/historial/2026-12-10');
     expect(myHistoryPath(null)).toBe('/mi/historial');
     expect(myHistoryPath('2026-11')).toBe('/mi/historial?mes=2026-11');
+    expect(myWeekPath('2026-12-10')).toBe('/mi/historial?semana=2026-12-10');
     expect(employeeWeekPath('emp/1', null)).toBe('/personas/emp%2F1/jornada');
     expect(employeeWeekPath('emp-1', '2026-12-10')).toBe(
       '/personas/emp-1/jornada?semana=2026-12-10',
@@ -306,10 +319,160 @@ describe('the words of a correction', () => {
 });
 
 describe('failureOf', () => {
-  it('tells a 404 (not found or out of the scope) and a 403 from anything else', () => {
-    const problem = (status: number) => new ApiProblem(status, { status, code: 'X' });
+  it('tells a 404 (not found or out of the scope), a 403 and the session that ended (any 401) from anything else', () => {
+    const problem = (status: number, code = 'X') => new ApiProblem(status, { status, code });
     expect(failureOf(problem(404))).toBe('notFound');
     expect(failureOf(problem(403))).toBe('forbidden');
+    expect(failureOf(problem(401))).toBe('sessionEnded');
+    expect(failureOf(problem(401, 'ReauthenticationRequired'))).toBe('sessionEnded');
     expect(failureOf(problem(500))).toBe('other');
+  });
+});
+
+describe('the views of the history (UX-020 "Semana | Mes")', () => {
+  const TODAY = '2026-12-16';
+  const view = (search: string) => historyViewOf(new URLSearchParams(search), TODAY);
+
+  it('opens the current month, a month of the address, or the week of any day of it', () => {
+    expect(view('')).toEqual({ mode: 'month', month: '2026-12' });
+    expect(view('mes=2026-11')).toEqual({ mode: 'month', month: '2026-11' });
+    expect(view('mes=2026-13')).toEqual({ mode: 'month', month: '2026-12' });
+    expect(view('semana=2026-12-10')).toEqual({ mode: 'week', day: '2026-12-10' });
+    expect(view('semana=2026-02-30')).toEqual({ mode: 'month', month: '2026-12' });
+    expect(view('semana=2026-12-10&mes=2026-11')).toEqual({ mode: 'week', day: '2026-12-10' });
+  });
+
+  it('writes the address of each view, the current month without one', () => {
+    expect(historySearchOf({ mode: 'month', month: '2026-12' }, TODAY)).toEqual({});
+    expect(historySearchOf({ mode: 'month', month: '2026-11' }, TODAY)).toEqual({ mes: '2026-11' });
+    expect(historySearchOf({ mode: 'week', day: TODAY }, TODAY)).toEqual({ semana: TODAY });
+  });
+});
+
+describe('the calendar of the month', () => {
+  it('lays the weeks from the first day of the week of the tenant, never a constant', () => {
+    // December 2026 starts on a Tuesday.
+    const fromMonday = calendarOf('2026-12', 1);
+    expect(fromMonday).toHaveLength(5);
+    expect(fromMonday[0]).toEqual([
+      null,
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+      '2026-12-04',
+      '2026-12-05',
+      '2026-12-06',
+    ]);
+    expect(fromMonday[4]).toEqual([
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      null,
+      null,
+      null,
+    ]);
+    const fromSunday = calendarOf('2026-12', 7);
+    expect(fromSunday[0]).toEqual([
+      null,
+      null,
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+      '2026-12-04',
+      '2026-12-05',
+    ]);
+    expect(fromSunday.at(-1)).toEqual([
+      '2026-12-27',
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      null,
+      null,
+    ]);
+    // February 2026 starts on a Sunday and has 28 days: four whole weeks from Sunday, five from Monday.
+    expect(calendarOf('2026-02', 7)).toHaveLength(4);
+    expect(
+      calendarOf('2026-02', 7)
+        .flat()
+        .every((date) => date !== null),
+    ).toBe(true);
+    expect(calendarOf('2026-02', 1)).toHaveLength(5);
+  });
+
+  it('names the days of the head in the order of the tenant', () => {
+    expect(weekdaysFrom(1)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(weekdaysFrom(7)).toEqual([7, 1, 2, 3, 4, 5, 6]);
+    expect(weekdaysFrom(3)).toEqual([3, 4, 5, 6, 7, 1, 2]);
+  });
+
+  it('marks each day by what the worker needs to see first, and says every flag in words', () => {
+    const day = (flags: string[], overrides = {}) => workday('2026-12-10', { flags, ...overrides });
+    expect(dayMarkOf([])).toBe('none');
+    expect(dayMarkOf([day([])])).toBe('calculated');
+    expect(dayMarkOf([day(['Corrected', 'Disputed'])])).toBe('dispute');
+    expect(dayMarkOf([day(['Provisional', 'Incomplete'])])).toBe('incomplete');
+    expect(dayMarkOf([day(['Corrected', 'Provisional'])])).toBe('review');
+    expect(dayMarkOf([day(['Open', 'Corrected'])])).toBe('corrected');
+    expect(dayMarkOf([day(['Open', 'NoAgreement'])])).toBe('open');
+    expect(dayMarkOf([day(['PostClose', 'Exempt', 'SomethingNew'])])).toBe('calculated');
+    // A double shift takes the flags of both.
+    expect(dayMarkOf([day([]), day(['Disputed'], { ordinal: 2 })])).toBe('dispute');
+
+    expect(dayStateText(t, [])).toBe('Sin jornada calculada');
+    expect(dayStateText(t, [day([])])).toBe('Sin marcas');
+    expect(dayStateText(t, [day(['Provisional', 'Corrected', 'Disputed'])])).toBe(
+      'En revisión, Corregido, En disputa',
+    );
+    expect(
+      dayStateText(t, [
+        day(['Open', 'Incomplete', 'PostClose', 'NoAgreement', 'Exempt', 'SomethingNew']),
+      ]),
+    ).toBe(
+      'En curso, Incompleta, Ajustada después del cierre, Sin convenio aceptado, Sin control de horario',
+    );
+    expect(
+      dayStateText(t, [day([], { dayKind: 'RestDay' }), day(['Corrected'], { ordinal: 2 })]),
+    ).toBe('Descanso, Corregido');
+  });
+
+  it('names a day that is not a working one ("Descanso", "Festivo"), and none on a working day', () => {
+    expect(dayKindChipOf(t, { dayKind: 'Workday', isHoliday: false })).toBeNull();
+    expect(dayKindChipOf(t, { dayKind: 'RestDay', isHoliday: false })).toBe('Descanso');
+    expect(dayKindChipOf(t, { dayKind: 'NonWorkingDay', isHoliday: false })).toBe('No laborable');
+    expect(dayKindChipOf(t, { dayKind: 'Holiday', isHoliday: true })).toBe('Festivo');
+    expect(dayKindChipOf(t, { dayKind: 'Workday', isHoliday: true })).toBe('Festivo');
+    expect(dayKindChipOf(t, { dayKind: 'SomethingNew', isHoliday: false })).toBeNull();
+  });
+
+  it('names a day of the calendar with the number it shows as a word, so a voice can say it (WCAG 2.5.3)', () => {
+    expect(calendarDayText(t, '2026-12-07')).toBe('Lunes 7 de diciembre de 2026');
+    expect(calendarDayText(t, '2026-12-10')).toBe('Jueves 10 de diciembre de 2026');
+    expect(calendarDayText(t, '2027-01-01')).toBe('Viernes 1 de enero de 2027');
+  });
+});
+
+describe('the figures of the summary', () => {
+  const metric = (numerator: number | string | null) => ({
+    value: numerator,
+    numerator,
+    denominator: null,
+    provisional: 0,
+    disputed: 0,
+  });
+
+  it('reads a count or the minutes of a sum of hours, and never a figure without a source as 0', () => {
+    expect(countOfMetric(metric(3))).toBe(3);
+    expect(countOfMetric(metric('12'))).toBe(12);
+    expect(minutesOfMetric(metric('2290'))).toBe(2290);
+    expect(countOfMetric(null)).toBeNull();
+    expect(minutesOfMetric(metric(null))).toBeNull();
+  });
+
+  it('writes a difference with its sign', () => {
+    expect(signedDuration(-470)).toBe('−7 h 50 min');
+    expect(signedDuration(70)).toBe('+1 h 10 min');
+    expect(signedDuration(0)).toBe('0 min');
   });
 });
