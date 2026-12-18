@@ -67,7 +67,7 @@ Todo es código puro dentro del módulo Attendance, `internal` y en `Domain/Time
 | RN-006, D37 (cierre en la zona del trabajador; TST-084 con Tijuana y Cancún) | `TimesheetWeek` | `TimesheetWeekTests` (14), con los cambios de horario de Tijuana de marzo y noviembre de 2027 |
 | RN-169, D21, D37 (emisión tras el cierre; apagado; sin relación); RN-241 (exentos) | `TimesheetIssuing` | `TimesheetIssuingTests` (19) |
 | RN-169, D37 (5 días naturales desde la entrega); 09 N-24 | `TimesheetDeadline` | `TimesheetDeadlineTests` (12) |
-| RN-169, NRM-016 (hash canónico ligado a la cabeza de la cadena) | `TimesheetContent`, `TimesheetCanonical` | `TimesheetCanonicalTests` (9) |
+| RN-169, NRM-016 (hash canónico ligado a la cabeza de la cadena) | `TimesheetContent`, `TimesheetCanonical` | `TimesheetCanonicalTests` (10) |
 | RN-169, RN-188 (versión nueva ante un cambio; la respuesta anterior queda) | `TimesheetVersions` | `TimesheetVersionsTests` (9) |
 | RN-188, D14 (sin aceptación tácita), 07 `409` y `422` | `TimesheetMachine` | `TimesheetMachineTests` (18) |
 | D29, RN-188 (un caso con los días objetados; se resuelve con correcciones) | `TimesheetObjectionCases` | `TimesheetObjectionCasesTests` (27) |
@@ -77,7 +77,7 @@ Ninguna prueba lleva el nombre de un CA ni un `[Trait("TST", …)]`: RF-COR-009,
 
 ### Pruebas
 
-- `Jornada.Modules.Attendance.Tests`: 8 clases nuevas en `Timesheets/` con 113 casos, todos verdes (`TimesheetWeekTests` 14, `TimesheetIssuingTests` 19, `TimesheetDeadlineTests` 12, `TimesheetCanonicalTests` 9, `TimesheetVersionsTests` 9, `TimesheetMachineTests` 18, `TimesheetObjectionCasesTests` 27, `TimesheetConformityTests` 5); el proyecto completo, 599 (486 antes).
+- `Jornada.Modules.Attendance.Tests`: 8 clases nuevas en `Timesheets/` con 114 casos, todos verdes (`TimesheetWeekTests` 14, `TimesheetIssuingTests` 19, `TimesheetDeadlineTests` 12, `TimesheetCanonicalTests` 10, `TimesheetVersionsTests` 9, `TimesheetMachineTests` 18, `TimesheetObjectionCasesTests` 27, `TimesheetConformityTests` 5); el proyecto completo, 600 (486 antes).
 - Bordes: zonas de Ciudad de México, Tijuana y Cancún; semanas de Tijuana de 167 y 169 horas; una semana que empieza en domingo y cuya espera cruza el fin del horario de verano; semanas que cruzan mes y año; la emisión en el último milisegundo antes y en el instante de las 24 h; la entrega de madrugada en UTC que localmente es el día anterior; el vencimiento en el último milisegundo y en el siguiente; plazos que cruzan los dos cambios de horario; una versión nueva tras una respuesta con su propio plazo; objeciones con fechas repetidas y fuera de la semana; exentos totales y parciales; la forma JCS completa de una semana vacía.
 - `Jornada.ArchitectureTests` 241 y `Jornada.Repo.Tests` 42, verdes (cambian el `.csproj` de Attendance y ocho _lockfiles_).
 
@@ -100,10 +100,21 @@ Doce, cada una aplicada sola, compilada, probada contra las 113 de `Timesheets/`
 | 11 | El caso se cierra con correcciones abiertas | `TimesheetObjectionCases.Resolve` | 5 |
 | 12 | El sistema responde por el trabajador | `TimesheetMachine` (rechazo de respuestas) | 2 |
 
+Tras la revisión de #468 (MINOR: la prueba de "cada hecho cambia el hash" no variaba los minutos programados y provisionales, el tipo de fecha, el ordinal ni el tipo del marcaje, y no había vector dorado de una jornada con marcajes), `Each_fact_of_the_week_changes_the_hash_of_the_content` varía también esos cinco miembros y `The_form_of_a_day_with_a_workday_and_its_punches_is_fixed_member_by_member` fija la JCS de un día con una jornada, dos marcajes (uno estimado y en revisión), sus códigos y una corrección. Seis mutaciones más de `TimesheetCanonical.WorkdayNode`, cada una sola contra `TimesheetCanonicalTests` (10) y revertida:
+
+| # | Mutación | Fallan |
+|---|---|---|
+| 13 | Sin `provisionalMinutes` | 2 |
+| 14 | Sin el `type` del marcaje | 2 |
+| 15 | `DisputedMinutes` escrito en `provisionalMinutes` | 2 |
+| 16 | Sin `scheduledMinutes` | 2 |
+| 17 | Sin `dayKind` | 2 |
+| 18 | Sin `ordinal` | 2 |
+
 ### Comandos y evidencia
 
 - `dotnet restore Jornada.slnx --locked-mode` y `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 advertencias, 0 errores.
-- `dotnet test` de `Jornada.Modules.Attendance.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 599, 241 y 42 correctas.
+- `dotnet test` de `Jornada.Modules.Attendance.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 600, 241 y 42 correctas.
 - `dotnet format whitespace Jornada.slnx --verify-no-changes --include` sobre los 18 archivos `.cs` nuevos: sin cambios.
 - `openapi/v1.json`: sin cambios (la parte no tiene endpoints).
 - `python3 tools/check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py`, `check_expand_contract.py` y `check_conventional_commits.py`: ver el cuerpo del PR.
