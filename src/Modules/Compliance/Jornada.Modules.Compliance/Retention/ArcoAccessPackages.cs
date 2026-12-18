@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Jornada.Application;
@@ -260,6 +261,9 @@ internal sealed class ArcoAccessPackages(
     /// <summary>The entity of the audit entries of an access.</summary>
     public const string ArcoRequestEntity = "ArcoRequest";
 
+    /// <summary>How long a completion waits for another one of the access of the same request (as the locks of the other modules).</summary>
+    public const int DeliveryLockTimeoutMilliseconds = 10_000;
+
     private const string Delivered = nameof(PersonalDataAction.Delivered);
 
     private static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
@@ -321,6 +325,22 @@ internal sealed class ArcoAccessPackages(
     {
         ArgumentNullException.ThrowIfNull(delivery);
         var tenant = Tenant();
+
+        // In the transaction of the caller, the completion of the export (the lock below is held until that transaction ends): outside one, nothing is read.
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The delivery of an access is recorded in the transaction that completes its export.");
+        }
+
+        // One completion of the access of a request at a time, before it reads anything: the other one reads, after it commits, the executions it recorded
+        // and ends refused below. Without it, both read none and insert theirs, each taking the keys of its categories in the unique index
+        // (request, measure, category) in the order of their ids, which within one millisecond is random: in opposite orders, each one waits on a key of the
+        // other, and SQL Server ends one as the victim of a deadlock (1205) instead of the refusal.
+        if (!await LockDeliveryAsync(delivery.ArcoRequestId, cancellationToken).ConfigureAwait(false))
+        {
+            throw new TimeoutException("Another completion of the access of the request held its lock beyond the wait: nothing was recorded.");
+        }
+
         var request = await context.ArcoRequests.AsNoTracking()
             .Where(row => row.Id == delivery.ArcoRequestId)
             .Select(static row => new { row.Status, row.ResponseExportJobId })
@@ -380,8 +400,9 @@ internal sealed class ArcoAccessPackages(
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
         {
-            // Another completion read no execution either and recorded its own first: the unique key (request, measure, category) decides, and this one
-            // ends as the check above would have ended it had it read after the other (its transaction rolls back with nothing of it).
+            // A writer that did not take the lock of the delivery recorded the same execution first (none does: the lock above serializes the completions):
+            // the unique key (request, measure, category) still decides, and this one ends as the check above would have ended it had it read after the
+            // other (its transaction rolls back with nothing of it).
             throw new ArcoAccessRefusedException(ArcoAccessOrders.ArcoAccessAlreadyDelivered, "The access of the request was already delivered.");
         }
 
@@ -452,6 +473,25 @@ internal sealed class ArcoAccessPackages(
         }
 
         return node;
+    }
+
+    /// <summary>The name of the lock of the delivery of the access of <paramref name="arcoRequestId"/>.</summary>
+    /// <param name="arcoRequestId">The request.</param>
+    internal static string DeliveryLockResource(Guid arcoRequestId) => $"compl.ArcoDelivery/{arcoRequestId:N}";
+
+    /// <summary>
+    /// Takes the lock of the delivery of <paramref name="arcoRequestId"/> (<c>sp_getapplock</c>, exclusive) until the transaction of the caller ends. True
+    /// with the lock held; false when the wait ran out, the call was cancelled or the session was the victim of a deadlock, and nothing was touched.
+    /// </summary>
+    private async Task<bool> LockDeliveryAsync(Guid arcoRequestId, CancellationToken cancellationToken)
+    {
+        var result = new SqlParameter("@lockResult", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        await context.Database.ExecuteSqlAsync(
+            $"EXEC {result} = sp_getapplock @Resource = {DeliveryLockResource(arcoRequestId)}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {DeliveryLockTimeoutMilliseconds};",
+            cancellationToken).ConfigureAwait(false);
+
+        // 0 and 1 grant the lock; a negative value (timeout, cancellation, deadlock victim, bad call) does not.
+        return result.Value is int granted && granted >= 0;
     }
 
     private TenantId Tenant() =>
