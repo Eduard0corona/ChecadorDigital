@@ -141,6 +141,8 @@ public sealed class RequestSchemaTests(SqlServerFixture sql)
             ("a level in an act that is not an approver's", [("Level", "1")]),
             ("level 0", [("EventType", "'Approved'"), ("FromStatus", "'Pending'"), ("ToStatus", "'Approved'"), ("Level", "0")]),
             ("a delegation in an act that is not an approver's", [("EventType", "'Cancelled'"), ("FromStatus", "'Pending'"), ("ToStatus", "'Cancelled'"), ("DelegatedFromEmployeeId", $"'{Manager}'")]),
+            ("RN-185: HR rejects a medical leave at no level, although an approver's rejection has one", [("EventType", "'Rejected'"), ("FromStatus", "'PendingValidation'"), ("ToStatus", "'Rejected'"), ("Level", "1")]),
+            ("nor by delegation", [("EventType", "'Rejected'"), ("FromStatus", "'PendingValidation'"), ("ToStatus", "'Rejected'"), ("DelegatedFromEmployeeId", $"'{Manager}'")]),
             ("a payload that is not JSON", [("PayloadJson", "N'hora 10:00'")]),
             ("a request that does not exist", [("RequestId", "NEWID()")]),
             ("a request of another tenant: the foreign key carries the tenant, as row-level security does not check it", [("RequestId", $"'{ofTenantB}'")]),
@@ -336,13 +338,14 @@ public sealed class RequestSchemaTests(SqlServerFixture sql)
         ("CurrentLevel", status == RequestStatus.Pending ? "1" : "0"),
     ];
 
-    // An event of a row, by the system when it is its own (the expiry) and by a person otherwise, with a level when an approver records it.
+    // An event of a row, by the system when it is its own (the expiry) and by a person otherwise, with a level when an approver records it (by its
+    // event and the status it comes from: HR's rejection of a medical leave has none).
     private static (string Column, string Value)[] Row(RequestEventType type, RequestStatus? from, RequestStatus to) =>
     [
         ("EventType", $"'{type}'"),
         ("FromStatus", from is null ? "NULL" : $"'{from}'"),
         ("ToStatus", $"'{to}'"),
-        ("Level", RequestChecks.ApproverEvents.Contains(type) ? "1" : "NULL"),
+        ("Level", from is { } before && RequestChecks.ApproverRows.Contains((type, before)) ? "1" : "NULL"),
         ("ActorKind", RequestChecks.SystemEvents.Contains(type) ? "'System'" : "'User'"),
         ("ActorUserId", RequestChecks.SystemEvents.Contains(type) ? "NULL" : "NEWID()"),
     ];
