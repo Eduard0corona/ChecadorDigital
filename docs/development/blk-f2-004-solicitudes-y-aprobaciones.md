@@ -246,13 +246,14 @@ La API de 07 para las delegaciones de RN-202, sin aplicarlas todavía: `GET /app
   - el cuerpo, con 16 casos rechazados por campo;
   - el alcance: el jefe solo las suyas, RH las de los jefes de sus unidades, ADM todas, nada sin permiso;
   - el nombre del candado;
-  - el cursor.
+  - el cursor, incluido uno hecho a mano con el año 0, que NodaTime lee como fecha ISO válida pero no cabe en `DateOnly`: se descarta (400 `cursor`, no 500).
 - `SubjectKindsJsonTests`: 30 (27 + 3 del MINOR). `Jornada.Modules.Requests.Tests` pasa de 148 a 158.
-- `tests/Jornada.IntegrationTests/ApprovalDelegationEndpointsTests.cs` (5, SQL Server en Testcontainers, tokens reales y un reloj fijo el 15-ene-2027 a las 09:00 de Ciudad de México):
+- `tests/Jornada.IntegrationTests/ApprovalDelegationEndpointsTests.cs` (6, SQL Server en Testcontainers, tokens reales y un reloj fijo el 15-ene-2027 a las 09:00 de Ciudad de México, salvo en la prueba de la zona):
   - `RN_202_…`: un jefe sin llave recibe 428. Con llave crea (201, `Location`, `ETag`, los tipos una vez en orden). La misma llave devuelve la misma delegación. La fila no es por defecto y guarda los tipos canónicos y quién la creó. Un traslape da 409 `ApprovalDelegationOverlap` y otro tipo en los mismos días se acepta. Los 400 por campo, incluido `isDefault`. La lista va de la más reciente a la más antigua. El fin da 428 sin llave o sin `If-Match` y 412 con otra versión, termina una vez (409 después) y conserva los días. Una terminada ya no choca. Las cuatro entradas de auditoría llevan solo ids y códigos, sin nombres.
   - `SEC_028_…`: RH de la unidad del jefe crea por él y la ve. RH de otra unidad y otro jefe reciben 404 y no la ven ni la terminan. El delegado la ve pero no la termina. Un trabajador recibe 403 al crear y al listar. Un delegado que no existe da 404, y uno contratado el año siguiente, 409. RH la termina.
   - `SEC_003_…`: ADM de A no lista ni termina la delegación de B, y un jefe o un delegado de B da 404 en cualquier combinación. La fila de B no cambia.
   - `RN_202_…` (concurrencia): dos delegaciones que se traslapan, enviadas a la vez, dan un 201 y un 409, y queda una sola.
+  - `RN_202_…` (la zona): el reloj se mueve cerca de la medianoche, donde la fecha UTC y la de Ciudad de México difieren. A las 21:00 del 15 de enero (el 16 en UTC) el 15 todavía es hoy (201) y el 14 ya pasó (400); a las 23:30 del 14 (el 15 en UTC) el 14 es hoy (201) y el 13, no. Así la prueba distingue la zona del centro de trabajo del jefe (`SUPUESTO` 52) de UTC (MINOR de la revisión de #476).
   - `D56_…`: el handler de 33i-1e-3 entrega la delegación creada por la API al jefe (`Delegator`, con el delegado y quién la creó) y al delegado (`Delegate`, con quién la creó retenido).
 - `ApprovalDelegationSchemaTests` (+2 casos rechazados) y `ApprovalEscalationSchemaTests` (+1): los MINOR.
 - `Tst050Tests` (3): con los tres casos nuevos.
@@ -270,6 +271,7 @@ La API de 07 para las delegaciones de RN-202, sin aplicarlas todavía: `GET /app
 | M6 | **Sin la validación del traslape** | 2 (`RN_202`, los dos) |
 | M7 | Sin el candado del jefe | 1 (`RN_202` de concurrencia; depende de la carrera, en rojo en la corrida) |
 | M8 | El primer día puede ser ayer | 1 (`RN_202`) |
+| M8b | El primer día se compara con la fecha UTC y no con la del centro de trabajo del jefe | 1 (`RN_202` de la zona) |
 | M9 | El fin no compara `If-Match` | 1 (`RN_202`) |
 | M10 | Una terminada se termina otra vez | 1 (`RN_202`) |
 | M11 | La fila se guarda como delegación por defecto | 1 (`RN_202`) |
