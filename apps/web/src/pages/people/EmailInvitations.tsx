@@ -9,7 +9,7 @@ import {
 import { Button, ConfirmDialog } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { QrCode } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
@@ -127,8 +127,12 @@ function send(request: EmailRequest, key: string): Promise<RequestedInvitations>
  * final, and the lists of the workers and of the invitations are read again (their column "Cuenta" and their state), with whatever else the page shows
  * (`readAlso`: the record), except after a 401, which says nothing of them: with the session ended, reading would answer 401 too. The dialog closes when the
  * API answers, whatever it answers, and the focus goes back to the button that opened it; the result is said in a live region (`role="status"`, or
- * `role="alert"` for a failure) that exists from the first confirmation, so a screen reader hears it. The API never answers the code: the page never
- * has it. With e-mail off in the environment (D58), the failure says so and offers to print the invitation.
+ * `role="alert"` for a failure) that exists from the first confirmation, so a screen reader hears it. "Intentar de nuevo" lives in the failure it tries
+ * again, and a request clears the last result, so that each answer is said once and anew (the same failure again is a new alert, not text that did
+ * not change). Before that button goes, it moves the focus to the region of the result (`tabIndex={-1}`, WCAG 2.4.3): it stays from the first
+ * confirmation, through the request and its answer, and the answer is said there, in its text or in the alert right after it. It is empty when it
+ * takes the focus (a failure is said in its alert, never in the region), so taking it says only its name, and never the result twice. The API never
+ * answers the code: the page never has it. With e-mail off in the environment (D58), the failure says so and offers to print the invitation.
  */
 export function useEmailInvitations(readAlso?: () => void): {
   ask: (request: EmailRequest) => void;
@@ -145,6 +149,7 @@ export function useEmailInvitations(readAlso?: () => void): {
   const [asking, setAsking] = useState<EmailRequest | null>(null);
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const resultRef = useRef<HTMLParagraphElement>(null);
 
   const mutation = useMutation<RequestedInvitations, ApiProblem, EmailRequest>({
     mutationFn: (request) => send(request, keys(keyBodyOf(request))),
@@ -202,7 +207,9 @@ export function useEmailInvitations(readAlso?: () => void): {
           <p
             aria-label={t(($) => $.page.people.invitations.email.resultLabel)}
             className="max-w-prose"
+            ref={resultRef}
             role="status"
+            tabIndex={-1}
           >
             {said}
           </p>
@@ -239,6 +246,8 @@ export function useEmailInvitations(readAlso?: () => void): {
                     aria-busy={mutation.isPending}
                     disabled={mutation.isPending}
                     onClick={() => {
+                      // This button goes with the failure it tries again: the focus waits in the result, where the answer is said.
+                      resultRef.current?.focus();
                       mutation.mutate(outcome.request);
                     }}
                     type="button"
