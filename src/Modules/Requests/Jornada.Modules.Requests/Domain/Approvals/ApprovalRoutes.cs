@@ -127,9 +127,11 @@ internal static class ApprovalRoutes
     }
 
     /// <summary>
-    /// RN-205: the route after a change of the direct manager of the worker. The levels from <paramref name="currentLevel"/> on whose approver comes from
-    /// the chain of managers (<c>DirectManager</c> and the <c>ManagerOfManager</c> derived from it) are resolved again with the new chart; the levels before
-    /// it are decided and keep their validity, and the others do not depend on the manager.
+    /// RN-205: the route after a change of the direct manager of the worker. Every level from <paramref name="currentLevel"/> on is resolved again with
+    /// the new chart, in order, as <see cref="Freeze"/> would: the ones whose approver comes from the chain of managers (<c>DirectManager</c> and the
+    /// <c>ManagerOfManager</c> derived from it) move with it, and a <c>SpecificUser</c> one is compared again with the approvers before it, so with
+    /// <c>require_distinct_approvers</c> a person who now decides an earlier level passes it on (RN-201 (3)) and one who no longer does gets it back. The
+    /// levels before it are decided and keep their validity.
     /// </summary>
     /// <remarks>
     /// <c>SUPUESTO:</c> the level is the one of the route: a <c>DirectManager</c> level that went to HR because the worker had no manager (A-2) goes to the
@@ -150,8 +152,7 @@ internal static class ApprovalRoutes
         List<FrozenLevel> levels = [];
         foreach (var level in route.Levels)
         {
-            var again = level.Level >= currentLevel && level.Spec.Kind is ApproverKind.DirectManager or ApproverKind.ManagerOfManager;
-            levels.Add(again ? level with { Assignment = Resolve(level.Spec, context, [.. decided, .. Approvers(levels)]) } : level);
+            levels.Add(level.Level >= currentLevel ? level with { Assignment = Resolve(level.Spec, context, [.. decided, .. Approvers(levels)]) } : level);
         }
 
         return route with { Levels = levels };

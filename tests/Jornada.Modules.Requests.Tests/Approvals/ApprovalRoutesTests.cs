@@ -137,6 +137,27 @@ public sealed class ApprovalRoutesTests
     }
 
     [Fact]
+    public void RN_205_a_specific_user_after_the_level_that_changes_is_compared_again_with_the_new_approvers_before_it()
+    {
+        // K is named on the second level; the new manager of the worker is K. Before the change M decided nothing yet; M was named on the second
+        // level of the other route and went to HR because M approves the first one.
+        var namedK = Route(Spec(ApproverKind.DirectManager), new ApproverSpec(ApproverKind.SpecificUser, Party.OfEmployee(K)));
+        var namedM = Route(Spec(ApproverKind.DirectManager), new ApproverSpec(ApproverKind.SpecificUser, Party.OfEmployee(M)));
+        var after = Context(Chart((W, K), (K, T)));
+
+        var frozenK = ApprovalRoutes.Freeze(namedK, NoFacts, Context());
+        var frozenM = ApprovalRoutes.Freeze(namedM, NoFacts, Context());
+        var changedK = ApprovalRoutes.AfterManagerChange(frozenK, 1, after, []);
+        var changedM = ApprovalRoutes.AfterManagerChange(frozenM, 1, after, []);
+
+        frozenK.Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), new Assignment(ApproverKind.SpecificUser, Party.OfEmployee(K))]);
+        changedK.Levels.Select(static level => level.Assignment).ShouldBe([Manager(K), Assignment.Hr]);
+        changedK.Levels.Select(static level => level.Assignment).ShouldBe(ApprovalRoutes.Freeze(namedK, NoFacts, after).Levels.Select(static level => level.Assignment));
+        frozenM.Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), Assignment.Hr]);
+        changedM.Levels.Select(static level => level.Assignment).ShouldBe([Manager(K), new Assignment(ApproverKind.SpecificUser, Party.OfEmployee(M))]);
+    }
+
+    [Fact]
     public void RN_205_a_new_manager_who_asked_for_the_request_passes_it_up_the_chain()
     {
         var frozen = ApprovalRoutes.Freeze(Route(Spec(ApproverKind.DirectManager)), NoFacts, Context(requester: Person(K)));
@@ -161,7 +182,7 @@ public sealed class ApprovalRoutesTests
 
         first.AssigneeKind.ShouldBe(kind);
         core.Levels[0].Assignment.Kind.ToString().ShouldBe(first.AssigneeKind);
-        core.Levels[0].Assignment.Approver?.Employee.ShouldBe(first.AssigneeEmployeeId);
+        (core.Levels[0].Assignment.Approver is { } approver ? approver.Employee : null).ShouldBe(first.AssigneeEmployeeId);
     }
 
     [Fact]
