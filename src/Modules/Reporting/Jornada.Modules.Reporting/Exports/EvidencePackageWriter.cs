@@ -208,7 +208,7 @@ internal sealed class EvidencePackageWriter(
             return new WrittenEvidencePackage(
                 read.TakenAt,
                 read.Generated.Cut,
-                DataRows(read.Files),
+                DataRows(read),
                 SHA256.HashData(manifest),
                 signature.Kid,
                 request.VerificationCode,
@@ -303,7 +303,7 @@ internal sealed class EvidencePackageWriter(
             var generated = await generator.GenerateAsync(plan, (fileName, _) => zip.Open(EvidencePackageContent.DataPath(fileName)), cancellationToken)
                 .ConfigureAwait(false);
             files.AddRange(generated.Files.Select(static file =>
-                new ManifestFileV1(EvidencePackageContent.DataPath(file.FileName), file.Sha256, file.SizeBytes, file.RowCount)));
+                new ManifestFileV1(EvidencePackageContent.DataPath(file.FileName), file.Sha256, file.SizeBytes, EvidencePackageContent.ManifestRows(file))));
 
             // The corrections and the acts on the agreement (30f), read before the chains: their rows say which entries outside the period the package
             // carries, and write the hash of each one, which the writer recomputes from the lines of ledger/.
@@ -419,9 +419,16 @@ internal sealed class EvidencePackageWriter(
         set.UnionWith(seqs);
     }
 
-    // The rows of the files of datos/: those of the template and the corrections.
-    private static int DataRows(IReadOnlyList<ManifestFileV1> files) =>
-        checked((int)files.Where(static file => file.Path.StartsWith(EvidencePackageContent.DataFolder, StringComparison.Ordinal)).Sum(static file => file.Rows ?? 0));
+    // The rows of the files of datos/: those of the template as the generator wrote them, in any format (a sheet has no rows in the manifest, part
+    // 29h-1), and those the manifest declares of the corrections and the agreements.
+    private static int DataRows(PackageRead read)
+    {
+        var template = read.Generated.Files.Select(static file => EvidencePackageContent.DataPath(file.FileName)).ToHashSet(StringComparer.Ordinal);
+        var others = read.Files
+            .Where(file => file.Path.StartsWith(EvidencePackageContent.DataFolder, StringComparison.Ordinal) && !template.Contains(file.Path))
+            .Sum(static file => file.Rows ?? 0);
+        return checked(read.Generated.RowCount + (int)others);
+    }
 
     // The base day of each segment of a chain whose entries a correction or an agreement references, with the seq of its leaf: the entry before the segment.
     private static Dictionary<(EmployeeId Employee, LocalDate Date), long> Bases(
