@@ -457,8 +457,9 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         return statuses;
     }
 
-    // Waits until a request of the API waits on a lock that the open transaction of <paramref name="holder"/> keeps (PunchEndpointsTests does the same).
-    private static async Task WaitUntilBlockedAsync(TestDatabase database, SqlConnection holder, Task request)
+    // Waits until a request of the API waits on a lock that the open transaction of <paramref name="holder"/> keeps (PunchEndpointsTests does the same;
+    // ApprovalReassignTests uses it too).
+    internal static async Task WaitUntilBlockedAsync(TestDatabase database, SqlConnection holder, Task request)
     {
         await using var observer = await database.OpenAsync();
         await using var command = observer.CreateCommand();
@@ -475,7 +476,7 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
             await Task.Delay(50, Token);
         }
 
-        throw new TimeoutException("No request of the API waited on the uncommitted change of the request.");
+        throw new TimeoutException("No request of the API waited on the uncommitted change.");
     }
 
     // A member of tenant A with the given name and without any role.
