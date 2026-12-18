@@ -8,7 +8,7 @@ import { formatDate, formatTime } from '@jornada/i18n';
 import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { Printer, QrCode as QrIcon } from 'lucide-react';
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { DpaNotAcceptedNotice, isDpaNotAccepted } from '../agreements/DpaNotice';
@@ -130,7 +130,9 @@ function Sheet({ sheet, zone }: { sheet: PrintedInvitation; zone: string }) {
  * new sheets replace the ones printed before, and the button that issues the codes (07: POST /invitations/print, Organization.Manage, all or none). The
  * answer becomes one sheet per worker, which the browser prints or saves as PDF. The codes live only in this page: the answer is never cached
  * (`no-store`) nor kept in the cache of the queries, and leaving the page loses them. Opening it again, or reloading it, never issues codes by itself:
- * issuing revokes the codes printed before, so it takes the button.
+ * issuing revokes the codes printed before, so it takes the button. "Reintentar" goes away with the failure it tries again: before it goes, it moves
+ * the focus to the title of the page, which stays through the request and a new failure (said once, in a new alert); the sheets are another screen,
+ * so once they are ready the focus goes to their title (09 §8.2; WCAG 2.4.3).
  */
 export function InvitationSheetsPage() {
   const { t } = useTranslation();
@@ -140,6 +142,13 @@ export function InvitationSheetsPage() {
   const print = useMutation<PrintedInvitations, ApiProblem, string[]>({
     mutationFn: (employeeIds) => invitationsPrint({ employeeIds }),
   });
+  // The title of the form, or the one of the sheets once they are ready: where the focus waits while the print is tried again, and lands after it.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (print.isSuccess) {
+      title.current?.focus();
+    }
+  }, [print.isSuccess]);
 
   if (workers === null) {
     return (
@@ -167,7 +176,7 @@ export function InvitationSheetsPage() {
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-6">
         <div className="flex flex-col gap-4 print:hidden">
-          <h1 className="text-title font-semibold" id={headingId}>
+          <h1 className="text-title font-semibold" id={headingId} ref={title} tabIndex={-1}>
             {t(($) => $.page.people.invitations.sheets.title)}
           </h1>
           <p className="rounded-card border border-border p-4" role="status">
@@ -202,7 +211,7 @@ export function InvitationSheetsPage() {
 
   return (
     <section aria-labelledby={headingId} className="flex max-w-prose flex-col gap-4">
-      <h1 className="text-title font-semibold" id={headingId}>
+      <h1 className="text-title font-semibold" id={headingId} ref={title} tabIndex={-1}>
         {t(($) => $.page.people.invitations.sheets.title)}
       </h1>
       <p>{t(($) => $.page.people.invitations.sheets.intro)}</p>
@@ -224,6 +233,8 @@ export function InvitationSheetsPage() {
         ) : print.error.isNetworkError || print.error.status >= 500 ? (
           <ErrorState
             onRetry={() => {
+              // "Reintentar" goes with the failure it tries again: the focus waits on the title.
+              title.current?.focus();
               print.mutate(workers.map((worker) => worker.id));
             }}
             supportCode={print.error.supportCode}

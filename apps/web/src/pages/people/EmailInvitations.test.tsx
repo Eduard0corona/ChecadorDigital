@@ -147,7 +147,7 @@ const accepted = (employeeIds: string[]): Reply => ({
 
 /**
  * The app at a path against a fake API of the workers and their invitations: the record of `emp-ana`, the list of the workers, the invitations, and the
- * two requests by e-mail, which answer `invite` and `resend` (202 by default) with the number of the attempt.
+ * two requests by e-mail, which answer `invite` and `resend` (202 by default) with the number of the attempt; an invitation may answer later (a promise).
  */
 function renderApp(
   path: string,
@@ -156,7 +156,7 @@ function renderApp(
     employee?: EmployeeView;
     stored?: EmployeeSummary[];
     invitations?: () => InvitationView[];
-    invite?: (attempt: number, employeeId: string) => Reply;
+    invite?: (attempt: number, employeeId: string) => Reply | Promise<Reply>;
     resend?: (attempt: number, body: { invitationIds: string[] }) => Reply;
   } = {},
 ) {
@@ -215,7 +215,7 @@ function renderApp(
     const invited = /^\/api\/v1\/employees\/([^/]+)\/invitations$/.exec(parsed.pathname)?.[1];
     if (method === 'POST' && invited !== undefined) {
       invites += 1;
-      return reply(options.invite?.(invites, invited) ?? accepted([invited]));
+      return Promise.resolve(options.invite?.(invites, invited) ?? accepted([invited])).then(reply);
     }
 
     if (method === 'POST' && parsed.pathname === '/api/v1/invitations/resend') {
@@ -421,6 +421,57 @@ describe('UX-078, "Invitar por correo" in the record (BLK-F1-009 part 9e-2)', ()
     expect(
       invitesOf(sent).every((request) => JSON.stringify(request.body) === '{"channel":"Email"}'),
     ).toBe(true);
+  });
+
+  it('keeps the focus in the result while the same request goes again and once it is answered, and says each answer anew', async () => {
+    const user = userEvent.setup();
+    const later: ((answer: Reply) => void)[] = [];
+    const { sent } = renderApp(RECORD, hr, {
+      invite: (attempt) =>
+        attempt === 1
+          ? 'network'
+          : new Promise<Reply>((resolve) => {
+              later.push(resolve);
+            }),
+    });
+
+    await confirm(
+      user,
+      await screen.findByRole('button', { name: 'Invitar por correo' }),
+      '¿Invitar por correo a Ana López?',
+      'Enviar invitación',
+    );
+    const first = await screen.findByRole('alert');
+    // WCAG 2.4.3: "Intentar de nuevo" goes away with the failure it tries again; the focus waits in the result, where the answer is said.
+    await user.click(within(first).getByRole('button', { name: 'Intentar de nuevo' }));
+    await waitFor(() => {
+      expect(invitesOf(sent)).toHaveLength(2);
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(result()).toHaveFocus();
+
+    // The same failure again is a new alert, so a screen reader says it again; the focus stays in the result.
+    later[0]?.('network');
+    const again = await screen.findByRole('alert');
+    expect(again).toHaveTextContent('No sabemos si se pidió: no hubo conexión.');
+    expect(again).not.toBe(first);
+    expect(result()).toHaveFocus();
+
+    await user.click(within(again).getByRole('button', { name: 'Intentar de nuevo' }));
+    await waitFor(() => {
+      expect(invitesOf(sent)).toHaveLength(3);
+    });
+    expect(result()).toHaveFocus();
+    later[1]?.(accepted(['emp-ana']));
+    await waitFor(() => {
+      expect(result()).toHaveTextContent('Listo: pedimos el correo de invitación de Ana López.');
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(result()).toHaveFocus();
+    expect(
+      new Set(invitesOf(sent).map((request) => request.headers.get('Idempotency-Key'))).size,
+    ).toBe(1);
   });
 
   it('says that the request had already gone when the same key answers that it was done', async () => {
