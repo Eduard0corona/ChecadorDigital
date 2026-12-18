@@ -145,7 +145,8 @@ export function CorrectionActionsPanel({
           },
     );
 
-    if (!keepsAttempt(failure)) {
+    // A 401 says nothing of the correction: read again, a session that ended would answer 401 too and the page would hide this way to sign in again.
+    if (failure !== 'reauth' && !keepsAttempt(failure)) {
       readAgain();
     }
 
