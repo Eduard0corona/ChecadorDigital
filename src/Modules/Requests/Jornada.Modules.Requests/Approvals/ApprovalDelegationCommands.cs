@@ -561,9 +561,12 @@ internal sealed class ListApprovalDelegationsHandler(
         return new ApprovalDelegationPage([.. kept.Select(row => ApprovalDelegationRules.View(row, names))], next);
     }
 
-    /// <summary>Where the previous page ended, or null when the cursor does not decode.</summary>
+    /// <summary>
+    /// Where the previous page ended, or null when the cursor does not decode. The year 0 reads as a valid ISO date
+    /// but has no <see cref="DateOnly"/>, so a hand-made cursor with it is a bad cursor (400), not a 500.
+    /// </summary>
     internal static (DateOnly StartDate, Guid Id)? After(string cursor) =>
-        NameCursor.Decode(cursor, Filters) is { } decoded && ApprovalDelegationRules.Date(decoded.Name) is { } date
+        NameCursor.Decode(cursor, Filters) is { } decoded && ApprovalDelegationRules.Date(decoded.Name) is { Year: >= 1 } date
             ? (new DateOnly(date.Year, date.Month, date.Day), decoded.Id)
             : null;
 }

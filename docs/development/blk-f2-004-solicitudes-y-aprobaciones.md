@@ -244,7 +244,7 @@ La API de 07 para las delegaciones de RN-202, sin aplicarlas todavía: `GET /app
   - el cuerpo, con 16 casos rechazados por campo;
   - el alcance: el jefe solo las suyas, RH las de los jefes de sus unidades, ADM todas, nada sin permiso;
   - el nombre del candado;
-  - el cursor.
+  - el cursor, incluido uno hecho a mano con el año 0, que NodaTime lee como fecha ISO válida pero no cabe en `DateOnly`: se descarta (400 `cursor`, no 500).
 - `SubjectKindsJsonTests`: 30 (27 + 3 del MINOR). `Jornada.Modules.Requests.Tests` pasa de 148 a 158.
 - `tests/Jornada.IntegrationTests/ApprovalDelegationEndpointsTests.cs` (6, SQL Server en Testcontainers, tokens reales y un reloj fijo el 15-ene-2027 a las 09:00 de Ciudad de México, salvo en la prueba de la zona):
   - `RN_202_…`: un jefe sin llave recibe 428. Con llave crea (201, `Location`, `ETag`, los tipos una vez en orden). La misma llave devuelve la misma delegación. La fila no es por defecto y guarda los tipos canónicos y quién la creó. Un traslape da 409 `ApprovalDelegationOverlap` y otro tipo en los mismos días se acepta. Los 400 por campo, incluido `isDefault`. La lista va de la más reciente a la más antigua. El fin da 428 sin llave o sin `If-Match` y 412 con otra versión, termina una vez (409 después) y conserva los días. Una terminada ya no choca. Las cuatro entradas de auditoría llevan solo ids y códigos, sin nombres.
