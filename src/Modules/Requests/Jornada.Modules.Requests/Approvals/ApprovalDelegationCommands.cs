@@ -314,8 +314,8 @@ internal sealed class CreateApprovalDelegationHandler(
                 ApprovalDelegationRules.DelegatorField, ErrorCodes.ValidationFailed, "No tienes un expediente de trabajador: indica de qué jefe es la delegación.");
         }
 
-        if (!await organization.EmployeeExistsAsync(manager, cancellationToken).ConfigureAwait(false)
-            || !await ApprovalDelegationRules.ReachesAsync(command.Scope, manager, scopeFilter, cancellationToken).ConfigureAwait(false))
+        // The scope filter reads the employees of the tenant: a manager that does not exist here is out of reach as well.
+        if (!await ApprovalDelegationRules.ReachesAsync(command.Scope, manager, scopeFilter, cancellationToken).ConfigureAwait(false))
         {
             return Error.NotFound(ErrorCodes.NotFound, "No hay un jefe con ese id a tu alcance.");
         }
