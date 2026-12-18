@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24). En este PR: la parte **33i-1e-2b** (los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25).
+> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27). En este PR: una corrección, una sola entrega de acceso a la vez por solicitud ARCO (§26).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -35,11 +35,12 @@
 >     - **33i-1d-2:** Integrity y el aviso escalado de Notifications, partida en dos porque Integrity espera la `PREGUNTA ABIERTA` 47 y el aviso no:
 >       - **33i-1d-2a** (§23, PR #461): el aviso de un faltante escalado (`notif.MissingPunchEscalationNotice`, `Requests`);
 >       - **33i-1d-2b:** Integrity (`integ.LedgerEntry` e `integ.ChainHead`), que espera la `PREGUNTA ABIERTA` 47;
->     - **33i-1e:** Compliance y Requests, partida en dos por tamaño:
+>     - **33i-1e:** Compliance y Requests, partida por tamaño:
 >       - **33i-1e-1** (§21, PR #458): los ocho almacenes de Compliance con actos del titular (el convenio, los consentimientos, el DPA y las solicitudes ARCO);
 >       - **33i-1e-2:** la bitácora, el legal hold, la bitácora de purga y Requests, partida otra vez en dos por tamaño:
 >         - **33i-1e-2a** (§24, PR #463): los cuatro almacenes de Compliance (`AuditEntry`, `AuditEntryNetwork`, `LegalHold` y `PurgeLogEntry`); **[#48]** para la supresión de `AuditEntryNetwork`;
->         - **33i-1e-2b** (§25, este PR): Requests (`ApprovalStep` y `RequestNote`); **[#48]** para la supresión y la disociación de `RequestNote`;
+>         - **33i-1e-2b** (§25, PR #464): Requests (`ApprovalStep` y `RequestNote`); **[#48]** para la supresión y la disociación de `RequestNote`;
+>       - **33i-1e-3** (§27, este PR): Requests, las dos tablas de BLK-F2-004 parte 4b (`ApprovalDelegation` y `ApprovalEscalation`), antes de que sus partes 4c y 4j escriban datos reales;
 >     - **33i-1f:** Identity.
 >
 >     Cada rebanada escribe completos los handlers de sus almacenes (`SUPUESTO` de §16, que responde la `PREGUNTA ABIERTA` 27 sin cerrarla). `Location` y `Network` siguen en 33g-1.
@@ -1091,7 +1092,8 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 | **33i-1d-2b — Integrity** | `integ.LedgerEntry`, `integ.ChainHead` | Las entradas de la cadena que nombran al titular. Integrity no puede referenciar hoy la parte de retención de `Compliance.Contracts` (`PREGUNTA ABIERTA` 47). |
 | **33i-1e-1 — Compliance: convenio, consentimientos, DPA y solicitudes ARCO** (§21, PR #458) | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun` | Los actos del titular que guarda Compliance. Se partió de 33i-1e porque sus catorce almacenes pasaban de 1 500 líneas. |
 | **33i-1e-2a — la bitácora, el legal hold y la purga** (§24, PR #463) | `compl.AuditEntry`, `LegalHold`, `PurgeLogEntry` (`Audit`) y `compl.AuditEntryNetwork` (`Network`) | De la bitácora, 08 §4.10 da "la parte que identifica al titular": las entradas donde actuó y las que son sobre él, sin quién más actuó. Del hold, que existe y qué congela. `SUPUESTO:` se partió de 33i-1e-2 porque sus seis almacenes de dos módulos pasaban de 1 500 líneas; va primero la mitad de Compliance, que no cambia referencias ni lockfiles y fija cómo se retiene al actor (§24). **[#48]** para la supresión de `AuditEntryNetwork`. |
-| **33i-1e-2b — Requests** (§25, este PR) | `req.ApprovalStep`, `req.RequestNote` (`Requests`) | Quién decide o decidió un paso se retiene, como el actor de la bitácora (§24); el resultado y su fecha se entregan. El comentario de quien aprueba se entrega cuando responde a lo que pidió el titular (RN-187, 09 F-11), como `CorrectionResponse` en §22; otro texto ajeno se retiene (`PREGUNTA ABIERTA` 90). Requests referencia la parte de retención de `Compliance.Contracts`. **[#48]** para la supresión y la disociación de `RequestNote`. |
+| **33i-1e-2b — Requests** (§25, PR #464) | `req.ApprovalStep`, `req.RequestNote` (`Requests`) | Quién decide o decidió un paso se retiene, como el actor de la bitácora (§24); el resultado y su fecha se entregan. El comentario de quien aprueba se entrega cuando responde a lo que pidió el titular (RN-187, 09 F-11), como `CorrectionResponse` en §22; otro texto ajeno se retiene (`PREGUNTA ABIERTA` 90). Requests referencia la parte de retención de `Compliance.Contracts`. **[#48]** para la supresión y la disociación de `RequestNote`. |
+| **33i-1e-3 — Requests, delegaciones y escalamientos** (§27, este PR) | `req.ApprovalDelegation`, `req.ApprovalEscalation` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4b (#472), antes de que se escriban con datos reales (D56). De una delegación, el papel del titular y el id de su contraparte; quién la creó o cambió solo si fue él (§24). De un escalamiento, el paso, el nivel y cuándo, sin a dónde escaló (`PREGUNTA ABIERTA` 100). Tipos que no son su texto canónico fallan cerrado. Se conservan como el paso: nada se borra. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
 
 `Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork` y `RejectedSubmission`) siguen en 33g-1, con la supresión privilegiada (plan, punto 10). Su handler trae su `DeliverAsync`.
@@ -2861,3 +2863,226 @@ Ninguno nuevo. Sigue la propuesta de §17 para 07 API-Privacy-Admin: `ArcoAccess
 ### Rollback
 
 Revertir el commit de código y el de pruebas. Sin migraciones ni datos: el bloqueo vive solo mientras dura la transacción de cada completación. Sin él vuelve el interbloqueo ocasional, que el job reintenta.
+
+## 27. Acceso ARCO de las delegaciones y los escalamientos de las aprobaciones (parte 33i-1e-3)
+
+**Numeración.** §25 y las preguntas 90 a 96 son de 33i-1e-2b (PR #464). §26 es del PR #474, que no está en la base de esta parte. Esta sección es §27 y sus preguntas empiezan en la 97.
+
+**Base.** Esta parte salió de la rama de BLK-F2-004 parte 4b (PR #472, `48d15233`), que crea las dos tablas. Cuando #472 se fusionó en `main` (`2d806497`), `main` se fusionó en la rama de esta parte (`5cf0189a`), sin cambiar el árbol que se verificó sobre la rama de #472.
+
+La parte 4b de BLK-F2-004 creó `req.ApprovalDelegation` y `req.ApprovalEscalation`, sin escritor todavía, y las dejó en el inventario como `HandlerPending 33i-1` (su `SUPUESTO` 33 y su `PA-F2-004-12`). Esta parte escribe sus handlers antes de que la parte 4c escriba una delegación o la 4j un escalamiento con datos reales (D56: "antes de usarse con datos reales"). Con ella, de `req` vuelve a no quedar nada pendiente.
+
+Construye tres cosas:
+
+- los dos handlers completos de `Requests`, cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
+- una base para los almacenes de `req` que se conservan seudónimos (`PseudonymousRequestsStoreHandler`), con la supresión y la retención del paso de §25. El paso ahora deriva de ella, sin cambiar lo que hace;
+- sus dos líneas del inventario, de `HandlerPending 33i-1` a `Handled`.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas, paquetes ni referencias nuevas. `db/security/table-classes.json` y los `packages.lock.json` no cambian: Requests ya referencia `Compliance.Contracts` desde §25.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Base de los almacenes seudónimos | `Requests/Retention/RequestsHandlers.cs` | `PseudonymousRequestsStoreHandler`, abstracta, sobre `RequestsStoreHandler` (§25). Fija, selladas, la supresión (`NotApplicable(LegalObligation)`) y la matriz de `ExpireAsync` del paso, para que los tres almacenes no diverjan. `ApprovalStepHandler` deriva de ella; sus pruebas de §25 siguen iguales. |
+| Qué se entrega de cada fila | `Requests/Retention/RequestsAccess.cs` | `Record(ApprovalDelegationRecord, …)` y `Record(ApprovalEscalationRecord)`: un `PersonalDataRecord` por fila, campo por campo (abajo). |
+| Los dos handlers | `Requests/Retention/ApprovalDelegationHandlers.cs` (nuevo) | `ApprovalDelegationHandler` y `ApprovalEscalationHandler`. Solo piden `RequestsDbContext` (regla R10) e `IEmployeeAccounts`. |
+| Registro | `RequestsModule.cs` | Los dos como `IPersonalDataHandler`, con alcance `Scoped`, como los de §25. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | Las dos líneas pasan a `Handled`. |
+| Pruebas | `tests/Jornada.Modules.Requests.Tests/Retention/` y `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs` | Abajo. La prueba del paquete de Compliance ve ahora los cuatro almacenes de `req` `Delivered` y vacíos. |
+
+Los hosts de la API y del Worker ya componen Requests, así que el gate de D56 encuentra los dos handlers sin otro cambio.
+
+### El titular y sus usuarios
+
+- **De una delegación,** el titular es el delegante o el delegado (`DelegatorEmployeeId`, `DelegateEmployeeId`; RN-202). La delegación es una relación entre los dos, como la de un jefe en `org.ManagerAssignment` (§17), y cada uno la recibe con su papel.
+- **De un escalamiento,** el titular es el trabajador del paso que escaló (`SubjectEmployeeId` de `req.ApprovalStep`), como el paso mismo (§25). El handler lo une con su paso por la llave foránea, que incluye el tenant (`FK_ApprovalEscalation_ApprovalStep`), con los dos lados bajo el filtro de EF y la RLS de `req`. El aprobador al que escaló no es titular del escalamiento, como no lo es del paso quien lo decide (pregunta 93; aquí, pregunta 98).
+- **Un sujeto dado solo por usuario no encuentra nada y no se lee nada,** como en §25. Un usuario aparece en las dos tablas solo como quien creó o cambió una delegación, que le llega por la bitácora (§24), o como el destino de un escalamiento, que es sobre la solicitud de otra persona (pregunta 98).
+- **Los usuarios del titular** son los de §25 (el del sujeto y el de su cuenta en el tenant, en cualquier estado). Solo sirven para saber si él creó o cambió una delegación.
+
+### Qué entrega cada almacén
+
+Se entregan todas las delegaciones del titular en cualquier estado, en el orden en que empiezan (`StartDate`, luego el id), y todos los escalamientos de sus pasos en el orden en que se registraron (`RecordedAtUtc`, luego el id). El paquete los ordena después por id (§16).
+
+**`req.ApprovalDelegation`** (el id del registro es el de la delegación):
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `role` | `DelegatorEmployeeId` o `DelegateEmployeeId` | texto | `Delegator` si el titular delega ("delegante", RN-202); `Delegate` si es el delegado. |
+| `counterpartEmployeeId` | la otra de las dos | id | La otra persona: a quién dio sus pasos o de quién los decide. Solo su id (pregunta 97). |
+| `startDate` | `StartDate` | fecha | Incluida (BLK-F2-004, `SUPUESTO` 30). |
+| `endDate` | `EndDate` | fecha | Incluida. |
+| `subjectKinds` | `SubjectKindsJson` | texto | El texto canónico guardado (`["PunchCorrection","Vacation"]`). Uno que no es canónico falla cerrado (abajo). |
+| `reassignPending` | `ReassignPending` | booleano | Si mueve los pasos pendientes del delegante (RN-202). |
+| `isDefault` | `IsDefault` | booleano | Tal como está guardado. Qué significa espera `PA-F2-004-11`. |
+| `status` | `Status` | texto | `Active` o `Ended` (BLK-F2-004, `SUPUESTO` 29). |
+| `createdAt` | `CreatedAtUtc` | instante | |
+| `createdByUserId` | `CreatedByUserId` | id o nulo | Su usuario, solo si él la creó. |
+| `createdByWithheld` | — | booleano | Verdadero cuando la creó otra persona (RH por un jefe, 07: "o de un jefe, por RH"; o la otra persona de la delegación). |
+| `updatedAt` | `UpdatedAtUtc` | instante o nulo | El último cambio: terminarla antes (`POST /approval-delegations/{id}/end`, 07). |
+| `updatedByUserId` | `UpdatedByUserId` | id o nulo | Su usuario, solo si él la cambió. |
+| `updatedByWithheld` | — | booleano | Verdadero cuando la cambió otra persona. |
+
+Son todas las columnas salvo `Id`, `TenantId` y `RowVersion`, más las dos marcas: las dos personas se vuelven el papel y la contraparte. La prueba lo comprueba con la reflexión de la entidad.
+
+**`req.ApprovalEscalation`** (el id del registro es el del escalamiento):
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `approvalStepId` | `ApprovalStepId` | id | El paso que escaló: su registro en `req.ApprovalStep` (§25). |
+| `escalationLevel` | `EscalationLevel` | entero | Cuál de sus escalamientos es. |
+| `escalatedToWithheld` | — | booleano | Verdadero si la fila nombra a dónde escaló (`EscalatedToEmployeeId`, el jefe del jefe; `EscalatedToUserId`, un usuario). Con los dos nulos escaló a RH del alcance, que es un grupo (BLK-F2-004, `SUPUESTO` 28): nadie está nombrado y es falso. |
+| `recordedAt` | `RecordedAtUtc` | instante | Cuándo lo registró el sistema. |
+| `actorKind` | `ActorKind` | texto | `System`: el único actor que admite `CK_ApprovalEscalation_Actor`. |
+| `actorWithheld` | — | booleano | Verdadero si la fila nombrara a un usuario como actor o "en nombre de" (`ActorUserId`, `OnBehalfOfUserId`). El CHECK lo impide, así que hoy siempre es falso. Si un día una persona escalara, sería un tercero y se retendría. |
+
+Son todas las columnas salvo `Id`, `TenantId`, las dos del destino y las dos del actor, más las dos marcas (10 − 6 + 2 = 6).
+
+No se entregan:
+
+- el tenant ni la columna que nombra al titular, que nombra el paquete;
+- quién creó o cambió una delegación cuando no fue el titular (`CreatedByUserId`, `UpdatedByUserId`): RH, un jefe o la otra persona, como el actor de la bitácora (§24). Cada uno se retiene con su marca (pregunta 99);
+- a dónde escaló un paso (`EscalatedToEmployeeId`, `EscalatedToUserId`): el jefe del jefe o un usuario, como quién decide un paso en §25 (pregunta 92). Se retiene con su marca (pregunta 100);
+- un usuario actor de un escalamiento (`ActorUserId`, `OnBehalfOfUserId`), que hoy no puede existir, con su marca;
+- `RowVersion` de la delegación, el control de concurrencia, que no es dato personal.
+
+Lo demás sigue la forma de §21: los días como fecha ISO, los instantes en UTC al milisegundo, el nivel como entero, los ids como id, y cada marca `…Withheld` verdadera solo cuando había algo que retener. Nada de esto llega a un log.
+
+**Quién creó o cambió, frente a §25.** En el paso (§25) y en los actos de Compliance (§21), `CreatedByUserId` y `UpdatedByUserId` nunca se entregan, porque quien cambia un paso es su aprobador. Una delegación, en cambio, la crea o la termina casi siempre una de sus dos personas: 07 la llama "Delegaciones propias (o de un jefe, por RH)". Por eso sigue la regla del actor de la bitácora (§24): el usuario del titular se entrega cuando fue él, y el de cualquier otra persona se retiene con su marca (pregunta 99).
+
+### Cómo falla cerrado
+
+- **Tipos que no son su texto canónico.** `SubjectKindsJson.Read` (BLK-F2-004 parte 4b, `SUPUESTO` 32) solo lee el texto que da `SubjectKindsJson.Write`. El CHECK de la columna solo exige un arreglo JSON de cadenas, así que una fila escrita a mano, o por un error futuro, puede traer otro orden, repetidos, otra caja o un nombre desconocido. `RequestsAccess` no la entrega como algo parecido ni la omite en silencio, porque el paquete diría `Delivered` sin ella. Lanza `InvalidOperationException` con un motivo sin ids ni el texto guardado. La tubería revierte la operación de la categoría, y la exportación la reintenta y al final falla con `ExportGenerationFailed`, como un handler que rompe el contrato (§16). El log del motor lleva solo el tipo de la excepción (`EventId` 2904). La prueba de integración 2 lo comprueba: no hay archivo, y el log no trae el id de la fila, de Ana, de Carla ni el texto.
+- **Una fila que no es del titular** que llegara a `Record` (un handler sin su filtro): `ArgumentException`. Es defensa en profundidad; los filtros de los handlers ya la dejan fuera.
+- **Otro tenant abierto en el flujo:** la base de §25 lo rechaza antes de leer nada (`TenantScope.Begin` con el tenant de la operación).
+
+### Retención, supresión y bloqueo
+
+06 §5.1 hace mutable la delegación ("Configuración y solicitudes"; se termina con `Status`, sin endpoint que la borre: BLK-F2-004, `SUPUESTO` 34) y append-only el escalamiento (`DENY UPDATE, DELETE` y su trigger). 06 §8 da a las solicitudes R-LAB con disociación, y 08 §4.10 les da la cancelación por bloqueo "mientras sirvan de soporte laboral". Ninguna de las dos tablas tiene texto libre: sus datos personales son ids. Por eso las dos siguen lo que §25 decidió para el paso:
+
+| Almacén | Rectificación | `SuppressAsync` (resolución) | `ExpireAsync` (plazo) | `BlockAsync` (resolución) |
+|---|---|---|---|---|
+| `req.ApprovalDelegation` | `ByCorrectionEvent` | `NotApplicable(LegalObligation)`, sin leer ni preguntar al filtro | `Dissociate`: no toca nada (`Of([])`; sus ids quedan seudónimos al disociar al trabajador en `org.Employee`, §17); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra) | Solo se registra la resolución |
+| `req.ApprovalEscalation` | `ByCorrectionEvent` | `NotApplicable(LegalObligation)`, sin leer ni preguntar al filtro | Igual. Además ninguna operación puede cambiar la fila: es append-only | Solo se registra la resolución |
+
+- **`IsHeld()` antes de borrar (D28).** Ningún camino de esta parte borra, así que ninguno pregunta al filtro. La prueba con un hold activo sobre las solicitudes de Ana, con el filtro real de `Requests`, recorre ahora los cuatro almacenes de `req`:
+  - ninguna operación toca una fila de las cuatro tablas, ni en A ni en B. Se compara cada columna, con el `RowVersion` del paso y de la delegación, y se exige que cada tabla tenga filas en cada tenant;
+  - el filtro no se consulta ni una vez y no se escribe ninguna entrada de purga;
+  - el acceso sigue entregando lo que el hold conserva.
+- **La retención de los escalamientos** (BLK-F2-004, `SUPUESTO` 33). La tabla es `AppendOnly` sin `retentionDelete`, y su llave foránea al paso es `NO ACTION`. Como R-LAB nunca borra un paso (§25), tampoco borra sus escalamientos, y la clase no necesita `retentionDelete`. Si un día la retención borrara pasos, primero tendría que borrar sus escalamientos, con `retentionDelete` como `time.RiskSignal` y `IsHeld()` antes.
+- **Consecuencia:** ninguna. Una resolución que suprime `Requests` ya fallaba cerrado por `req.RequestNote` (§25), una que bloquea sigue registrando solo la resolución, y la disociación por plazo de la categoría ya fallaba cerrado por `compl.ArcoRequest` (§21) y `req.RequestNote`. Ningún job de retención corre todavía.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El titular de una delegación es el delegante o el delegado,** y cada uno la recibe con su papel. Un sujeto dado solo por usuario no encuentra nada.
+- `SUPUESTO:` **La contraparte se entrega por su id.** Es la otra persona de una relación del titular, como el jefe de `org.ManagerAssignment` en §17, y es la recomendación de `PA-F2-004-12`. El delegado sabe por quién decide ("por delegación de X", RN-202), y el delegante sabe a quién dio sus pasos. Solo el id: ni su nombre ni su usuario (pregunta 97).
+- `SUPUESTO:` **Quién creó o cambió una delegación, solo si fue el titular,** como el actor de la bitácora (§24). Se aparta de §25 porque una delegación es un acto propio de sus dos personas (pregunta 99).
+- `SUPUESTO:` **El titular de un escalamiento es el trabajador del paso.** El aprobador al que escaló no lo es, como no lo es del paso quien lo decide (pregunta 93). Sus actos le llegan por la bitácora, y el escalamiento es sobre la solicitud de otra persona (pregunta 98).
+- `SUPUESTO:` **El destino de un escalamiento se retiene;** que escaló, cuándo y con qué nivel se entrega. Es la regla de quién decide un paso (§25, pregunta 92). La marca es falsa cuando escaló a RH del alcance, porque nadie está nombrado. No se deduce una categoría de destino: 06 no la guarda, y deducirla de qué columna está llena sería adivinar (pregunta 100).
+- `SUPUESTO:` **Los tipos se entregan como su texto canónico guardado,** sin reinterpretarlo, y cualquier otro texto falla cerrado (arriba).
+- `SUPUESTO:` **`IsDefault` se entrega tal como está guardado,** aunque su significado espera `PA-F2-004-11`. Es una columna de la fila del titular. Mientras tanto 4c no crea filas con `IsDefault = 1` (BLK-F2-004, `SUPUESTO` 31).
+- `SUPUESTO:` **Las dos tablas se conservan como el paso:** la supresión no procede, la disociación por plazo las deja seudónimas, el bloqueo por plazo espera BLK-F2-001 y nada se borra. Las tres comparten la base `PseudonymousRequestsStoreHandler`, con esas operaciones selladas.
+- `SUPUESTO:` **Rectificación por evento de corrección,** fijada para toda la categoría en la base de §25 (`ByCorrectionEvent`). Nadie edita un escalamiento, y una delegación no se edita: se termina y se crea otra (07 solo tiene `POST` y `/end`). Su corrección es esa nueva fila (pregunta 101).
+- `SUPUESTO:` **Índices.** Las delegaciones se leen por los dos índices de 4b (`IX_ApprovalDelegation_Delegator` e `IX_ApprovalDelegation_Delegate`, con el tenant al frente). Los escalamientos se leen por los pasos del trabajador, que no tienen índice por trabajador (pregunta 94 de §25). No hace falta migración.
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1, y RN-202 y RN-203 esperan las partes 4c y 4j de BLK-F2-004. No se citan ids de criterios de aceptación.
+
+### `PREGUNTA ABIERTA` (continúan las de §25, que llegan a la 96)
+
+97. **La contraparte de una delegación.** ¿Entrega el acceso el id de la otra persona de una delegación? (Así: sí, solo el id, como el jefe en §17. Recomendación: mantenerlo. El delegado necesita saber por quién decide, y el delegante a quién dio sus pasos. Si el dueño decide retenerla, basta con cambiar `counterpartEmployeeId` por una marca en `RequestsAccess` y ajustar sus pruebas.)
+98. **El acceso del aprobador al que escaló un paso.** Un jefe del jefe o un usuario al que escaló el paso de otra persona no recibe ese escalamiento como suyo. (Recomendación: mantenerlo, como la pregunta 93. Si se decide entregárselo, que sea en un almacén aparte, sin el trabajador ni su paso.)
+99. **Quién creó o cambió una delegación.** ¿Se entrega el usuario del titular cuando él la creó o la terminó, como el actor de la bitácora (§24), o nunca, como en el paso (§25)? (Así: se entrega solo el suyo, y el de otra persona se retiene con su marca. Recomendación: una sola regla para las columnas `[C]` de las tablas de solicitudes en 08 §4.10.)
+100. **El destino de un escalamiento para el trabajador.** ¿Ve el trabajador a quién escaló su solicitud, o al menos su categoría (el jefe del jefe, RH del alcance, un usuario)? (Así: solo la marca. Recomendación: decidirlo con la pregunta 92, una regla para la pantalla y el acceso. Si se quiere la categoría, que 06 la guarde como columna, en lugar de deducirla.)
+101. **La rectificación de una delegación.** ¿Es `ByCorrectionEvent` (terminarla y crear otra), o una edición auditada mientras no haya empezado? (Así: `ByCorrectionEvent`, como toda la categoría. Recomendación: que 08 §4.10 lo diga cuando 4c defina sus comandos.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso a las solicitudes: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | `ApprovalDelegationHandler`, `ApprovalEscalationHandler`, `RequestsAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_her_delegations_with_her_role_and_counterpart_and_the_escalations_of_her_steps_and_nothing_of_who_created_them_where_they_went_others_or_tenant_B`; `PRV_018_a_user_alone_finds_no_delegation_nor_escalation_each_person_of_a_delegation_finds_hers_and_kinds_not_canonical_fail_the_access_closed`; `ApprovalDelegationAccessTests` (15) |
+| RN-202 (delegante y delegado) y RN-203 (escalamiento por el sistema) | `RequestsAccess` (papel, contraparte, actor) | Las dos pruebas de integración nuevas; `ApprovalDelegationAccessTests` |
+| Protección de datos de terceros | `RequestsAccess` (quién creó o cambió, el destino y el actor, retenidos), los filtros por persona | La prueba de integración 1 nueva (nada de RH, del jefe del jefe, de la delegación de Bruno y Carla ni del escalamiento de Bruno); `ApprovalDelegationAccessTests` |
+| Integridad del dato entregado (fallar cerrado) | `RequestsAccess` (`SubjectKindsJson.Read`) | La teoría de `ApprovalDelegationAccessTests` (9 textos); la prueba de integración 2 nueva (la exportación falla con `ExportGenerationFailed`) |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF, la RLS de `req`, la unión por tenant, `TenantScope.Begin` en la base | La prueba de integración 1 nueva (la delegación y el escalamiento con el id de Ana en B no salen); la prueba de tenant de `RequestsHandlersTests` (×4) |
+| D28 (`IsHeld()` antes de suprimir) | Ningún handler borra | `ArcoAccessExportTests.D28_under_a_legal_hold_the_access_of_the_requests_still_delivers_and_no_operation_changes_a_row_of_req_nor_asks_a_hold`, ahora con las cuatro tablas |
+| 06 §5.1 y §8 (R-LAB con disociación, el escalamiento append-only), 08 §4.10, §4 `SUPUESTO` 11, D56 | `PseudonymousRequestsStoreHandler` | `RequestsHandlersTests`; la prueba de D28 |
+| Invariante 9, PRV-002 (sin datos personales en logs) | Los handlers no registran nada; el motivo de la falla cerrada no lleva ids | Las dos pruebas de integración nuevas (los logs no traen ids de Ana, de sus filas ni el texto dañado) |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `RequestsModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests), `RequestsHandlersTests` (el registro) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Requests.Tests/Retention/ApprovalDelegationAccessTests.cs` (15, nuevo):
+  - los catorce campos exactos de una delegación que Ana dio y creó, en orden: todas las columnas salvo las tres excluidas, más las dos marcas (lo comprueba la reflexión de la entidad), con su papel, su contraparte, su usuario y los instantes al milisegundo;
+  - una delegación a Ana que creó RH y terminó el delegante: su papel, la contraparte, los dos usuarios retenidos con su marca; y la misma vista por el delegante, que recibe su propio usuario;
+  - una sin quién la creó ni la cambió: las marcas falsas;
+  - una de otras dos personas: `ArgumentException`, sin ids en el mensaje;
+  - la teoría de los tipos que no son canónicos (9 casos: otro orden, un espacio, repetidos, un nombre desconocido, vacío, otra caja, un número, un objeto y algo que no es JSON): `InvalidOperationException`, sin ids ni el texto en el mensaje;
+  - los seis campos exactos de un escalamiento al jefe del jefe, por la reflexión de la entidad, sin el destino;
+  - uno a un usuario y uno a RH del alcance, y uno con un usuario actor o "en nombre de" (que el CHECK impide): cada marca verdadera solo cuando había algo que retener, y nunca su id.
+- `tests/Jornada.Modules.Requests.Tests/Retention/RequestsHandlersTests.cs` (de 10 a 16), sin SQL, con la sonda del tenant:
+  - los cuatro pares, su rectificación y el registro de los cuatro handlers en `AddRequestsModule`;
+  - el bloqueo que no toca nada, el sujeto sin trabajador que no lee nada y el tenant de la solicitud (×4 cada uno). La prueba del tenant falla si se quita `TenantScope.Begin`;
+  - la supresión del paso, la delegación y el escalamiento, que no procede, y la de la nota, que espera 33g-1, sin preguntar al filtro;
+  - la matriz de `ExpireAsync` de los cuatro, por personas y por fecha, sin leer nada.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs` (de 3 a 5), con SQL Server en Testcontainers y el motor real. Las filas se insertan con SQL directo, como las pruebas de esquema de 4b, sobre el mundo de §25:
+  - **Las delegaciones y los escalamientos de Ana:**
+    - una delegación que Ana dio a Bruno y creó ella;
+    - una que su jefe le dio, que creó RH y que el jefe terminó antes;
+    - una de Bruno a Carla;
+    - tres escalamientos de los pasos de Ana: el aprobado, a RH del alcance; el pendiente, al jefe del jefe y luego a un usuario;
+    - uno del paso de Bruno;
+    - en B, una delegación con el id de Ana y un escalamiento del paso de su id.
+
+    El paquete trae 16 elementos (los 11 de §25, 2 delegaciones y 3 escalamientos). Cada campo y cada marca se comprueban, y la contraparte es Bruno en una y el jefe en la otra. Nada de RH, del usuario del jefe, del jefe del jefe ni de su usuario sale, ni de la delegación de Bruno y Carla, del escalamiento de Bruno o de B. Ningún id de Ana, de sus filas ni de sus contrapartes llega a un log.
+  - **Por el usuario, por cada persona y con tipos dañados:**
+    - el usuario de Ana solo no encuentra nada;
+    - Ana recibe sus delegaciones y sus escalamientos en orden;
+    - Bruno es el delegado de la de Ana, con quién la creó retenido, y el delegante de la suya a Carla, con su propio usuario;
+    - Carla, sin cuenta, recibe la suya con quién la creó retenido.
+
+    Después se inserta a mano una delegación a Ana con los tipos fuera de orden, que el CHECK deja pasar. Su acceso falla cerrado y el de Bruno no cambia. La exportación de Ana falla con `ExportGenerationFailed`, sin archivo y sin nada de la fila en el log.
+  - **La prueba de D28** recorre los cuatro almacenes, con filas en cada tabla en A y en B. El paquete trae 16.
+- `ArcoAccessExportTests` tiene ahora 30 pruebas. La del paquete de Compliance ve los cuatro almacenes de `req` `Delivered` y vacíos. `PersonalDataInventoryTests` refleja las dos líneas nuevas: de `req` ya no queda nada pendiente.
+
+**Mutaciones**, ocho, cada una detectada y revertida. Se revirtió con `git checkout` de `src/` y se comprobó `git status` sin cambios en `src/`. Al final, la solución recompila con `-warnaserror` sin advertencias. Cada una corrió con las pruebas unitarias de Requests y las cinco de integración de `ArcoAccessExportTests.Requests.cs` (la 7 también con `Api.Tests`; la 6 es solo unitaria):
+
+1. `RequestsAccess` entrega siempre el usuario que creó la delegación: fallan la prueba de la delegación creada por RH de `ApprovalDelegationAccessTests` y las dos de integración nuevas (sale el usuario de RH; Carla recibe el de Bruno).
+2. `ApprovalDelegationHandler` sin el filtro de la persona y `RequestsAccess` sin su defensa: **entrega delegaciones de otras personas**. Fallan la prueba de la delegación de otras dos personas y tres de integración (las dos nuevas y la de D28: sale la de Bruno a Carla y el paquete trae 17 elementos). Con la defensa en su lugar, el acceso fallaría antes de entregar.
+3. `ApprovalEscalationHandler` sin el filtro del trabajador del paso: fallan las mismas tres de integración (sale el escalamiento del paso de Bruno).
+4. `RequestsAccess` entrega a dónde escaló un paso (`escalatedToEmployeeId`): fallan las dos pruebas de escalamientos de `ApprovalDelegationAccessTests` (los campos por la reflexión y el id ajeno) y la primera de integración nueva.
+5. `RequestsAccess` acepta tipos que no son su texto canónico: fallan los nueve casos de la teoría y la segunda de integración nueva (la exportación se completa).
+6. `RequestsStoreHandler` sin `TenantScope.Begin`: fallan las cuatro variantes de la prueba del tenant de `RequestsHandlersTests`, entre ellas las de la delegación y el escalamiento.
+7. `RequestsModule` sin registrar `ApprovalEscalationHandler`: fallan la prueba del registro, el gate de Api.Tests y cuatro de las cinco de integración (el paquete no se arma con un almacén `Handled` sin handler).
+8. `RequestsAccess` con los papeles al revés: fallan las dos pruebas de los papeles de `ApprovalDelegationAccessTests` y las dos de integración nuevas.
+
+Las mutaciones 2 y 3 cambian la consulta del handler, que las pruebas unitarias no ejecutan con SQL; las detectan las de integración.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build`: 136 (antes 115: 15 de `ApprovalDelegationAccessTests` y 6 casos más de `RequestsHandlersTests`, que pasa de 10 a 16).
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 503.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 241.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests`: 30 pruebas, tres corridas en verde sobre el código final: dos seguidas antes de las mutaciones y una después, con la solución recompilada. Las cinco de `ArcoAccessExportTests.Requests.cs` corrieron además con cada mutación que no es solo unitaria (siete de las ocho).
+  - Las clases que componen Requests o usan sus tablas, y los hosts de la API y del Worker, que registran Requests: 15 clases y 244 pruebas en verde en una corrida (26 min). Son `ApprovalInboxTests`, `WorkdayEndToEndTests`, `ApprovalApplicationTests`, `ApprovalDecisionTests`, `ApprovalStepSchemaTests`, `RequestNoteSchemaTests`, `CorrectionCounterProposalTests`, `CorrectionRequestTests`, `ApprovalDelegationSchemaTests`, `ApprovalEscalationSchemaTests`, `StructureEndpointsTests`, `LegalHoldEndpointsTests`, `AuditLogEndpointTests`, `TenantIsolationTests` y `AnchorDailyRootsJobTests`.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 11 archivos C# tocados: sin cambios. Prettier no toca esta nota: `.prettierignore` deja fuera `docs/`.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO de las delegaciones y los escalamientos (33i-1e-3)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`: los cinco en OK.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10, fila "Solicitudes":** qué entrega el acceso de una delegación y de un escalamiento, campo por campo (arriba); la contraparte (pregunta 97); quién creó o cambió (pregunta 99); el destino de un escalamiento (pregunta 100); y la rectificación de una delegación (pregunta 101).
+- **06 §8 (D56):** que las dos tablas son de la categoría `Requests`, se conservan seudónimas por R-LAB y nunca se borran, así que el escalamiento no necesita `retentionDelete` (BLK-F2-004, `PA-F2-004-12`).
+
+### Rollback
+
+Revertir los tres commits. Sin migraciones, no queda nada en el esquema.
+
+- Las dos líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
+- `ApprovalStepHandler` vuelve a declarar su supresión y su retención, que son las mismas.
+- Ningún handler de esta parte borra ni cambia nada, y las dos tablas siguen sin escritor: no hay datos que restaurar.
