@@ -6,16 +6,20 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
@@ -24,16 +28,38 @@ import type {
   ProblemDetails,
   RequestDetail,
   RequestPage,
+  RequestRevokeBody,
+  RequestWithdrawalView,
   RequestsListMineParams,
   RequestsListParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
-import type { ErrorType } from '../../../mutator/fetch';
+import type { ErrorType , BodyType } from '../../../mutator/fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -316,7 +342,7 @@ export const getRequestsGetUrl = (requestId: string,) => {
 }
 
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe, y de una revocación, el código de su motivo (reasonCode). El motivo de la solicitud, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación o su revocación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export const requestsGet = async (requestId: string, options?: Parameters<typeof apiFetch>[1]): Promise<RequestDetail> => {
@@ -364,7 +390,7 @@ export type RequestsGetQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe, y de una revocación, el código de su motivo (reasonCode). El motivo de la solicitud, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación o su revocación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -378,7 +404,7 @@ export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, 
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe, y de una revocación, el código de su motivo (reasonCode). El motivo de la solicitud, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación o su revocación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -392,7 +418,7 @@ export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe, y de una revocación, el código de su motivo (reasonCode). El motivo de la solicitud, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación o su revocación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -400,7 +426,7 @@ export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe, y de una revocación, el código de su motivo (reasonCode). El motivo de la solicitud, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación o su revocación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -420,3 +446,154 @@ export function useRequestsGet<TData = Awaited<ReturnType<typeof requestsGet>>, 
 
 
 
+export const getRequestsCancelUrl = (requestId: string,) => {
+
+
+
+
+  return `/api/v1/requests/${requestId}/cancel`
+}
+
+/**
+ * El trabajador cancela su solicitud pendiente, o su permiso aprobado antes de que empiece (el día del permiso ya no). RH de su alcance cancela una solicitud pendiente de cualquier trabajador del alcance, también la suya. Queda Cancelled, con su evento en la línea de tiempo; el registro original no cambia. Una vacación o una licencia aprobadas se cancelan con su tipo, todavía no aquí (409 InvalidStateTransition), igual que un permiso que ya empezó o una contrapropuesta; una ya resuelta (rechazada, cancelada o vencida), 409 RequestAlreadyResolved; RH ante una aprobada, 403. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Cancelar una solicitud
+ */
+export const requestsCancel = async (requestId: string, options?: Parameters<typeof apiFetch>[1]): Promise<RequestWithdrawalView> => {
+
+  return apiFetch<RequestWithdrawalView>(getRequestsCancelUrl(requestId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRequestsCancelMutationKey = () => ['requestsCancel'] as const;
+
+export const getRequestsCancelMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestsCancel>>, TError,RequestsCancelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof requestsCancel>>, TError,RequestsCancelMutationVariables, TContext> => {
+
+const mutationKey = getRequestsCancelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestsCancel>>, RequestsCancelMutationVariables> = (props) => {
+          const {requestId} = props ?? {};
+
+          return  requestsCancel(requestId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RequestsCancelMutationResult = NonNullable<Awaited<ReturnType<typeof requestsCancel>>>
+
+    export type RequestsCancelMutationError = ErrorType<ProblemDetails>
+    export type RequestsCancelMutationVariables = {requestId: string}
+
+    /**
+ * El trabajador cancela su solicitud pendiente, o su permiso aprobado antes de que empiece (el día del permiso ya no). RH de su alcance cancela una solicitud pendiente de cualquier trabajador del alcance, también la suya. Queda Cancelled, con su evento en la línea de tiempo; el registro original no cambia. Una vacación o una licencia aprobadas se cancelan con su tipo, todavía no aquí (409 InvalidStateTransition), igual que un permiso que ya empezó o una contrapropuesta; una ya resuelta (rechazada, cancelada o vencida), 409 RequestAlreadyResolved; RH ante una aprobada, 403. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Cancelar una solicitud
+ */
+export const useRequestsCancel = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestsCancel>>, TError,RequestsCancelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof requestsCancel>>,
+        TError,
+        RequestsCancelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRequestsCancelMutationOptions(options), queryClient);
+    }
+    export const getRequestsRevokeUrl = (requestId: string,) => {
+
+
+
+
+  return `/api/v1/requests/${requestId}/revoke`
+}
+
+/**
+ * RH de su alcance revoca un permiso aprobado (llegada tarde, salida anticipada o por horas; RN-182), aunque ya haya empezado: queda Cancelled, con un evento Revoked que guarda solo el código del motivo (reasonCode: OperationalNeed, WorkerRequest, ApprovedInError u Other; otro, 400). Nadie revoca su propia solicitud: 403 ConflictOfInterest (RN-201). Una solicitud pendiente, de otro tipo o en otro estado, 409 InvalidStateTransition; una ya cancelada, rechazada o vencida, 409 RequestAlreadyResolved. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Revocar un permiso aprobado
+ */
+export const requestsRevoke = async (requestId: string,
+    requestRevokeBody: RequestRevokeBody, options?: Parameters<typeof apiFetch>[1]): Promise<RequestWithdrawalView> => {
+
+  return apiFetch<RequestWithdrawalView>(getRequestsRevokeUrl(requestId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(requestRevokeBody)
+  }
+);}
+
+
+
+
+
+export const getRequestsRevokeMutationKey = () => ['requestsRevoke'] as const;
+
+export const getRequestsRevokeMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestsRevoke>>, TError,RequestsRevokeMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof requestsRevoke>>, TError,RequestsRevokeMutationVariables, TContext> => {
+
+const mutationKey = getRequestsRevokeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestsRevoke>>, RequestsRevokeMutationVariables> = (props) => {
+          const {requestId,data} = props ?? {};
+
+          return  requestsRevoke(requestId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RequestsRevokeMutationResult = NonNullable<Awaited<ReturnType<typeof requestsRevoke>>>
+    export type RequestsRevokeMutationBody = BodyType<RequestRevokeBody>
+    export type RequestsRevokeMutationError = ErrorType<ProblemDetails>
+    export type RequestsRevokeMutationVariables = {requestId: string;data: BodyType<RequestRevokeBody>}
+
+    /**
+ * RH de su alcance revoca un permiso aprobado (llegada tarde, salida anticipada o por horas; RN-182), aunque ya haya empezado: queda Cancelled, con un evento Revoked que guarda solo el código del motivo (reasonCode: OperationalNeed, WorkerRequest, ApprovedInError u Other; otro, 400). Nadie revoca su propia solicitud: 403 ConflictOfInterest (RN-201). Una solicitud pendiente, de otro tipo o en otro estado, 409 InvalidStateTransition; una ya cancelada, rechazada o vencida, 409 RequestAlreadyResolved. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Revocar un permiso aprobado
+ */
+export const useRequestsRevoke = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestsRevoke>>, TError,RequestsRevokeMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof requestsRevoke>>,
+        TError,
+        RequestsRevokeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRequestsRevokeMutationOptions(options), queryClient);
+    }

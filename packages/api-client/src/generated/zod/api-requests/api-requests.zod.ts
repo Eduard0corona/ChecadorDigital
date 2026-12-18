@@ -88,7 +88,7 @@ export const RequestsListResponse = zod.object({
 })
 
 /**
- * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe. El motivo, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación.
+ * La solicitud (UX-038) con su resumen, quién la presentó y su línea de tiempo, del evento más antiguo al más reciente: qué pasó, de qué estado a cuál, en qué nivel de la ruta, cuándo, quién (o el sistema, que solo la vence), en nombre de quién y, si decidió un delegado, por delegación de qué jefe, y de una revocación, el código de su motivo (reasonCode). El motivo de la solicitud, la ruta congelada, los pasos, el contexto del aprobador, los datos de cada tipo y los comentarios llegan con las partes que los escriben. La ve quien alcanza al trabajador con Request.View; fuera de ese alcance, o si no existe, 404. Devuelve su ETag, el If-Match de su cancelación o su revocación.
  * @summary Detalle de una solicitud con su línea de tiempo
  */
 export const RequestsGetParams = zod.object({
@@ -128,8 +128,59 @@ export const RequestsGetResponse = zod.object({
   "delegatedFrom": zod.union([zod.null(),zod.object({
   "id": zod.uuid(),
   "displayName": zod.string().nullable()
-})])
+})]),
+  "reasonCode": zod.string().nullable()
 })),
+  "etag": zod.string()
+})
+
+/**
+ * El trabajador cancela su solicitud pendiente, o su permiso aprobado antes de que empiece (el día del permiso ya no). RH de su alcance cancela una solicitud pendiente de cualquier trabajador del alcance, también la suya. Queda Cancelled, con su evento en la línea de tiempo; el registro original no cambia. Una vacación o una licencia aprobadas se cancelan con su tipo, todavía no aquí (409 InvalidStateTransition), igual que un permiso que ya empezó o una contrapropuesta; una ya resuelta (rechazada, cancelada o vencida), 409 RequestAlreadyResolved; RH ante una aprobada, 403. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Cancelar una solicitud
+ */
+export const RequestsCancelParams = zod.object({
+  "requestId": zod.uuid()
+})
+
+export const RequestsCancelHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const RequestsCancelResponse = zod.object({
+  "requestId": zod.uuid(),
+  "eventType": zod.string(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * RH de su alcance revoca un permiso aprobado (llegada tarde, salida anticipada o por horas; RN-182), aunque ya haya empezado: queda Cancelled, con un evento Revoked que guarda solo el código del motivo (reasonCode: OperationalNeed, WorkerRequest, ApprovedInError u Other; otro, 400). Nadie revoca su propia solicitud: 403 ConflictOfInterest (RN-201). Una solicitud pendiente, de otro tipo o en otro estado, 409 InvalidStateTransition; una ya cancelada, rechazada o vencida, 409 RequestAlreadyResolved. Una que no existe o fuera de tu alcance, 404. Pide If-Match con el etag del detalle (412 si cambió) e Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Revocar un permiso aprobado
+ */
+export const RequestsRevokeParams = zod.object({
+  "requestId": zod.uuid()
+})
+
+export const RequestsRevokeHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const RequestsRevokeBody = zod.object({
+  "reasonCode": zod.string().nullable()
+})
+
+export const RequestsRevokeResponse = zod.object({
+  "requestId": zod.uuid(),
+  "eventType": zod.string(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string(),
   "etag": zod.string()
 })
 

@@ -82,11 +82,17 @@ public static class Permissions
     /// <summary>API-Requests, API-Vacations, API-Overtime: see requests.</summary>
     public static readonly PermissionCode RequestView = new("Request.View");
 
-    /// <summary>API-Requests, API-Vacations, API-Overtime: the worker submits or cancels a request of their own.</summary>
+    /// <summary>API-Requests, API-Vacations, API-Overtime: the worker submits a request of their own.</summary>
     public static readonly PermissionCode RequestSubmitOwn = new("Request.SubmitOwn");
 
     /// <summary>API-Requests, API-Vacations, API-Overtime: handle the requests of others.</summary>
     public static readonly PermissionCode RequestManage = new("Request.Manage");
+
+    /// <summary>API-Requests: cancel a request (<c>POST /requests/{requestId}/cancel</c>: the worker their own, HR those of their scope).</summary>
+    public static readonly PermissionCode RequestCancel = new("Request.Cancel");
+
+    /// <summary>API-Requests: revoke an approved permission (<c>POST /requests/{requestId}/revoke</c>: HR, RN-182).</summary>
+    public static readonly PermissionCode RequestRevoke = new("Request.Revoke");
 
     /// <summary>API-Approvals: the inbox, decisions and delegations.</summary>
     public static readonly PermissionCode ApprovalDecide = new("Approval.Decide");
