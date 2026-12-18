@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -370,6 +371,113 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         audit.ShouldAllBe(entry => entry.ActorUserId == hrUser);
     }
 
+    [Fact]
+    public async Task A_permission_starts_on_its_first_day_in_the_zone_of_the_work_site_in_force_or_in_the_reference_zone_without_one_never_in_UTC()
+    {
+        // 01:00 of 2 March in UTC is still 19:00 of 1 March in Mexico City; 07:00 of 2 March in UTC is 01:00 of 2 March in Mexico City and still 23:00 of
+        // 1 March in Tijuana (UTC−8 until its daylight saving time, on 14 March 2027).
+        var clock = new FieldEncryptionTests.MutableClock(Instant.FromUtc(2027, 3, 2, 1, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (newcomerUser, newcomer, newcomerClient) = await PersonAsync(identity, api, "Ana", hired: "2027-03-05");
+        var (borderUser, border, borderClient) = await PersonAsync(identity, api, "Beto", zone: "America/Tijuana");
+        var db = identity.Database;
+        var newcomerTomorrow = await RequestAsync(db, TestDatabase.TenantA, newcomer, newcomerUser, "LateArrivalPermission", "Approved", "2027-03-02", "2027-03-02");
+        var newcomerToday = await RequestAsync(db, TestDatabase.TenantA, newcomer, newcomerUser, "LateArrivalPermission", "Approved", "2027-03-01", "2027-03-01");
+        var borderTomorrow = await RequestAsync(db, TestDatabase.TenantA, border, borderUser, "HourlyLeave", "Approved", "2027-03-02", "2027-03-02");
+        var borderToday = await RequestAsync(db, TestDatabase.TenantA, border, borderUser, "HourlyLeave", "Approved", "2027-03-01", "2027-03-01");
+
+        // Without a work site in force (hired on 5 March), the day is that of the reference zone: 1 March, although UTC is already on 2 March.
+        var early = await CancelAsync(newcomerClient, newcomerTomorrow, Guid.NewGuid(), (await DetailAsync(newcomerClient, newcomerTomorrow)).ETag);
+        early.Status.ShouldBe(HttpStatusCode.OK, early.Body.ToJsonString());
+        var started = await CancelAsync(newcomerClient, newcomerToday, Guid.NewGuid(), (await DetailAsync(newcomerClient, newcomerToday)).ETag);
+        (started.Status, (string?)started.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
+
+        // With one, the day is that of its zone: Tijuana is still on 1 March, although Mexico City and UTC are already on 2 March.
+        clock.Now = Instant.FromUtc(2027, 3, 2, 7, 0);
+        var border1 = await CancelAsync(borderClient, borderTomorrow, Guid.NewGuid(), (await DetailAsync(borderClient, borderTomorrow)).ETag);
+        border1.Status.ShouldBe(HttpStatusCode.OK, border1.Body.ToJsonString());
+        var border2 = await CancelAsync(borderClient, borderToday, Guid.NewGuid(), (await DetailAsync(borderClient, borderToday)).ETag);
+        (border2.Status, (string?)border2.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
+
+        (await StatusesAsync(db, newcomerTomorrow, newcomerToday, borderTomorrow, borderToday)).ShouldBe(["Cancelled", "Approved", "Cancelled", "Approved"]);
+    }
+
+    [Fact]
+    public async Task A_cancellation_that_another_change_of_the_request_overtakes_after_its_If_Match_answers_412_and_writes_nothing()
+    {
+        // With row versions for READ COMMITTED, as in Azure SQL Database (05 §11.3): the read of the request does not wait for the uncommitted change.
+        await using var identity = await IdentityServer.StartAsync(sql, readCommittedSnapshot: true);
+        await using var api = await StartAsync(identity);
+        var (workerUser, worker, workerClient) = await PersonAsync(identity, api, "Ana");
+        var db = identity.Database;
+        var pending = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "Vacation", "Pending", "2027-03-10", "2027-03-12");
+        var tag = (await DetailAsync(workerClient, pending)).ETag!;
+
+        // SUPUESTO 86: another change of the request holds its row, uncommitted; the cancellation reads the version before it (RCSI), passes If-Match and
+        // waits to write. The other change commits a new version: the cancellation finds no row of the version it read and answers 412, without its event.
+        await using var holder = await db.OpenAsync(TestDatabase.TenantA);
+        var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
+        await using (transaction)
+        {
+            await using (var touch = holder.CreateCommand())
+            {
+                touch.Transaction = transaction;
+                touch.CommandText = "UPDATE req.Request SET UpdatedAtUtc = UpdatedAtUtc WHERE Id = @id;";
+                touch.Parameters.AddWithValue("@id", pending);
+                (await touch.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+            }
+
+            var cancelling = CancelAsync(workerClient, pending, Guid.NewGuid(), tag);
+            await WaitUntilBlockedAsync(db, holder, cancelling);
+            await transaction.CommitAsync(Token);
+            var overtaken = await cancelling;
+            (overtaken.Status, (string?)overtaken.Body["code"]).ShouldBe((HttpStatusCode.PreconditionFailed, "ConcurrencyConflict"), overtaken.Body.ToJsonString());
+        }
+
+        (await StatusesAsync(db, pending)).ShouldBe(["Pending"]);
+        (await RowAsync(db, "SELECT COUNT(*) AS Events FROM req.RequestEvent WHERE RequestId = @id;", pending))["Events"].ShouldBe(0);
+        (await AuditLogRows.ReadEntriesAsync(db, TestDatabase.TenantA)).ShouldNotContain(static entry => entry.EntityType == "Request");
+
+        // Read again, its new version cancels it.
+        var fresh = (await DetailAsync(workerClient, pending)).ETag;
+        fresh.ShouldNotBe(tag);
+        (await CancelAsync(workerClient, pending, Guid.NewGuid(), fresh)).Status.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // The status of each request, in the given order.
+    private static async Task<List<string?>> StatusesAsync(TestDatabase database, params Guid[] requests)
+    {
+        var statuses = new List<string?>();
+        foreach (var request in requests)
+        {
+            statuses.Add((string?)(await RowAsync(database, "SELECT Status FROM req.Request WHERE Id = @id;", request))["Status"]);
+        }
+
+        return statuses;
+    }
+
+    // Waits until a request of the API waits on a lock that the open transaction of <paramref name="holder"/> keeps (PunchEndpointsTests does the same).
+    private static async Task WaitUntilBlockedAsync(TestDatabase database, SqlConnection holder, Task request)
+    {
+        await using var observer = await database.OpenAsync();
+        await using var command = observer.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @holder;";
+        command.Parameters.AddWithValue("@holder", holder.ServerProcessId);
+        for (var attempt = 0; attempt < 300; attempt++)
+        {
+            request.IsCompleted.ShouldBeFalse("the request ended before it reached the row: it did not go through the race");
+            if ((int)(await command.ExecuteScalarAsync(Token))! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Token);
+        }
+
+        throw new TimeoutException("No request of the API waited on the uncommitted change of the request.");
+    }
+
     // A member of tenant A with the given name and without any role.
     private static async Task<Guid> MemberAsync(IdentityServer identity, string name)
     {
@@ -378,12 +486,14 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         return user;
     }
 
-    // A worker of tenant A with the given name: hired in a work site of their own, with the role Employee over their own records.
-    private static async Task<(Guid User, Guid Employee, HttpClient Client)> PersonAsync(IdentityServer identity, ApiServer api, string name)
+    // A worker of tenant A with the given name: hired (by default in 2000) in a work site of their own in the given zone, with the role Employee over their
+    // own records.
+    private static async Task<(Guid User, Guid Employee, HttpClient Client)> PersonAsync(
+        IdentityServer identity, ApiServer api, string name, string? hired = null, string zone = "America/Mexico_City")
     {
         var user = await MemberAsync(identity, name);
         await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, user, "Employee", "Self");
-        var employee = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, user);
+        var employee = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, user, hired, zone);
         return (user, employee, api.CreateClient(await TokenAsync(identity, user)));
     }
 
