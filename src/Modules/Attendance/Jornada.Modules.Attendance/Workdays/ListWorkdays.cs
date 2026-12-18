@@ -83,6 +83,12 @@ internal sealed class ListEmployeeWorkdaysHandler(
     public async Task<Result<WorkdayPage>> Handle(ListEmployeeWorkdaysQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (query.EmployeeId == Guid.Empty)
+        {
+            // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404 as one that does not exist, never a 500.
+            return Error.NotFound(ErrorCodes.NotFound, "No hay un trabajador con ese id a tu alcance.");
+        }
+
         var employee = EmployeeId.From(query.EmployeeId);
         if (!await query.Scope.IncludesAsync(employee, scopeFilter, cancellationToken).ConfigureAwait(false)
             || await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false) is not { } placements)
