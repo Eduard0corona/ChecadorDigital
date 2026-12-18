@@ -28,6 +28,8 @@ public sealed class PersonalDataInventoryTests
 
     private static readonly string[] ArcoRequests = ["compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun"];
 
+    private static readonly string[] ComplianceAudit = ["compl.AuditEntry", "compl.LegalHold", "compl.PurgeLogEntry"];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
@@ -48,18 +50,19 @@ public sealed class PersonalDataInventoryTests
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
                 "Account Sql:compl.DpaAcceptance Handled",
+                "Network Sql:compl.AuditEntryNetwork Handled",
+                .. ComplianceAudit.Select(static table => $"Audit Sql:{table} Handled"),
                 "Requests Sql:notif.MissingPunchEscalationNotice Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (part 33i-1e-1) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
+            .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .Select(entry => entry.ToString()).ShouldBe(
-            [
-                "Network Sql:compl.AuditEntryNetwork HandlerPending 33i-1", "Audit Sql:compl.AuditEntry HandlerPending 33i-1", "Audit Sql:compl.LegalHold HandlerPending 33i-1",
-                "Audit Sql:compl.PurgeLogEntry HandlerPending 33i-1",
-            ],
+            ["Requests Sql:req.ApprovalStep HandlerPending 33i-1", "Requests Sql:req.RequestNote HandlerPending 33i-1"],
             ignoreOrder: true,
-            "the audit log, its network data, the legal holds and the purge log wait for part 33i-1e-2, with the approvals and notes of req");
+            "the approvals and notes of req wait for part 33i-1e-2b (SUPUESTO of the split)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
@@ -146,7 +149,8 @@ public sealed class PersonalDataInventoryTests
     {
         // What PREGUNTA ABIERTA 25 would wire into the pipeline (a category with stores that hold data and no handler); the pipeline does not use it yet.
         PersonalDataInventory.WithoutHandler(DataCategory.Network).Select(entry => entry.Store.Name)
-            .ShouldBe(["time.PunchNetwork", "time.RejectedSubmission", "compl.AuditEntryNetwork"], ignoreOrder: true);
+            .ShouldBe(["time.PunchNetwork", "time.RejectedSubmission"], ignoreOrder: true, "the network of the audit log has its handler (part 33i-1e-2a)");
+        PersonalDataInventory.WithoutHandler(DataCategory.Audit).Select(entry => entry.Store.Name).ShouldNotContain(static name => name.StartsWith("compl.", StringComparison.Ordinal));
         PersonalDataInventory.WithoutHandler(DataCategory.Selfie).ShouldBeEmpty("its stores do not exist yet (BLK-F1-023)");
         PersonalDataInventory.WithoutHandler(DataCategory.HealthDocuments).ShouldBeEmpty("its stores do not exist yet (BLK-F2-010)");
         PersonalDataInventory.WithoutHandler(DataCategory.TimeRecord).ShouldNotContain(entry => entry.Status == PersonalDataStoreStatus.StorePending);
