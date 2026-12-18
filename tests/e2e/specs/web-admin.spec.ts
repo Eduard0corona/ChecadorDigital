@@ -355,8 +355,9 @@ test('el administrador configura la organización desde la web: asistente, razó
 
   // 11. The export for the authority (UX-075; BLK-F1-029 part 29j-1), within the recent authentication of the second sign-in (05 §8.3): the four steps
   // with axe and their captures, for the employer, the work site and the worker of this run, from the first of this month to today in Mexico City (the
-  // employer operates at the work site from today), with the own format of the seed (JORNADA-PROPIA v1). The request is only queued: no Worker runs
-  // here, and the tenant is new on every run of CI, so its limit of exports in progress is never reached.
+  // employer operates at the work site from today), with the own format of the seed (JORNADA-PROPIA v1). The request is only queued: Jornada.Worker
+  // runs in this job (TST-026), but without the container of the exports (`Exports:ContainerUri`) it generates none and they wait in the queue
+  // (ReportingModule.AddReportingWorker); the tenant is new on every run of CI, so its limit of exports in progress is never reached.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(
     new Date(),
   );
@@ -412,8 +413,9 @@ test('el administrador configura la organización desde la web: asistente, razó
   await capture(page, 'admin-autoridad-pedida');
   const folio = (await done.locator('dd').first().textContent()) ?? '';
 
-  // 12. The downloads center (UX-113; BLK-F1-029 part 29j-2), from the confirmation: the page of the export by its id only, still in the queue (no Worker
-  // runs here) and without files yet, and the list with the export of this run, its requester and its folio, both with axe and their captures.
+  // 12. The downloads center (UX-113; BLK-F1-029 part 29j-2), from the confirmation: the page of the export by its id only, still in the queue (without
+  // the container of the exports nothing generates it) and without files yet, and the list with the export of this run, its requester and its folio,
+  // both with axe and their captures.
   await done.getByRole('link', { name: 'Seguirla en el centro de descargas' }).click();
   await expect(page).toHaveURL(new RegExp(`/reportes/descargas/${escape(folio)}$`));
   await expect(
@@ -515,9 +517,9 @@ test('el administrador configura la organización desde la web: asistente, razó
   await capture(page, 'admin-bitacora-exportaciones');
 
   // 14. The start page (UX-070 basic; BLK-F1-032 part 32g-1, S19), from the menu: the administrator holds Organization.View, so "Inicio" is the board of
-  // HR, which asks for the board of today and for REP-019 of the month in progress (nothing of a person in either address). This job does not run
-  // Jornada.Worker, so no daily fact is projected and a run in CI sees the way to the assistant; a local database with the Worker may already show the
-  // rows. With axe and its capture.
+  // HR, which asks for the board of today and for REP-019 of the month in progress (nothing of a person in either address). Jornada.Worker projects the
+  // daily facts, but nobody of the tenant of a run of CI has punched when this file runs (web-jornada and web-sign-in run later), so it sees the way to
+  // the assistant; a local database used before may already show the rows. With axe and its capture.
   const board = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/v1/dashboards/today',
   );
@@ -543,8 +545,8 @@ test('el administrador configura la organización desde la web: asistente, razó
   await capture(page, 'admin-inicio');
 
   // 15. "Mi equipo hoy" (UX-050; BLK-F1-032 part 32g-2), from the menu: the administrator reads the team of the whole organization (Team.View), so the
-  // entry sits next to "Inicio". The list of today goes without any choice and with nothing of a person in its address; without Jornada.Worker no daily
-  // fact is projected, so a run in CI sees the empty state, and a local database with the Worker may already show the counters. With axe and its
+  // entry sits next to "Inicio". The list of today goes without any choice and with nothing of a person in its address; nobody has punched yet when this
+  // file runs, so a run in CI sees the empty state, and a local database used before may already show the counters. With axe and its
   // capture. Then "Exportar lista (CSV)" (Team.Export, x-reauth): within the recent authentication of the second sign-in the CSV of the API downloads
   // whole, BOM included, under the name the API gives it; past it, the 401 ReauthenticationRequired (its code and its challenge, not any 401) offers
   // to confirm the identity and nothing is saved. Both depend only on the minutes the run took since step 10; the one that ran stays as an annotation.
@@ -606,8 +608,8 @@ test('el administrador configura la organización desde la web: asistente, razó
   });
 
   // 16. "Reportes" (UX-111 básicos; BLK-F1-032 part 32g-3), from the menu: attendance of the month in progress up to today, with nothing in the address
-  // of the page and only the dates and the size of the page in the one of the API; without Jornada.Worker no daily fact is projected, so a run in CI sees
-  // the empty state, and a local database with the Worker may already show the table. With axe and its capture. Then "Calidad y defendibilidad del
+  // of the page and only the dates and the size of the page in the one of the API; nobody has punched yet when this file runs, so a run in CI sees the
+  // empty state, and a local database used before may already show the table. With axe and its capture. Then "Calidad y defendibilidad del
   // registro", which the address carries as a code (`?reporte=calidad`), and "Exportar CSV" (Report.Export, x-reauth) as in step 15: within the recent
   // authentication of the second sign-in the CSV of the API downloads whole, BOM included, under the name the API gives it; past it, the 401
   // ReauthenticationRequired offers to confirm the identity and nothing is saved.
@@ -792,13 +794,13 @@ test('el administrador configura la organización desde la web: asistente, razó
     description: placing ? 'se colocó y se levantó' : 'pidió confirmar la identidad',
   });
 
-  // 18. "Correcciones y disputas" (UX-072; BLK-F1-022 parts 22c, 22d and 22e-1), from the menu: five tabs, each with its counter. No test proposes a
-  // correction, so a run in CI sees the empty state of the tab "En disputa" (RF-COR-005), and a local database may already show the table. Then "Nueva
-  // corrección": the worker of the seed, found by its whole number, and the day of yesterday lead to the sheet "Proponer corrección" of UX-055 (F-10)
-  // over that day. This job does not run Jornada.Worker, which calculates the workdays, and the worker of the seed is new and has not punched yet
-  // (web-sign-in.spec.ts runs later), so the API answers 404 and the sheet says so and offers nothing to propose; so do its day and its week of UX-055.
-  // Last, a correction that does not exist. Only ids and dates in the addresses (SEC-047). Each screen with axe and its capture, the list and the week at
-  // 360 px and 1280 px. TST-026 and these screens with content need a seed with a calculated workday and a correction: part 22e-2.
+  // 18. "Correcciones y disputas" (UX-072; BLK-F1-022 parts 22c, 22d and 22e-1), from the menu: five tabs, each with its counter. The only correction of
+  // a run is the one of TST-026 (web-jornada.spec.ts), later, so a run in CI sees the empty state of the tab "En disputa" (RF-COR-005), and a local
+  // database used before may already show the table. Then "Nueva corrección": the worker of the seed, found by its whole number, and the day of
+  // yesterday lead to the sheet "Proponer corrección" of UX-055 (F-10) over that day. The worker of the seed is new and has not punched yet
+  // (web-sign-in.spec.ts runs later), so it has no calculated workday: the API answers 404 and the sheet says so and offers nothing to propose; so do its
+  // day and its week of UX-055. Last, a correction that does not exist. Only ids and dates in the addresses (SEC-047). Each screen with axe and its
+  // capture, the list and the week at 360 px and 1280 px. These screens with content are in TST-026 (web-jornada.spec.ts, part 22e-2).
   await page
     .getByRole('navigation', { name: 'Menú principal' })
     .getByRole('link', { name: 'Correcciones y disputas' })
