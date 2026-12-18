@@ -163,6 +163,7 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
         (await RequestAsync(database, request, resolutionSha, operatorUser)).Error!.Code.ShouldBe(ArcoAccessOrders.ArcoAccessAlreadyDelivered);
         (await RecordAgainAsync(database, new ArcoAccessDelivery(request, exportId, ana, resolutionSha, file.Sha256, 7, Created, [])))
             .Code.ShouldBe(ArcoAccessOrders.ArcoAccessAlreadyDelivered);
+        await RecordOutsideATransactionAsync(database, new ArcoAccessDelivery(request, exportId, ana, resolutionSha, file.Sha256, 7, Created, []));
         await GenerateAsync(database, exportId);
         (await ExportAsync(database, exportId)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
         (await FilesAsync(database, exportId)).Count.ShouldBe(1);
@@ -222,9 +223,11 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
     [Fact]
     public async Task PRV_018_two_completions_of_one_access_at_the_same_time_deliver_it_once_and_the_loser_ends_refused()
     {
-        // MINOR of the review of #449: two completions of the same export that both read before either writes. With READ_COMMITTED_SNAPSHOT (as Azure
-        // SQL, 05 §11.3), each reads no execution and goes to insert its own; a lock on compl.ArcoCommandRun held by the test makes both wait there, and
-        // the unique key of the executions (request, measure, category) decides: the loser ends with ArcoAccessAlreadyDelivered, not with an error of SQL.
+        // MINOR of the review of #449: two completions of the same export at once, with READ_COMMITTED_SNAPSHOT (as Azure SQL, 05 §11.3). A lock on
+        // compl.ArcoCommandRun held by the test stops the first one when it goes to insert its executions; the second one waits for the lock of the
+        // delivery of the request, which the first one holds, and reads only after the first one commits: it ends with ArcoAccessAlreadyDelivered, not
+        // with an error of SQL. Without that lock both read no execution and waited here on the table, and in opposite orders of their categories each one
+        // then waited on a key of the other in the unique index (request, measure, category): SQL Server ended one as the victim of a deadlock (1205).
         var ana = EmployeeId.From(Guid.CreateVersion7());
         var world = await WorldAsync(new Accounts((ana, Guid.CreateVersion7())), readCommittedSnapshot: true);
         await using var database = world.Database;
@@ -248,6 +251,7 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
 
             var completions = Enumerable.Range(0, 2).Select(_ => CompleteAsync(database, exportId, generation, delivery)).ToArray();
             await BlockedAsync(database, 2);
+            (await WaitingLocksAsync(database)).ShouldBe(["APPLICATION", "OBJECT"], "one on the table of the test, the other on the lock of the delivery");
             await transaction.RollbackAsync(Token);
             var outcomes = await Task.WhenAll(completions);
             outcomes.ShouldBe(["Completed", ArcoAccessOrders.ArcoAccessAlreadyDelivered], ignoreOrder: true);
@@ -258,6 +262,53 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
         (await FilesAsync(database, exportId)).Count.ShouldBe(1);
         (await ExportAsync(database, exportId)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
         (await RowsAsync(database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'PersonalDataProcessed';")).ShouldBe(["2"], "the winner's, one per category");
+    }
+
+    [Fact]
+    public async Task PRV_018_the_unique_key_of_the_executions_still_refuses_a_delivery_that_a_writer_without_the_lock_is_recording()
+    {
+        // The second barrier, behind the lock of the delivery: a writer that does not take it (none does) is inserting the execution of one category and has
+        // not committed when a completion reads. With READ_COMMITTED_SNAPSHOT the completion reads none and goes to insert its own, waits on the key of that
+        // category in the unique index (request, measure, category), and, once the writer commits, ends with ArcoAccessAlreadyDelivered, not with an error
+        // of SQL; nothing of it stays.
+        var ana = EmployeeId.From(Guid.CreateVersion7());
+        var world = await WorldAsync(new Accounts((ana, Guid.CreateVersion7())), readCommittedSnapshot: true);
+        await using var database = world.Database;
+        var (request, sha) = await AnsweredRequestAsync(database, ana.Value, 1, AccessResolution);
+        var exportId = (await RequestAsync(database, request, sha, UserId.From(Guid.CreateVersion7()))).Value.ExportId;
+        await DispatchAsync(database);
+        await ExecuteAsync(database, $"UPDATE rep.ExportJob SET Status = 'Running', StartedAtUtc = DATEADD(SECOND, 1, RequestedAtUtc) WHERE Id = '{exportId}';");
+        var generation = Convert.FromHexString((await RowsAsync(database, $"SELECT RowVersion FROM rep.ExportJob WHERE Id = '{exportId}';")).Single());
+        var delivery = new ArcoAccessDelivery(
+            request, exportId, ana, sha, new byte[32], 0, Created, [new(DataCategory.Location, 0, new byte[32]), new(DataCategory.Notifications, 0, new byte[32])]);
+
+        await using (var writer = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (Microsoft.Data.SqlClient.SqlTransaction)await writer.BeginTransactionAsync(Token);
+            await using (var insert = writer.CreateCommand())
+            {
+                insert.Transaction = transaction;
+                insert.CommandText = $"""
+                    INSERT INTO compl.ArcoCommandRun (Id, TenantId, ArcoRequestId, ResolutionSha256, Measure, DataCategory, IsDryRun, OperatorUserId,
+                        StartedAtUtc, CompletedAtUtc, ItemCount, HeldCount, OutputSha256)
+                    VALUES (NEWID(), '{TestDatabase.TenantA.Value}', '{request}', 0x{Convert.ToHexString(sha)}, 'Deliver', 'Location', 0, NEWID(),
+                        '2027-07-01T15:00:00', '2027-07-01T15:00:00', 0, 0, 0x{Convert.ToHexString(new byte[32])});
+                    """;
+                await insert.ExecuteNonQueryAsync(Token);
+            }
+
+            var completion = CompleteAsync(database, exportId, generation, delivery);
+            await BlockedAsync(database, 1);
+            (await WaitingLocksAsync(database)).ShouldBe(["KEY"], "on the key of the category in the unique index, not on the lock of the delivery");
+            await transaction.CommitAsync(Token);
+            (await completion).ShouldBe(ArcoAccessOrders.ArcoAccessAlreadyDelivered);
+        }
+
+        (await RowsAsync(database, $"SELECT DataCategory, COUNT(*) FROM compl.ArcoCommandRun WHERE ArcoRequestId = '{request}' GROUP BY DataCategory ORDER BY DataCategory;"))
+            .ShouldBe(["Location|1"], "the writer's, and nothing of the completion");
+        (await FilesAsync(database, exportId)).ShouldBeEmpty();
+        (await ExportAsync(database, exportId)).Status.ShouldBe(nameof(ExportJobStatus.Running));
+        (await RowsAsync(database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'PersonalDataProcessed';")).ShouldBe(["0"]);
     }
 
     [Fact]
@@ -405,13 +456,30 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
             database, tenant, new QueueRequestedExportCommand(export, RequestedExportKind.ArcoAccess, request, UserId.From(Guid.CreateVersion7()), Created)))
         .IsSuccess.ShouldBeTrue();
 
-    // The delivery recorded again, after the first one, in the tenant given: refused by Compliance, with its code.
+    // The delivery recorded again, after the first one, in the tenant given and in a transaction of its own, as the completion of the export records it:
+    // refused by Compliance, with its code.
     private static async Task<ArcoAccessRefusedException> RecordAgainAsync(TestDatabase database, ArcoAccessDelivery delivery, TenantId? tenant = null)
     {
         using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         var packages = scope.ServiceProvider.GetRequiredService<IArcoAccessPackages>();
-        return await Should.ThrowAsync<ArcoAccessRefusedException>(() => packages.RecordDeliveredAsync(delivery, UserId.From(Guid.CreateVersion7()), Token));
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        return await Should.ThrowAsync<ArcoAccessRefusedException>(() => unitOfWork.ExecuteInTransactionAsync(
+            async cancellationToken =>
+            {
+                await packages.RecordDeliveredAsync(delivery, UserId.From(Guid.CreateVersion7()), cancellationToken);
+                return Result.Success(0);
+            },
+            Token));
+    }
+
+    // The delivery recorded outside a transaction: refused before it reads anything (its lock would end with nothing to hold it).
+    private static async Task RecordOutsideATransactionAsync(TestDatabase database, ArcoAccessDelivery delivery)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        var packages = scope.ServiceProvider.GetRequiredService<IArcoAccessPackages>();
+        await Should.ThrowAsync<InvalidOperationException>(() => packages.RecordDeliveredAsync(delivery, UserId.From(Guid.CreateVersion7()), Token));
     }
 
     // One completion of the export as the generation that took it sends it, in its own scope and transaction: how it ended.
@@ -429,6 +497,10 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
             return refused.Code;
         }
     }
+
+    // The kinds of the locks the sessions of the database of the test wait on, in order (sys.dm_tran_locks: OBJECT, KEY, APPLICATION…).
+    private static Task<List<string>> WaitingLocksAsync(TestDatabase database) =>
+        RowsAsync(database, "SELECT resource_type FROM sys.dm_tran_locks WHERE request_status = 'WAIT' AND resource_database_id = DB_ID() ORDER BY resource_type;");
 
     // Waits until count sessions of the database of the test wait on a lock (the one the test holds, or the one of the first that waits on it).
     private static async Task BlockedAsync(TestDatabase database, int count)
