@@ -58,4 +58,25 @@ internal static class RequestsVocabulary
 
     /// <summary>The longest text a note keeps (06: nvc(1000), as <c>time.PunchNote</c>).</summary>
     public const int NoteMaxLength = 1000;
+
+    /// <summary>
+    /// A delegation that covers the days between its dates (RN-202): in force, or scheduled when its first day has not come (UX-094, "activas y
+    /// programadas"), which the dates say, not the status (BLK-F2-004 part 4b).
+    /// </summary>
+    public const string DelegationActive = "Active";
+
+    /// <summary>A delegation ended before its last day (07 <c>POST /approval-delegations/{id}/end</c>, part 4c): it covers no day any more.</summary>
+    public const string DelegationEnded = "Ended";
+
+    /// <summary>
+    /// <c>Status</c> of <c>req.ApprovalDelegation</c> vc(16). SUPUESTO (part 4b): 06 names the column without its values; these two are the ones the
+    /// core of part 4a reads (<c>ApprovalDelegation.Ended</c>).
+    /// </summary>
+    public static IReadOnlyList<string> DelegationStatuses { get; } = [DelegationActive, DelegationEnded];
+
+    /// <summary>
+    /// The actor of an escalation (block <c>[E]</c> of 06 §1.4, <c>ActorKind</c> vc(16)): always the system, when the time to decide ran out (RN-203).
+    /// A person never escalates a step; HR reassigns it (A-4, RN-205), which is another act.
+    /// </summary>
+    public const string SystemActor = "System";
 }

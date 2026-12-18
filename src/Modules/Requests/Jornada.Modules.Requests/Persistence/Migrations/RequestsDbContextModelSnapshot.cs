@@ -18,10 +18,154 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("req")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalDelegationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DelegateEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DelegatorEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ReassignPending")
+                        .HasColumnType("bit");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SubjectKindsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DelegateEmployeeId", "StartDate")
+                        .HasDatabaseName("IX_ApprovalDelegation_Delegate");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "DelegateEmployeeId", "StartDate"), new[] { "EndDate", "Status" });
+
+                    b.HasIndex("TenantId", "DelegatorEmployeeId", "StartDate")
+                        .HasDatabaseName("IX_ApprovalDelegation_Delegator");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "DelegatorEmployeeId", "StartDate"), new[] { "EndDate", "Status" });
+
+                    b.ToTable("ApprovalDelegation", "req", t =>
+                        {
+                            t.HasCheckConstraint("CK_ApprovalDelegation_Dates", "[EndDate] >= [StartDate]");
+
+                            t.HasCheckConstraint("CK_ApprovalDelegation_NotSelf", "[DelegatorEmployeeId] <> [DelegateEmployeeId]");
+
+                            t.HasCheckConstraint("CK_ApprovalDelegation_Status", "[Status] IN ('Active', 'Ended')");
+
+                            t.HasCheckConstraint("CK_ApprovalDelegation_SubjectKindsJson", "ISJSON([SubjectKindsJson]) = 1 AND [SubjectKindsJson] LIKE N'[[]\"%\"]'");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalEscalationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ApprovalStepId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("EscalatedToEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("EscalatedToUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("EscalationLevel")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ApprovalStepId", "EscalationLevel")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_ApprovalEscalation");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "ApprovalStepId", "EscalationLevel"));
+
+                    b.ToTable("ApprovalEscalation", "req", t =>
+                        {
+                            t.HasTrigger("TR_ApprovalEscalation_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ApprovalEscalation_Actor", "[ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL");
+
+                            t.HasCheckConstraint("CK_ApprovalEscalation_EscalationLevel", "[EscalationLevel] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
 
             modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalStep", b =>
                 {
@@ -132,6 +276,9 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_ApprovalStep_TenantId_Id");
+
                     b.HasIndex(new[] { "TenantId", "AssigneeEmployeeId", "DueAtUtc" }, "IX_ApprovalStep_AssigneeEmployee")
                         .HasFilter("[Status] = 'Pending'");
 
@@ -237,6 +384,17 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_RequestNote_Text", "[Text] IS NULL OR DATALENGTH([Text]) > 0");
                         });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalEscalationRecord", b =>
+                {
+                    b.HasOne("Jornada.Modules.Requests.Persistence.ApprovalStep", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ApprovalStepId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ApprovalEscalation_ApprovalStep");
                 });
 #pragma warning restore 612, 618
         }
