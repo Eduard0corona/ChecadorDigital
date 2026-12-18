@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expectAccessible } from '../support/axe';
 import { enrolAuthenticator, escape, required, signInWithPassword } from '../support/identity';
@@ -17,8 +18,9 @@ import { apiUrl, identityUrl } from '../support/urls';
  * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
  * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k), opens its start page, the board of HR (UX-070 basic,
  * BLK-F1-032 part 32g-1), "Mi equipo hoy" with its CSV (UX-050, part 32g-2), "Reportes" with its CSV (UX-111 básicos, part 32g-3) and the tab
- * "Retención por litigio" of "Privacidad" (UX-099, BLK-F1-033 part 33j-3), where it places a hold on its employer and releases it. Each screen
- * leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
+ * "Retención por litigio" of "Privacidad" (UX-099, BLK-F1-033 part 33j-3), where it places a hold on its employer and releases it, and last
+ * "Correcciones y disputas" (UX-072) with "Nueva corrección" and the workdays of the worker of the seed (UX-055), with nothing calculated to show
+ * (BLK-F1-022 part 22e-1). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -38,7 +40,7 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Twenty-six screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  // More than thirty screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
   test.setTimeout(600_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
@@ -789,6 +791,98 @@ test('el administrador configura la organización desde la web: asistente, razó
     type: 'retención por litigio',
     description: placing ? 'se colocó y se levantó' : 'pidió confirmar la identidad',
   });
+
+  // 18. "Correcciones y disputas" (UX-072; BLK-F1-022 parts 22c, 22d and 22e-1), from the menu: five tabs, each with its counter. No test proposes a
+  // correction, so a run in CI sees the empty state of the tab "En disputa" (RF-COR-005), and a local database may already show the table. Then "Nueva
+  // corrección": the worker of the seed, found by its whole number, and the day of yesterday lead to the sheet "Proponer corrección" of UX-055 (F-10)
+  // over that day. This job does not run Jornada.Worker, which calculates the workdays, and the worker of the seed is new and has not punched yet
+  // (web-sign-in.spec.ts runs later), so the API answers 404 and the sheet says so and offers nothing to propose; so do its day and its week of UX-055.
+  // Last, a correction that does not exist. Only ids and dates in the addresses (SEC-047). Each screen with axe and its capture, the list and the week at
+  // 360 px and 1280 px. TST-026 and these screens with content need a seed with a calculated workday and a correction: part 22e-2.
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Correcciones y disputas' })
+    .click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Correcciones y disputas' }),
+  ).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/asistencia/correcciones');
+  const correctionTabs = page.getByRole('navigation', { name: 'Pestañas de correcciones' });
+  await expect(correctionTabs.getByRole('link')).toHaveCount(5);
+  const disputedTab = correctionTabs.getByRole('link', { name: /^En disputa / });
+  await disputedTab.click();
+  await expect(disputedTab).toHaveAttribute('aria-current', 'page');
+  const disputes = page
+    .getByRole('heading', { level: 2, name: 'No hay disputas.' })
+    .or(page.getByRole('table', { name: /^Correcciones: En disputa,/ }));
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(disputes).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-correcciones-en-disputa-${String(width)}`);
+  }
+
+  await page.getByRole('link', { name: 'Nueva corrección' }).click();
+  await expect(page).toHaveURL(/\/asistencia\/correcciones\/nueva$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva corrección' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Buscar trabajador' }).fill(employeeNumber);
+  await page
+    .getByRole('group', { name: 'Trabajadores encontrados' })
+    .getByRole('radio', { name: worker, exact: true })
+    .check();
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(
+    Date.now() - 86_400_000,
+  );
+  await page.getByLabel(/^Jornada/).fill(day);
+  await expectAccessible(page);
+  await capture(page, 'admin-nueva-correccion');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page).toHaveURL(new RegExp(`/personas/[0-9a-f-]{36}/jornada/${day}/proponer$`));
+  const employeeId = new URL(page.url()).pathname.split('/')[2] ?? '';
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^Proponer corrección · / }),
+  ).toBeVisible();
+  const outOfReach = page.getByRole('heading', {
+    level: 2,
+    name: 'No encontrada o fuera de tu alcance.',
+  });
+  await expect(outOfReach).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar propuesta' })).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, 'admin-proponer-sin-jornada');
+
+  await page.getByRole('link', { name: 'Volver a la jornada' }).click();
+  await expect(page).toHaveURL(new RegExp(`/personas/${employeeId}/jornada/${day}$`));
+  await expect(page.getByRole('heading', { level: 1, name: /^Jornada del / })).toBeVisible();
+  await expect(outOfReach).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Proponer corrección' })).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, 'admin-jornada-dia-sin-jornada');
+
+  await page.getByRole('link', { name: 'Ver la semana' }).click();
+  await expect(page).toHaveURL(new RegExp(`/personas/${employeeId}/jornada\\?semana=${day}$`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Jornada de un trabajador' }),
+  ).toBeVisible();
+  const emptyWeek = page.getByRole('heading', {
+    level: 2,
+    name: 'No hay jornadas calculadas en esta semana.',
+  });
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(emptyWeek).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-jornada-semana-${String(width)}`);
+  }
+
+  await page.goto(`/asistencia/correcciones/${randomUUID()}`);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'No encontrada o fuera de tu alcance' }),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-correccion-no-encontrada');
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
