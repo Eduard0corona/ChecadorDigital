@@ -8,6 +8,7 @@ import { AgreementEditorPage } from '../pages/agreements/AgreementEditorPage';
 import { AgreementProgressPage } from '../pages/agreements/AgreementProgressPage';
 import { AgreementsPage } from '../pages/agreements/AgreementsPage';
 import { AgreementVersionPage } from '../pages/agreements/AgreementVersionPage';
+import { ApprovalsPage } from '../pages/approvals/ApprovalsPage';
 import { DpaPage } from '../pages/agreements/DpaPage';
 import { NewAgreementPage } from '../pages/agreements/NewAgreementPage';
 import { NewPrivacyNoticePage } from '../pages/agreements/NewPrivacyNoticePage';
@@ -114,7 +115,7 @@ import {
 import { VERIFY_PATH } from '../pages/verify/verification';
 import { VerifyPage } from '../pages/verify/VerifyPage';
 import { LoadingRows } from '../pages/schedules/SchedulesPage';
-import { TEAM_TODAY_PATH, menu } from './menu';
+import { APPROVALS_PATH, TEAM_TODAY_PATH, menu } from './menu';
 import { Shell } from './Shell';
 
 /** The pages of the zones of a work site carry the map (MapLibre GL JS, ADR-022): a chunk of their own, read only when one of them opens. */
@@ -165,6 +166,8 @@ export const referenceEnabled =
 const sectionPages: Partial<Record<string, ReactNode>> = {
   // UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2): the start page of a manager, and a section for whoever reads the team over others.
   [TEAM_TODAY_PATH]: <TeamTodayPage />,
+  // UX-051 (BLK-F2-004 part 4f-1): the approvals inbox.
+  [APPROVALS_PATH]: <ApprovalsPage />,
   '/mi': <MyDayPage />,
   // UX-020 (BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): the calculated workdays of the worker by week or by month with the summary of the period and
   // the calendar of the month, each day leading to its detail (UX-021).
