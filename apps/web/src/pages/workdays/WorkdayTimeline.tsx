@@ -6,7 +6,7 @@ import type {
 } from '@jornada/api-client';
 import { Button, StatusBadge, TimeWithZone, cn, statusIcons } from '@jornada/ui-web';
 import { Coffee, LogIn, LogOut, MessageSquareText, PencilLine, Utensils } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PunchStatusBadge } from '../reviews/ReviewLabels';
 import {
@@ -39,6 +39,8 @@ export interface WorkdayTimelineProps {
   showEvidence?: boolean;
   /** Every step of each correction, with who did it and when (UX-055 "historial completo"; UX-021 "Ver historial de cambios"). */
   showVersions?: boolean;
+  /** The way from a correction to its page, when the reader has one (UX-021 → UX-023, BLK-F1-022 part 22d). */
+  correctionLink?: (correction: WorkdayCorrectionView) => ReactNode;
 }
 
 /**
@@ -56,6 +58,7 @@ export function WorkdayTimeline({
   viewer,
   showEvidence = false,
   showVersions = false,
+  correctionLink,
 }: WorkdayTimelineProps) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -101,6 +104,7 @@ export function WorkdayTimeline({
         <ol aria-labelledby={headingId} className="flex flex-col gap-3">
           {entries.map((entry) => (
             <PunchItem
+              correctionLink={correctionLink}
               entry={entry}
               key={entry.punch.punchId}
               showEvidence={showEvidence}
@@ -123,6 +127,7 @@ export function WorkdayTimeline({
               <CorrectionItem
                 correction={correction}
                 key={correction.correctionId}
+                link={correctionLink?.(correction)}
                 showVersions={showVersions}
                 viewer={viewer}
                 zone={zone}
@@ -163,11 +168,13 @@ function PunchItem({
   viewer,
   showEvidence,
   showVersions,
+  correctionLink,
 }: {
   entry: TimelineEntry;
   viewer: Viewer;
   showEvidence: boolean;
   showVersions: boolean;
+  correctionLink: WorkdayTimelineProps['correctionLink'];
 }) {
   const { t } = useTranslation();
   const { punch, corrections, notes } = entry;
@@ -199,6 +206,7 @@ function PunchItem({
                 <CorrectionItem
                   correction={correction}
                   key={correction.correctionId}
+                  link={correctionLink?.(correction)}
                   showVersions={showVersions}
                   viewer={viewer}
                   zone={zone}
@@ -291,18 +299,20 @@ function PunchEvidence({ punch }: { punch: WorkdayDetailPunchView }) {
 /**
  * A correction (RF-MAR-013 CA1, RN-187): what it changes, who proposed it and when, what it proposes, where it stands with who did that and when
  * ("Aceptada por ti el 14/11/2026 a las 09:10"; "Aplicada sin tu acuerdo · en disputa", RN-164) and, with the versions, every step. Its texts (the
- * reason, the comments, the justification) are in its own detail (07 `GET /corrections/{correctionId}`, 22d).
+ * reason, the comments, the justification) are in its own detail (07 `GET /corrections/{correctionId}`), where `link` leads when the reader has one.
  */
 function CorrectionItem({
   correction,
   viewer,
   zone,
   showVersions,
+  link,
 }: {
   correction: WorkdayCorrectionView;
   viewer: Viewer;
   zone: string;
   showVersions: boolean;
+  link: ReactNode;
 }) {
   const { t } = useTranslation();
   const historyId = useId();
@@ -351,6 +361,7 @@ function CorrectionItem({
           })}
         </p>
       )}
+      {link}
       {showVersions && correction.steps.length > 0 && (
         <>
           <h4 className="text-note font-semibold" id={historyId}>
@@ -374,7 +385,7 @@ function CorrectionItem({
 }
 
 /** The status of a correction as icon + words with the colors of 09 §2.2 (the dispute in purple, never red). */
-function CorrectionBadge({ status, text }: { status: string; text: string }) {
+export function CorrectionBadge({ status, text }: { status: string; text: string }) {
   const look = statusLook(status);
   return (
     <span

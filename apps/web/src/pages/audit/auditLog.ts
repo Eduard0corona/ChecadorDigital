@@ -387,7 +387,7 @@ export function startOfDay(date: string, zone: string = REFERENCE_ZONE): string 
 }
 
 /** How far the wall clock of `zone` is ahead of UTC at an instant, in milliseconds. */
-function offsetAt(instant: number, zone: string): number {
+export function offsetAt(instant: number, zone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: zone,
     hourCycle: 'h23',
