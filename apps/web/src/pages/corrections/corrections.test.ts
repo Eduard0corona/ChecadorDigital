@@ -6,6 +6,7 @@ import {
   actionsFor,
   keepsAttempt,
   proposedText,
+  proposesAgain,
   statusLook,
   tabOf,
   tabParams,
@@ -94,6 +95,26 @@ describe('the actions of HR (RN-164, RN-187)', () => {
         new Set(['Correction.View', 'Correction.Propose']),
       ),
     ).toEqual({ resolve: false, withdraw: false });
+  });
+
+  it('offer "Nueva propuesta" only where HR resolves, to whoever also proposes, creates and reads the day (RN-187)', () => {
+    const proposer = ['Correction.Propose', 'Correction.Create', 'Punch.View'];
+    const full = new Set([...hr, ...proposer]);
+    expect(proposesAgain({ status: 'Rejected', origin: 'Hr' }, full)).toBe(true);
+    expect(proposesAgain({ status: 'NoResponse', origin: 'Manager' }, full)).toBe(true);
+    expect(proposesAgain({ status: 'PendingEmployee', origin: 'Hr' }, full)).toBe(false);
+    expect(proposesAgain({ status: 'Rejected', origin: 'Employee' }, full)).toBe(false);
+    // A manager whose policy lets them propose, without Correction.Resolve: 07 does not let a new one take the place of the old one.
+    expect(
+      proposesAgain(
+        { status: 'Rejected', origin: 'Manager' },
+        new Set(['Correction.View', ...proposer]),
+      ),
+    ).toBe(false);
+    // HR that resolves but does not read the day.
+    expect(
+      proposesAgain({ status: 'Rejected', origin: 'Hr' }, new Set([...hr, 'Correction.Create'])),
+    ).toBe(false);
   });
 
   it('say a request of the worker rejected by its approver "Rechazada", and a dispute with its own look', () => {

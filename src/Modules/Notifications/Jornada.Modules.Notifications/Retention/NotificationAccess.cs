@@ -11,7 +11,8 @@ namespace Jornada.Modules.Notifications.Retention;
 
 /// <summary>
 /// What the access of a titular delivers of each row of <c>notif</c> (BLK-F1-033 part 33i-1a; 08 §4.10: the access to the notifications "Procede"): the
-/// notification as its recipient received it and the status of its push and its e-mail, without data of anyone else.
+/// notification as its recipient received it and the status of its push and its e-mail, without data of anyone else; since part 33i-1d-2a, the notice of
+/// each missing punch of the titular that escalated (08 §4.10, "Solicitudes": the access "Procede"), without its recipients.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -100,6 +101,46 @@ internal static class NotificationAccess
                 ["providerMessageId"] = PersonalDataValue.Text(delivery.ProviderMessageId),
                 ["lastErrorCode"] = PersonalDataValue.Text(delivery.LastErrorCode),
                 ["sentAt"] = PersonalDataValue.Instant(delivery.SentAtUtc is { } sent ? Utc(sent) : null),
+            });
+    }
+
+    /// <summary>The id of the item of a notice of an escalated missing punch: its key in the tenant, <c>{OccurrenceId}/{Channel}</c> (<c>…/Web</c>).</summary>
+    public static string EscalationNoticeId(Guid occurrenceId, EscalationNoticeChannel channel) =>
+        string.Create(CultureInfo.InvariantCulture, $"{occurrenceId:D}/{channel}");
+
+    /// <summary>
+    /// The notice of a missing punch of the titular that escalated (06 ENT-MissingPunchEscalationNotice; part 33i-1d-2a): which occurrence and row of
+    /// Attendance it is about, the date of the workday and the type that is missing, the category of routing its event carried, and what happened to it
+    /// (status, attempts, closing reason and when it was created, attempted, delivered and last changed). The date of the workday is a civil date; the rest
+    /// of the times are instants in UTC to the millisecond.
+    /// </summary>
+    /// <remarks>
+    /// Never delivered: the tenant and the worker, which the package names; who created or changed the row (<c>CreatedByUserId</c>,
+    /// <c>UpdatedByUserId</c>: <see cref="DataCategory.Audit"/>, part 33i-1e); its version (<c>RowVersion</c>, a control of concurrency). The recipients are
+    /// not stored here, and their notifications (N-14 escalated) are theirs: the access of the titular never reads them (<c>SUPUESTO</c> of part 33i-1a).
+    /// <c>SUPUESTO</c> (part 33i-1d-2a; <c>PREGUNTA ABIERTA</c> 70 of the note of BLK-F1-033): the category of routing (<c>Manager</c> or <c>Hr</c>) and the
+    /// attempts are delivered: they name no person, and the category is a hint of the event, never who received the notice.
+    /// </remarks>
+    public static PersonalDataRecord Record(MissingPunchEscalationNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        return new PersonalDataRecord(
+            EscalationNoticeId(notice.OccurrenceId, notice.Channel),
+            new Dictionary<string, PersonalDataValue>(StringComparer.Ordinal)
+            {
+                ["occurrenceId"] = PersonalDataValue.Id(notice.OccurrenceId),
+                ["channel"] = PersonalDataValue.Text(notice.Channel.ToString()),
+                ["missingPunchId"] = PersonalDataValue.Id(notice.MissingPunchId),
+                ["workdayDate"] = PersonalDataValue.Date(LocalDate.FromDateOnly(notice.WorkdayDate)),
+                ["missingType"] = PersonalDataValue.Text(notice.MissingType.ToString()),
+                ["recipientCategory"] = PersonalDataValue.Text(notice.RecipientCategory.ToString()),
+                ["status"] = PersonalDataValue.Text(notice.Status.ToString()),
+                ["attempts"] = PersonalDataValue.WholeNumber(notice.Attempts),
+                ["lastAttemptAt"] = PersonalDataValue.Instant(notice.LastAttemptAtUtc is { } attempted ? Utc(attempted) : null),
+                ["deliveredAt"] = PersonalDataValue.Instant(notice.DeliveredAtUtc is { } delivered ? Utc(delivered) : null),
+                ["closedReason"] = PersonalDataValue.Text(notice.ClosedReason?.ToString()),
+                ["createdAt"] = PersonalDataValue.Instant(Utc(notice.CreatedAtUtc)),
+                ["updatedAt"] = PersonalDataValue.Instant(notice.UpdatedAtUtc is { } updated ? Utc(updated) : null),
             });
     }
 

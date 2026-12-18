@@ -4,9 +4,12 @@ import { Inbox, Lock } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
+import { useSession } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import {
   CORRECTION_PAGE_SIZE,
+  NEW_CORRECTION_PATH,
+  NEW_CORRECTION_PERMISSIONS,
   TABS,
   correctionPath,
   instantText,
@@ -35,11 +38,23 @@ export function CorrectionsPage() {
   const headingId = useId();
   const [search] = useSearchParams();
   const tab = tabOf(search.get('pestana'));
+  const overOthers = new Set(useSession().permissionsOverOthers);
+  // "Nueva corrección" (09 UX-072; BLK-F1-022 part 22d): only for whoever may search the worker and propose to them; the API decides anyway.
+  const creates = NEW_CORRECTION_PERMISSIONS.every((permission) => overOthers.has(permission));
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <h1 className="text-title font-semibold" id={headingId}>
-        {t(($) => $.page.corrections.title)}
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-title font-semibold" id={headingId}>
+          {t(($) => $.page.corrections.title)}
+        </h1>
+        {creates && (
+          <Button asChild>
+            <Link to={NEW_CORRECTION_PATH}>
+              {t(($) => $.page.corrections.newCorrection.action)}
+            </Link>
+          </Button>
+        )}
+      </div>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.corrections.intro)}</p>
       <nav
         aria-label={t(($) => $.page.corrections.tabs.label)}

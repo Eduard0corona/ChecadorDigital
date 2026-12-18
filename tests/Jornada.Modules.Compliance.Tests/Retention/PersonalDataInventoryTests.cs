@@ -22,6 +22,8 @@ public sealed class PersonalDataInventoryTests
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
 
+    private static readonly string[] CorrectionTimeRecord = ["time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote"];
+
     private static readonly string[] ComplianceTimeRecord = ["compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus"];
 
     private static readonly string[] ArcoRequests = ["compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun"];
@@ -41,6 +43,8 @@ public sealed class PersonalDataInventoryTests
                 .. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. DerivedTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                "RiskSignals Sql:time.RiskSignal Handled",
                 .. ComplianceTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. ArcoRequests.Select(static table => $"Requests Sql:{table} Handled"),
                 "Account Sql:org.Invitation Handled",
@@ -48,9 +52,10 @@ public sealed class PersonalDataInventoryTests
                 "Account Sql:compl.DpaAcceptance Handled",
                 "Network Sql:compl.AuditEntryNetwork Handled",
                 .. ComplianceAudit.Select(static table => $"Audit Sql:{table} Handled"),
+                "Requests Sql:notif.MissingPunchEscalationNotice Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), the punch of TimeTracking (part 33i-1b-1) and Compliance (parts 33i-1e-1 and 33i-1e-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
@@ -69,17 +74,17 @@ public sealed class PersonalDataInventoryTests
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("time.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
-                "TimeRecord Sql:time.PunchCorrection HandlerPending 33i-1",
-                "TimeRecord Sql:time.PunchCorrectionEvent HandlerPending 33i-1",
-                "TimeRecord Sql:time.PunchNote HandlerPending 33i-1",
+                .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 "Location Sql:time.PunchLocation HandlerPending 33g-1",
                 "Selfie Sql:time.PunchEvidence StorePending BLK-F1-023",
                 "Network Sql:time.PunchNetwork HandlerPending 33g-1",
                 "Network Sql:time.RejectedSubmission HandlerPending 33g-1",
-                "RiskSignals Sql:time.RiskSignal HandlerPending 33i-1",
+                "RiskSignals Sql:time.RiskSignal Handled",
             ],
             ignoreOrder: true,
-            "the punch and what surrounds it handled (part 33i-1b-1); the corrections, the notes and the signals of part 33i-1b-2; location and network of 33g-1");
+            "the punch and what surrounds it (part 33i-1b-1), the corrections, the notes and the signals (part 33i-1b-2) handled; location and network of 33g-1");
+        PersonalDataInventory.Of(DataCategory.RiskSignals).Select(entry => entry.ToString())
+            .ShouldBe(["RiskSignals Sql:time.RiskSignal Handled"], "the one store of the category, handled by TimeTracking (part 33i-1b-2)");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)
@@ -130,12 +135,13 @@ public sealed class PersonalDataInventoryTests
     [Fact]
     public void D56_the_notice_of_an_escalated_missing_punch_is_kept_as_a_request_or_incident_and_not_as_a_notification()
     {
-        // BLK-F1-021 part 21g-1 (06 §8: R-LAB with dissociation): the handlers of 90 days of the notifications never reach it; its own waits for 33i-1.
+        // BLK-F1-021 part 21g-1 (06 §8: R-LAB with dissociation): the handlers of 90 days of the notifications never reach it; its own is of
+        // BLK-F1-033 part 33i-1d-2a, in Requests.
         PersonalDataInventory.Entries.Where(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice").Select(static entry => entry.ToString())
-            .ShouldBe(["Requests Sql:notif.MissingPunchEscalationNotice HandlerPending 33i-1"]);
+            .ShouldBe(["Requests Sql:notif.MissingPunchEscalationNotice Handled"]);
         PersonalDataInventory.Of(DataCategory.Notifications).Select(static entry => entry.Store.Name)
             .ShouldBe(["notif.Notification", "notif.NotificationDelivery"], ignoreOrder: true);
-        PersonalDataInventory.WithoutHandler(DataCategory.Requests).ShouldContain(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice");
+        PersonalDataInventory.WithoutHandler(DataCategory.Requests).ShouldNotContain(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice");
     }
 
     [Fact]

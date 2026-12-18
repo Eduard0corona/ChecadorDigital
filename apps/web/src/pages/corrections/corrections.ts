@@ -16,6 +16,7 @@ import { mayHaveArrived, sameKeyConflict } from '../../app/idempotency';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { CORRECTION_REASONS } from '../reviews/invalidation';
 import { isOneOf, typeText } from '../reviews/punchReviews';
+import { WORKDAYS_PERMISSION, employeeDayPath } from '../workdays/workdays';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -25,6 +26,23 @@ export const CORRECTIONS_PATH = '/asistencia/correcciones';
 /** The page of one correction: its id is the only thing in the address (SEC-047). */
 export const correctionPath = (correctionId: string) =>
   `${CORRECTIONS_PATH}/${encodeURIComponent(correctionId)}`;
+
+/** "Nueva corrección" of UX-072 (09 UX-072: the worker and the workday, then the sheet of UX-055; BLK-F1-022 part 22d). */
+export const NEW_CORRECTION_PATH = `${CORRECTIONS_PATH}/nueva`;
+
+/**
+ * The sheet "Proponer corrección" of a day of UX-055 (09 F-10), and "Nueva propuesta" of UX-072 with the correction it replaces (`?reemplaza=`). Only ids
+ * and dates go in the address (SEC-047).
+ */
+export const proposalPath = (employeeId: string, date: string, replaces: string | null = null) =>
+  `${employeeDayPath(employeeId, date)}/proponer${replaces === null ? '' : `?reemplaza=${encodeURIComponent(replaces)}`}`;
+
+/** A change proposed to the worker (09 §3.2: `/mi/correcciones/{id}`, UX-023), where N-07, N-08 and N-10 lead (`PA-021-16`). */
+export const myCorrectionPath = (correctionId: string) =>
+  `/mi/correcciones/${encodeURIComponent(correctionId)}`;
+
+/** The answers of the worker to a proposal (07 `accept`, `reject`): Correction.RespondOwn, over themselves only (column S). */
+export const RESPOND_PERMISSION = 'Correction.RespondOwn';
 
 /** The permission the API reads the corrections of others with (07 `GET /corrections`, `GET /corrections/{correctionId}`). */
 export const VIEW_PERMISSION = 'Correction.View';
@@ -313,6 +331,27 @@ export function actionsFor(
     resolve: resolves,
     withdraw: resolves && permissionsOverOthers.has(PROPOSE_PERMISSION),
   };
+}
+
+/** What proposing a correction asks for over others: the permission of the proposal, the one of the route of 07 and the read of the day of UX-055. */
+export const PROPOSAL_PERMISSIONS = [PROPOSE_PERMISSION, 'Correction.Create', WORKDAYS_PERMISSION];
+
+/** "Nueva corrección" of UX-072 also searches the worker (07 `GET /employees`, Organization.Manage: HR and the administration). */
+export const NEW_CORRECTION_PERMISSIONS = [...PROPOSAL_PERMISSIONS, 'Organization.Manage'];
+
+/**
+ * "Nueva propuesta" (09 UX-072, F-10 "RH hace nueva propuesta"; RN-164): a proposal of the employer that the worker rejected or did not answer, for HR
+ * that may also propose (07 `POST /corrections`, Correction.Propose and Correction.Create) and read the day it is proposed on (Punch.View). 07 lets the
+ * new one take the place of the old one only for HR (RN-187), hence `Correction.Resolve` as for the other actions.
+ */
+export function proposesAgain(
+  correction: { status: string; origin: string },
+  permissionsOverOthers: ReadonlySet<string>,
+): boolean {
+  return (
+    actionsFor(correction, permissionsOverOthers).resolve &&
+    PROPOSAL_PERMISSIONS.every((permission) => permissionsOverOthers.has(permission))
+  );
 }
 
 /** Why an action was not done, or why its answer is not known (07 API-Corrections, §1.4). */

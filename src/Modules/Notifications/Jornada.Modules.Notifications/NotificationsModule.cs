@@ -35,7 +35,8 @@ public static class NotificationsModule
     /// <summary>
     /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b), the command and query handlers and validators
     /// of this assembly (the in-app center, part 21c) and the handlers of the category <c>Notifications</c> for the pipeline of retention and ARCO of
-    /// Compliance (D56; part 21e-1), one per table. Since BLK-F1-009 part 9e, the port of the other modules (<see cref="INotificationRequests"/>, 05 §3.4): the
+    /// Compliance (D56; part 21e-1), one per table, and since BLK-F1-033 part 33i-1d-2a that of the notice of an escalated missing punch (<c>Requests</c>).
+    /// Since BLK-F1-009 part 9e, the port of the other modules (<see cref="INotificationRequests"/>, 05 §3.4): the
     /// e-mail of an activation code, over the settings of the e-mail (<see cref="EmailDeliveryOptions.Section"/>, read here without checking them: only the
     /// worker sends, and checks them when it starts) and the sender of the host, which here refuses to send; the worker replaces it
     /// (<see cref="AddNotificationsWorker"/>). It replaces the answer of Organization, whose e-mail is off.
@@ -53,9 +54,11 @@ public static class NotificationsModule
         services.Replace(ServiceDescriptor.Singleton<INotificationRequests, EmailNotificationRequests>());
 
         // Registered, never called yet: the pipeline of BLK-F1-033 (part 33c-2) is their only entry, and no job deletes the notifications past their 90
-        // days until it exists (D28; 06 §8).
+        // days until it exists (D28; 06 §8). Since BLK-F1-033 part 33i-1d-2a, the notice of an escalated missing punch (Requests, R-LAB), which nothing
+        // deletes.
         services.AddScoped<IPersonalDataHandler, NotificationDeliveriesHandler>();
         services.AddScoped<IPersonalDataHandler, NotificationRecordsHandler>();
+        services.AddScoped<IPersonalDataHandler, MissingPunchEscalationNoticeHandler>();
         return services.AddJornadaApplication(typeof(NotificationsModule).Assembly);
     }
 

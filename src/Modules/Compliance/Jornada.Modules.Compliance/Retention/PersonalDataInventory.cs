@@ -210,9 +210,6 @@ internal static class PersonalDataInventory
         Pending(
             DataCategory.TimeRecord,
             AccessPart,
-            "time.PunchCorrection",
-            "time.PunchCorrectionEvent",
-            "time.PunchNote",
             "integ.LedgerEntry",
             "integ.ChainHead");
         Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
@@ -246,6 +243,10 @@ internal static class PersonalDataInventory
             "time.EmployeePunchState",
             "time.PunchView");
 
+        // The corrections of the record with the events of their life and the notes about the punches and the corrections, with their handlers (part
+        // 33i-1b-2), registered by the module.
+        Handled(DataCategory.TimeRecord, "time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote");
+
         // What derives from the record (06 §5.1: projections; 08 §4.10, the aggregates "como parte del acceso"): the calculated workdays and the missing
         // punches of att and the daily facts of rep, with their handlers (part 33i-1d-1), registered by their modules.
         Handled(DataCategory.TimeRecord, "att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact");
@@ -261,9 +262,9 @@ internal static class PersonalDataInventory
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
 
         // The notice of an escalated missing punch (BLK-F1-021 part 21g-1; 06 §8: «Solicitudes e incidencias», R-LAB with dissociation, not the 90 days of
-        // the notifications, or the reconciliation would give the notice again). SUPUESTO (PA-021-30 of the note of BLK-F1-021): its handler waits, as the
-        // other stores of the category, for the access of every handler; nothing deletes or dissociates it until then.
-        Pending(DataCategory.Requests, AccessPart, "notif.MissingPunchEscalationNotice");
+        // the notifications, or the reconciliation would give the notice again). Since BLK-F1-033 part 33i-1d-2a its handler delivers it to its worker and
+        // keeps it: the dissociation keeps the pseudonymous row (it has no note), and nothing deletes it (PA-021-30 of the note of BLK-F1-021).
+        Handled(DataCategory.Requests, "notif.MissingPunchEscalationNotice");
         Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent", "req.ApprovalDelegation", "req.ApprovalEscalation");
         Future(DataCategory.Requests, "BLK-F2-005", "att.Incident", "att.LateArrivalNotice", "att.EarlyDepartureNotice", "att.Justification");
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
@@ -281,7 +282,8 @@ internal static class PersonalDataInventory
         // its suppression waits, failing closed, for the privileged path of part 33g-1.
         Handled(DataCategory.Network, "compl.AuditEntryNetwork");
 
-        Pending(DataCategory.RiskSignals, AccessPart, "time.RiskSignal");
+        // The risk signals of the punches, with their handler (part 33i-1b-2), registered by TimeTracking.
+        Handled(DataCategory.RiskSignals, "time.RiskSignal");
 
         Future(DataCategory.HealthDocuments, "BLK-F2-010", "req.MedicalLeave", "compl.Attachment");
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.HealthDocuments, PersonalDataStore.Container("attachments"), "BLK-F2-010"));

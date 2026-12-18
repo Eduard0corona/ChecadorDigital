@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
-import { DAY, EMPLOYEE, detail, workday } from '../../test/workdays';
+import { DAY, DISPUTED, EMPLOYEE, PENDING, detail, workday } from '../../test/workdays';
 
 /** A session of the tenant: `own` the permissions over the person themselves, `overOthers` the ones over others. */
 const sessionOf = (roles: string[], own: string[], overOthers: string[] = []) => ({
@@ -247,9 +247,17 @@ describe('"Mi historial" and UX-021 in the web of the worker', () => {
     const timeline = screen.getByRole('region', { name: 'Registros del día' });
     expect(within(timeline).getByText('Aplicada sin tu acuerdo · en disputa')).toBeInTheDocument();
     expect(timeline).toHaveTextContent('Tu nota: Fui al banco por la comida.');
-    // UX-022 is not in the web yet: no "¿Algo está mal?"; nor any action on someone else's behalf.
+    // UX-022 is not in the web yet (`PA-022-14`): no "¿Algo está mal?"; nor any action on someone else's behalf. Each correction leads to its page
+    // (UX-023, part 22d): to answer the one that waits for her, to read the other.
     expect(screen.queryByText(/Algo está mal/)).toBeNull();
     expect(screen.queryByText(/Proponer corrección/)).toBeNull();
+    expect(
+      within(timeline).getByRole('link', { name: 'Revisar y responder este cambio' }),
+    ).toHaveAttribute('href', `/mi/correcciones/${PENDING}`);
+    expect(within(timeline).getByRole('link', { name: 'Ver este cambio' })).toHaveAttribute(
+      'href',
+      `/mi/correcciones/${DISPUTED}`,
+    );
 
     expect(screen.queryByRole('list', { name: 'Historial de la corrección' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Ver historial de cambios' }));
@@ -398,7 +406,7 @@ describe('UX-055 in the web of managers and HR', () => {
     expect(reads(sent, LIST)).toEqual(['from=2026-12-14&to=2026-12-16']);
   });
 
-  it('opens a day with the evidence of each punch and every step of each correction, and offers no "Proponer corrección" yet', async () => {
+  it('opens a day with the evidence of each punch and every step of each correction, and no "Proponer corrección" without its permissions', async () => {
     const user = userEvent.setup();
     const { sent, router } = renderApp(manager, `${WEEK_PATH}?semana=${DAY}`);
 
@@ -420,7 +428,7 @@ describe('UX-055 in the web of managers and HR', () => {
     expect(timeline).toHaveTextContent(
       'Origen de la hora registrada: la del servidor al recibirlo.',
     );
-    // F-10 arrives with part 22d: no action to propose a correction, by button or by link.
+    // RF-COR-002 CA2: without the permissions of the proposal (this manager's policy does not grant them), the button does not exist.
     expect(screen.queryByRole('button', { name: /Proponer corrección/ })).toBeNull();
     expect(screen.queryByRole('link', { name: /Proponer corrección/ })).toBeNull();
 
