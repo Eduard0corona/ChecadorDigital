@@ -121,8 +121,9 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 
     // 06 ENT-ApprovalDelegation (RN-202, A-3): mutable, as the steps; its status and its early end change in part 4c. The database keeps what does not
     // depend on the day: another person (06: CK distinto), the two dates in order (both included, SUPUESTO of part 4a), a status of the vocabulary, and
-    // the kinds as a non-empty array of strings (their canonical form, Domain.Approvals.SubjectKindsJson, is the application's: a check constraint cannot
-    // read each element). The two indexes find, by date, the delegations of a manager (to open a step, RN-202) and those of a delegate (the inbox and the
+    // the kinds as JSON that opens with [" and closes with "], a non-empty array whose first and last elements are strings (not those in between, nor
+    // whether each string is a kind: their canonical form, Domain.Approvals.SubjectKindsJson, is the application's, a check constraint cannot read each
+    // element). The two indexes find, by date, the delegations of a manager (to open a step, RN-202) and those of a delegate (the inbox and the
     // decision, part 4c).
     private static void ConfigureApprovalDelegation(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<ApprovalDelegationRecord>(entity =>
@@ -133,7 +134,7 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
                 table.HasCheckConstraint("CK_ApprovalDelegation_Dates", "[EndDate] >= [StartDate]");
                 table.HasCheckConstraint("CK_ApprovalDelegation_Status", $"[Status] IN ({Quoted(RequestsVocabulary.DelegationStatuses)})");
 
-                // In LIKE, [[] is a literal [: the text opens with [" and closes with "], so it is a non-empty array that starts and ends with a string.
+                // In LIKE, [[] is a literal [: the text opens with [" and closes with "], so, with ISJSON, it is a non-empty array whose first and last elements are strings.
                 table.HasCheckConstraint(
                     "CK_ApprovalDelegation_SubjectKindsJson",
                     "ISJSON([SubjectKindsJson]) = 1 AND [SubjectKindsJson] LIKE N'[[]\"%\"]'");
