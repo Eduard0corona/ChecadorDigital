@@ -15,9 +15,9 @@ using NodaTime;
 namespace Jornada.Modules.Requests.Tests.Retention;
 
 /// <summary>
-/// The stores of <c>req</c> against the contract of BLK-F1-033 (part 33i-1e-2b), in what is decided before any row is read: the two pairs category–store of
-/// the inventory and that the module registers them, how each is rectified, what a block, a suppression and each measure of retention do with them, that a
-/// subject who is no worker finds nothing and that a worker and their account are read under the tenant of the request. The context never connects: it
+/// The stores of <c>req</c> against the contract of BLK-F1-033 (parts 33i-1e-2b and 33i-1e-3), in what is decided before any row is read: the four pairs
+/// category–store of the inventory and that the module registers them, how each is rectified, what a block, a suppression and each measure of retention do
+/// with them, that a subject who is no worker finds nothing and that a worker and their account are read under the tenant of the request. The context never connects: it
 /// stops where it would open its connection and says under which tenant (<see cref="TenantProbe"/>). What they read in SQL Server, under the row-level
 /// security and the legal holds, is in <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs</c>.
 /// </summary>
@@ -27,13 +27,17 @@ public sealed class RequestsHandlersTests
 
     private const string Notes = "Requests req.RequestNote";
 
+    private const string Delegations = "Requests req.ApprovalDelegation";
+
+    private const string Escalations = "Requests req.ApprovalEscalation";
+
     private static readonly TenantId Tenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000a034"));
 
     private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b034"));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Pairs => [Steps, Notes];
+    public static TheoryData<string> Pairs => [Steps, Notes, Delegations, Escalations];
 
     [Fact]
     public void D56_requests_has_one_handler_per_pair_of_the_inventory_each_rectified_by_an_event_of_correction()
@@ -41,19 +45,19 @@ public sealed class RequestsHandlersTests
         using var context = Context();
         var handlers = Handlers(context, new Accounts(null));
 
-        handlers.Select(static handler => Pair(handler)).ShouldBe([Steps, Notes], ignoreOrder: true);
+        handlers.Select(static handler => Pair(handler)).ShouldBe([Steps, Notes, Delegations, Escalations], ignoreOrder: true);
         handlers.ShouldAllBe(
             static handler => handler.Rectification == PersonalDataRectification.ByCorrectionEvent,
             "08 §4.10, Solicitudes: what affects a closed record, by correction (D14)");
     }
 
     [Fact]
-    public void D56_the_module_registers_both_handlers_and_the_accounts_of_the_workers()
+    public void D56_the_module_registers_the_four_handlers_and_the_accounts_of_the_workers()
     {
         var services = new ServiceCollection().AddRequestsModule();
 
         services.Where(static d => d.ServiceType == typeof(IPersonalDataHandler)).Select(static d => d.ImplementationType)
-            .ShouldBe([typeof(ApprovalStepHandler), typeof(RequestNoteHandler)], ignoreOrder: true);
+            .ShouldBe([typeof(ApprovalStepHandler), typeof(RequestNoteHandler), typeof(ApprovalDelegationHandler), typeof(ApprovalEscalationHandler)], ignoreOrder: true);
         services.Where(static d => d.ServiceType == typeof(IPersonalDataHandler)).ShouldAllBe(static d => d.Lifetime == ServiceLifetime.Scoped);
         services.ShouldContain(static d => d.ServiceType == typeof(IEmployeeAccounts), "the handlers find the user of the worker");
         services.ShouldNotContain(static d => d.ServiceType == typeof(IRetentionHandler), "never the facet alone");
@@ -120,17 +124,20 @@ public sealed class RequestsHandlersTests
     }
 
     [Fact]
-    public async Task PRV_020_the_cancellation_of_a_step_does_not_apply_and_that_of_a_note_waits_for_the_privileged_path_and_neither_asks_a_hold()
+    public async Task PRV_020_the_cancellation_of_a_step_a_delegation_or_an_escalation_does_not_apply_and_that_of_a_note_waits_for_the_privileged_path_and_none_asks_a_hold()
     {
         var probe = new TenantProbe();
         var accounts = new Accounts(UserId.From(Guid.CreateVersion7()));
         using var context = Context(probe);
         var subject = PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7()));
 
-        var holds = new Holds();
-        var step = await Handler(context, accounts, Steps).SuppressAsync(Personal(subject, holds), Token);
-        (step.Applies, step.NotApplicableGround, step.Outcomes.Count, holds.Asked)
-            .ShouldBe((false, PersonalDataGround.LegalObligation, 0, 0), "08 §4.10: block while it supports the record of the workday");
+        foreach (var pair in new[] { Steps, Delegations, Escalations })
+        {
+            var holds = new Holds();
+            var kept = await Handler(context, accounts, pair).SuppressAsync(Personal(subject, holds), Token);
+            (kept.Applies, kept.NotApplicableGround, kept.Outcomes.Count, holds.Asked)
+                .ShouldBe((false, PersonalDataGround.LegalObligation, 0, 0), $"{pair}, 08 §4.10: block while it supports the record of the workday");
+        }
 
         var noteHolds = new Holds();
         (await Should.ThrowAsync<InvalidOperationException>(() => Handler(context, accounts, Notes).SuppressAsync(Personal(subject, noteHolds), Token)))
@@ -140,7 +147,7 @@ public sealed class RequestsHandlersTests
     }
 
     [Fact]
-    public async Task SUPUESTO_the_dissociation_keeps_the_steps_waits_for_the_privileged_path_for_the_notes_the_block_by_term_for_BLK_F2_001_and_nothing_is_deleted()
+    public async Task SUPUESTO_the_dissociation_keeps_the_steps_delegations_and_escalations_waits_for_the_privileged_path_for_the_notes_the_block_by_term_for_BLK_F2_001_and_nothing_is_deleted()
     {
         var probe = new TenantProbe();
         var accounts = new Accounts(UserId.From(Guid.CreateVersion7()));
@@ -154,10 +161,10 @@ public sealed class RequestsHandlersTests
                 {
                     var holds = new Holds();
                     Task<PersonalDataResult> Expire() => handler.ExpireAsync(Retention(measure, selection, holds), Token);
-                    if (measure == RetentionMeasure.Dissociate && pair == Steps)
+                    if (measure == RetentionMeasure.Dissociate && pair != Notes)
                     {
                         var result = await Expire();
-                        (result.Applies, result.Outcomes.Count).ShouldBe((true, 0), $"{pair}: 06 §8 (R-LAB) keeps the pseudonymous step");
+                        (result.Applies, result.Outcomes.Count).ShouldBe((true, 0), $"{pair}: 06 §8 (R-LAB) keeps the pseudonymous row");
                     }
                     else
                     {
@@ -190,7 +197,10 @@ public sealed class RequestsHandlersTests
         Handlers(context, accounts).Single(handler => Pair(handler) == pair);
 
     private static List<IPersonalDataHandler> Handlers(RequestsDbContext context, IEmployeeAccounts accounts) =>
-        [new ApprovalStepHandler(context, accounts), new RequestNoteHandler(context, accounts)];
+        [
+            new ApprovalStepHandler(context, accounts), new RequestNoteHandler(context, accounts), new ApprovalDelegationHandler(context, accounts),
+            new ApprovalEscalationHandler(context, accounts),
+        ];
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
 

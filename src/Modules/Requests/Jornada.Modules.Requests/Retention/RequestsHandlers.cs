@@ -7,37 +7,33 @@ using Microsoft.EntityFrameworkCore;
 namespace Jornada.Modules.Requests.Retention;
 
 /// <summary>
-/// <c>Requests</c> in <c>req.ApprovalStep</c> (part 33i-1e-2b): the steps of the approvals of the subjects of the worker (today the corrections of their
-/// record they asked for, BLK-F1-019 part 19h-1), whatever their status, in the order they were opened, without who decides or decided them
-/// (<see cref="RequestsAccess.Record(ApprovalStep, bool)"/>).
+/// A store of <c>req</c> whose rows hold no free text (parts 33i-1e-2b and 33i-1e-3): the steps, the delegations and the escalations. Their personal data
+/// are ids, which the dissociation of the worker makes pseudonymous elsewhere (06 §8, R-LAB: "Disociación (notas borradas)"; <c>org.Employee</c>, part
+/// 33i-1c-1), and they support the record of the workday: who could decide each step and how it travelled.
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO</c> (part 33i-1e-2b): a step is mutable (06 §5.1, "Configuración y solicitudes") and holds no free text: its personal data are ids, which
-/// the dissociation of the worker makes pseudonymous elsewhere (06 §8, R-LAB: "Disociación (notas borradas)"). So the cancellation of the titular does
-/// not apply while it supports the record of the workday (08 §4.10, "Solicitudes": "Bloqueo mientras sirvan de soporte laboral; luego se suprimen"; the
-/// block of the resolution records it), and the dissociation by term keeps the row as it is. Nothing is erased, so no legal hold is asked.
+/// So the cancellation of the titular does not apply while they support it (08 §4.10, "Solicitudes": "Bloqueo mientras sirvan de soporte laboral; luego
+/// se suprimen"; the block of the resolution records it), and the dissociation by term keeps the rows as they are; the block by term is of BLK-F2-001 and
+/// R-LAB never deletes. Nothing is erased, so no legal hold is asked (D28).
 /// </remarks>
-internal sealed class ApprovalStepHandler(RequestsDbContext context, IEmployeeAccounts accounts) : RequestsStoreHandler(context, accounts)
+internal abstract class PseudonymousRequestsStoreHandler(RequestsDbContext context, IEmployeeAccounts accounts) : RequestsStoreHandler(context, accounts)
 {
-    /// <inheritdoc />
-    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("req.ApprovalStep");
-
     /// <summary>
-    /// The cancellation of the titular does not apply while the step supports the record of the workday (08 §4.10, "Solicitudes"; LFT art. 804): the block
+    /// The cancellation of the titular does not apply while the rows support the record of the workday (08 §4.10, "Solicitudes"; LFT art. 804): the block
     /// of the resolution records it. Nothing is erased, so no legal hold is asked.
     /// </summary>
-    public override Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
+    public sealed override Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         return Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.LegalObligation));
     }
 
     /// <summary>
-    /// The retention by term (06 §8, R-LAB): the dissociation keeps the pseudonymous step and touches nothing; the block of the term is of BLK-F2-001 and
+    /// The retention by term (06 §8, R-LAB): the dissociation keeps the pseudonymous rows and touches nothing; the block of the term is of BLK-F2-001 and
     /// R-LAB never deletes.
     /// </summary>
     /// <exception cref="InvalidOperationException">The measure blocks or deletes.</exception>
-    public override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
+    public sealed override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Measure switch
@@ -47,6 +43,21 @@ internal sealed class ApprovalStepHandler(RequestsDbContext context, IEmployeeAc
             _ => throw NeverDeleted(Store, context.Measure),
         };
     }
+}
+
+/// <summary>
+/// <c>Requests</c> in <c>req.ApprovalStep</c> (part 33i-1e-2b): the steps of the approvals of the subjects of the worker (today the corrections of their
+/// record they asked for, BLK-F1-019 part 19h-1), whatever their status, in the order they were opened, without who decides or decided them
+/// (<see cref="RequestsAccess.Record(ApprovalStep, bool)"/>).
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (part 33i-1e-2b): a step is mutable (06 §5.1, "Configuración y solicitudes") and holds no free text, so it is kept as
+/// <see cref="PseudonymousRequestsStoreHandler"/> says.
+/// </remarks>
+internal sealed class ApprovalStepHandler(RequestsDbContext context, IEmployeeAccounts accounts) : PseudonymousRequestsStoreHandler(context, accounts)
+{
+    /// <inheritdoc />
+    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("req.ApprovalStep");
 
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(

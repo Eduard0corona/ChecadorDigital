@@ -57,9 +57,10 @@ public sealed partial class ArcoAccessExportTests
                 "Sql:compl.ConsentEvent|Delivered|2", "Sql:compl.EmployeeAgreementStatus|Delivered|1",
             ]);
         var requests = Category(package, "Requests")["stores"]!.AsArray();
-        foreach (var none in new[] { "Sql:req.ApprovalStep", "Sql:req.RequestNote" })
+        foreach (var none in new[] { "Sql:req.ApprovalStep", "Sql:req.RequestNote", "Sql:req.ApprovalDelegation", "Sql:req.ApprovalEscalation" })
         {
-            ((string?)Store(requests, none)["status"], (int?)Store(requests, none)["items"]).ShouldBe(("Delivered", 0), "she asked for no approval (part 33i-1e-2b)");
+            ((string?)Store(requests, none)["status"], (int?)Store(requests, none)["items"])
+                .ShouldBe(("Delivered", 0), "she asked for no approval and holds no delegation (parts 33i-1e-2b and 33i-1e-3)");
         }
 
         // TimeRecord: her own act on the web with the commitment of her address; the one HR registered on paper without theirs nor their reference.

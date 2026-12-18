@@ -24,7 +24,7 @@ public static class RequestsModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>req</c> schema (BLK-F1-019 part 19h-1), the handlers of the personal data of its
-    /// stores (BLK-F1-033 part 33i-1e-2b) and the command and query handlers and validators of this assembly (today the inbox of approvals).
+    /// stores (BLK-F1-033 parts 33i-1e-2b and 33i-1e-3) and the command and query handlers and validators of this assembly (today the inbox of approvals).
     /// </summary>
     public static IServiceCollection AddRequestsModule(this IServiceCollection services)
     {
@@ -32,12 +32,14 @@ public static class RequestsModule
 
         services.AddTenantDbContext<RequestsDbContext>(Schema);
 
-        // The personal data of the stores of req (part 33i-1e-2b, D56): one handler per pair category–store of the inventory, which the pipeline and the
-        // package of the access resolve. They read only through the context of the module, and find the user of the worker in identity.TenantMembership
-        // (IEmployeeAccounts, registered once whatever the order of the modules).
+        // The personal data of the stores of req (parts 33i-1e-2b and 33i-1e-3, D56): one handler per pair category–store of the inventory, which the
+        // pipeline and the package of the access resolve. They read only through the context of the module, and find the user of the worker in
+        // identity.TenantMembership (IEmployeeAccounts, registered once whatever the order of the modules).
         services.AddEmployeeAccounts();
         services.AddScoped<IPersonalDataHandler, ApprovalStepHandler>();
         services.AddScoped<IPersonalDataHandler, RequestNoteHandler>();
+        services.AddScoped<IPersonalDataHandler, ApprovalDelegationHandler>();
+        services.AddScoped<IPersonalDataHandler, ApprovalEscalationHandler>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 
