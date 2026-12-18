@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas unitarias del módulo Requests (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
+    BLK-F1-033 parte 33i-1e-2b: los handlers de la categoría Requests (D56) en Retention/, sin SQL: qué entrega el acceso de cada fila de req y lo que se
+    decide antes de leer una (los pares del inventario, la rectificación, el bloqueo, la supresión, la retención por plazo y el tenant de la lectura).
+    Lo que toca SQL vive en tests/Jornada.IntegrationTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Modules.Requests.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Requests\Jornada.Modules.Requests\Jornada.Modules.Requests.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
