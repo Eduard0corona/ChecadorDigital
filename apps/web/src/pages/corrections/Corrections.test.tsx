@@ -602,6 +602,28 @@ describe('a correction (07 GET /corrections/{correctionId})', () => {
     // A request of the worker rejected by whoever approves it is no disagreement of the worker.
     expect(await offered(hr, rejectedDetail({ origin: 'Employee' }))).toEqual([]);
   });
+
+  it('offers "Nueva propuesta" between the other two, as the way to the sheet prefilled with this one, to HR that proposes and reads the day', async () => {
+    renderCorrections(hr, DETAIL);
+    const again = await screen.findByRole('link', { name: 'Nueva propuesta' });
+    expect(again).toHaveAttribute(
+      'href',
+      `/personas/${ANA}/jornada/2026-12-10/proponer?reemplaza=${REJECTED}`,
+    );
+    const actions = screen.getByRole('region', { name: 'Acciones' });
+    expect([...actions.querySelectorAll('a, button')].map((each) => each.textContent)).toEqual([
+      'Retirar',
+      'Nueva propuesta',
+      'Aplicar sin acuerdo',
+    ]);
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+
+    // Whoever only resolves neither proposes nor reads the day: no link.
+    renderCorrections(resolverOnly, DETAIL);
+    expect(await screen.findByRole('button', { name: 'Aplicar sin acuerdo' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Nueva propuesta' })).toBeNull();
+  });
 });
 
 describe('"Aplicar sin acuerdo" (RN-162, RN-164; 07 POST /corrections/{correctionId}/resolve)', () => {

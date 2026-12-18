@@ -1,9 +1,10 @@
-import { serverNow, type ApiProblem } from '@jornada/api-client';
+import { serverNow, type ApiProblem, type WorkdayCorrectionView } from '@jornada/api-client';
 import { Button, EmptyState, ErrorState, PeriodPicker, formatMonth } from '@jornada/ui-web';
 import { ArrowLeft, CalendarX, Lock } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { myCorrectionPath } from '../corrections/corrections';
 import { todayOf, validDate } from '../reports/reports';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdayDay, WorkdayDaysTable } from './WorkdayDay';
@@ -109,8 +110,9 @@ function BackToHistory({ date }: { date: string | null }) {
 /**
  * UX-021 in the web of the worker (`/mi/historial/2026-12-10`; 07 `GET /me/workdays/{workdayDate}`, Punch.ViewOwn): the state and the totals of the
  * day and `WorkdayTimeline`, read as their own ("Aplicada sin tu acuerdo · en disputa", "Tu nota"). "Ver historial de cambios" shows every step of
- * each correction. A date without a calculated workday answers 404: "No hay una jornada calculada de ese día". SUPUESTO: "¿Algo está mal?" (UX-022)
- * is not in the web yet, so the day does not offer it.
+ * each correction, and each correction leads to its page (UX-023, BLK-F1-022 part 22d): "Revisar y responder este cambio" while it waits for the worker.
+ * A date without a calculated workday answers 404: "No hay una jornada calculada de ese día". SUPUESTO (`PA-022-14`): "¿Algo está mal?" (UX-022) is not
+ * in the web yet, since no read of 07 gives the worker the id of their own record that `POST /corrections` asks for, so the day does not offer it.
  */
 export function MyWorkdayPage() {
   const { t } = useTranslation();
@@ -164,9 +166,30 @@ export function MyWorkdayPage() {
               </Button>
             </div>
           )}
-          <WorkdayDay showVersions={versions} viewer="self" workday={day.data} />
+          <WorkdayDay
+            correctionLink={(correction) => <CorrectionLink correction={correction} />}
+            showVersions={versions}
+            viewer="self"
+            workday={day.data}
+          />
         </>
       )}
     </section>
+  );
+}
+
+/** The way from a correction of the day to its page (UX-023): to answer it while it waits for the worker, to read it whole otherwise. */
+function CorrectionLink({ correction }: { correction: WorkdayCorrectionView }) {
+  const { t } = useTranslation();
+  const answers = correction.status === 'PendingEmployee' && correction.origin !== 'Employee';
+  return (
+    <Link
+      className="inline-flex min-h-touch items-center self-start text-primary underline underline-offset-4"
+      to={myCorrectionPath(correction.correctionId)}
+    >
+      {answers
+        ? t(($) => $.page.workdays.timeline.correction.respond)
+        : t(($) => $.page.workdays.timeline.correction.open)}
+    </Link>
   );
 }
