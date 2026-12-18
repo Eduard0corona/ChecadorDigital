@@ -296,7 +296,7 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_028_HR_revokes_an_approved_permission_of_its_scope_with_a_code_of_the_catalog_but_never_its_own()
+    public async Task SEC_028_HR_revokes_an_approved_permission_of_its_scope_before_its_day_with_a_code_of_the_catalog_but_never_its_own()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);
@@ -309,42 +309,48 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         using var hr = api.CreateClient(await TokenAsync(identity, hrUser));
         using var elsewhere = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", Guid.NewGuid());
         var db = identity.Database;
-        var started = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "HourlyLeave", "Approved", "2027-03-01", "2027-03-01");
+        var permit = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "HourlyLeave", "Approved", "2027-03-02", "2027-03-02");
+        var started = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "LateArrivalPermission", "Approved", "2027-03-01", "2027-03-01");
         var pending = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "LateArrivalPermission", "Pending", "2027-03-03", "2027-03-03");
         var vacation = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "Vacation", "Approved", "2027-04-05", "2027-04-09");
         var own = await RequestAsync(db, TestDatabase.TenantA, hrEmployee, hrUser, "LateArrivalPermission", "Approved", "2027-03-04", "2027-03-04");
         var ownPending = await RequestAsync(db, TestDatabase.TenantA, hrEmployee, hrUser, "Vacation", "Pending", "2027-03-20", "2027-03-20");
-        var tag = (await DetailAsync(hr, started)).ETag;
+        var tag = (await DetailAsync(hr, permit)).ETag;
 
         // A code of the catalog by its exact name, never free text (SUPUESTO 80); the message never repeats it.
-        var free = await RevokeAsync(hr, started, "Lo necesitamos en la línea 3", Guid.NewGuid(), tag);
+        var free = await RevokeAsync(hr, permit, "Lo necesitamos en la línea 3", Guid.NewGuid(), tag);
         (free.Status, free.Body["errors"]!.AsObject().ContainsKey("reasonCode")).ShouldBe((HttpStatusCode.BadRequest, true), free.Body.ToJsonString());
         free.Body.ToJsonString().ShouldNotContain("línea 3");
-        (await RevokeAsync(hr, started, null, Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.BadRequest);
-        (await RevokeAsync(hr, started, "OperationalNeed", key: null, tag)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
-        (await RevokeAsync(hr, started, "OperationalNeed", Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
-        (await RevokeAsync(hr, started, "OperationalNeed", Guid.NewGuid(), "\"AAAAAAAAAAA\"")).Status.ShouldBe(HttpStatusCode.PreconditionFailed);
+        (await RevokeAsync(hr, permit, null, Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await RevokeAsync(hr, permit, "OperationalNeed", key: null, tag)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await RevokeAsync(hr, permit, "OperationalNeed", Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await RevokeAsync(hr, permit, "OperationalNeed", Guid.NewGuid(), "\"AAAAAAAAAAA\"")).Status.ShouldBe(HttpStatusCode.PreconditionFailed);
 
         // Without Request.Revoke (the worker, the manager), 403; HR of another work site, 404.
-        (await RevokeAsync(workerClient, started, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.Forbidden);
-        (await RevokeAsync(manager, started, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.Forbidden);
-        (await RevokeAsync(elsewhere, started, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await RevokeAsync(workerClient, permit, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await RevokeAsync(manager, permit, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await RevokeAsync(elsewhere, permit, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.NotFound);
 
-        // HR revokes the permission although its day started: Cancelled, by a Revoked event that keeps only the code, shown in the timeline.
+        // HR revokes the permission of tomorrow: Cancelled, by a Revoked event that keeps only the code, shown in the timeline.
         var key = Guid.NewGuid();
-        var revoked = await RevokeAsync(hr, started, "OperationalNeed", key, tag);
+        var revoked = await RevokeAsync(hr, permit, "OperationalNeed", key, tag);
         revoked.Status.ShouldBe(HttpStatusCode.OK, revoked.Body.ToJsonString());
         ((string?)revoked.Body["eventType"], (string?)revoked.Body["fromStatus"], (string?)revoked.Body["status"]).ShouldBe(("Revoked", "Approved", "Cancelled"));
-        var again = await RevokeAsync(hr, started, "OperationalNeed", key, tag);
+        var again = await RevokeAsync(hr, permit, "OperationalNeed", key, tag);
         (again.Status, again.Replayed, JsonNode.DeepEquals(again.Body, revoked.Body)).ShouldBe((HttpStatusCode.OK, "true", true));
-        var recorded = await RowAsync(db, "SELECT * FROM req.RequestEvent WHERE RequestId = @id;", started);
+        var recorded = await RowAsync(db, "SELECT * FROM req.RequestEvent WHERE RequestId = @id;", permit);
         ((string?)recorded["EventType"], (string?)recorded["PayloadJson"], (Guid?)recorded["ActorUserId"]).ShouldBe(("Revoked", """{"reasonCode":"OperationalNeed"}""", hrUser));
-        var row = await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", started);
+        var row = await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", permit);
         ((string?)row["Status"], (DateTime?)row["ResolvedAtUtc"]).ShouldBe(("Cancelled", new DateTime(2027, 3, 1, 15, 0, 0)), "SUPUESTO 68: the time of the resolution in force");
-        var step = (await DetailAsync(workerClient, started)).Body["timeline"]!.AsArray().Single()!;
+        var step = (await DetailAsync(workerClient, permit)).Body["timeline"]!.AsArray().Single()!;
         ((string?)step["eventType"], (string?)step["reasonCode"], (string?)step["actor"]).ShouldBe(("Revoked", "OperationalNeed", "Rosa de RH"));
-        var twice = await RevokeAsync(hr, started, "Other", Guid.NewGuid(), revoked.ETag);
+        var twice = await RevokeAsync(hr, permit, "Other", Guid.NewGuid(), revoked.ETag);
         (twice.Status, (string?)twice.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "RequestAlreadyResolved"));
+
+        // RN-182 revokes "antes de la fecha o con recálculo": the permission of today already started, and the recalculation comes with BLK-F2-005 (409).
+        var late = await RevokeAsync(hr, started, "OperationalNeed", Guid.NewGuid(), (await DetailAsync(hr, started)).ETag);
+        (late.Status, (string?)late.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"), late.Body.ToJsonString());
+        (await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", started))["Status"].ShouldBe("Approved");
 
         // Only an approved permission is revoked: a pending one is cancelled and a vacation has no revocation (409).
         var notYet = await RevokeAsync(hr, pending, "OperationalNeed", Guid.NewGuid(), (await DetailAsync(hr, pending)).ETag);
@@ -360,7 +366,7 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         // The audit log: the revocation with the code of its reason, the cancellation without one.
         var audit = (await AuditLogRows.ReadEntriesAsync(db, TestDatabase.TenantA)).Where(static entry => entry.EntityType == "Request").ToList();
         audit.Select(static entry => (entry.Action, entry.EntityId, entry.Reason)).ShouldBe(
-            [("RequestRevoked", started.ToString(), "OperationalNeed"), ("RequestCancelled", ownPending.ToString(), null)]);
+            [("RequestRevoked", permit.ToString(), "OperationalNeed"), ("RequestCancelled", ownPending.ToString(), null)]);
         audit.ShouldAllBe(entry => entry.ActorUserId == hrUser);
     }
 

@@ -90,16 +90,15 @@ public sealed class RequestWithdrawalsTests
     }
 
     [Fact]
-    public void HR_revokes_an_approved_permission_even_once_started_but_never_their_own_nor_anything_else()
+    public void HR_revokes_an_approved_permission_before_it_starts_but_never_their_own_nor_anything_else()
     {
         foreach (var type in Permissions)
         {
-            foreach (var hasStarted in new[] { false, true })
-            {
-                var (refusal, row) = RequestWithdrawals.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr, hasStarted);
-                refusal.ShouldBe(RequestRefusal.None, $"{type} {hasStarted}");
-                (row!.Event, row.To).ShouldBe((RequestEventType.Revoked, RequestStatus.Cancelled));
-            }
+            var (refusal, row) = RequestWithdrawals.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr, hasStarted: false);
+            refusal.ShouldBe(RequestRefusal.None, $"{type}");
+            (row!.Event, row.To).ShouldBe((RequestEventType.Revoked, RequestStatus.Cancelled));
+            RequestWithdrawals.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr, hasStarted: true).Refusal
+                .ShouldBe(RequestRefusal.InvalidStateTransition, $"{type}: RN-182 revokes before the date, or with a recalculation that BLK-F2-005 brings");
 
             RequestWithdrawals.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr | RequestParts.Worker, hasStarted: false).Refusal
                 .ShouldBe(RequestRefusal.ConflictOfInterest, "RN-201");

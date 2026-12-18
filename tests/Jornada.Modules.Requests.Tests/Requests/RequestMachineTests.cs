@@ -29,7 +29,7 @@ public sealed class RequestMachineTests
         ([RequestType.Vacation], RequestStatus.CounterProposed, RequestAct.RejectCounterProposal, RequestRole.Worker, RequestGuard.None, RequestEventType.CounterProposalRejected, RequestStatus.Rejected),
         ([RequestType.Vacation], RequestStatus.CounterProposed, RequestAct.Expire, RequestRole.System, RequestGuard.None, RequestEventType.Expired, RequestStatus.Expired),
         (Permissions, RequestStatus.Approved, RequestAct.Cancel, RequestRole.Worker, RequestGuard.NotStarted, RequestEventType.Cancelled, RequestStatus.Cancelled),
-        (Permissions, RequestStatus.Approved, RequestAct.Revoke, RequestRole.Hr, RequestGuard.None, RequestEventType.Revoked, RequestStatus.Cancelled),
+        (Permissions, RequestStatus.Approved, RequestAct.Revoke, RequestRole.Hr, RequestGuard.NotStarted, RequestEventType.Revoked, RequestStatus.Cancelled),
         (Absences, RequestStatus.Approved, RequestAct.Cancel, RequestRole.Worker, RequestGuard.NotStartedWithoutApproval, RequestEventType.Cancelled, RequestStatus.Cancelled),
         (Absences, RequestStatus.Approved, RequestAct.Cancel, RequestRole.Worker, RequestGuard.NotStartedWithApproval, RequestEventType.CancellationRequested, RequestStatus.CancellationRequested),
         (Absences, RequestStatus.CancellationRequested, RequestAct.ApproveCancellation, RequestRole.Approver, RequestGuard.None, RequestEventType.CancellationApproved, RequestStatus.Cancelled),
@@ -177,17 +177,19 @@ public sealed class RequestMachineTests
     }
 
     [Fact]
-    public void RN_182_the_worker_cancels_an_approved_permission_before_its_time_and_HR_revokes_it_with_its_own_event()
+    public void RN_182_the_worker_cancels_an_approved_permission_before_its_time_and_HR_revokes_it_before_its_date_with_its_own_event()
     {
         foreach (var type in Permissions)
         {
             var before = RequestMachine.Decide(type, RequestStatus.Approved, RequestAct.Cancel, RequestParts.Worker, new RequestFacts(HasStarted: false));
             var after = RequestMachine.Decide(type, RequestStatus.Approved, RequestAct.Cancel, RequestParts.Worker, new RequestFacts(HasStarted: true));
-            var revoked = RequestMachine.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr, default);
+            var revoked = RequestMachine.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr, new RequestFacts(HasStarted: false));
+            var late = RequestMachine.Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Hr, new RequestFacts(HasStarted: true));
 
             (before.Transition!.Event, before.Transition.To).ShouldBe((RequestEventType.Cancelled, RequestStatus.Cancelled), $"{type}");
             after.Refusal.ShouldBe(RequestRefusal.InvalidStateTransition, $"{type}: its time started");
             (revoked.Transition!.Event, revoked.Transition.To).ShouldBe((RequestEventType.Revoked, RequestStatus.Cancelled), $"{type}");
+            late.Refusal.ShouldBe(RequestRefusal.InvalidStateTransition, $"{type}: RN-182 revokes before the date, or with a recalculation that BLK-F2-005 brings");
             Decide(type, RequestStatus.Approved, RequestAct.Cancel, RequestParts.Hr, default)
                 .ShouldBe(RequestRefusal.Forbidden, $"{type}: HR revokes an approved permission, it does not cancel it (SUPUESTO 63)");
             Decide(type, RequestStatus.Approved, RequestAct.Revoke, RequestParts.Worker, default).ShouldBe(RequestRefusal.Forbidden, $"{type}");
