@@ -73,6 +73,7 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         Ids((await PunchReadTests.GetAsync(admin, "/api/v1/requests?from=2027-03-05&to=2027-03-09")).Body).ShouldBe([vacation], "SUPUESTO 74: its days of effect meet the range");
         Ids((await PunchReadTests.GetAsync(admin, "/api/v1/requests?from=2027-03-04&to=2027-03-04")).Body).ShouldBe([others, vacation]);
         Ids((await PunchReadTests.GetAsync(admin, "/api/v1/requests?to=2027-02-28")).Body).ShouldBe([leave]);
+        Ids((await PunchReadTests.GetAsync(admin, "/api/v1/requests?from=2027-03-10&to=2027-03-10")).Body).ShouldBe([late], "SUPUESTO 74: to is inclusive, and the request that starts that day is in");
         Ids((await PunchReadTests.GetAsync(admin, $"/api/v1/requests?employeeId={worker}&type=Leave&type=Vacation&status=Pending")).Body).ShouldBe([vacation]);
         (await PunchReadTests.GetAsync(admin, $"/api/v1/requests?employeeId={Guid.NewGuid()}")).Status.ShouldBe(HttpStatusCode.NotFound);
 
@@ -91,7 +92,9 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         walked.ShouldBe([late, others, vacation, leave]);
         var (_, first) = await PunchReadTests.GetAsync(admin, "/api/v1/requests?limit=2");
         var next = (string)first["nextCursor"]!;
-        Ids((await PunchReadTests.GetAsync(admin, $"/api/v1/requests?limit=2&cursor={next}")).Body).ShouldBe([vacation, leave]);
+        var (_, tail) = await PunchReadTests.GetAsync(admin, $"/api/v1/requests?limit=2&cursor={next}");
+        Ids(tail).ShouldBe([vacation, leave]);
+        tail["nextCursor"].ShouldBeNull("07 §1.5: the last page closes the list, without one more empty page");
         await RefusedAsync(admin, $"/api/v1/requests?limit=2&status=Pending&cursor={next}", "cursor");
         await RefusedAsync(workerClient, $"/api/v1/me/requests?limit=2&cursor={next}", "cursor");
         await RefusedAsync(admin, "/api/v1/requests?type=vacation", "type");

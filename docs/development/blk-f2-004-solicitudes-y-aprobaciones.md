@@ -505,6 +505,7 @@ No se cambió 07; las propuestas están en §12.
     - RH que también es trabajador del tenant no revoca su propio permiso (403 `ConflictOfInterest`, RN-201), y sí cancela su propia solicitud pendiente;
     - la bitácora tiene la revocación con el código como motivo y la cancelación sin él.
   - `The_cursor_walks_…` (MINOR de la revisión de #479, sobre las lecturas de 4e-2a): cuatro solicitudes del mismo primer día, de dos trabajadores, entre una que empieza después y otra antes, con ids que .NET y SQL Server ordenan al revés. Con páginas de una y el cursor hasta el final salen todas, una sola vez, en el orden de `ORDER BY EffectiveFrom DESC, Id DESC` leído de SQL Server. Así corre contra SQL Server la rama del keyset de `ListRequests.cs` que desempata por `Id`, que el recorrido de `SEC_028_…` de las listas no alcanzaba porque sus solicitudes empiezan en días distintos.
+  - `SEC_028_…` de las listas (los dos MINOR de la segunda revisión de #479, sobre 4e-2a): `?from=2027-03-10&to=2027-03-10` devuelve el permiso de llegada tarde que empieza justo ese día, porque `to` es inclusivo (`SUPUESTO` 74), y la última página de `?limit=2` trae `nextCursor` nulo, sin pedir una página vacía de más (07 §1.5).
 - `ArcoAccessExportTests` (`ArcoAccessExportTests.Requests.cs`): `reasonCode` en la lista de campos de un evento, y nulo en el `LevelApproved` sembrado, cuya carga sigue retenida.
 - `Tst050Tests` (3 pruebas): la matriz de roles y el aislamiento llaman las dos operaciones nuevas.
 - En verde, además: `RequestSchemaTests`, `MigrationsModelTests`, `RlsCoverageTests`, `AppendOnlyTests`, `DatabasePermissionsTests`, `ApprovalInboxTests`, `ApprovalDecisionTests`, `ApprovalApplicationTests`, `ApprovalManagerChangeTests` y `ApprovalDelegationEndpointsTests`; `Jornada.Modules.Compliance.Tests` (503), `Jornada.ArchitectureTests` (241), `Jornada.Api.Tests` (313, con el gate de OpenAPI y el de D56), `Jornada.Repo.Tests` (42), `Jornada.Modules.Platform.Tests` (477) y `Jornada.Application.Tests` (97); el cliente de la API (typecheck, lint y 61 pruebas) y el typecheck de la web.
@@ -524,6 +525,8 @@ No se cambió 07; las propuestas están en §12.
 | M9 | **El motivo se lee de una carga con más propiedades** (sin exigir una sola) | 2 unitarias: `The_reason_is_written_…` y un caso de `PRV_018_any_other_payload_…` |
 | M10 | **Sin el desempate del cursor** de `GET /requests` (solo `EffectiveFrom < …`; código de 4e-2a) | 1 (`The_cursor_walks_…`: salen tres de seis). El `SEC_028_…` de las listas sigue en verde: es el hueco que señaló la revisión de #479 |
 | M11 | **El desempate al revés** (`row.Id > after.Id`) | 1 (`The_cursor_walks_…`: salen tres de seis) |
+| M12 | **`to` exclusivo** (`row.EffectiveFrom < last` en `ListRequests.cs`; código de 4e-2a) | 1 (`SEC_028_…` de las listas, en `from=to=2027-03-10`). Antes seguía en verde: es el primer hueco que señaló la segunda revisión de #479 |
+| M13 | **Cursor en una página justa** (`page.Count >= size` en `PageAsync`; código de 4e-2a) | 2: `SEC_028_…` de las listas (`nextCursor` en la última página) y `The_cursor_walks_…`. Antes solo caía la segunda: es el otro hueco que señaló esa revisión |
 
 Ninguna mutación sobrevivió.
 
