@@ -261,6 +261,28 @@ public sealed class ApprovalDelegationEndpointsTests(SqlServerFixture sql)
         return delivery.Records;
     }
 
+    [Fact]
+    public async Task RN_202_the_first_day_is_today_or_later_in_the_zone_of_the_work_site_of_the_manager_and_not_in_utc()
+    {
+        // 21:00 of 15 January 2027 in Mexico City, already the 16th in UTC: the 15th is still today for the manager, and the 14th is past.
+        var clock = new FieldEncryptionTests.MutableClock(Instant.FromUtc(2027, 1, 16, 3, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (worker, _) = await WorkerAsync(identity, api);
+        var (_, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, worker);
+        var (_, peer) = await HiredAsync(identity);
+
+        var tonight = await SendAsync(manager, HttpMethod.Post, Path, Draft(peer, "2027-01-15", "2027-01-15", ["Vacation"]), Guid.NewGuid(), ifMatch: null);
+        tonight.Status.ShouldBe(HttpStatusCode.Created, tonight.Body.ToJsonString());
+        await RefusedAsync(manager, Draft(peer, "2027-01-14", "2027-01-20", ["Leave"]), "startDate");
+
+        // 23:30 of 14 January in Mexico City, already the 15th in UTC: the 14th is still today.
+        clock.Now = Instant.FromUtc(2027, 1, 15, 5, 30);
+        var beforeMidnight = await SendAsync(manager, HttpMethod.Post, Path, Draft(peer, "2027-01-14", "2027-01-14", ["Leave"]), Guid.NewGuid(), ifMatch: null);
+        beforeMidnight.Status.ShouldBe(HttpStatusCode.Created, beforeMidnight.Body.ToJsonString());
+        await RefusedAsync(manager, Draft(peer, "2027-01-13", "2027-01-20", ["Overtime"]), "startDate");
+    }
+
     private static Task<ApiServer> StartAsync(IdentityServer identity) =>
         ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FieldEncryptionTests.MutableClock(Nine))));
 
