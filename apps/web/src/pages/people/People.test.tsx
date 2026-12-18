@@ -163,7 +163,7 @@ function renderPeople(
     pageSize?: number;
     create?: (body: unknown) => Reply | undefined;
     workSites?: () => Reply | undefined;
-    print?: (body: unknown) => Reply;
+    print?: (body: unknown) => Reply | Promise<Reply>;
     invitations?: (search: URLSearchParams) => Reply;
   } = {},
 ) {
@@ -263,7 +263,7 @@ function renderPeople(
     }
 
     if (parsed.pathname === '/api/v1/invitations/print' && method === 'POST') {
-      return reply(options.print?.(body) ?? problem(404, 'NotFound'));
+      return Promise.resolve(options.print?.(body) ?? problem(404, 'NotFound')).then(reply);
     }
 
     return reply(problem(404, 'NotFound'));
@@ -1196,6 +1196,53 @@ describe('RF-ADM-008, the printed invitations', () => {
 
     expect(await screen.findByRole('article')).toHaveTextContent('K7Q2-M9XA-P0');
     expect(requests(sent, 'POST', '/api/v1/invitations/print')).toHaveLength(2);
+  });
+
+  it('keeps the focus on the title while a failed print is tried again, and takes it to the title of the sheets once they are ready', async () => {
+    const user = userEvent.setup();
+    const failed: Reply = { status: 503, body: { status: 503, code: 'Unexpected' } };
+    const later: ((answer: Reply) => void)[] = [];
+    let attempts = 0;
+    const { sent } = renderPeople(chosenState(['emp-ana', 'Ana López']), hr, {
+      print: () => {
+        attempts += 1;
+        return attempts === 1
+          ? failed
+          : new Promise<Reply>((resolve) => {
+              later.push(resolve);
+            });
+      },
+    });
+    const prints = () => requests(sent, 'POST', '/api/v1/invitations/print');
+    const title = () => screen.getByRole('heading', { level: 1, name: 'Imprimir invitaciones' });
+
+    await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+    const first = await screen.findByRole('alert');
+    // WCAG 2.4.3: "Reintentar" goes away with the failure it tries again; the focus waits on the title of the page.
+    await user.click(within(first).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(prints()).toHaveLength(2);
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(title()).toHaveFocus();
+
+    // The same failure again is a new alert; the focus stays on the title.
+    later[0]?.(failed);
+    const again = await screen.findByRole('alert');
+    expect(again).not.toBe(first);
+    expect(title()).toHaveFocus();
+
+    await user.click(within(again).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(prints()).toHaveLength(3);
+    });
+    expect(title()).toHaveFocus();
+    later[1]?.(printed({ employeeIds: ['emp-ana'] }));
+    // The sheets are another screen: the focus goes to their title (09 §8.2), right before what they say.
+    expect(await screen.findByRole('article')).toHaveTextContent('K7Q2-M9XA-P0');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(title()).toHaveFocus();
   });
 
   it('PRV_001_issues_no_invitation_until_the_data_processing_agreement_is_accepted_and_leads_whoever_accepts_it_there', async () => {
