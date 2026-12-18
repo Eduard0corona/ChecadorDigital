@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25). En este PR: la parte **33i-1e-3** (los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27), sobre la rama de #472.
+> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27). En este PR: una corrección, una sola entrega de acceso a la vez por solicitud ARCO (§26).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -1381,6 +1381,7 @@ Los días van como fecha, los instantes en UTC al milisegundo y los ids como id.
    - Antes, la perdedora terminaba en la `DbUpdateException` de `UQ_ArcoCommandRun_Execution`. El job la reintentaba, y el reintento encontraba la exportación completa.
    - Ahora `RecordDeliveredAsync` traduce la violación de esa UQ (2601 o 2627) a `ArcoAccessAlreadyDelivered`, el mismo código que da la lectura previa (§16). La perdedora falla con ese código, su transacción se revierte, el job borra sus propios archivos y el intento de fallar la exportación no toca nada, porque ya la completó la ganadora.
    - La prueba exige una ejecución por categoría, un `rep.ExportFile`, la exportación `Completed` y dos `PersonalDataProcessed` (las de la ganadora).
+   - Desde §26, la segunda completación espera el bloqueo de la entrega de la solicitud antes de leer, y la UQ queda como segunda barrera: así se evita el interbloqueo que dejaban las dos inserciones en órdenes opuestos.
 3. **`ExecuteArcoMeasureCommand` con `Access` en modo real** escribía una ejecución `Deliver` sin paquete (`AccessAsync` solo cuenta), y la solicitud ya no podía pedir el suyo (`ArcoAccessAlreadyDelivered`). Ahora se rechaza antes de leer nada con 403 `ArcoAccessOnlyByPackage`: el acceso se entrega solo con `RequestArcoAccessCommand` y su exportación. La simulación (`DryRun`) sigue permitida y se registra como tal. La prueba `PRV_018_an_access_is_delivered_only_with_its_package_and_the_pipeline_only_simulates_it` lo comprueba, y después entrega el paquete una vez.
 
 ### `PREGUNTA ABIERTA` (continúan las de §16)
@@ -2568,7 +2569,7 @@ Construye cuatro cosas:
 - los dos handlers completos de `Requests`, cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
 - sus dos líneas del inventario, de `HandlerPending 33i-1` a `Handled`;
 - la referencia de Requests a `Compliance.Contracts`, solo a su parte de retención, que la regla de arquitectura ya le permite (`Core("Requests", …).Port("Requests", "Compliance", …)`), con sus `packages.lock.json`;
-- el proyecto de pruebas unitarias del módulo, `tests/Jornada.Modules.Requests.Tests`, que no existía. CI lo corre sin otro cambio: `dotnet test --solution Jornada.slnx` corre todos los proyectos de la solución, como el de Notifications desde BLK-F1-021.
+- el proyecto de pruebas unitarias del módulo, `tests/Jornada.Modules.Requests.Tests`, con `Retention/`. Al escribir esta parte no existía; BLK-F2-004 4a (#466) lo creó a la vez con `Approvals/`, y al fusionar `main` quedaron un solo `.csproj`, un `GlobalUsings.cs`, un lockfile y una línea en `Jornada.slnx`, compartidos. CI lo corre sin otro cambio: `dotnet test --solution Jornada.slnx` corre todos los proyectos de la solución, como el de Notifications desde BLK-F1-021.
 
 No tiene migraciones, endpoints, cambios al OpenAPI, tablas ni paquetes nuevos. `db/security/table-classes.json` no cambia. Los lockfiles cambian solo por la referencia entre proyectos:
 
@@ -2689,7 +2690,7 @@ Lo demás sigue la forma de §21: los instantes en UTC al milisegundo, los nivel
 - `SUPUESTO:` **La cancelación de una nota falla cerrado hasta 33g-1**, como lo fijan el plan (punto 14) y la fila de §16 (**[#48]** para su supresión). Suprimir una nota es borrar su texto y su sal, y eso solo lo hace el rol de retención. Es distinto de `time.PunchNote` en §22, cuya supresión no procede: el compromiso de aquella nota está en la cadena y la nota es parte del acto que comenta. La de una solicitud no está en la cadena, y 08 §4.10 dice que las solicitudes "luego se suprimen" (pregunta 96).
 - `SUPUESTO:` **La disociación conserva el paso y espera 33g-1 para la nota.** El paso no tiene texto libre: sus datos personales son ids, que quedan seudónimos al disociar al trabajador en `org.Employee` (§17). "Notas borradas" (06 §8) es borrar el texto de la nota, y eso va por el procedimiento firmado.
 - `SUPUESTO:` **Bloqueo** (§4, `SUPUESTO` 11), como en §17 a §24.
-- `SUPUESTO:` **Un proyecto de pruebas nuevo para Requests.** El módulo no tenía. Sus handlers son internos y se prueban, como los de los demás módulos, desde su propio proyecto con `InternalsVisibleTo`. Es el mismo caso de Notifications en BLK-F1-021.
+- `SUPUESTO:` **Un proyecto de pruebas para Requests.** El módulo no tenía cuando se escribió esta parte, y BLK-F2-004 4a creó el mismo a la vez: ahora lo comparten. Sus handlers son internos y se prueban, como los de los demás módulos, desde su propio proyecto con `InternalsVisibleTo`. Es el mismo caso de Notifications en BLK-F1-021.
 - **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1. No se citan ids de criterios de aceptación.
 
 ### `PREGUNTA ABIERTA` (continúan las de §24, que llegan a la 86; las 87 a 89 no se usan)
@@ -2765,7 +2766,7 @@ Las mutaciones 4, 5 y 7 cambian la consulta o la lógica del handler, que las pr
 Desde la raíz, con .NET 10.0.404 y Docker:
 
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
-- `dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build`: 19 (9 de `RequestsAccessTests` y 10 de `RequestsHandlersTests`).
+- `dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build`: 88 tras fusionar `main` con #466: las 19 de esta parte (9 de `RequestsAccessTests` y 10 de `RequestsHandlersTests`) y las 69 de `Approvals/` (BLK-F2-004 4a).
 - `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 503.
 - `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
 - `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
@@ -2787,17 +2788,87 @@ La suite completa de integración no se corrió aquí: necesita más disco del q
 
 ### Rollback
 
-Revertir los dos commits. Sin migraciones, no queda nada en el esquema.
+Revertir los dos commits, salvo lo que comparten con BLK-F2-004 (abajo). Sin migraciones, no queda nada en el esquema.
 
 - Las dos líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
-- Requests deja de referenciar `Compliance.Contracts`, y los lockfiles y `Jornada.slnx` vuelven a su estado; el proyecto de pruebas nuevo desaparece con el commit.
+- Requests deja de referenciar `Compliance.Contracts`, y sus lockfiles vuelven a su estado.
+- Del proyecto de pruebas se revierte solo `Retention/`. El proyecto (`.csproj`, `GlobalUsings.cs` y lockfile), su línea en `Jornada.slnx` y la `InternalsVisibleTo` de Requests se conservan: son también de BLK-F2-004, y sin ellos `dotnet test --solution Jornada.slnx` dejaría de correr las pruebas de `Approvals/` sin que nada falle. Un `git revert` del commit de código los borraría; hay que revertir solo las rutas de esta parte.
 - Ningún handler de esta parte borra ni cambia nada: no hay datos que restaurar, y la bandeja de aprobaciones sigue igual.
+
+## 26. Una entrega de acceso a la vez por solicitud (corrección)
+
+### Qué falló
+
+CI de #470 (BLK-F1-027 27g-1, solo web) en `1b86286d`: el Backend falló en `ArcoAccessExportTests.PRV_018_two_completions_of_one_access_at_the_same_time_deliver_it_once_and_the_loser_ends_refused`. Una de las dos completaciones terminó en `SqlException` 1205: SQL Server la eligió como víctima de un interbloqueo en el `SaveChangesAsync` de `RecordDeliveredAsync`. La prueba esperaba `ArcoAccessAlreadyDelivered`. No es de #470: es de este bloque (la prueba vino con los MINOR de #449, §17).
+
+### Causa
+
+Las dos completaciones leían, con `READ_COMMITTED_SNAPSHOT`, que no había ejecuciones, y cada una insertaba las suyas, una fila por categoría, en un solo `INSERT` de EF. Cada fila toma su llave X en `UQ_ArcoCommandRun_Execution` (solicitud, medida, categoría), en el orden de las filas. EF ordena las filas de una tabla por su llave primaria, y el `Id` es un UUIDv7 del mismo milisegundo para todas las categorías: el orden depende de los bits aleatorios. Con dos categorías, la mitad de las veces las dos completaciones van en órdenes opuestos. Si las dos insertan su primera fila antes de que alguna llegue a la segunda, cada una espera la llave que la otra tiene: interbloqueo. Si van en el mismo orden, la segunda espera la primera llave y termina en 2601, que ya se traducía a `ArcoAccessAlreadyDelivered`.
+
+Evidencia local (SQL Server 2022 en Testcontainers, una prueba temporal que no se incluye):
+
+- Con el `TABLOCKX` de la prueba, 30 corridas seguidas, todas en verde: aquí las dos completaciones casi nunca se entrelazan, en CI sí.
+- Forzando el entrelazado (la transacción de la prueba inserta y retiene las dos llaves, y la suelta cuando las dos completaciones esperan), 12 corridas: 8 interbloqueos (1205), todos cuando las dos esperaban llaves distintas, y 4 negativas limpias, todas cuando esperaban la misma. El grafo de `system_health` (`xml_deadlock_report`) muestra las dos sesiones con llaves X de `UQ_ArcoCommandRun_Execution`, en el `INSERT` de varias filas de EF.
+
+En producción, la víctima habría reintentado con el job, y el reintento termina en `ArcoAccessAlreadyDelivered`: la entrega nunca fue doble. Pero la negativa llegaba por un error de SQL y un reintento, no por la regla.
+
+### Qué cambió
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| Bloqueo de la entrega | `Retention/ArcoAccessPackages.cs` (`RecordDeliveredAsync`, `LockDeliveryAsync`, `DeliveryLockResource`) | Antes de leer nada, toma `sp_getapplock` exclusivo sobre `compl.ArcoDelivery/{solicitud}`, de la transacción del llamador, con 10 s de espera. La segunda completación espera a que la primera confirme y lee sus ejecuciones: termina en `ArcoAccessAlreadyDelivered` por la lectura previa (§16). |
+| Sin transacción | el mismo | Fuera de una transacción, `RecordDeliveredAsync` lanza `InvalidOperationException` antes de leer: el bloqueo no tendría transacción que lo sostenga (`sp_getapplock` devuelve -999). El contrato ya decía "en la transacción del llamador". |
+| Contrato | `Compliance.Contracts/Retention/IArcoAccessPackages.cs` | Documenta que dos completaciones de una solicitud corren una tras otra y la `TimeoutException` cuando la espera se agota. |
+| Segunda barrera | el mismo `ArcoAccessPackages.cs` | La traducción de 2601/2627 se queda: un escritor que no tomara el bloqueo (hoy ninguno) seguiría frenado por la UQ, con el mismo código. |
+
+Sin migraciones, endpoints, cambios al OpenAPI ni paquetes nuevos.
+
+### Decisiones y `SUPUESTO:`
+
+- **Bloqueo de aplicación en lugar de ordenar las inserciones.** Ordenar las filas por categoría dependería de cómo EF y SQL Server ordenan un `INSERT` de varias filas, que ninguno garantiza. El bloqueo por solicitud es el patrón del repositorio (BLK-F1-006 6d, `RetentionLocks` de §4, `MyPrivacyNotice.LockAsync`). Serializa solo las completaciones del acceso de una misma solicitud.
+- `SUPUESTO:` **`TimeoutException` cuando el bloqueo no llega en 10 s** (o la sesión pierde un interbloqueo esperándolo). No se registra nada. No es una negativa: `ArcoAccessRefusedException` fallaría la exportación para siempre. Como cualquier error que no es de la exportación, `GenerateExportJob` la reintenta y, en el último intento, la falla con `GenerationFailed`. 10 s es la espera de los demás bloqueos.
+- **El nombre del bloqueo lleva solo la solicitud.** Su id es un UUIDv7 único en la base, y `sp_getapplock` se limita a la base de datos. No nombra a nadie.
+
+### Pruebas
+
+`tests/Jornada.IntegrationTests/ArcoAccessExportTests.cs`:
+
+- `PRV_018_two_completions_of_one_access_at_the_same_time_deliver_it_once_and_the_loser_ends_refused`: además de lo que ya exigía, comprueba en `sys.dm_tran_locks` que, mientras esperan, una completación espera el `TABLOCKX` de la prueba (`OBJECT`) y la otra el bloqueo de la entrega (`APPLICATION`). Sin el bloqueo, las dos esperaban la tabla. La aserción es determinista; el interbloqueo no lo era.
+- `PRV_018_the_unique_key_of_the_executions_still_refuses_a_delivery_that_a_writer_without_the_lock_is_recording` (nueva): la transacción de la prueba inserta, sin confirmar, la ejecución de `Location` de la solicitud. La completación toma el bloqueo, no ve esa fila y espera su llave en la UQ (`KEY`). Cuando la prueba confirma, termina en `ArcoAccessAlreadyDelivered`. No queda nada suyo: solo la fila de la prueba, ningún archivo, la exportación `Running` y ninguna `PersonalDataProcessed`.
+- `RecordAgainAsync` corre ahora dentro de `IUnitOfWork.ExecuteInTransactionAsync`, como la completación. La primera prueba comprueba además que, fuera de una transacción, `RecordDeliveredAsync` lanza `InvalidOperationException`.
+
+Mutaciones:
+
+1. Sin el bloqueo: falla la aserción de esperas de la prueba de las dos completaciones (`OBJECT` y `OBJECT`).
+2. Sin traducir 2601/2627: falla la prueba de la UQ (sale la `DbUpdateException`).
+3. El bloqueo con `@LockOwner = 'Session'`: la primera completación no lo suelta al confirmar, y la segunda termina en `TimeoutException` a los 10 s. Falla la prueba de las dos completaciones.
+4. El bloqueo después de las lecturas: sobrevive. Es equivalente en resultado: la segunda lee antes de esperar, inserta después de que la primera confirma y la frena la UQ, con el mismo código. Tomarlo antes de leer solo le ahorra esa inserción.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 503.
+- `dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build`: 599.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 241.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312.
+- `tests/Jornada.IntegrationTests`, `--filter-class "*.ArcoAccessExportTests"`: 29 pruebas en verde en dos corridas seguidas sobre el código final; las dos de las completaciones corrieron además con cada mutación.
+- Los cinco gates de `tools/` en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+Ninguno nuevo. Sigue la propuesta de §17 para 07 API-Privacy-Admin: `ArcoAccessAlreadyDelivered` también responde a dos completaciones simultáneas.
+
+### Rollback
+
+Revertir el commit de código y el de pruebas. Sin migraciones ni datos: el bloqueo vive solo mientras dura la transacción de cada completación. Sin él vuelve el interbloqueo ocasional, que el job reintenta.
 
 ## 27. Acceso ARCO de las delegaciones y los escalamientos de las aprobaciones (parte 33i-1e-3)
 
 **Numeración.** §25 y las preguntas 90 a 96 son de 33i-1e-2b (PR #464). §26 es del PR #474, que no está en la base de esta parte. Esta sección es §27 y sus preguntas empiezan en la 97.
 
-**Base.** Esta parte sale de la rama de BLK-F2-004 parte 4b (PR #472, `48d15233`), que crea las dos tablas y todavía no está en `main`. El dueño fusiona `main` en esta rama cuando #472 se fusione.
+**Base.** Esta parte salió de la rama de BLK-F2-004 parte 4b (PR #472, `48d15233`), que crea las dos tablas. Cuando #472 se fusionó en `main` (`2d806497`), `main` se fusionó en la rama de esta parte (`5cf0189a`), sin cambiar el árbol que se verificó sobre la rama de #472.
 
 La parte 4b de BLK-F2-004 creó `req.ApprovalDelegation` y `req.ApprovalEscalation`, sin escritor todavía, y las dejó en el inventario como `HandlerPending 33i-1` (su `SUPUESTO` 33 y su `PA-F2-004-12`). Esta parte escribe sus handlers antes de que la parte 4c escriba una delegación o la 4j un escalamiento con datos reales (D56: "antes de usarse con datos reales"). Con ella, de `req` vuelve a no quedar nada pendiente.
 
