@@ -253,7 +253,7 @@ internal static class PersonalDataInventory
         // The acts of the worker before the agreements, their standing and their consents, with their handlers (part 33i-1e-1), registered by Compliance.
         Handled(DataCategory.TimeRecord, "compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus");
 
-        // Requests: the approvals and notes that exist, whose handlers wait for part 33i-1e-2, the ARCO requests (SUPUESTO above), and the requests and
+        // Requests: the approvals and notes that exist, whose handlers wait for part 33i-1e-2b, the ARCO requests (SUPUESTO above), and the requests and
         // incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
         Pending(DataCategory.Requests, AccessPart, "req.ApprovalStep", "req.RequestNote");
 
@@ -276,14 +276,19 @@ internal static class PersonalDataInventory
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.Selfie, PersonalDataStore.Container("selfies"), "BLK-F1-023"));
 
         Pending(DataCategory.Network, "33g-1", "time.PunchNetwork", "time.RejectedSubmission");
-        Pending(DataCategory.Network, AccessPart, "compl.AuditEntryNetwork");
+
+        // The network of the entries of the audit log where the titular acted, with its handler (part 33i-1e-2a), registered by Compliance: it delivers;
+        // its suppression waits, failing closed, for the privileged path of part 33g-1.
+        Handled(DataCategory.Network, "compl.AuditEntryNetwork");
 
         Pending(DataCategory.RiskSignals, AccessPart, "time.RiskSignal");
 
         Future(DataCategory.HealthDocuments, "BLK-F2-010", "req.MedicalLeave", "compl.Attachment");
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.HealthDocuments, PersonalDataStore.Container("attachments"), "BLK-F2-010"));
 
-        Pending(DataCategory.Audit, AccessPart, "compl.AuditEntry", "compl.LegalHold", "compl.PurgeLogEntry");
+        // The audit log, the legal holds and the purge log, with their handlers (part 33i-1e-2a), registered by Compliance (PREGUNTA ABIERTA 26 for the
+        // last two).
+        Handled(DataCategory.Audit, "compl.AuditEntry", "compl.LegalHold", "compl.PurgeLogEntry");
 
         // Account: the whole identity schema with a person (§2), the invitation, the contact of the employee and the DPA (SUPUESTO of §2).
         Pending(

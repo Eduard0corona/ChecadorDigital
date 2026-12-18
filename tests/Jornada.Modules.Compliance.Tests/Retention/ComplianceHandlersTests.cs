@@ -14,16 +14,23 @@ using NodaTime;
 namespace Jornada.Modules.Compliance.Tests.Retention;
 
 /// <summary>
-/// The stores of <c>compl</c> against the contract of BLK-F1-033 (part 33i-1e-1), in what is decided before any row is read: the eight pairs category–store
-/// of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, that a subject who is no worker finds
-/// nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says
+/// The stores of <c>compl</c> against the contract of BLK-F1-033 (parts 33i-1e-1 and 33i-1e-2a), in what is decided before any row is read: the twelve
+/// pairs category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, that a subject
+/// who is no worker finds nothing where only a worker has rows and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says
 /// under which tenant (<see cref="TenantProbe"/>). What they read in SQL Server, under the row-level security and the legal holds, is in
-/// <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Compliance.cs</c>.
+/// <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Compliance.cs</c> and <c>ArcoAccessExportTests.Audit.cs</c>.
 /// </summary>
 public sealed class ComplianceHandlersTests
 {
     private const string Dpa = "Account compl.DpaAcceptance";
     private const string Request = "Requests compl.ArcoRequest";
+    private const string Audit = "Audit compl.AuditEntry";
+    private const string Network = "Network compl.AuditEntryNetwork";
+    private const string Hold = "Audit compl.LegalHold";
+    private const string Purge = "Audit compl.PurgeLogEntry";
+
+    /// <summary>The stores read by the user of the titular as well as by their worker: a subject who is only a user has rows in them.</summary>
+    private static readonly string[] ByUser = [Dpa, Audit, Network];
 
     private static readonly TenantId Tenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000a005"));
 
@@ -33,7 +40,8 @@ public sealed class ComplianceHandlersTests
 
     public static TheoryData<string> Pairs => [.. Handlers(Context(), new Accounts(null)).Select(static handler => Pair(handler))];
 
-    public static TheoryData<string> PairsOfAWorker => [.. Handlers(Context(), new Accounts(null)).Select(static handler => Pair(handler)).Where(static pair => pair != Dpa)];
+    public static TheoryData<string> PairsOfAWorker =>
+        [.. Handlers(Context(), new Accounts(null)).Select(static handler => Pair(handler)).Where(static pair => !ByUser.Contains(pair))];
 
     [Fact]
     public void D56_compliance_has_one_handler_per_pair_of_the_inventory_each_rectified_as_08_says()
@@ -44,7 +52,7 @@ public sealed class ComplianceHandlersTests
         handlers.Select(static handler => Pair(handler)).ShouldBe(
             [
                 "TimeRecord compl.AgreementAcceptance", "TimeRecord compl.EmployeeAgreementStatus", "TimeRecord compl.ConsentEvent", Dpa, Request,
-                "Requests compl.ArcoRequestEvent", "Requests compl.ArcoResolution", "Requests compl.ArcoCommandRun",
+                "Requests compl.ArcoRequestEvent", "Requests compl.ArcoResolution", "Requests compl.ArcoCommandRun", Audit, Network, Hold, Purge,
             ],
             ignoreOrder: true);
         handlers.ShouldAllBe(handler => PersonalDataInventory.Entries.Single(entry => entry.Category == handler.Category && entry.Store == handler.Store).Status
@@ -52,10 +60,15 @@ public sealed class ComplianceHandlersTests
         foreach (var handler in handlers)
         {
             handler.Rectification.ShouldBe(
-                handler.Category == DataCategory.TimeRecord
-                    ? PersonalDataRectification.ByCorrectionEvent
-                    : PersonalDataRectification.NotApplicable(PersonalDataGround.LegalObligation),
-                $"{Pair(handler)}: a new act rectifies the agreement and the consents (D15); the DPA and the ARCO procedure are kept as they were");
+                handler.Category switch
+                {
+                    DataCategory.TimeRecord => PersonalDataRectification.ByCorrectionEvent,
+                    DataCategory.Audit => PersonalDataRectification.NotApplicable(PersonalDataGround.SecurityAndIntegrity),
+                    DataCategory.Network => PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum),
+                    _ => PersonalDataRectification.NotApplicable(PersonalDataGround.LegalObligation),
+                },
+                $"{Pair(handler)}: a new act rectifies the agreement and the consents (D15); the DPA and the ARCO procedure are kept as they were; 08 §4.10: "
+                + "the logs, 'No aplica' (security and integrity), and the network, a captured technical datum");
         }
     }
 
@@ -113,8 +126,8 @@ public sealed class ComplianceHandlersTests
         }
 
         probe.Seen.Count.ShouldBe(2, "nothing is read with another tenant open in the flow");
-        List<TenantId?> asked = pair == Dpa ? [Tenant, Tenant] : [];
-        accounts.Asked.ShouldBe(asked, "only the DPA looks for the user of the worker, under the tenant of the request");
+        List<TenantId?> asked = ByUser.Contains(pair) ? [Tenant, Tenant] : [];
+        accounts.Asked.ShouldBe(asked, "only the DPA, the audit log and its network look for the user of the worker, under the tenant of the request");
     }
 
     [Fact]
@@ -134,18 +147,53 @@ public sealed class ComplianceHandlersTests
     }
 
     [Fact]
-    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_or_the_ARCO_procedure_says_why_and_asks_no_hold()
+    public async Task PRV_018_the_audit_log_is_read_by_the_worker_even_without_an_account_and_its_network_only_by_a_user_of_the_titular()
+    {
+        // The entries about the worker are theirs whether or not they ever had an account; the network is only that of the entries where they acted, so a
+        // worker without an account has none and nothing is read. A user given is read as given, without looking for an account.
+        var probe = new TenantProbe();
+        using var context = Context(probe);
+        var withoutAccount = new Accounts(null);
+        var worker = PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7()));
+
+        await Should.ThrowAsync<TenantProbe.Reached>(() => Handler(context, Audit, withoutAccount).AccessAsync(Personal(worker, new Holds()), Token));
+        var network = await Handler(context, Network, withoutAccount).DeliverAsync(Personal(worker, new Holds()), new Delivery(), Token);
+        (network.Applies, network.Outcomes.Count, withoutAccount.Asked.Count).ShouldBe((true, 0, 2), "a worker without an account acted in no entry");
+        probe.Seen.ShouldBe([Tenant], "only the audit log is read");
+
+        var user = PersonalDataSubject.Of(UserId.From(Guid.CreateVersion7()));
+        await Should.ThrowAsync<TenantProbe.Reached>(() => Handler(context, Network, withoutAccount).AccessAsync(Personal(user, new Holds()), Token));
+        await Should.ThrowAsync<TenantProbe.Reached>(() => Handler(context, Audit, withoutAccount).DeliverAsync(Personal(user, new Holds()), new Delivery(), Token));
+        probe.Seen.ShouldBe([Tenant, Tenant, Tenant], "a user is read as given, under the tenant of the request");
+        withoutAccount.Asked.Count.ShouldBe(2, "and no account is looked for");
+    }
+
+    [Fact]
+    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_or_the_logs_and_the_network_fails_closed()
     {
         var probe = new TenantProbe();
         using var context = Context(probe);
-        foreach (var handler in Handlers(context, new Accounts(null)))
+        foreach (var handler in Handlers(context, new Accounts(UserId.From(Guid.CreateVersion7()))))
         {
+            var pair = Pair(handler);
             var holds = new Holds();
-            var result = await handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token);
+            Task<PersonalDataResult> Suppress() => handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token);
+            if (pair == Network)
+            {
+                // 08 §4.10: the cancellation of the network proceeds; it deletes through the signed procedures of part 33g-1 (PR #48), which ask IsHeld().
+                (await Should.ThrowAsync<InvalidOperationException>(Suppress, pair)).Message.ShouldContain("part 33g-1, PR #48");
+            }
+            else
+            {
+                var result = await Suppress();
+                var ground = pair is Audit or Purge ? PersonalDataGround.SecurityAndIntegrity : PersonalDataGround.LegalObligation;
+                (result.Applies, result.NotApplicableGround, result.Outcomes.Count).ShouldBe((false, ground, 0), pair);
+            }
 
-            (result.Applies, result.NotApplicableGround, result.Outcomes.Count, holds.Asked, probe.Seen.Count)
-                .ShouldBe((false, PersonalDataGround.LegalObligation, 0, 0, 0), Pair(handler));
+            holds.Asked.ShouldBe(0, $"{pair}: nothing is erased, so no hold is asked");
         }
+
+        probe.Seen.ShouldBeEmpty("no suppression reads or writes a row of compl");
     }
 
     [Fact]
@@ -167,11 +215,16 @@ public sealed class ComplianceHandlersTests
                         case (_, RetentionMeasure.Block):
                             (await Should.ThrowAsync<InvalidOperationException>(Expire, pair)).Message.ShouldContain("BLK-F2-001");
                             break;
-                        case (Dpa, _):
+                        case (Dpa or Hold, _):
                             (await Expire()).NotApplicableGround.ShouldBe(PersonalDataGround.LegalObligation, $"{pair} {measure}: R-TEN, it goes with the tenant");
                             break;
                         case (Request, RetentionMeasure.Dissociate):
                             (await Should.ThrowAsync<InvalidOperationException>(Expire, pair)).Message.ShouldContain("33g-1", Case.Sensitive, "the note and the reason");
+                            break;
+                        case (Network, _):
+                        case (Audit or Purge, RetentionMeasure.Delete):
+                            // R-IP, and R-AUD of the logs (retention.usp_PurgeAuditOlderThan): the privileged path of part 33g-1.
+                            (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain("33g-1");
                             break;
                         case (_, RetentionMeasure.Dissociate):
                             var kept = await Expire();
@@ -205,7 +258,8 @@ public sealed class ComplianceHandlersTests
     [
         new AgreementAcceptanceHandler(context), new EmployeeAgreementStatusHandler(context), new ConsentEventHandler(context),
         new DpaAcceptanceHandler(context, accounts), new ArcoRequestHandler(context), new ArcoRequestEventHandler(context), new ArcoResolutionHandler(context),
-        new ArcoCommandRunHandler(context),
+        new ArcoCommandRunHandler(context), new AuditEntryHandler(context, accounts), new AuditEntryNetworkHandler(context, accounts),
+        new LegalHoldHandler(context), new PurgeLogEntryHandler(context),
     ];
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
