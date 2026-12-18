@@ -631,7 +631,7 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
     /// <summary>
     /// The host of the API and of the worker over one database: Platform, Organization, Scheduling, TimeTracking and Attendance (the handlers of their
     /// stores, parts 33i-1c-1, 33i-1c-2, 33i-1b-1 and 33i-1d-1), Compliance (the ARCO requests, the pipeline and the audit log), Requests (the handlers of
-    /// its steps and notes, part 33i-1e-2b), Notifications (the handlers of the category) and Reporting (the handler of its daily facts) with its worker,
+    /// its steps and notes, its delegations and escalations, and its requests and their events: parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4), Notifications (the handlers of the category) and Reporting (the handler of its daily facts) with its worker,
     /// its outbox and a store of files in memory; the attendance, the
     /// punches and the facts of the authority exports behind the doubles of part 29f, which nothing here reads; the accounts of the workers given; the
     /// generation driven by the test.

@@ -3093,7 +3093,7 @@ Revertir los tres commits. Sin migraciones, no queda nada en el esquema.
 
 **Numeración.** §27 y las preguntas 97 a 101 son de 33i-1e-3 (PR #475), y §26 es del PR #474. Esta sección es §28 y sus preguntas empiezan en la 102.
 
-**Base.** Esta parte sale de la rama de BLK-F2-004 parte 4e-1 (PR #477, `d986275e`), que crea las dos tablas y trae `main` con #476. Cuando #477 se fusione, `main` se fusionará en la rama de esta parte.
+**Base.** Esta parte sale de la rama de BLK-F2-004 parte 4e-1 (PR #477, `d986275e`), que crea las dos tablas y trae `main` con #476. Cuando #477 se fusionó en `main` (`78e27195`), `main` se fusionó en la rama de esta parte (`11799555`) sin cambiar el árbol que se verificó: el árbol de `d986275e` y el de `78e27195` son el mismo.
 
 La parte 4e-1 de BLK-F2-004 creó `req.Request` (la base de toda solicitud, sin subtipos) y `req.RequestEvent` (sus transiciones, append-only), sin escritor todavía, y las dejó en el inventario como `HandlerPending 33i-1` (su `SUPUESTO` 72). Esta parte escribe sus handlers antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales (D56: "antes de usarse con datos reales"). Con ella, de `req` vuelve a no quedar nada pendiente.
 
