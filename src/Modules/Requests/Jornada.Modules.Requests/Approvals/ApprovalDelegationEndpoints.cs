@@ -35,6 +35,7 @@ internal static class ApprovalDelegationEndpoints
                 "nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los " +
                 "pendientes, su estado (Active o Ended) y su etag para terminarla.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalDecide), DelegationContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
             .Produces<ApprovalDelegationPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
         api.MapPost("/approval-delegations", CreateAsync).WithName("ApprovalDelegations_Create")
