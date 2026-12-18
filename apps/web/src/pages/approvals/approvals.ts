@@ -9,6 +9,7 @@ import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
 import { formatLocalDate, isoWeekday } from '@jornada/ui-web';
 import type { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import type { DraftFields } from '../../app/drafts';
 import { mayHaveArrived, sameKeyConflict } from '../../app/idempotency';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { validDate } from '../reports/reports';
@@ -19,6 +20,27 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** The most characters of the comment of a decision (07: "hasta 1,000 caracteres"; 06 ENT-RequestNote). */
 export const COMMENT_MAX = 1000;
+
+/**
+ * The name of the draft of "Rechazar" (`app/drafts.ts`, 09 §2 "Sesión vencida": the draft is kept): one for the page, since one decision goes at a
+ * time; the step it is about goes inside it, as an id.
+ */
+export const REJECT_DRAFT = 'approval.reject';
+
+/** A rejection as its draft kept it: the step and its comment, trimmed. */
+export interface KeptRejection {
+  stepId: string;
+  comment: string;
+}
+
+/** "Rechazar" as a draft kept it, or null when it holds none: a step and a comment within its limits (SUPUESTO 113). */
+export function keptRejectionOf(fields: DraftFields | null): KeptRejection | null {
+  const stepId = fields?.stepId ?? '';
+  const comment = (fields?.comment ?? '').trim();
+  return stepId !== '' && comment !== '' && comment.length <= COMMENT_MAX
+    ? { stepId, comment }
+    : null;
+}
 
 /** The first element of the keys of the inbox, to read it again after a decision. */
 export const INBOX_ROOT = getApprovalsInboxQueryKey()[0];
