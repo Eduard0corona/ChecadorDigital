@@ -2,7 +2,7 @@ import type { WorkdayIncidentView, WorkdayView } from '@jornada/api-client';
 import { formatDuration } from '@jornada/i18n';
 import { StatusBadge } from '@jornada/ui-web';
 import { keyFromSelector } from 'i18next';
-import { Clock, FileSignature, Lock, ShieldOff, type LucideIcon } from 'lucide-react';
+import { CalendarOff, Clock, FileSignature, Lock, ShieldOff, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -10,6 +10,7 @@ import { workModeLabel } from '../team/team';
 import { WorkdayTimeline, type WorkdayTimelineProps } from './WorkdayTimeline';
 import {
   breakText,
+  dayKindChipOf,
   dayKindText,
   dayText,
   hoursText,
@@ -258,9 +259,9 @@ export function WorkdayFlags({ flags }: { flags: readonly string[] }) {
 }
 
 /**
- * The days of a week or a month (UX-055 navigator by week, the minimum of UX-020 by month), one row per date up to today, each named by its date: a
- * link to its day when it has a calculated workday, "Sin jornada calculada" when it has none (`PA-022-3`). Its entry and exit (each estimated time
- * says so), the time worked and the flags.
+ * The days of a week or a month (UX-055 by week, UX-020 by week and the alternative list of its month), one row per date up to today, each named by
+ * its date: a link to its day when it has a calculated workday, "Sin jornada calculada" when it has none (`PA-022-3`). Its entry and exit (each
+ * estimated time says so), the time worked, the kind of the day when it is not a working one ("Descanso", "Festivo") and the flags.
  */
 export function WorkdayDaysTable({
   caption,
@@ -336,6 +337,7 @@ function DayCells({ items }: { items: readonly WorkdayView[] }): ReactNode {
 
   const worked = items.reduce((sum, item) => sum + minutesOf(item.totals.effectiveMinutes), 0);
   const flags = [...new Set(items.flatMap((item) => item.flags))];
+  const kinds = [...new Set(items.flatMap((item) => dayKindChipOf(t, item) ?? []))];
   return (
     <>
       <td className="px-3 py-2 tabular-nums">
@@ -343,10 +345,23 @@ function DayCells({ items }: { items: readonly WorkdayView[] }): ReactNode {
       </td>
       <td className="px-3 py-2 tabular-nums">{formatDuration(worked)}</td>
       <td className="px-3 py-2">
-        {flags.length === 0 ? (
+        {flags.length === 0 && kinds.length === 0 ? (
           <span className="text-muted-foreground">{t(($) => $.page.workdays.days.noFlags)}</span>
         ) : (
-          <WorkdayFlags flags={flags} />
+          <span className="flex flex-wrap gap-1">
+            {kinds.map((kind) => (
+              // UX-020 item 4: "Descanso", "Festivo" on the day a workday falls on them, with an icon and in words.
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-note font-medium text-foreground"
+                data-kind={kind}
+                key={kind}
+              >
+                <CalendarOff aria-hidden="true" className="size-3.5" />
+                <span>{kind}</span>
+              </span>
+            ))}
+            <WorkdayFlags flags={flags} />
+          </span>
         )}
       </td>
     </>

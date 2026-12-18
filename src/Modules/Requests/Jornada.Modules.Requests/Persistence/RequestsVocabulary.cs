@@ -41,8 +41,14 @@ internal static class RequestsVocabulary
     /// <summary>A step whose subject no longer waits for it (<c>CancelApprovalV1</c>; BLK-F1-019 part 19h-2): nobody decided it.</summary>
     public const string Cancelled = "Cancelled";
 
-    /// <summary><c>Status</c> vc(16): also <c>Skipped</c> and <c>Superseded</c> (BLK-F2-004).</summary>
-    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", Cancelled, "Superseded"];
+    /// <summary>
+    /// A step replaced by another one of the same level for another approver (RN-205: a change of manager; BLK-F2-004 part 4d): nobody decided it, and
+    /// the new step keeps its date of escalation and its level of escalation.
+    /// </summary>
+    public const string Superseded = "Superseded";
+
+    /// <summary><c>Status</c> vc(16): also <c>Skipped</c> (BLK-F2-004).</summary>
+    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", Cancelled, Superseded];
 
     /// <summary>The comment of a decision about a step (07 API-Approvals: <c>comment</c> of <c>approve</c>, mandatory in <c>reject</c>), through <c>ApprovalStep.NoteId</c>.</summary>
     public const string DecisionComment = "DecisionComment";
