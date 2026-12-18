@@ -4,6 +4,7 @@ using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
+using Jornada.Modules.Requests.Requests;
 using Jornada.Modules.Requests.Retention;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,12 +76,13 @@ public static class RequestsModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the inbox and the decisions of approvals (API-Approvals, BLK-F1-019 parts 19h-1
-    /// and 19h-3) and the delegations (BLK-F2-004 part 4c-1). Returns the same builder to allow chaining.
+    /// and 19h-3), the delegations (BLK-F2-004 part 4c-1) and the reads of the requests (API-Requests, part 4e-2a). Returns the same builder to allow
+    /// chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapRequestsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints();
+        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints().MapRequestEndpoints();
     }
 }
