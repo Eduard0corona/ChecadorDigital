@@ -111,6 +111,12 @@ Tras la revisión de #468 (MINOR: la prueba de "cada hecho cambia el hash" no va
 | 17 | Sin `dayKind` | 2 |
 | 18 | Sin `ordinal` | 2 |
 
+Tras la segunda revisión de #468 (MINOR: ninguna prueba cubría el desempate por `punchId` de dos marcajes con el mismo `OccurredAt`), la prueba de "mismo contenido en otro orden" lleva dos `BreakEnd` del mismo instante en orden invertido, y el vector dorado un `BreakStart` a la misma hora que el `ClockIn`, con su orden por `punchId` fijado:
+
+| # | Mutación | Fallan |
+|---|---|---|
+| 19 | Sin el desempate por `punchId` (`ThenBy`) en `TimesheetCanonical.WorkdayNode` | 2 |
+
 ### Comandos y evidencia
 
 - `dotnet restore Jornada.slnx --locked-mode` y `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 advertencias, 0 errores.
