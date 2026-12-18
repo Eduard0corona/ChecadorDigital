@@ -41,6 +41,40 @@ public sealed class TimesheetCanonicalTests
     }
 
     [Fact]
+    public void The_form_of_a_day_with_a_workday_and_its_punches_is_fixed_member_by_member()
+    {
+        var monday = Date("2027-01-11");
+        var workday = new TimesheetWorkday(
+            1,
+            "Workday",
+            true,
+            [
+                Punch("0193f1a0-0000-7000-8000-0000000000a2", "ClockOut", At("2027-01-11T18:00", MexicoCity), "UnderReview", estimated: true),
+                Punch("0193f1a0-0000-7000-8000-0000000000a1", "ClockIn", At("2027-01-11T09:00", MexicoCity)),
+            ],
+            480,
+            540,
+            60,
+            15,
+            ["Incomplete", "Disputed"],
+            ["Late", "EarlyLeave", "Late"]);
+        var correction = new TimesheetCorrection(Guid.Parse("0193f1a0-0000-7000-8000-0000000000c1"), CorrectionStatusCode.PendingEmployee);
+
+        var document = TimesheetCanonical.Week(Content(Week("2027-01-11"), new TimesheetDay(monday, [workday], [correction])));
+        var jcs = Encoding.UTF8.GetString(Jcs.Canonicalize(document["days"]![0]));
+
+        jcs.ShouldBe(
+            "{\"corrections\":[{\"correctionId\":\"0193f1a0-0000-7000-8000-0000000000c1\",\"status\":\"PendingEmployee\"}],\"date\":\"2027-01-11\","
+            + "\"workdays\":[{\"dayKind\":\"Workday\",\"disputedMinutes\":15,\"effectiveMinutes\":540,\"flags\":[\"Disputed\",\"Incomplete\"],"
+            + "\"incidents\":[\"EarlyLeave\",\"Late\",\"Late\"],\"isHoliday\":true,\"ordinal\":1,\"provisionalMinutes\":60,\"punches\":["
+            + "{\"isEstimated\":false,\"occurredAt\":\"2027-01-11T15:00:00.000Z\","
+            + "\"punchId\":\"0193f1a0-0000-7000-8000-0000000000a1\",\"status\":\"Valid\",\"type\":\"ClockIn\"},"
+            + "{\"isEstimated\":true,\"occurredAt\":\"2027-01-12T00:00:00.000Z\","
+            + "\"punchId\":\"0193f1a0-0000-7000-8000-0000000000a2\",\"status\":\"UnderReview\",\"type\":\"ClockOut\"}],"
+            + "\"scheduledMinutes\":480}]}");
+    }
+
+    [Fact]
     public void A_punch_is_written_with_its_instant_in_utc_with_milliseconds_and_its_estimated_mark()
     {
         var document = TimesheetCanonical.Week(TwoDays());
@@ -97,7 +131,12 @@ public sealed class TimesheetCanonicalTests
             Content(week, Day(workday with { Punches = [workday.Punches[0], workday.Punches[1] with { IsEstimated = true }] })),
             Content(week, Day(workday with { Punches = [workday.Punches[0], workday.Punches[1] with { Status = "UnderReview" }] })),
             Content(week, Day(workday with { Punches = [workday.Punches[0]] })),
+            Content(week, Day(workday with { Punches = [workday.Punches[0], workday.Punches[1] with { Type = "BreakStart" }] })),
+            Content(week, Day(workday with { Ordinal = 2 })),
+            Content(week, Day(workday with { DayKind = "RestDay" })),
+            Content(week, Day(workday with { ScheduledMinutes = 479 })),
             Content(week, Day(workday with { EffectiveMinutes = 539 })),
+            Content(week, Day(workday with { ProvisionalMinutes = 30 })),
             Content(week, Day(workday with { DisputedMinutes = 30 })),
             Content(week, Day(workday with { Flags = ["Incomplete"] })),
             Content(week, Day(workday with { Incidents = ["Late"] })),
