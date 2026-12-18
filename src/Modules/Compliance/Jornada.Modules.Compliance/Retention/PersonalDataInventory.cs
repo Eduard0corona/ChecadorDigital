@@ -214,10 +214,7 @@ internal static class PersonalDataInventory
             "time.PunchCorrectionEvent",
             "time.PunchNote",
             "integ.LedgerEntry",
-            "integ.ChainHead",
-            "compl.AgreementAcceptance",
-            "compl.ConsentEvent",
-            "compl.EmployeeAgreementStatus");
+            "integ.ChainHead");
         Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
 
         // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
@@ -253,17 +250,15 @@ internal static class PersonalDataInventory
         // punches of att and the daily facts of rep, with their handlers (part 33i-1d-1), registered by their modules.
         Handled(DataCategory.TimeRecord, "att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact");
 
-        // Requests: the approvals and notes that exist, the ARCO requests (SUPUESTO above), and the requests and incidents of phase 2 (06 §8: req.*,
-        // att.Incident, att.*Notice, Justification).
-        Pending(
-            DataCategory.Requests,
-            AccessPart,
-            "req.ApprovalStep",
-            "req.RequestNote",
-            "compl.ArcoRequest",
-            "compl.ArcoRequestEvent",
-            "compl.ArcoResolution",
-            "compl.ArcoCommandRun");
+        // The acts of the worker before the agreements, their standing and their consents, with their handlers (part 33i-1e-1), registered by Compliance.
+        Handled(DataCategory.TimeRecord, "compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus");
+
+        // Requests: the approvals and notes that exist, whose handlers wait for part 33i-1e-2, the ARCO requests (SUPUESTO above), and the requests and
+        // incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
+        Pending(DataCategory.Requests, AccessPart, "req.ApprovalStep", "req.RequestNote");
+
+        // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
+        Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
 
         // The notice of an escalated missing punch (BLK-F1-021 part 21g-1; 06 §8: «Solicitudes e incidencias», R-LAB with dissociation, not the 90 days of
         // the notifications, or the reconciliation would give the notice again). Since BLK-F1-033 part 33i-1d-2a its handler delivers it to its worker and
@@ -302,9 +297,11 @@ internal static class PersonalDataInventory
             "identity.UserPasskey",
             "identity.UserToken",
             "identity.OpenIddictAuthorizations",
-            "identity.OpenIddictTokens",
-            "compl.DpaAcceptance");
+            "identity.OpenIddictTokens");
         Handled(DataCategory.Account, "org.Invitation", "org.Employee");
+
+        // The DPA the user of the worker accepted for the tenant, with its handler (part 33i-1e-1).
+        Handled(DataCategory.Account, "compl.DpaAcceptance");
         Future(DataCategory.Account, "BLK-F1-021", "notif.DeviceToken");
         Future(DataCategory.Account, "BLK-F2-002", "org.KioskCredential");
 

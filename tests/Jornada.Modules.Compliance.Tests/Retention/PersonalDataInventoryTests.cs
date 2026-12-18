@@ -22,6 +22,10 @@ public sealed class PersonalDataInventoryTests
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
 
+    private static readonly string[] ComplianceTimeRecord = ["compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus"];
+
+    private static readonly string[] ArcoRequests = ["compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun"];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
@@ -35,12 +39,23 @@ public sealed class PersonalDataInventoryTests
                 .. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. DerivedTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. ComplianceTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. ArcoRequests.Select(static table => $"Requests Sql:{table} Handled"),
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
+                "Account Sql:compl.DpaAcceptance Handled",
                 "Requests Sql:notif.MissingPunchEscalationNotice Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), the punch of TimeTracking (part 33i-1b-1) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), the punch of TimeTracking (part 33i-1b-1), Compliance (part 33i-1e-1) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
+            .Select(entry => entry.ToString()).ShouldBe(
+            [
+                "Network Sql:compl.AuditEntryNetwork HandlerPending 33i-1", "Audit Sql:compl.AuditEntry HandlerPending 33i-1", "Audit Sql:compl.LegalHold HandlerPending 33i-1",
+                "Audit Sql:compl.PurgeLogEntry HandlerPending 33i-1",
+            ],
+            ignoreOrder: true,
+            "the audit log, its network data, the legal holds and the purge log wait for part 33i-1e-2, with the approvals and notes of req");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
