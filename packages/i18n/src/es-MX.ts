@@ -5306,15 +5306,103 @@ export const esMX = {
     // (UX-021), the workdays of a worker for a manager and HR by week and by day (UX-055) and `WorkdayTimeline` (09 §2.4). With the vocabulary for the
     // worker (09 §2.5: "registro", never "marcaje"). An estimated time always says so in words (RN-007, D50: `time.estimated`).
     workdays: {
+      // 09 §2.5 "Sesión vencida" (the pattern of BLK-F1-022 part 22e-1): a read of a workday or a list that answers 401 says so, and nothing is read again.
+      session: {
+        title: 'Tu sesión terminó',
+        body: 'Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
       history: {
         intro:
-          'Tus jornadas calculadas, mes por mes. Abre un día para ver cada registro, sus correcciones y tus notas.',
+          'Tus jornadas calculadas por semana o por mes. Abre un día para ver cada registro, sus correcciones y tus notas.',
         caption: 'Tus jornadas de {{period}}, del primer día al último',
+        weekCaption: 'Tus jornadas de la semana del {{from}} al {{to}}, del primer día al último',
         empty: {
           title: 'No hay jornadas calculadas en este mes.',
           body: 'Cuando registres tu entrada y tu salida, tu jornada aparecerá aquí.',
         },
+        weekEmpty: {
+          title: 'No hay jornadas calculadas en esta semana.',
+          body: 'Cuando registres tu entrada y tu salida, tu jornada aparecerá aquí.',
+        },
         back: 'Volver a Mi historial',
+        // UX-020 item 1: the segmented "Semana | Mes" (BLK-F1-027 part 27g-1).
+        modes: {
+          label: 'Ver tu historial por',
+          week: 'Semana',
+          month: 'Mes',
+        },
+        loaded: {
+          week: '{{count}} jornada calculada en esta semana.',
+          week_other: '{{count}} jornadas calculadas en esta semana.',
+          month: '{{count}} jornada calculada en este mes.',
+          month_other: '{{count}} jornadas calculadas en este mes.',
+        },
+        weekStartLoading: 'Consultando en qué día empieza la semana en tu empresa…',
+        weekStartFailed: 'No pudimos saber en qué día empieza la semana en tu empresa.',
+        // UX-020 item 3: the summary of the period (07 GET /me/summary; part 27b-2). D63: a day without a record is "Sin registro", never an absence.
+        summary: {
+          week: 'Resumen de la semana',
+          month: 'Resumen del mes',
+          worked: '{{worked}} de {{scheduled}} programadas',
+          workedOnly: '{{worked}} trabajadas',
+          none: 'Todavía no hay días que resumir en este periodo.',
+          difference: 'Diferencia con lo programado',
+          withoutRecord: 'Días sin registro',
+          underReview: 'Días en revisión',
+          corrected: 'Días corregidos',
+          disputed: 'Días en disputa',
+          incomplete: 'Días incompletos',
+          lates: 'Retardos',
+          latesNotified: '{{lates}} ({{notified}} avisados)',
+          overtime: 'Tiempo extra registrado',
+          notYet: {
+            lates: 'Aún no se calculan',
+            overtime: 'Aún no se registra',
+          },
+          unavailable: 'Sin dato',
+          provisional: 'De lo trabajado, {{duration}} está en revisión: puede cambiar.',
+          disputedHours: 'De lo trabajado, {{duration}} está en disputa.',
+          notices: 'Avisos del resumen',
+          // The legend of D54 (DD-2) that 07 sends in `notices`: what the summary cannot tell yet. One this web does not know yet is left out.
+          notice: {
+            AuthorizedAbsencesNotRecorded:
+              'Las ausencias autorizadas (vacaciones, permisos, incapacidades) aún no se registran aquí: un día programado sin registros cuenta como «Sin registro».',
+            AuthorizedOvertimeNotRecorded:
+              'Las horas extra autorizadas aún no se registran: la diferencia es lo trabajado menos lo programado y no son horas extra.',
+          },
+          dataAsOf: 'Cifras al {{date}} a las {{time}}.',
+        },
+        // UX-020 item 5: the month as a calendar, an icon per day with its legend, and its alternative list (A11y of UX-020, 09 §8).
+        calendar: {
+          caption: 'Calendario de {{period}}',
+          asList: 'Ver como lista',
+          asCalendar: 'Ver como calendario',
+          shownList: 'Ahora ves la lista de días.',
+          shownCalendar: 'Ahora ves el calendario.',
+          legend: 'Leyenda del calendario',
+          // The visible number of a day is a word of its name (WCAG 2.5.3, «Label in Name»): "Jueves 10 de diciembre de 2026", never "10/12/2026".
+          date: '{{weekday}} {{number}} de {{month}}',
+          day: '{{day}}: {{state}}',
+          weekdays: {
+            Mon: 'Lun',
+            Tue: 'Mar',
+            Wed: 'Mié',
+            Thu: 'Jue',
+            Fri: 'Vie',
+            Sat: 'Sáb',
+            Sun: 'Dom',
+          },
+          marks: {
+            dispute: 'En disputa',
+            incomplete: 'Incompleta',
+            review: 'En revisión',
+            corrected: 'Corregido',
+            open: 'En curso',
+            calculated: 'Jornada calculada',
+            none: 'Sin jornada calculada',
+          },
+        },
       },
       mine: {
         title: 'Tu jornada del {{day}}',
@@ -5358,6 +5446,12 @@ export const esMX = {
         noStart: '— a {{to}} (sin entrada)',
         empty: 'Sin registros',
         noFlags: 'Sin marcas',
+        // The kind of a day with a calculated workday, as a chip of UX-020 ("Descanso", "Festivo"); a workday on a working day has none.
+        dayKinds: {
+          RestDay: 'Descanso',
+          NonWorkingDay: 'No laborable',
+          Holiday: 'Festivo',
+        },
         separator: '; ',
         noValue: '—',
       },

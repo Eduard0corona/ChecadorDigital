@@ -1,94 +1,52 @@
-import { serverNow, type ApiProblem, type WorkdayCorrectionView } from '@jornada/api-client';
-import { Button, EmptyState, ErrorState, PeriodPicker, formatMonth } from '@jornada/ui-web';
+import type { ApiProblem, WorkdayCorrectionView } from '@jornada/api-client';
+import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
 import { ArrowLeft, CalendarX, Lock } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { myCorrectionPath } from '../corrections/corrections';
-import { todayOf, validDate } from '../reports/reports';
+import { ReauthNotice } from '../network/ReauthNotice';
+import { validDate } from '../reports/reports';
 import { LoadingRows } from '../schedules/SchedulesPage';
-import { WorkdayDay, WorkdayDaysTable } from './WorkdayDay';
-import {
-  byDate,
-  dayText,
-  failureOf,
-  monthRange,
-  myDayPath,
-  myHistoryPath,
-  useMyWorkday,
-  useMyWorkdays,
-  validMonth,
-} from './workdays';
+import { WorkdayDay } from './WorkdayDay';
+import { dayText, failureOf, myHistoryPath, useMyWorkday } from './workdays';
 
-/** A list or a day the API did not give: no permission over themselves, or anything else with its support code and "Reintentar". */
-export function WorkdaysFailure({ error, onRetry }: { error: ApiProblem; onRetry: () => void }) {
+/**
+ * The session that ended under a read (any 401, 09 §2.5 "Sesión vencida"; the pattern of BLK-F1-022 part 22e-1): "Tu sesión terminó" and the plain
+ * sign-in back to this page, never "Reintentar", which would read again and answer 401 once more.
+ */
+export function SessionEndedNotice() {
   const { t } = useTranslation();
-  return failureOf(error) === 'forbidden' ? (
-    <EmptyState icon={Lock} title={t(($) => $.state.forbidden)} />
-  ) : (
-    <ErrorState onRetry={onRetry} supportCode={error.supportCode} />
+  return (
+    <div className="rounded-card border border-border p-4">
+      <ReauthNotice
+        expired
+        sessionEnded
+        texts={{
+          title: t(($) => $.page.workdays.session.title),
+          body: t(($) => $.page.workdays.session.body),
+          expired: t(($) => $.page.workdays.session.body),
+          action: t(($) => $.page.workdays.session.action),
+        }}
+      />
+    </div>
   );
 }
 
 /**
- * The minimum of UX-020 in the web (`/mi/historial`, 09 §3.2 `[WT]`): the calculated workdays of the worker month by month, one row per date up to today,
- * each one that has a workday a link to its day (UX-021). The month goes in the address (`?mes=2026-11`), and the current one leaves it out. SUPUESTO:
- * the rest of UX-020 (filters, "Recientes", the pending items, the week) arrives with its own part; this list only leads to the day.
+ * A list or a day the API did not give: no permission over themselves, the session that ended (`SessionEndedNotice`), or anything else with its
+ * support code and "Reintentar".
  */
-export function MyHistoryPage() {
+export function WorkdaysFailure({ error, onRetry }: { error: ApiProblem; onRetry: () => void }) {
   const { t } = useTranslation();
-  const headingId = useId();
-  const [today] = useState(() => todayOf(serverNow()));
-  const [search, setSearch] = useSearchParams();
-  const current = today.slice(0, 7);
-  const month = validMonth(search.get('mes')) ?? current;
-  const range = monthRange(month, today);
-  const workdays = useMyWorkdays(range);
-  return (
-    <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
-      <h1 className="text-title font-semibold" id={headingId}>
-        {t(($) => $.nav.myHistory)}
-      </h1>
-      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.workdays.history.intro)}</p>
-      <PeriodPicker
-        granularity="month"
-        onChange={(value) => {
-          const date = validDate(value);
-          if (date !== null) {
-            const next = date.slice(0, 7);
-            setSearch(next === current ? {} : { mes: next }, { replace: true });
-          }
-        }}
-        value={`${month}-01`}
-      />
-      {range.shown.length === 0 ? (
-        <EmptyState
-          body={t(($) => $.page.workdays.history.empty.body)}
-          icon={CalendarX}
-          title={t(($) => $.page.workdays.history.empty.title)}
-        />
-      ) : workdays.isPending ? (
-        <LoadingRows />
-      ) : workdays.isError ? (
-        <WorkdaysFailure error={workdays.error} onRetry={() => void workdays.refetch()} />
-      ) : workdays.data.items.length === 0 ? (
-        <EmptyState
-          body={t(($) => $.page.workdays.history.empty.body)}
-          icon={CalendarX}
-          title={t(($) => $.page.workdays.history.empty.title)}
-        />
-      ) : (
-        <WorkdayDaysTable
-          caption={t(($) => $.page.workdays.history.caption, {
-            period: formatMonth(`${month}-01`),
-          })}
-          linkOf={myDayPath}
-          range={range}
-          workdays={byDate(workdays.data.items)}
-        />
-      )}
-    </section>
-  );
+  switch (failureOf(error)) {
+    case 'forbidden':
+      return <EmptyState icon={Lock} title={t(($) => $.state.forbidden)} />;
+    case 'sessionEnded':
+      return <SessionEndedNotice />;
+    default:
+      return <ErrorState onRetry={onRetry} supportCode={error.supportCode} />;
+  }
 }
 
 /** "Volver a Mi historial", to the month of the day. */

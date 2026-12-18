@@ -70,8 +70,9 @@ export const menu: readonly MenuItem[] = [
     icon: Timer,
     ownPermission: 'Punch.Record',
   },
-  // The history of the worker (`/mi/historial`, 09 §3.2 `[WT]`; BLK-F1-022 part 22b): their calculated workdays by month, each day with its detail
-  // (UX-021). With the permission the API reads them with (07 GET /me/workdays, Punch.ViewOwn, the person over themselves).
+  // The history of the worker (`/mi/historial`, 09 §3.2 `[WT]`; BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): their calculated workdays by week or by
+  // month, each day with its detail (UX-021). With the permission the API reads them with (07 GET /me/workdays, Punch.ViewOwn, the person over
+  // themselves); the summary of the period needs Report.View over themselves too, and the page goes without it when the session lacks it.
   {
     path: '/mi/historial',
     label: keyFromSelector(($) => $.nav.myHistory),

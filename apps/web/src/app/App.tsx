@@ -103,7 +103,8 @@ import {
   EmployeeWorkdaysPage,
   WorkdayLinkRedirect,
 } from '../pages/workdays/EmployeeWorkdayPages';
-import { MyHistoryPage, MyWorkdayPage } from '../pages/workdays/MyWorkdayPages';
+import { MyHistoryPage } from '../pages/workdays/MyHistoryPage';
+import { MyWorkdayPage } from '../pages/workdays/MyWorkdayPages';
 import {
   NEUTRAL_DAY_ROUTE,
   OWN_WORKDAYS_PERMISSION,
@@ -164,7 +165,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   // UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2): the start page of a manager, and a section for whoever reads the team over others.
   [TEAM_TODAY_PATH]: <TeamTodayPage />,
   '/mi': <MyDayPage />,
-  // The minimum of UX-020 (BLK-F1-022 part 22b): the calculated workdays of the worker by month, each leading to its day (UX-021).
+  // UX-020 (BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): the calculated workdays of the worker by week or by month with the summary of the period and
+  // the calendar of the month, each day leading to its detail (UX-021).
   '/mi/historial': <MyHistoryPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
