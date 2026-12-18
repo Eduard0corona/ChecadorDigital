@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (18-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1, 9i-2 y 9e están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204, Eduard0corona/ChecadorDigital#205 y Eduard0corona/ChecadorDigital#445, con su corrección Eduard0corona/ChecadorDigital#448), y la parte 9e-2 es este PR.
+> **Estado (18-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1, 9i-2, 9e y 9e-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204, Eduard0corona/ChecadorDigital#205, Eduard0corona/ChecadorDigital#445, con su corrección Eduard0corona/ChecadorDigital#448, y Eduard0corona/ChecadorDigital#467), y la corrección 9e-3 de la web (el foco al reintentar, §14) es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -16,7 +16,7 @@
    - **9d-4** (§6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26), detrás de la bandera del correo (D58), en dos partes:
    - **9e** (§13): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend` en la API, que solo piden el envío; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada, en el *outbox* ni en un registro.
-   - **9e-2** (este PR; §14): la web: "Invitar por correo" en la ficha y en Personas, "Reenviar" en la página de invitaciones (9i-1) y el nombre en palabras de la acción `InvitationRequested` en la bitácora (UX-076).
+   - **9e-2** (§14; su corrección 9e-3 es este PR): la web: "Invitar por correo" en la ficha y en Personas, "Reenviar" en la página de invitaciones (9i-1) y el nombre en palabras de la acción `InvitationRequested` en la bitácora (UX-076).
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
    - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
    - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
@@ -611,6 +611,10 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 - **Sin cambios fuera de la web y sus textos**: la API, el cliente generado, la base y los paquetes quedan igual.
   - `invitationsInvite` e `invitationsResend` ya estaban generadas.
   - `openapi/v1.json` no cambia.
+- **Corrección 9e-3 (este PR; MINOR de la revisión de Eduard0corona/ChecadorDigital#467): el foco al reintentar (WCAG 2.4.3).** "Intentar de nuevo" vive en la falla que reintenta, que se borra al empezar el pedido para que cada respuesta se anuncie una vez y de nuevo, y el foco caía a `<body>`.
+  - Ahora el botón lleva antes el foco a la región del resultado (`tabIndex={-1}` en `useEmailInvitations`, `EmailInvitations.tsx`), que sigue ahí durante el pedido y con su respuesta. Está vacía al recibirlo (la falla se dice en su alerta), así que no anuncia el resultado dos veces.
+  - Lo mismo en las hojas de 9c (`InvitationSheetsPage.tsx`): "Reintentar" lleva el foco al título de la página y, con las hojas listas, al título de las hojas (09 §8.2).
+  - Pruebas: "keeps the focus in the result while the same request goes again and once it is answered, and says each answer anew" (`EmailInvitations.test.tsx`) y "keeps the focus on the title while a failed print is tried again, and takes it to the title of the sheets once they are ready" (`People.test.tsx`). Las cinco mutaciones fallan: sin mover el foco en cada página, sin `tabIndex`, sin borrar el resultado al reintentar y sin el foco en las hojas listas.
 
 ### Decisiones y `SUPUESTO:` (parte 9e-2)
 
@@ -652,10 +656,11 @@ Las cuatro de §13 no llevan número; estas siguen la cuenta desde ellas.
 ### Trazabilidad (parte 9e-2)
 
 - RF-ADM-008, invitar y reenviar por correo desde la web, **sin acreditarlo**: el requisito no queda completo, porque faltan el SMS (9k), el embudo y la importación (9f-2 y 9g). Por eso no entra en `tools/gates/implemented-rf.txt` y los nombres de prueba no llevan ids de CA.
-  - `EmailInvitations.test.tsx` › "UX-078, "Invitar por correo" in the record (BLK-F1-009 part 9e-2)", 12 pruebas:
+  - `EmailInvitations.test.tsx` › "UX-078, "Invitar por correo" in the record (BLK-F1-009 part 9e-2)", 13 pruebas:
     - el éxito con su llave y sin código, y cancelar;
     - el 422 de D58 con el enlace a imprimir;
     - el reintento con la misma llave (sin conexión, 503 y en curso) y la respuesta perdida;
+    - el foco en el resultado mientras se reintenta y con la respuesta (9e-3);
     - los dos 401, cada uno con su entrada;
     - los 409, el 403 y el 404, con la ficha leída de nuevo;
     - el 400 con su código de soporte y `DpaNotAccepted`;
