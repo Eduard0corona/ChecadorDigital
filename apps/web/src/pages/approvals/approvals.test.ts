@@ -1,6 +1,7 @@
+import { ApiProblem } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { describe, expect, it } from 'vitest';
-import { contextTexts, isDueSoon, urgencyOf } from './approvals';
+import { contextTexts, decisionFailure, isDueSoon, urgencyOf } from './approvals';
 
 const t = createI18n().t;
 const NOW = Date.parse('2027-01-14T18:00:00Z');
@@ -40,5 +41,26 @@ describe('the context of a step', () => {
         { code: 'Absences', value: 4 },
       ]),
     ).toEqual(['1 retardo en 90 días', '0 retardos en 90 días']);
+  });
+});
+
+describe('the failure of a decision', () => {
+  it.each([
+    [401, 'Unauthorized', null, 'session'],
+    [409, 'Conflict', '1', 'running'],
+    [409, 'Conflict', null, 'applied'],
+    [0, 'NetworkError', null, 'unknown'],
+    [503, 'ServiceUnavailable', null, 'unknown'],
+    [403, 'ConflictOfInterest', null, 'ownRecord'],
+    [403, 'Forbidden', null, 'forbidden'],
+    [404, 'NotFound', null, 'gone'],
+    [409, 'RequestAlreadyResolved', null, 'resolved'],
+    [409, 'InvalidStateTransition', null, 'other'],
+    [412, 'PreconditionFailed', null, 'changed'],
+    [422, 'BusinessRuleViolated', null, 'invalid'],
+    [422, 'IdempotencyKeyReused', null, 'other'],
+    [428, 'IdempotencyKeyRequired', null, 'other'],
+  ] as const)('reads a %i %s (Retry-After: %s) as %s', (status, code, retryAfter, failure) => {
+    expect(decisionFailure(new ApiProblem(status, { status, code }, retryAfter))).toBe(failure);
   });
 });

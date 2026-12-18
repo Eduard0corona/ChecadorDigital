@@ -1,6 +1,6 @@
 import type { ApprovalInboxItem } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -91,6 +91,7 @@ interface Sent {
   path: string;
   search: URLSearchParams;
   headers: Headers;
+  body: unknown;
 }
 
 interface Reply {
@@ -99,16 +100,28 @@ interface Reply {
   headers?: Record<string, string>;
 }
 
-const problem = (status: number, code: string): Reply => ({
+/** An answer that never arrives (no connection), as `fetch` fails then. */
+const LOST = 'lost';
+
+const problem = (status: number, code: string, detail?: string): Reply => ({
   status,
-  body: { status, code, traceId: '7f3k2qxa00000000' },
+  body: { status, code, detail, traceId: '7f3k2qxa00000000' },
 });
 
+/** The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): still running, with `Retry-After`; or done and its answer lost. */
+const sameKeyRunning: Reply = {
+  status: 409,
+  body: { status: 409, code: 'Conflict' },
+  headers: { 'Retry-After': '1' },
+};
+const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflict' } };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INBOX = '/api/v1/approvals/inbox';
 
 /**
- * The app at a path against a fake API of the approvals: the inbox answers what `inbox` says for its attempt, or by pages of `pageSize` (the cursor is
- * the index of the next step).
+ * The app at a path against a fake API of the approvals: the inbox answers by pages of `pageSize` (the cursor is the index of the next step); a decision
+ * answers what `decide` says for its attempt or does what the API does (with the etag the inbox read, the step leaves the inbox; 412 if not).
  */
 function renderInbox(
   session: ReturnType<typeof tenantSession>,
@@ -116,6 +129,7 @@ function renderInbox(
     steps?: ApprovalInboxItem[];
     pageSize?: number;
     inbox?: (attempt: number) => Reply | undefined;
+    decide?: (attempt: number) => Reply | typeof LOST | undefined;
   } = {},
   path = '/aprobaciones',
 ) {
@@ -125,7 +139,8 @@ function renderInbox(
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
     const headers = new Headers(init.headers);
-    sent.push({ method, path: parsed.pathname, search: parsed.searchParams, headers });
+    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : null;
+    sent.push({ method, path: parsed.pathname, search: parsed.searchParams, headers, body });
     const reply = (answer: Reply) => {
       const json = answer.body === undefined ? null : JSON.stringify(answer.body);
       const type = answer.status < 400 ? 'application/json' : 'application/problem+json';
@@ -156,6 +171,42 @@ function renderInbox(
       });
     }
 
+    const decision = /^\/api\/v1\/approvals\/([^/]+)\/(approve|reject)$/.exec(parsed.pathname);
+    if (decision?.[1] !== undefined && method === 'POST') {
+      const answer = api.decide?.(decisions(sent).length);
+      if (answer === LOST) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
+      if (answer !== undefined) {
+        return reply(answer);
+      }
+
+      const index = stored.findIndex((item) => item.stepId === decision[1]);
+      const found = stored[index];
+      if (found === undefined) {
+        return reply(problem(404, 'NotFound'));
+      }
+
+      if (headers.get('If-Match') !== found.etag) {
+        return reply(problem(412, 'PreconditionFailed'));
+      }
+
+      stored.splice(index, 1);
+      return reply({
+        status: 200,
+        body: {
+          stepId: found.stepId,
+          subjectType: found.subjectType,
+          subjectId: found.subjectId,
+          status: decision[2] === 'approve' ? 'Approved' : 'Rejected',
+          decidedAt: at(0),
+          withChanges: false,
+          etag: `${found.etag}2`,
+        },
+      });
+    }
+
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -166,12 +217,27 @@ function renderInbox(
 const requests = (sent: Sent[], method: string, path: string) =>
   sent.filter((request) => request.method === method && request.path === path);
 
+const decisions = (sent: Sent[]) =>
+  sent.filter((request) => /\/(approve|reject)$/.test(request.path));
+
+const result = () => screen.getByRole('status', { name: 'Resultado de tu decisión' });
 const card = (name: string) => screen.getByRole('region', { name });
+const cardHeading = (name: string) => screen.getByRole('heading', { level: 3, name });
 const listHeading = () =>
   screen.getByRole('heading', { level: 2, name: 'Solicitudes por decidir' });
 
 const LUPITA = 'Lupita García · Corrección de registro';
 const BETO = 'Beto Ruiz · Corrección de registro';
+const APPROVE_LUPITA = 'Aprobar la corrección de Lupita García del jueves 14/01/2027';
+const REJECT_LUPITA = 'Rechazar la corrección de Lupita García del jueves 14/01/2027';
+
+/** Rejects the step of Lupita with the comment given, through its dialog. */
+async function rejectLupita(user: ReturnType<typeof userEvent.setup>, comment: string) {
+  await user.click(await screen.findByRole('button', { name: REJECT_LUPITA }));
+  const dialog = await screen.findByRole('dialog', { name: REJECT_LUPITA });
+  await user.type(within(dialog).getByRole('textbox', { name: /Comentario/ }), comment);
+  await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -179,7 +245,7 @@ afterEach(() => {
 });
 
 describe('UX-051, the approvals inbox', () => {
-  it('shows each step of every page as a card in the order of the API, with its datum, context and urgency', async () => {
+  it('shows each step of every page as a card in the order of the API, with its datum, context, urgency and actions', async () => {
     const { sent } = renderInbox(manager, {
       steps: [lupita, beto, carla, vacation, broken],
       pageSize: 2,
@@ -203,7 +269,6 @@ describe('UX-051, the approvals inbox', () => {
       'Elena Vega · Corrección de registro',
     ]);
 
-    expect(screen.getByText(/^Por ahora esta bandeja solo muestra las solicitudes/)).toBeVisible();
     const first = card(LUPITA);
     expect(first).toHaveTextContent('Jueves 14/01/2027 · Cambiar la hora');
     expect(first).toHaveTextContent('Vigente: Salida 18:05 → Propuesto: Salida 18:00 (estimada)');
@@ -213,6 +278,8 @@ describe('UX-051, the approvals inbox', () => {
     );
     expect(first).toHaveTextContent('Venció hace 40 min');
     expect(first).toHaveTextContent('Escalada a ti');
+    expect(within(first).getByRole('button', { name: APPROVE_LUPITA })).toBeVisible();
+    expect(within(first).getByRole('button', { name: REJECT_LUPITA })).toBeVisible();
 
     const second = card(BETO);
     expect(second).toHaveTextContent('Miércoles 13/01/2027 · Agregar un registro');
@@ -226,11 +293,24 @@ describe('UX-051, the approvals inbox', () => {
     expect(card('Sin nombre · Corrección de registro')).toHaveTextContent(
       'Vence el 04/03/2099 a las 12:00',
     );
+    expect(
+      screen.getByRole('button', {
+        name: 'Aprobar la corrección de una persona sin nombre del jueves 14/01/2027',
+      }),
+    ).toBeVisible();
 
-    // Another type, and a card this web cannot read: a generic text.
+    // Another type, and a card this web cannot read: a generic text and no actions.
     for (const name of ['Diego Mora · Otra solicitud', 'Elena Vega · Corrección de registro']) {
       expect(card(name)).toHaveTextContent('Esta web aún no muestra los datos de esta solicitud');
+      expect(within(card(name)).queryByRole('button')).not.toBeInTheDocument();
     }
+  });
+
+  it('offers only the actions the API allows', async () => {
+    renderInbox(manager, { steps: [step('s1', 'Lupita García', { allowedActions: ['Reject'] })] });
+
+    expect(await screen.findByRole('button', { name: REJECT_LUPITA })).toBeVisible();
+    expect(screen.queryByRole('button', { name: APPROVE_LUPITA })).not.toBeInTheDocument();
   });
 
   it('filters by type and by "Vencen hoy", each with the count it would show', async () => {
@@ -315,5 +395,257 @@ describe('UX-051, the approvals inbox', () => {
 
     expect(await screen.findByRole('region', { name: LUPITA })).toBeVisible();
     expect(listHeading()).toHaveFocus();
+  });
+});
+
+describe('UX-051, a decision from its card', () => {
+  it('approves with one tap, If-Match and its Idempotency-Key, says so, and moves the focus to the next card', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderInbox(manager, { steps: [lupita, beto] });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Aprobada: la corrección de Lupita García del jueves 14/01/2027.',
+      );
+    });
+    expect(screen.queryByRole('region', { name: LUPITA })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(cardHeading(BETO)).toHaveFocus();
+    });
+    const [request] = decisions(sent);
+    expect(request?.path).toBe('/api/v1/approvals/s1/approve');
+    expect(request?.headers.get('If-Match')).toBe(lupita.etag);
+    expect(request?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(request?.body).toEqual({ comment: null, changes: null });
+    await waitFor(() => {
+      expect(requests(sent, 'GET', INBOX)).toHaveLength(2);
+    });
+  });
+
+  it('takes the card out at once, without waiting for the inbox read again', async () => {
+    const user = userEvent.setup();
+    renderInbox(manager, {
+      steps: [lupita, beto],
+      inbox: (attempt) => (attempt === 2 ? problem(403, 'Forbidden') : undefined),
+    });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    // The inbox read again failed, so only the page can take the card out.
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: LUPITA })).not.toBeInTheDocument();
+    expect(card(BETO)).toBeVisible();
+  });
+
+  it('rejects with its mandatory comment, trimmed, and moves the focus to the title of the list when no card is left', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderInbox(manager, { steps: [lupita] });
+
+    await user.click(await screen.findByRole('button', { name: REJECT_LUPITA }));
+    const dialog = await screen.findByRole('dialog', { name: REJECT_LUPITA });
+    expect(dialog).toHaveTextContent('La corrección no se aplica y el registro queda como está.');
+    expect(within(dialog).getByRole('button', { name: 'Rechazar' })).toBeDisabled();
+    await user.type(within(dialog).getByRole('textbox', { name: /Comentario/ }), '  Sí llegó  ');
+    await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Rechazada: la corrección de Lupita García del jueves 14/01/2027.',
+      );
+    });
+    await waitFor(() => {
+      expect(listHeading()).toHaveFocus();
+    });
+    const [request] = decisions(sent);
+    expect(request?.path).toBe('/api/v1/approvals/s1/reject');
+    expect(request?.headers.get('If-Match')).toBe(lupita.etag);
+    expect(request?.body).toEqual({ comment: 'Sí llegó' });
+    expect(await screen.findByRole('heading', { name: 'Todo al día' })).toBeVisible();
+  });
+
+  it.each([
+    [
+      'its answer was lost',
+      LOST,
+      'No sabemos si se registró tu decisión porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
+    ],
+    [
+      'its first request is still running',
+      sameKeyRunning,
+      'Tu decisión se sigue registrando. Intenta de nuevo en unos segundos.',
+    ],
+  ] as const)(
+    'sends it again with the same key when %s, and the next decision takes a new key',
+    async (_case, first, says) => {
+      const user = userEvent.setup();
+      const { sent } = renderInbox(manager, {
+        steps: [lupita, beto],
+        decide: (attempt) => (attempt === 1 ? first : undefined),
+      });
+
+      await rejectLupita(user, 'No hubo salida');
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(says);
+      await user.click(within(alert).getByRole('button', { name: 'Intentar de nuevo' }));
+
+      await waitFor(() => {
+        expect(result()).toHaveTextContent('Rechazada: la corrección de Lupita García');
+      });
+      await waitFor(() => {
+        expect(cardHeading(BETO)).toHaveFocus();
+      });
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Aprobar la corrección de Beto Ruiz del miércoles 13/01/2027',
+        }),
+      );
+      await waitFor(() => {
+        expect(decisions(sent)).toHaveLength(3);
+      });
+      const [once, again, next] = decisions(sent).map((request) =>
+        request.headers.get('Idempotency-Key'),
+      );
+      expect(again).toBe(once);
+      expect(decisions(sent)[1]?.body).toEqual({ comment: 'No hubo salida' });
+      expect(next).not.toBe(once);
+    },
+  );
+
+  it.each([
+    [
+      '409 RequestAlreadyResolved',
+      problem(409, 'RequestAlreadyResolved'),
+      'Esta solicitud ya la resolvió otra persona. La bandeja está actualizada.',
+      true,
+    ],
+    [
+      '404',
+      problem(404, 'NotFound'),
+      'Esta solicitud ya no está en tu bandeja: se canceló o quedó fuera de tu alcance.',
+      true,
+    ],
+    [
+      '412',
+      problem(412, 'PreconditionFailed'),
+      'La solicitud cambió mientras la veías. La bandeja está actualizada: revísala y vuelve a decidir.',
+      false,
+    ],
+    [
+      '403 ConflictOfInterest',
+      problem(403, 'ConflictOfInterest'),
+      'No puedes decidir una solicitud sobre tu propio registro.',
+      false,
+    ],
+    [
+      '403 Forbidden',
+      problem(403, 'Forbidden'),
+      'No tienes permiso para decidir esta solicitud.',
+      false,
+    ],
+    [
+      '422 with its detail',
+      problem(422, 'BusinessRuleViolated', 'La persona ya no tiene relación laboral ese día.'),
+      'La persona ya no tiene relación laboral ese día.',
+      false,
+    ],
+    [
+      '422 IdempotencyKeyReused',
+      problem(422, 'IdempotencyKeyReused'),
+      'No se pudo registrar la decisión.Código: 7F3K-2QXA',
+      false,
+    ],
+  ] as const)(
+    'says why a %s decided nothing, offers no retry, and the next attempt takes a new key',
+    async (_case, answer, says, leaves) => {
+      const user = userEvent.setup();
+      const { sent } = renderInbox(manager, {
+        steps: [lupita, beto],
+        decide: (attempt) => (attempt === 1 ? answer : undefined),
+      });
+
+      await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(says);
+      expect(screen.queryByRole('button', { name: 'Intentar de nuevo' })).not.toBeInTheDocument();
+      if (leaves) {
+        expect(screen.queryByRole('region', { name: LUPITA })).not.toBeInTheDocument();
+        await waitFor(() => {
+          expect(cardHeading(BETO)).toHaveFocus();
+        });
+        await user.click(
+          screen.getByRole('button', {
+            name: 'Aprobar la corrección de Beto Ruiz del miércoles 13/01/2027',
+          }),
+        );
+      } else {
+        await user.click(screen.getByRole('button', { name: APPROVE_LUPITA }));
+      }
+
+      await waitFor(() => {
+        expect(decisions(sent)).toHaveLength(2);
+      });
+      const [once, next] = decisions(sent).map((request) => request.headers.get('Idempotency-Key'));
+      expect(next).not.toBe(once);
+    },
+  );
+
+  it('keeps the focus on its card when the retry is refused, since the alert and its button go away', async () => {
+    const user = userEvent.setup();
+    renderInbox(manager, {
+      steps: [lupita, beto],
+      decide: (attempt) => (attempt === 1 ? LOST : problem(412, 'PreconditionFailed')),
+    });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+    await user.click(await screen.findByRole('button', { name: 'Intentar de nuevo' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('La solicitud cambió');
+    expect(cardHeading(LUPITA)).toHaveFocus();
+  });
+
+  it('reads the inbox again after a refusal that may have changed it', async () => {
+    const { sent } = renderInbox(manager, {
+      steps: [lupita],
+      decide: () => problem(412, 'PreconditionFailed'),
+    });
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(requests(sent, 'GET', INBOX)).toHaveLength(2);
+    });
+  });
+
+  it('says it had been decided already when its answer was lost, and the card leaves', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderInbox(manager, { steps: [lupita, beto], decide: () => sameKeyApplied });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Tu decisión ya se había registrado. La bandeja está actualizada.',
+      );
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: LUPITA })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(requests(sent, 'GET', INBOX)).toHaveLength(2);
+    });
+  });
+
+  it('asks to sign in again when the session ended, and offers no retry', async () => {
+    const user = userEvent.setup();
+    renderInbox(manager, { steps: [lupita], decide: () => problem(401, 'Unauthorized') });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'Tu sesión terminó' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Intentar de nuevo' })).not.toBeInTheDocument();
+    expect(card(LUPITA)).toBeVisible();
   });
 });
