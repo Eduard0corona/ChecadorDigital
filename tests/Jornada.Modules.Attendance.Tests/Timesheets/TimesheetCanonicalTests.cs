@@ -50,6 +50,7 @@ public sealed class TimesheetCanonicalTests
             true,
             [
                 Punch("0193f1a0-0000-7000-8000-0000000000a2", "ClockOut", At("2027-01-11T18:00", MexicoCity), "UnderReview", estimated: true),
+                Punch("0193f1a0-0000-7000-8000-0000000000a3", "BreakStart", At("2027-01-11T09:00", MexicoCity)),
                 Punch("0193f1a0-0000-7000-8000-0000000000a1", "ClockIn", At("2027-01-11T09:00", MexicoCity)),
             ],
             480,
@@ -69,6 +70,8 @@ public sealed class TimesheetCanonicalTests
             + "\"incidents\":[\"EarlyLeave\",\"Late\",\"Late\"],\"isHoliday\":true,\"ordinal\":1,\"provisionalMinutes\":60,\"punches\":["
             + "{\"isEstimated\":false,\"occurredAt\":\"2027-01-11T15:00:00.000Z\","
             + "\"punchId\":\"0193f1a0-0000-7000-8000-0000000000a1\",\"status\":\"Valid\",\"type\":\"ClockIn\"},"
+            + "{\"isEstimated\":false,\"occurredAt\":\"2027-01-11T15:00:00.000Z\","
+            + "\"punchId\":\"0193f1a0-0000-7000-8000-0000000000a3\",\"status\":\"Valid\",\"type\":\"BreakStart\"},"
             + "{\"isEstimated\":true,\"occurredAt\":\"2027-01-12T00:00:00.000Z\","
             + "\"punchId\":\"0193f1a0-0000-7000-8000-0000000000a2\",\"status\":\"UnderReview\",\"type\":\"ClockOut\"}],"
             + "\"scheduledMinutes\":480}]}");
@@ -95,6 +98,9 @@ public sealed class TimesheetCanonicalTests
             Punch("0193f1a0-0000-7000-8000-0000000000a1", "ClockIn", At("2027-01-11T09:00", MexicoCity)),
             Punch("0193f1a0-0000-7000-8000-0000000000a3", "BreakStart", At("2027-01-11T13:00", MexicoCity)),
             Punch("0193f1a0-0000-7000-8000-0000000000a2", "ClockOut", At("2027-01-11T18:00", MexicoCity)),
+            // Two punches of the same instant (an estimated hour offline, RN-007): only their ids order them.
+            Punch("0193f1a0-0000-7000-8000-0000000000a5", "BreakEnd", At("2027-01-11T14:00", MexicoCity), estimated: true),
+            Punch("0193f1a0-0000-7000-8000-0000000000a4", "BreakEnd", At("2027-01-11T14:00", MexicoCity)),
         };
         var corrections = new[]
         {
