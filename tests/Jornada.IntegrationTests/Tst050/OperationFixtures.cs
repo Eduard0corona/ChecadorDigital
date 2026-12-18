@@ -271,6 +271,16 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Approvals_Reject", ids),
         },
 
+        // The reassignment of a step (BLK-F2-004 part 4d-2): the same step, given to a member of the tenant who decides approvals (userId, an id of the
+        // body). It applies once, so it repeats the same key for the same ids; a step already superseded is 409, past the authorization, and the user of
+        // another tenant is not a member here (404), also with the step of this tenant.
+        ["Approvals_Reassign"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalReassignmentAsync(database, tenant),
+            Body = static (_, ids) => new { assignee = "SpecificUser", userId = ids["userId"], reasonCode = "ApproverUnavailable" },
+            Headers = static ids => SameKey("Approvals_Reassign", ids),
+        },
+
         // The delegations (BLK-F2-004 part 4c-1): the list has no ids. A creation names a manager and a delegate, two seeded workers in force, and starts in
         // a month; it applies once per manager, kind and day, so it repeats the same key for the same ids. An end, of a seeded delegation, with its etag.
         ["ApprovalDelegations_List"] = new(),
@@ -2170,6 +2180,16 @@ internal static class OperationFixtures
         return ids;
     }
 
+    /// <summary>The step of <see cref="ApprovalStepAsync"/> and a member of the tenant who decides approvals as its administrator, by the name of the body.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ApprovalReassignmentAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await ApprovalStepAsync(database, tenant), StringComparer.Ordinal);
+        var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
+        await AssignRoleAsync(database, tenant, user, "TenantAdmin");
+        ids["userId"] = user.ToString();
+        return ids;
+    }
+
     /// <summary>Two seeded workers in force, by the names of the body of a delegation: the manager who delegates and their delegate.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> DelegationPeopleAsync(TestDatabase database, TenantId tenant) =>
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -2312,18 +2332,26 @@ internal static class OperationFixtures
     private static async Task<IReadOnlyDictionary<string, string>> RoleAssignmentAsync(TestDatabase database, TenantId tenant)
     {
         var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
+        var id = await AssignRoleAsync(database, tenant, user, "Payroll");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["assignmentId"] = id.ToString() };
+    }
+
+    /// <summary>A role for the whole tenant, in force from 2026, of a person of the tenant.</summary>
+    private static async Task<Guid> AssignRoleAsync(TestDatabase database, TenantId tenant, Guid user, string role)
+    {
         var id = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
-            VALUES (@id, @tenant, @user, 'Payroll', 'Tenant', NULL, '2026-01-01', NULL, @user, SYSUTCDATETIME());
+            VALUES (@id, @tenant, @user, @role, 'Tenant', NULL, '2026-01-01', NULL, @user, SYSUTCDATETIME());
             """;
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@user", user);
+        command.Parameters.AddWithValue("@role", role);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        return new Dictionary<string, string>(StringComparer.Ordinal) { ["assignmentId"] = id.ToString() };
+        return id;
     }
 
     /// <summary>

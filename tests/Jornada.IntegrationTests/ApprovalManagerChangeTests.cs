@@ -221,7 +221,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
     }
 
     // A pending step of HR in tenant B whose worker is the one of tenant A.
-    private static async Task<Guid> ForeignStepAsync(TestDatabase database, Guid employee)
+    internal static async Task<Guid> ForeignStepAsync(TestDatabase database, Guid employee)
     {
         var id = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(TestDatabase.TenantB);
@@ -240,7 +240,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
         return id;
     }
 
-    private static async Task<List<(string Status, string AssigneeKind)>> ForeignStepsAsync(TestDatabase database, Guid step)
+    internal static async Task<List<(string Status, string AssigneeKind)>> ForeignStepsAsync(TestDatabase database, Guid step)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantB);
         await using var command = connection.CreateCommand();
@@ -257,7 +257,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
     }
 
     // The steps of a subject in tenant A, the oldest first.
-    private static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid subject)
+    internal static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid subject)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
