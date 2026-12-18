@@ -131,6 +131,12 @@ internal static class WorkModeRules
     {
         ArgumentNullException.ThrowIfNull(organization);
         ArgumentNullException.ThrowIfNull(scope);
+        if (employeeId == Guid.Empty)
+        {
+            // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404, never a 500.
+            return EmployeeNotFound();
+        }
+
         var employee = EmployeeId.From(employeeId);
         if (!await organization.EmployeeExistsAsync(employee, cancellationToken).ConfigureAwait(false))
         {

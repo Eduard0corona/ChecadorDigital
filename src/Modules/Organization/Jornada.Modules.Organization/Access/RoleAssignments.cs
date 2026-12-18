@@ -357,6 +357,12 @@ internal sealed class ListRoleAssignmentsHandler(OrganizationDbContext context, 
         var rows = context.RoleAssignments.AsNoTracking();
         if (query.UserId is { } userId)
         {
+            if (userId == Guid.Empty)
+            {
+                // The empty UUID names no person, and UserId.From refuses it: the same 404 as one who never belonged to the tenant, never a 500.
+                return RoleAssignmentRules.NotMember();
+            }
+
             var user = UserId.From(userId);
             if (await members.GetStatusAsync(user, cancellationToken).ConfigureAwait(false) is TenantMemberStatus.None)
             {
