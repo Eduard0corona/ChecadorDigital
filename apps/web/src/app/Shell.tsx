@@ -7,6 +7,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { NotificationBell } from '../pages/notifications/NotificationBell';
 import { NOTIFICATION_PERMISSION } from '../pages/notifications/notifications';
 import { browser, signInUrl } from './browser';
+import { clearDrafts, sweepDrafts } from './drafts';
 import { hasEntryBelow, menuFor } from './menu';
 import { SessionContext } from './session';
 import { applyTheme, readTheme, type Theme } from './theme';
@@ -21,12 +22,21 @@ export function Shell() {
   const location = useLocation();
   const session = useBffGetSession({ query: { retry: false, staleTime: 60_000 } });
   const unauthenticated = session.error?.isUnauthenticated === true;
+  const tenantId = session.data?.tenantId;
+  const userId = session.data?.userId;
 
   useEffect(() => {
     if (unauthenticated) {
       browser.assign(signInUrl(location));
     }
   }, [unauthenticated, location]);
+
+  // The drafts kept for the way to the sign-in (09 §2.5, `drafts.ts`) are only of the person of this session, and only while young.
+  useEffect(() => {
+    if (tenantId !== undefined && userId !== undefined) {
+      sweepDrafts({ tenantId, userId });
+    }
+  }, [tenantId, userId]);
 
   if (session.isPending || unauthenticated) {
     return (
@@ -136,6 +146,8 @@ function SignOut() {
     <Button
       disabled={logout.isPending}
       onClick={() => {
+        // Signing out leaves nothing written behind in this tab (09 §2.5 drafts).
+        clearDrafts();
         logout.mutate();
       }}
       variant="outline"
