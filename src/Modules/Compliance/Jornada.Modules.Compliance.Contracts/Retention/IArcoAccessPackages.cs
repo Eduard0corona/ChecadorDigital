@@ -33,12 +33,16 @@ public interface IArcoAccessPackages
 
     /// <summary>
     /// Records, in the transaction of the caller, that <paramref name="delivery"/> was delivered: the execution of each category it delivers and its audit
-    /// entry.
+    /// entry. Two completions of the access of one request run one after the other (a lock of the request held until the transaction ends): the second
+    /// one reads the delivery of the first and is refused.
     /// </summary>
     /// <param name="delivery">What the package of the export delivers.</param>
     /// <param name="operatorUser">Who asked for the export.</param>
     /// <param name="cancellationToken">Cancels the record.</param>
     /// <exception cref="ArcoAccessRefusedException">The request no longer names that export, is no longer answered, or its access was already delivered.</exception>
+    /// <exception cref="TimeoutException">
+    /// Another completion of the same request held its lock beyond the wait: nothing was recorded, and the caller tries again (the job retries).
+    /// </exception>
     Task RecordDeliveredAsync(ArcoAccessDelivery delivery, UserId operatorUser, CancellationToken cancellationToken);
 }
 
