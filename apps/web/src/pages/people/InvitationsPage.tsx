@@ -17,12 +17,14 @@ import {
 } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { MailCheck, QrCode } from 'lucide-react';
+import { MailCheck, QrCode, Send } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
+import { useEmailInvitations } from './EmailInvitations';
+import { MAX_RESENT, canResend, type ResentInvitation } from './emailInvitation';
 import {
   INVITATION_STATUSES,
   LATE_AFTER_DAYS,
@@ -40,15 +42,23 @@ import { personPath } from './person';
 type Translate = ReturnType<typeof useTranslation>['t'];
 
 /**
- * An invitation as the table shows it: the view of the API, the whole days it has waited (null when it no longer waits), and whether it is chosen with
- * the way to choose it. They travel in the row, so the columns never change for them.
+ * An invitation as the table shows it: the view of the API, the whole days it has waited (null when it no longer waits), whether it is chosen with
+ * the way to choose it, and the way to send it by e-mail again (null for one that cannot). They travel in the row, so the columns never change for them.
  */
 interface InvitationRow {
   invitation: InvitationView;
   waiting: number | null;
   chosen: boolean;
   toggle: () => void;
+  resend: (() => void) | null;
 }
+
+/** An invitation of the list as a request sends it again: its id, and its worker for the messages. */
+const resentOf = (invitation: InvitationView): ResentInvitation => ({
+  invitationId: invitation.id,
+  employeeId: invitation.employeeId,
+  name: invitation.displayName,
+});
 
 /** The filters of the list: one status (any when `all`) and the days since it was sent (any when 0). */
 interface Filters {
@@ -104,6 +114,10 @@ function useInvitations(filters: Filters) {
  * at least 3 days ago and still waiting, with how long each one has waited, its channel, when its code expires and how many times it was sent. Human
  * resources chooses some or all of them and prints their invitations again (the page of part 9c): each new sheet replaces the one before. Reading them
  * asks for Organization.Manage (07: "HR, ADM"); the API keeps to the scope of the person and never returns a code.
+ *
+ * An open invitation that went by e-mail is sent again by e-mail, one by one ("Reenviar") or all the ones on the page ("Reenviar por correo a todos",
+ * UX-077 "Reenviar a todos (30)"), up to 100 a request (07: POST /invitations/resend, Organization.Manage; BLK-F1-009 part 9e-2). A printed one is
+ * printed again. Each worker gets a new code by e-mail and the one before stops working; the page never has the code.
  */
 export function InvitationsPage() {
   const { t } = useTranslation();
@@ -115,6 +129,7 @@ export function InvitationsPage() {
   const [status, setStatus] = useState<InvitationStatus | 'all'>('Sent');
   const [olderThanDays, setOlderThanDays] = useState<number>(LATE_AFTER_DAYS);
   const list = useInvitations({ status, olderThanDays });
+  const email = useEmailInvitations();
   // The chosen workers by id, with their name for the page of the sheets, in the order they were chosen.
   const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(() => new Map());
   const toggle = (invitation: InvitationView) => {
@@ -139,8 +154,14 @@ export function InvitationsPage() {
     toggle: () => {
       toggle(invitation);
     },
+    resend: canResend(invitation)
+      ? () => {
+          email.ask({ kind: 'resend', invitations: [resentOf(invitation)] });
+        }
+      : null,
   }));
   const reprintable = invitations.filter(canReprint);
+  const resendable = invitations.filter(canResend);
 
   const columns = useMemo<ColumnDef<InvitationRow>[]>(
     () => [
@@ -209,6 +230,28 @@ export function InvitationsPage() {
         header: t(($) => $.page.people.invitations.list.reminders),
         id: 'reminders',
         cell: ({ row }) => String(row.original.invitation.reminderCount),
+      },
+      {
+        header: t(($) => $.page.people.invitations.email.resendColumn),
+        id: 'resend',
+        // Only an open invitation that went by e-mail is sent by e-mail again; a printed one is printed again.
+        cell: ({ row }) =>
+          row.original.resend === null ? (
+            <span className="text-muted-foreground">
+              {t(($) => $.page.people.invitations.notApplicable)}
+            </span>
+          ) : (
+            <Button
+              aria-label={t(($) => $.page.people.invitations.email.resendRowLabel, {
+                name: row.original.invitation.displayName,
+              })}
+              onClick={row.original.resend}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.page.people.invitations.email.resendRow)}
+            </Button>
+          ),
       },
     ],
     [t, zone],
@@ -299,7 +342,8 @@ export function InvitationsPage() {
         />
       )}
       {reprintable.length > 0 && (
-        <div>
+        // Every invitation that can be sent by e-mail again can also be printed again (`canResend` asks `canReprint`), so both live here.
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             onClick={() => {
               // Added to the ones chosen under other filters, never in their place.
@@ -317,8 +361,27 @@ export function InvitationsPage() {
           >
             {t(($) => $.page.people.invitations.list.chooseAll, { count: reprintable.length })}
           </Button>
+          {resendable.length > 0 && (
+            <Button
+              disabled={resendable.length > MAX_RESENT}
+              onClick={() => {
+                email.ask({ kind: 'resend', invitations: resendable.map(resentOf) });
+              }}
+              type="button"
+              variant="outline"
+            >
+              <Send aria-hidden="true" />
+              {t(($) => $.page.people.invitations.email.resendAll, { count: resendable.length })}
+            </Button>
+          )}
+          {resendable.length > MAX_RESENT && (
+            <p className="w-full text-destructive">
+              {t(($) => $.page.people.invitations.email.resendTooMany, { max: MAX_RESENT })}
+            </p>
+          )}
         </div>
       )}
+      {email.view}
       {chosen.size > 0 && (
         <div
           aria-labelledby={chosenId}
