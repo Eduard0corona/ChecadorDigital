@@ -48,9 +48,10 @@ public sealed class PersonalDataInventoryTests
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
                 "Account Sql:compl.DpaAcceptance Handled",
+                "Requests Sql:notif.MissingPunchEscalationNotice Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2) and Compliance (part 33i-1e-1) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (part 33i-1e-1) and the notice of an escalated missing punch (part 33i-1d-2a) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .Select(entry => entry.ToString()).ShouldBe(
             [
@@ -131,12 +132,13 @@ public sealed class PersonalDataInventoryTests
     [Fact]
     public void D56_the_notice_of_an_escalated_missing_punch_is_kept_as_a_request_or_incident_and_not_as_a_notification()
     {
-        // BLK-F1-021 part 21g-1 (06 §8: R-LAB with dissociation): the handlers of 90 days of the notifications never reach it; its own waits for 33i-1.
+        // BLK-F1-021 part 21g-1 (06 §8: R-LAB with dissociation): the handlers of 90 days of the notifications never reach it; its own is of
+        // BLK-F1-033 part 33i-1d-2a, in Requests.
         PersonalDataInventory.Entries.Where(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice").Select(static entry => entry.ToString())
-            .ShouldBe(["Requests Sql:notif.MissingPunchEscalationNotice HandlerPending 33i-1"]);
+            .ShouldBe(["Requests Sql:notif.MissingPunchEscalationNotice Handled"]);
         PersonalDataInventory.Of(DataCategory.Notifications).Select(static entry => entry.Store.Name)
             .ShouldBe(["notif.Notification", "notif.NotificationDelivery"], ignoreOrder: true);
-        PersonalDataInventory.WithoutHandler(DataCategory.Requests).ShouldContain(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice");
+        PersonalDataInventory.WithoutHandler(DataCategory.Requests).ShouldNotContain(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice");
     }
 
     [Fact]

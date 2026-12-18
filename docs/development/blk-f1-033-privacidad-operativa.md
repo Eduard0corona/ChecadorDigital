@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) y la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21). En este PR: la parte **33i-1b-2** (los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22).
+> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21) y la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22). En este PR: la parte **33i-1d-2a** (el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -28,11 +28,13 @@
 > 14. **33i-1 — acceso, JSON:** el acceso de cada `IPersonalDataHandler` y el paquete `ArcoAccess` del motor de exportación (BLK-F1-029), en rebanadas por módulo (§16):
 >     - **33i-1a** (§16, PR #449): el miembro `DeliverAsync` del contrato, la forma canónica `jornada-arco-access/v1`, el paquete `ArcoAccess` en el motor y la entrega de Notifications;
 >     - **33i-1b-1** (§20, PR #456): TimeTracking, el marcaje (`Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `EmployeePunchState` y `PunchView`); **[#48]** para la disociación de `EmployeePunchState` en staging;
->     - **33i-1b-2** (§22, este PR): TimeTracking, las correcciones, las notas y las señales de riesgo (`PunchCorrection`, `PunchCorrectionEvent`, `PunchNote` y `RiskSignal`), con el MINOR de la revisión de #456; **[#48]** para la disociación de las notas y la supresión, el borrado y la disociación de las señales en staging;
+>     - **33i-1b-2** (§22, PR #460): TimeTracking, las correcciones, las notas y las señales de riesgo (`PunchCorrection`, `PunchCorrectionEvent`, `PunchNote` y `RiskSignal`), con el MINOR de la revisión de #456; **[#48]** para la disociación de las notas y la supresión, el borrado y la disociación de las señales en staging;
 >     - **33i-1c-1** (§17, PR #450): Organization, con los tres MINOR de la revisión de #449;
 >     - **33i-1c-2** (§18, PR #452): Scheduling;
 >     - **33i-1d-1** (§19, PR #454): Attendance y Reporting, con el MINOR de la revisión de #452;
->     - **33i-1d-2:** Integrity y el aviso escalado de Notifications (`PREGUNTA ABIERTA` 47);
+>     - **33i-1d-2:** Integrity y el aviso escalado de Notifications, partida en dos porque Integrity espera la `PREGUNTA ABIERTA` 47 y el aviso no:
+>       - **33i-1d-2a** (§23, este PR): el aviso de un faltante escalado (`notif.MissingPunchEscalationNotice`, `Requests`);
+>       - **33i-1d-2b:** Integrity (`integ.LedgerEntry` e `integ.ChainHead`), que espera la `PREGUNTA ABIERTA` 47;
 >     - **33i-1e:** Compliance y Requests, partida en dos por tamaño:
 >       - **33i-1e-1** (§21, PR #458): los ocho almacenes de Compliance con actos del titular (el convenio, los consentimientos, el DPA y las solicitudes ARCO);
 >       - **33i-1e-2:** la bitácora, el legal hold, la bitácora de purga y Requests; **[#48]** como 33i-1b;
@@ -1079,11 +1081,12 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 |---|---|---|
 | **33i-1a** (PR #449) | `notif.Notification`, `notif.NotificationDelivery` (ya `Handled`) | El contrato, la forma, el paquete en el motor y la entrega de Notifications. |
 | **33i-1b-1 — TimeTracking, el marcaje** (§20, PR #456) | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `EmployeePunchState`, `PunchView` (`TimeRecord`) | El centro del acceso (08 §4.10: "extracto JSON"): cada marcaje con la evidencia de su hora, también en revisión o invalidado. Se partió de 33i-1b porque sus diez almacenes pasaban de 1 500 líneas. La disociación de `EmployeePunchState` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
-| **33i-1b-2 — TimeTracking, correcciones, notas y señales** (§22, este PR) | `time.PunchCorrection`, `PunchCorrectionEvent`, `PunchNote` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | Tiene correcciones que propone otra persona y notas de terceros: el texto ajeno se retiene con su marca, salvo el que la norma dirige al titular. La disociación de `PunchNote` (Suppressible) sigue el camino privilegiado de 33g-1, y también la supresión, el borrado y la disociación de `RiskSignal` (`PREGUNTA ABIERTA` 64). **[#48]** para staging. |
+| **33i-1b-2 — TimeTracking, correcciones, notas y señales** (§22, PR #460) | `time.PunchCorrection`, `PunchCorrectionEvent`, `PunchNote` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | Tiene correcciones que propone otra persona y notas de terceros: el texto ajeno se retiene con su marca, salvo el que la norma dirige al titular. La disociación de `PunchNote` (Suppressible) sigue el camino privilegiado de 33g-1, y también la supresión, el borrado y la disociación de `RiskSignal` (`PREGUNTA ABIERTA` 64). **[#48]** para staging. |
 | **33i-1c-1 — Organization** (§17, PR #450) | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation` | La relación laboral y las adscripciones. Se partió de 33i-1c porque Organization con Scheduling pasaba de 1 500 líneas. |
 | **33i-1c-2 — Scheduling** (§18, PR #452) | `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | Las asignaciones de horario y de modalidad y los cambios de turno de la persona. |
 | **33i-1d-1 — Attendance y Reporting** (§19, PR #454) | `att.WorkdayRecord`, `att.MissingPunch`, `rep.DailyEmployeeFact` | Lo derivado del registro (08: los agregados "como parte del acceso"). Se partió de 33i-1d porque los seis almacenes de cuatro módulos pasaban de 1 500 líneas. |
-| **33i-1d-2 — Integrity y el aviso** | `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice` (`Requests`) | Las entradas de la cadena que nombran al titular y el aviso escalado. Integrity no puede referenciar hoy la parte de retención de `Compliance.Contracts` (`PREGUNTA ABIERTA` 47). |
+| **33i-1d-2a — el aviso escalado** (§23, este PR) | `notif.MissingPunchEscalationNotice` (`Requests`) | El aviso de cada faltante del titular que escaló (D59), sin sus destinatarios. Se partió de 33i-1d-2 porque no espera la `PREGUNTA ABIERTA` 47. |
+| **33i-1d-2b — Integrity** | `integ.LedgerEntry`, `integ.ChainHead` | Las entradas de la cadena que nombran al titular. Integrity no puede referenciar hoy la parte de retención de `Compliance.Contracts` (`PREGUNTA ABIERTA` 47). |
 | **33i-1e-1 — Compliance: convenio, consentimientos, DPA y solicitudes ARCO** (§21, PR #458) | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun` | Los actos del titular que guarda Compliance. Se partió de 33i-1e porque sus catorce almacenes pasaban de 1 500 líneas. |
 | **33i-1e-2 — la bitácora, el legal hold, la purga y Requests** | `compl.AuditEntry`, `AuditEntryNetwork`, `LegalHold`, `PurgeLogEntry`; `req.ApprovalStep`, `req.RequestNote` | De la bitácora, 08 §4.10 da "la parte que identifica al titular". **[#48]** para la supresión de `AuditEntryNetwork` y `RequestNote`. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
@@ -1587,7 +1590,7 @@ Revertir el commit. Sin migraciones, no queda nada en el esquema.
 
 ## 19. Acceso ARCO de Attendance y Reporting (parte 33i-1d-1)
 
-Es la rebanada 33i-1d del punto 14 del plan, partida en dos: sus seis almacenes de cuatro módulos pasaban claramente de las 1 500 líneas por PR (solo esta mitad, con sus pruebas, ya ronda esa cifra). Esta parte es **33i-1d-1**, Attendance y Reporting. **33i-1d-2** se queda con `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice`, cuyas tres líneas siguen `HandlerPending 33i-1` (`PREGUNTA ABIERTA` 47). Trae además el MINOR de la revisión de #452.
+Es la rebanada 33i-1d del punto 14 del plan, partida en dos: sus seis almacenes de cuatro módulos pasaban claramente de las 1 500 líneas por PR (solo esta mitad, con sus pruebas, ya ronda esa cifra). Esta parte es **33i-1d-1**, Attendance y Reporting. **33i-1d-2** se queda con `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice`, cuyas tres líneas siguen `HandlerPending 33i-1` (`PREGUNTA ABIERTA` 47). Desde §23, 33i-1d-2 se parte en 33i-1d-2a (el aviso, ya `Handled`) y 33i-1d-2b (Integrity, cuyas dos líneas siguen pendientes). Trae además el MINOR de la revisión de #452.
 
 Construye dos cosas:
 
@@ -1626,7 +1629,7 @@ Los días van como fecha, los instantes en UTC al milisegundo, los minutos, cont
 | Almacén | Filas del titular | Id del registro | Campos | Lo que no se entrega |
 |---|---|---|---|---|
 | `att.WorkdayRecord` | Sus jornadas calculadas, la doble jornada incluida | `{fecha}/{ordinal}` (`2026-09-16/2`) | Las 56 columnas restantes, con su nombre en camelCase y sin el sufijo `Utc` ni `Json`: la fecha y el ordinal; la estructura por id; la zona, la modalidad y el tipo de día; la clasificación; los instantes esperados y reales; todos los minutos; las banderas de RN-031; `segments`, `calendarSplit` y `policyVersions` como texto JSON; y lo que la calculó (`calculationVersion`, `ruleSetVersion`, `revision`, `lastRecalcReason`, `calculatedAt`) | — |
-| `att.MissingPunch` | Sus faltantes, abiertos o resueltos | Id de la fila | `workdayDate`, `missingType`, `detectedAt`, `status`, `escalatedAt`, `occurrenceId`, `createdAt`, `updatedAt` | Quién lo creó o cambió. El aviso de su escalamiento (`notif.MissingPunchEscalationNotice`) es de 33i-1d-2. |
+| `att.MissingPunch` | Sus faltantes, abiertos o resueltos | Id de la fila | `workdayDate`, `missingType`, `detectedAt`, `status`, `escalatedAt`, `occurrenceId`, `createdAt`, `updatedAt` | Quién lo creó o cambió. El aviso de su escalamiento (`notif.MissingPunchEscalationNotice`) es de 33i-1d-2a (§23). |
 | `rep.DailyEmployeeFact` | Sus días, uno por fecha | `{fecha}` (`2026-09-16`) | Las 47 columnas restantes: la versión del hecho y lo que lo calculó; la estructura por id; `managerEmployeeId`, solo el id del jefe del día; el calendario y el horario esperado; la postura ante el convenio; los minutos, las banderas y los conteos de jornadas, faltantes y marcajes | Los hechos de otras personas que la nombran como jefa. |
 
 `segments` trae solo los marcajes del titular, por id, con su tipo, instante y estado, y los descansos, alertas y anomalías de su jornada. `policyVersions` trae las políticas del tenant y los parámetros legales con que se calculó (RN-222). Ninguno trae datos de otra persona. El hecho diario no tiene nombre, coordenadas, IP, foto, texto libre, diagnóstico ni folio (04 §2.2 y §8.1).
@@ -1646,7 +1649,7 @@ Los días van como fecha, los instantes en UTC al milisegundo, los minutos, cont
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` **Partición.** 33i-1d se parte en 33i-1d-1 (Attendance y Reporting, PR #454) y 33i-1d-2 (Integrity y el aviso escalado de Notifications), como lo prevé el encargo cuando no cabe en un PR.
+- `SUPUESTO:` **Partición.** 33i-1d se parte en 33i-1d-1 (Attendance y Reporting, PR #454) y 33i-1d-2 (Integrity y el aviso escalado de Notifications), como lo prevé el encargo cuando no cabe en un PR. Desde §23, 33i-1d-2 se parte en 33i-1d-2a (el aviso) y 33i-1d-2b (Integrity).
 - `SUPUESTO:` **La categoría de lo derivado es la de su origen**, `TimeRecord` (08 §4.10: "Igual que el dato de origen"). El titular es el trabajador: ninguna fila de estas tablas nombra a un usuario salvo como autor de un acto (`Audit`), así que un sujeto dado solo por usuario no encuentra nada y no se lee nada.
 - `SUPUESTO:` **Solo las filas del titular** (por su `EmployeeId`). Los hechos de las personas que supervisa lo nombran como jefe (`ManagerEmployeeId`), pero son de ellas y no se entregan.
 - `SUPUESTO:` **Toda la fila, tal como se guarda.** El acceso de lo derivado entrega cada columna, también los valores con que se calculó (`policyVersions`), porque explican el registro del titular y no son datos de otra persona (`PREGUNTA ABIERTA` 48).
@@ -1670,7 +1673,7 @@ En Organization, la prueba nueva recorre los trece pares (con un sujeto con trab
 
 ### `PREGUNTA ABIERTA` (continúan las de §18)
 
-47. **Integrity y la parte de retención de `Compliance.Contracts`.** Los handlers de `integ.LedgerEntry` e `integ.ChainHead` vivirían en Integrity, que solo referencia SharedKernel. 05 §3.4 dice dos cosas: que la parte de retención es "consumible por todos" para los `IRetentionHandler` de cada módulo, y que "Integrity no depende de ningún módulo de negocio". La lista blanca de las pruebas de arquitectura codifica la segunda (Integrity: solo SharedKernel). ¿Puede Integrity referenciar `Compliance.Contracts.Retention`? (Así: 33i-1d-2 espera; sus tres líneas siguen `HandlerPending 33i-1`, y un acceso de `TimeRecord` las nombra pendientes, nunca "sin datos". Recomendación: abrir en la lista blanca un puerto `Integrity → Compliance` solo con la parte de retención, como el de Reporting, con un ADR corto y la revisión de los CODEOWNERS de Integrity. La alternativa, un handler en Compliance que lea la cadena con el puerto `IIntegrityLedger`, rompe la regla R10 de que cada handler lee con el contexto de su módulo.)
+47. **Integrity y la parte de retención de `Compliance.Contracts`.** Los handlers de `integ.LedgerEntry` e `integ.ChainHead` vivirían en Integrity, que solo referencia SharedKernel. 05 §3.4 dice dos cosas: que la parte de retención es "consumible por todos" para los `IRetentionHandler` de cada módulo, y que "Integrity no depende de ningún módulo de negocio". La lista blanca de las pruebas de arquitectura codifica la segunda (Integrity: solo SharedKernel). ¿Puede Integrity referenciar `Compliance.Contracts.Retention`? (Así: 33i-1d-2b espera; sus dos líneas siguen `HandlerPending 33i-1`, y un acceso de `TimeRecord` las nombra pendientes, nunca "sin datos". El aviso escalado salió de esta espera en 33i-1d-2a, §23. Recomendación: abrir en la lista blanca un puerto `Integrity → Compliance` solo con la parte de retención, como el de Reporting, con un ADR corto y la revisión de los CODEOWNERS de Integrity. La alternativa, un handler en Compliance que lea la cadena con el puerto `IIntegrityLedger`, rompe la regla R10 de que cada handler lee con el contexto de su módulo.)
 48. **Los valores del cálculo en el acceso.** ¿Se entrega `policyVersions` (las políticas del tenant y los parámetros legales con que se calculó la jornada), o basta `ruleSetVersion`? (Así: se entrega todo, como texto JSON. Recomendación: mantenerlo; el PDF de 33i-2 puede explicarlo en vez de repetirlo por jornada.)
 49. **Lo derivado al disociar.** Al disociar al trabajador por R-LAB, ¿las jornadas calculadas, los faltantes y los hechos diarios se conservan tal cual, se recalculan o se archivan? (Así: se conservan tal cual. Recomendación: conservarlos mientras solo tengan ids, y que BLK-F2-001 o el archivado de RNF-031 decidan si se archivan.)
 
@@ -2221,3 +2224,178 @@ Revertir el commit. Sin migraciones, no queda nada en el esquema.
 - Las cuatro líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
 - La base de los handlers vuelve a sus miembros no virtuales; los seis handlers de 33i-1b-1 no cambian.
 - Ningún handler de esta parte borra ni cambia nada: no hay datos que restaurar.
+
+## 23. Acceso ARCO del aviso de un faltante escalado (parte 33i-1d-2a)
+
+Es la rebanada 33i-1d-2 del punto 14 del plan, partida en dos: Integrity espera la `PREGUNTA ABIERTA` 47 y el aviso no, porque Notifications ya referencia `Compliance.Contracts` y ya tiene handlers desde 33i-1a. Esta parte es **33i-1d-2a**, el aviso. **33i-1d-2b** se queda con `integ.LedgerEntry` e `integ.ChainHead`, cuyas dos líneas siguen `HandlerPending 33i-1`: un acceso de `TimeRecord` las nombra pendientes, nunca "sin datos".
+
+**Numeración.** 33i-1e-1 (PR #458) escribió §21 con las preguntas 52 a 58, y 33i-1b-2 (PR #460), que corrió en paralelo, escribió §22 con las preguntas 60 a 67. Esta sección es §23 y sus preguntas empiezan en la 70: la 59, la 68 y la 69 no se usan.
+
+Construye dos cosas:
+
+- el handler completo de `notif.MissingPunchEscalationNotice` (`Requests`), con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
+- su línea del inventario, de `HandlerPending 33i-1` a `Handled`.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas ni paquetes nuevos. `db/security/table-classes.json` no cambia. Notifications ya referenciaba `Compliance.Contracts`, y el handler solo pide el contexto del módulo: ningún `packages.lock.json` cambia y ninguna composición necesita otro servicio.
+
+**Por qué la rebanada tiene sentido aunque no borre nada.** El aviso es la historia de lo que se avisó de un faltante del titular (RN-025, D59): una fila por ocurrencia y canal, con solo ids y enumeraciones (06 ENT-MissingPunchEscalationNotice). 08 §4.10 da "Procede" al acceso de las solicitudes. 06 §8 lo pone en «Solicitudes e incidencias» (R-LAB con disociación), no en las notificaciones a 90 días, porque sin la fila la conciliación de BLK-F1-021 (parte 21g-2) volvería a avisar. Por eso ninguna medida de retención lo borra y ninguna operación cambia su estado.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Qué se entrega de cada aviso | `Notifications/Retention/NotificationAccess.cs` | `EscalationNoticeId` (`{OccurrenceId}/{Channel}`, su clave en el tenant) y `Record(MissingPunchEscalationNotice)`: un `PersonalDataRecord` por aviso, campo por campo (abajo). |
+| El handler | `Notifications/Retention/NotificationHandlers.cs` | `MissingPunchEscalationNoticeHandler`, junto a los dos de la categoría `Notifications`. Reusa `NotificationAccess`, pero no hereda la base de esa categoría (`NotificationStoreHandler`): ella busca al titular por su usuario, borra a los 90 días y no rectifica; el aviso se busca por trabajador, no se borra y se rectifica por corrección. |
+| Registro | `NotificationsModule.cs` | Como `IPersonalDataHandler`, con los otros dos. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | La línea de `Requests` pasa a `Handled`, y su comentario dice que nada la borra. |
+| Comentario | `Attendance/Retention/AttendanceHandlers.cs` | "(part 33i-1d-2)" pasa a "(part 33i-1d-2a)". |
+
+Los hosts de la API y del Worker ya componen Notifications, así que el gate de D56 encuentra el handler sin otro cambio.
+
+### Qué entrega el almacén
+
+El titular es el trabajador del faltante (`EmployeeId`), el de la solicitud (`SubjectEmployeeId`). Se entregan todos sus avisos, en cualquier estado (pendiente, sin destinatario, entregado o cerrado), en el orden de la fecha de la jornada, la ocurrencia y el canal; el paquete los ordena después por id. Un sujeto dado solo por usuario no encuentra nada y no se lee nada: los destinatarios (el jefe o RH) no se guardan en el aviso.
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `occurrenceId` | `OccurrenceId` | id | La ocurrencia del faltante. Con el `occurrenceId` de `att.MissingPunch` (§19) enlaza el aviso con su faltante. |
+| `channel` | `Channel` | texto | `Web`. |
+| `missingPunchId` | `MissingPunchId` | id | La fila de Attendance al crear el aviso: el id del registro de `att.MissingPunch`. |
+| `workdayDate` | `WorkdayDate` | fecha civil (`2026-09-17`) | Nunca un instante. |
+| `missingType` | `MissingType` | texto | `ClockIn`, `ClockOut`, `BreakStart` o `BreakEnd`. |
+| `recipientCategory` | `RecipientCategory` | texto | `Manager` o `Hr`: la pista de enrutamiento del evento, nunca quién recibió el aviso (`PREGUNTA ABIERTA` 70). |
+| `status` | `Status` | texto | `Pending`, `Unroutable`, `Delivered` o `Closed`. |
+| `attempts` | `Attempts` | entero | Los intentos que decidieron algo (`PREGUNTA ABIERTA` 70). |
+| `lastAttemptAt` | `LastAttemptAtUtc` | instante o nulo | |
+| `deliveredAt` | `DeliveredAtUtc` | instante o nulo | Solo si se entregó. |
+| `closedReason` | `ClosedReason` | texto o nulo | `Resolved`, si el faltante se resolvió antes de entregarse el aviso. |
+| `createdAt` | `CreatedAtUtc` | instante | |
+| `updatedAt` | `UpdatedAtUtc` | instante o nulo | El último cambio de estado. |
+
+No se entregan:
+
+- el tenant ni el trabajador (`TenantId`, `EmployeeId`), que nombra el paquete;
+- quién creó o cambió la fila (`CreatedByUserId`, `UpdatedByUserId`): es `Audit` (§2) y llega con 33i-1e. Hoy el sistema crea y cambia los avisos sin autor, pero una fila con autor tampoco lo entrega;
+- `RowVersion`, el control de concurrencia, que no es dato personal;
+- `IsFinal`, que no es columna: se deriva del estado.
+
+**Sin datos de terceros.** Los destinatarios no están en la fila, y sus notificaciones (la N-14 escalada, con `SubjectType` `MissingPunchOccurrence`) son de ellos: este handler no las lee. Las notificaciones del titular salen por los handlers de 33i-1a, que tampoco entregan las ajenas. La prueba de integración lo comprueba con la notificación que el jefe recibió sobre Ana.
+
+Los instantes van en UTC al milisegundo (06 §1: `datetime2(3)`), la fecha de la jornada como fecha civil ISO, los intentos como entero y las enumeraciones como su nombre, tal como se guardan. Una columna sin valor va como nulo.
+
+### Retención, supresión y bloqueo: cómo falla cerrado
+
+06 §8 da a «Solicitudes e incidencias» la política R-LAB con disociación ("notas borradas"). Para las solicitudes, la matriz ARCO de 08 §4.10 da la cancelación por improcedente, con bloqueo y la obligación legal como fundamento. Por eso:
+
+| Operación | Qué hace | Por qué |
+|---|---|---|
+| `SuppressAsync` (resolución) | `NotApplicable(LegalObligation)`, sin leer ni preguntar al filtro | La cancelación de una solicitud no procede (08 §4.10). Además, sin la fila la conciliación volvería a avisar. |
+| `BlockAsync` (resolución) | Solo registra la resolución (`Of([])`) | §4, `SUPUESTO` 11, como en §17 a §20. |
+| `ExpireAsync` con `Dissociate` | No toca nada (`Of([])`): la fila seudónima se queda | El aviso no tiene notas ni texto libre, solo ids y enumeraciones, y lo que identifica al trabajador se borra en `org.Employee` (§17). Como no escribe, no necesita el camino privilegiado de 33g-1 (`PREGUNTA ABIERTA` 72). |
+| `ExpireAsync` con `Block` | Falla cerrado (BLK-F2-001) | El estado `Blocked` llega con el plazo. |
+| `ExpireAsync` con `Delete` | Falla cerrado (R-LAB nunca borra) | Y sin la fila la conciliación daría el aviso otra vez. |
+
+- **Falla cerrado** es lanzar una excepción con el motivo (la parte que lo cierra, sin datos personales). La tubería revierte toda la operación de la categoría y no escribe ni la bitácora de purga ni la auditoría.
+- **`IsHeld()` antes de borrar (D28).** El handler no borra, así que no pregunta al filtro. Lo comprueba la prueba con un hold activo sobre las solicitudes de Ana, con el filtro real de `Requests`, que sí retiene a Ana y no a Bruno:
+  - la supresión, el bloqueo y la retención por plazo, por personas y por fecha, no tocan ninguna fila de `notif.MissingPunchEscalationNotice`, `notif.Notification` ni `notif.NotificationDelivery` (cada columna, con su `RowVersion`, en A y en B);
+  - el filtro no se consulta ni una vez y no se escribe ninguna entrada de purga;
+  - el acceso sigue entregando los dos avisos.
+- **Ninguna operación cambia el aviso ni rompe la conciliación.** Ninguna escribe: el estado, los intentos y las fechas quedan como estaban. Una prueba de `MissingPunchEscalationNoticeTests` lo comprueba sobre el flujo real:
+  - entrega el evento;
+  - corre todas las operaciones del handler sobre el titular y sobre su jefe;
+  - comprueba que el aviso sigue igual;
+  - comprueba que el evento otra vez, y la entrega tal como la reintenta la conciliación (`Unchanged`), no crean un segundo aviso.
+- **Consecuencia:** en `Requests`, el aviso se suma a los cuatro almacenes ARCO de 33i-1e-1 (§21, PR #458). Su disociación por plazo no toca nada; la de `compl.ArcoRequest` falla cerrado hasta 33g-1, así que la de la categoría sigue fallando cerrado, como en `main`. Ningún job de retención corre todavía, así que el comportamiento de la tubería no cambia.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Partición.** 33i-1d-2 se parte en 33i-1d-2a (el aviso, este PR) y 33i-1d-2b (Integrity). Integrity espera la `PREGUNTA ABIERTA` 47, que decide el dueño; el aviso no depende de ella. El plan, la tabla de §16 y §19 lo dicen.
+- `SUPUESTO:` **La categoría es `Requests`** (06 §8: «Solicitudes e incidencias», D59), como ya lo decía el inventario desde BLK-F1-021 parte 21g-1. El titular es el trabajador del faltante: la fila no nombra a ningún usuario salvo como autor (`Audit`), así que un sujeto dado solo por usuario no encuentra nada y no se lee nada.
+- `SUPUESTO:` **Solo los avisos del titular** (por su `EmployeeId`). Los avisos de las personas a cargo de un jefe son de ellas. Que el jefe los recibió está en sus notificaciones, que 33i-1a entrega como "sobre otra persona", con los valores retenidos.
+- `SUPUESTO:` **Toda la fila, menos lo de `Audit`.** La categoría de enrutamiento y los intentos se entregan: no nombran a nadie ni dejan inferir quién recibió el aviso. La categoría es la pista del evento, la entrega revalida a los destinatarios (puede acabar en RH aunque diga `Manager`), y quién es su jefe el titular ya lo recibe de `org` (§17). Los intentos solo cuentan las veces que se decidió algo (`PREGUNTA ABIERTA` 70).
+- `SUPUESTO:` **Rectificación por evento de corrección.** Para las solicitudes, la matriz de 08 §4.10 da la edición con auditoría, o la corrección si toca un registro cerrado. El aviso copia la fecha y el tipo del faltante, que son el registro de la jornada: un dato inexacto se rectifica corrigiendo ese registro (D14, PRV-019), y un aviso todavía pendiente de una ocurrencia que la corrección resuelve se cierra como `Resolved`. Nadie edita un aviso a mano: es la historia de lo que se avisó. Por eso declara `ByCorrectionEvent`, como `att.MissingPunch` (§19) (`PREGUNTA ABIERTA` 71).
+- `SUPUESTO:` **La disociación conserva el aviso.** No tiene notas, y 06 no dice que se borre con la disociación, a diferencia de `time.EmployeePunchState` (§20). Así que la fila seudónima se queda, como lo derivado de §19 (`PREGUNTA ABIERTA` 72). Esto responde `PA-021-30` de la nota de BLK-F1-021: el handler ya no espera, y nada borra ni disocia el aviso.
+- `SUPUESTO:` **Bloqueo** (§4, `SUPUESTO` 11), como en §17 a §20: el bloqueo de una resolución ARCO solo registra la resolución, y un bloqueo por plazo falla cerrado hasta BLK-F2-001 (`PREGUNTA ABIERTA` 37).
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1. No se citan ids de criterios de aceptación.
+
+### `PREGUNTA ABIERTA` (continúan las de §22, que llegan a la 67; la 68 y la 69 no se usan)
+
+70. **La categoría de enrutamiento y los intentos en el acceso.** ¿Entrega el acceso `recipientCategory` (`Manager` o `Hr`) y `attempts`? (Así: se entregan. Son datos del aviso del titular y no nombran a nadie: la categoría es la pista del evento, no quién lo recibió. Recomendación: mantenerlo. Si el dueño decide que la categoría deja inferir demasiado, basta quitarla de `NotificationAccess.Record` y de sus pruebas; 08 §4.10 puede decirlo.)
+71. **Cómo se rectifica el aviso.** La matriz de 08 §4.10 da a las solicitudes la edición con auditoría, o la corrección si toca un registro cerrado. ¿Declara el aviso `ByCorrectionEvent` o `ByAuditedEdit`? (Así: `ByCorrectionEvent`, porque lo que dice el aviso lo copió del registro de la jornada, y el aviso nunca se edita. Recomendación: mantenerlo; 08 §4.10 puede nombrar el aviso entre lo que se rectifica por corrección.)
+72. **El aviso al disociar.** Al disociar al trabajador por R-LAB, ¿el aviso se conserva seudónimo, o lo borra `retention.usp_DissociateEmployee` como a `time.EmployeePunchState`? (Así: se conserva. Recomendación: conservarlo mientras `att.MissingPunch` conserve su ocurrencia (§19, pregunta 49), porque sin el aviso la conciliación avisaría otra vez de una ocurrencia escalada. Si 06 §8 decide borrarlo, va en el procedimiento firmado de 33g-1, en el mismo acto que el faltante.)
+73. **Un índice por trabajador.** El acceso lee los avisos del titular con `EmployeeId = @worker`, y la tabla no tiene índice por `(TenantId, EmployeeId)`: su llave es la ocurrencia y su único índice es el de los reintentos. Hoy recorre los avisos del tenant, uno por ocurrencia escalada. ¿Hace falta un índice? (Así: sin índice ni migración. Recomendación: medirlo con el volumen del piloto, porque el acceso es raro y la tabla crece despacio. Si hace falta, un índice `(TenantId, EmployeeId)` en una migración _expand_ de Notifications, con su línea en 06.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso a las solicitudes: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | `MissingPunchEscalationNoticeHandler`, `NotificationAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_the_notices_of_the_escalated_missing_punches_of_the_worker_and_nothing_of_their_recipients_her_colleague_or_tenant_B`; `PRV_018_a_worker_without_an_escalated_missing_punch_gets_the_store_of_the_notices_delivered_empty`; `NotificationAccessTests` (3 nuevas) |
+| Protección de datos de terceros | `NotificationAccess`, el filtro por `EmployeeId` | La prueba de integración 1: nada del aviso de Bruno, ni de la notificación del jefe, ni de quién cambió un aviso |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF, la RLS de `notif`, `TenantScope.Begin` en el acceso | La prueba de integración 1 (el aviso con el id de Ana en B no sale); la prueba de tenant de `EscalationNoticeHandlerTests` |
+| D28 (`IsHeld()` antes de suprimir), RN-025 y D59 (un aviso por ocurrencia, sin recordatorios) | El handler: nada se borra ni se cambia, nada se pregunta | `ArcoAccessExportTests.D28_under_a_legal_hold_the_access_still_delivers_and_no_notice_is_suppressed_blocked_dissociated_or_erased_by_term_nor_a_hold_asked`; `MissingPunchEscalationNoticeTests.The_ARCO_handler_of_the_notice_delivers_it_to_its_worker_and_no_operation_of_ARCO_or_of_the_term_moves_it_so_the_event_again_gives_no_second_notice` |
+| 06 §8 (R-LAB con disociación), §4 `SUPUESTO` 11, D56 (falla cerrado lo que no se puede hacer) | `ExpireAsync`, `SuppressAsync` y `BlockAsync` del handler | `EscalationNoticeHandlerTests`; la prueba de D28 |
+| Invariante 9, PRV-002 (sin datos personales en logs) | El handler no registra nada | La prueba de integración 1: los logs, con EF en `Trace`, no traen el id de Ana, su usuario, sus ocurrencias ni su faltante |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `NotificationsModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Notifications.Tests/Retention/NotificationAccessTests.cs` (3 nuevas):
+  - los trece campos exactos de un aviso entregado, en orden, que son todas las columnas salvo las cinco excluidas (lo comprueba la reflexión de la entidad), con sus valores, la fecha como fecha civil y los instantes al milisegundo; ni el titular, ni el tenant, ni el autor;
+  - un aviso cerrado por resuelto (sin `deliveredAt`, con `closedReason`);
+  - un aviso pendiente (sin intentos ni cambios).
+- `tests/Jornada.Modules.Notifications.Tests/Retention/EscalationNoticeHandlerTests.cs` (6), sin SQL, con la sonda de §19:
+  - el par y su rectificación;
+  - el bloqueo que no toca nada;
+  - un sujeto sin trabajador que no encuentra nada ni lee;
+  - un trabajador que se lee bajo el tenant de la solicitud, y nada con otro tenant abierto;
+  - la supresión `NotApplicable(LegalObligation)` sin preguntar al filtro;
+  - la matriz de `ExpireAsync`, por personas y por fecha, sin leer nada.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.EscalationNotice.cs` (3), con SQL Server en Testcontainers y el motor real:
+  - **Ana con dos avisos:** uno entregado a su jefe en el segundo intento (cambiado por RH) y uno de RH cerrado porque su faltante se resolvió (creado por RH). Alrededor: un aviso pendiente de Bruno, la notificación que el jefe recibió sobre Ana con su push y, en B, un aviso con el id de Ana y una notificación de su usuario. El almacén sale `Delivered` con los dos avisos, campo por campo; las notificaciones de Ana salen vacías; nada de lo demás sale ni llega a un log.
+  - **Un trabajador sin avisos** (Carlos): el almacén `Delivered` vacío, con el digest de `[]`.
+  - **Con un hold activo sobre las solicitudes de Ana** y el filtro real, para Ana y Bruno: la supresión no procede y no pregunta; el bloqueo solo registra la resolución; la disociación no toca nada; el bloqueo y el borrado por plazo fallan cerrado; el acceso entrega igual. Ninguna fila de las tres tablas de `notif` cambia, ni en A ni en B.
+- `tests/Jornada.IntegrationTests/MissingPunchEscalationNoticeTests.cs` (1 nueva): el handler en el flujo real del aviso (arriba). La clase tiene ahora 12 pruebas.
+- `ArcoAccessExportTests` tiene ahora 19 pruebas. `PersonalDataInventoryTests` refleja la línea nueva (dos pruebas cambian).
+
+**Mutaciones**, siete, cada una detectada y revertida (con el archivo comparado contra su copia y recompilado):
+
+1. El acceso sin `TenantScope.Begin`: falla la prueba de tenant de `EscalationNoticeHandlerTests`.
+2. El registro lleva quién cambió el aviso (`updatedByUserId`): falla la prueba de campos de `NotificationAccessTests`.
+3. La supresión dice que procede (`Of([])` en vez de `NotApplicable`): falla la prueba de supresión de `EscalationNoticeHandlerTests`.
+4. El borrado por plazo se acepta como la disociación: falla la matriz de retención de `EscalationNoticeHandlerTests`.
+5. La lectura sin el filtro del trabajador (todos los avisos del tenant): falla la prueba de integración 1, con tres avisos en vez de dos.
+6. La línea vuelve a `HandlerPending 33i-1` en el inventario: fallan dos pruebas de `PersonalDataInventoryTests` y el gate de Api.Tests.
+7. Sin registrar el handler: falla el gate de Api.Tests.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Notifications.Tests -c Release --no-build`: 429.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 454.
+- `dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build`: 486 (solo cambia un comentario).
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests` (19): tres corridas seguidas en verde sobre el código final.
+  - `MissingPunchEscalationNoticeTests` (12).
+  - Las diez clases que componen Notifications o levantan los hosts que la registran (`CorrectionNotificationsTests`, `NotificationRetentionTests`, `StructureEndpointsTests`, `WorkdayEndToEndTests`, `MissingPunchEscalationNoticeTests`, `MissingPunchNoticeReconciliationTests`, `NotificationSchemaTests`, `PersonalDataPipelineTests`, `NotificationCenterTests` y `LegalHoldEndpointsTests`): 239 en verde en una corrida. El handler solo pide `NotificationsDbContext`, así que la corrida es una garantía de más.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados. Prettier, corrido desde la raíz sobre esta nota, no la toca: `.prettierignore` deja fuera `docs/`.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO del aviso de un faltante escalado (33i-1d-2a)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10:** qué entrega el acceso del aviso, campo por campo (arriba), si entrega la categoría de enrutamiento y los intentos (pregunta 70), y que el aviso se rectifica corrigiendo el registro de la jornada (pregunta 71).
+- **06 §8 y ENT-MissingPunchEscalationNotice:** que la disociación conserva el aviso seudónimo (pregunta 72) y, si se decide, el índice por trabajador (pregunta 73).
+- **Nota de BLK-F1-021:** que `PA-021-30` queda respondida por esta parte (el handler ya no espera, y nada borra ni disocia el aviso). Esta parte no la edita, como las rebanadas anteriores no editaron las notas de otros bloques.
+
+### Rollback
+
+Revertir el commit. Sin migraciones, no queda nada en el esquema.
+
+- La línea del inventario vuelve a `HandlerPending 33i-1`. Un paquete que se genere después nombra el almacén como pendiente; uno ya entregado se queda como su historia.
+- Ningún `packages.lock.json` cambió, así que no hay nada que devolver.
+- El handler no borra ni cambia nada: no hay datos que restaurar, y la conciliación del aviso sigue igual.

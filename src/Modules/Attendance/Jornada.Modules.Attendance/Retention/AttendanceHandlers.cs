@@ -29,7 +29,7 @@ internal sealed class WorkdayRecordHandler(AttendanceDbContext context) : Attend
 
 /// <summary>
 /// <c>TimeRecord</c> in <c>att.MissingPunch</c>: the missing punches of the worker (RN-025), open or resolved, with when they were escalated. The notice of
-/// an escalation (<c>notif.MissingPunchEscalationNotice</c>) is a store of Notifications (part 33i-1d-2).
+/// an escalation (<c>notif.MissingPunchEscalationNotice</c>) is a store of Notifications (part 33i-1d-2a).
 /// </summary>
 internal sealed class MissingPunchHandler(AttendanceDbContext context) : AttendanceStoreHandler(context)
 {

@@ -383,6 +383,50 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_ARCO_handler_of_the_notice_delivers_it_to_its_worker_and_no_operation_of_ARCO_or_of_the_term_moves_it_so_the_event_again_gives_no_second_notice()
+    {
+        // BLK-F1-033 part 33i-1d-2a: the handler of notif.MissingPunchEscalationNotice as the pipeline of Compliance calls it, in the unit of work of its scope.
+        await using var database = await DatabaseAsync();
+        var world = await TenantAWorldAsync(database);
+        await using var worker = Worker(database);
+        var occurrence = await EscalatedAsync(database, TestDatabase.TenantA, world.Ana, Before, "ClockOut");
+        var escalated = Event(occurrence, world.Ana, Before, MissingPunchKind.ClockOut, MissingPunchRecipient.Manager);
+        await DeliverAsync(worker, TestDatabase.TenantA, escalated);
+        var notices = await NoticesAsync(database, TestDatabase.TenantA);
+        notices.ShouldHaveSingleItem().Status.ShouldBe("Delivered");
+        (await RecipientsAsync(database, occurrence.Occurrence)).ShouldBe([world.Mario.User]);
+
+        var ana = PersonalDataSubject.Of(EmployeeId.From(world.Ana.Employee));
+        var mario = PersonalDataSubject.Of(EmployeeId.From(world.Mario.Employee));
+        var records = new Records();
+        var access = await NoticeHandlerAsync(worker, handler => handler.DeliverAsync(Personal(ana), records, Token));
+        access.Outcomes.ShouldHaveSingleItem().ItemCount.ShouldBe(1);
+        records.Written.ShouldHaveSingleItem().Id.ShouldBe($"{occurrence.Occurrence:D}/Web", "the worker of the missing punch gets the notice");
+        (await NoticeHandlerAsync(worker, handler => handler.AccessAsync(Personal(mario), Token))).Outcomes.ShouldBeEmpty("the manager received it; it is not his");
+
+        foreach (var subject in new[] { ana, mario })
+        {
+            (await NoticeHandlerAsync(worker, handler => handler.SuppressAsync(Personal(subject), Token))).NotApplicableGround.ShouldBe(PersonalDataGround.LegalObligation);
+            (await NoticeHandlerAsync(worker, handler => handler.BlockAsync(Personal(subject), Token))).Outcomes.ShouldBeEmpty();
+            foreach (var selection in new RetentionSelection[] { new RetentionSelection.OfSubjects(subject), new RetentionSelection.RecordedBefore(Now + Duration.FromDays(3650)) })
+            {
+                (await NoticeHandlerAsync(worker, handler => handler.ExpireAsync(Term(RetentionMeasure.Dissociate, selection), Token))).Outcomes.ShouldBeEmpty();
+                foreach (var measure in new[] { RetentionMeasure.Block, RetentionMeasure.Delete })
+                {
+                    await Should.ThrowAsync<InvalidOperationException>(() => NoticeHandlerAsync(worker, handler => handler.ExpireAsync(Term(measure, selection), Token)));
+                }
+            }
+        }
+
+        // The notice is where it was: the reconciliation and the event again find it, so the occurrence is never notified twice.
+        (await NoticesAsync(database, TestDatabase.TenantA)).ShouldBe(notices);
+        await DeliverAsync(worker, TestDatabase.TenantA, escalated);
+        (await InUnitOfWorkAsync(worker, TestDatabase.TenantA, escalated)).ShouldBe(EscalationDeliveryOutcome.Unchanged, "as the reconciliation retries it: final already");
+        (await RecipientsAsync(database, occurrence.Occurrence)).ShouldBe([world.Mario.User], "no reminder and no second notice of the same occurrence");
+        (await NoticesAsync(database, TestDatabase.TenantA)).ShouldBe(notices);
+    }
+
+    [Fact]
     public async Task A_delivery_runs_only_in_the_scope_of_a_tenant_and_inside_the_transaction_of_a_unit_of_work()
     {
         await using var database = await DatabaseAsync();
@@ -442,6 +486,21 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     private static MissingPunchEscalatedV1 Event(
         (Guid Row, Guid Occurrence) occurrence, Person worker, LocalDate workday, MissingPunchKind kind, MissingPunchRecipient category) =>
         new(occurrence.Row, occurrence.Occurrence, EmployeeId.From(worker.Employee), workday, kind, Detected, category);
+
+    // A call of the handler of the notice as the pipeline of Compliance makes it: in the tenant of A, in the transaction of the unit of work of its scope.
+    private static async Task<PersonalDataResult> NoticeHandlerAsync(ServiceProvider worker, Func<IPersonalDataHandler, Task<PersonalDataResult>> call)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = worker.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetServices<IPersonalDataHandler>().Single(static handler => handler.Store.Name == "notif.MissingPunchEscalationNotice");
+        var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(async _ => await call(handler), Token);
+        return result.Value;
+    }
+
+    private static PersonalDataContext Personal(PersonalDataSubject subject) => new(TestDatabase.TenantA, Guid.CreateVersion7(), subject, false, new NoHolds());
+
+    private static RetentionContext Term(RetentionMeasure measure, RetentionSelection selection) =>
+        new(TestDatabase.TenantA, Guid.CreateVersion7(), measure, selection, false, new NoHolds());
 
     /// <summary>What each delivery did, in order (the event 2115, by its code only).</summary>
     /// <summary>A delivery in its own unit of work in the tenant, outside the inbox, as the reconciliation of part 21g-2 will call it.</summary>
@@ -744,6 +803,14 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
         public Person Adan { get; } = Person.New();
 
         public IEnumerable<Person> Everyone => [Ana, Beto, Ciro, Dina, Mario, Nora, Mateo, Hugo, Sara, Elena, Eva, Adan];
+    }
+
+    /// <summary>What a handler writes to the package.</summary>
+    private sealed class Records : IPersonalDataDelivery
+    {
+        public List<PersonalDataRecord> Written { get; } = [];
+
+        public void Write(PersonalDataRecord record) => Written.Add(record);
     }
 
     /// <summary>No legal hold covers anyone.</summary>
