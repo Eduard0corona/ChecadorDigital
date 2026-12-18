@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Requests.Domain.Requests;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -46,7 +47,8 @@ internal sealed record RequestDetail(
 
 /// <summary>
 /// A step of the timeline (UX-038: "Enviada 13/11 08:40 → … → Aprobada por Luis, por delegación de Mariana, 11:02"): what happened, from which status to
-/// which, at which level, when, and who, by the names the tenant shows. Never the device nor the payload of the type.
+/// which, at which level, when, and who, by the names the tenant shows. Never the device nor the payload of the type; of a revocation, only the code of its
+/// reason (<c>SUPUESTO</c> 88 of the note).
 /// </summary>
 /// <param name="Id">The event.</param>
 /// <param name="EventType">What happened (06 <c>EventType</c>).</param>
@@ -58,6 +60,9 @@ internal sealed record RequestDetail(
 /// <param name="Actor">The name the tenant shows of the person who acted; null for the system or a person no longer in the tenant.</param>
 /// <param name="OnBehalfOf">The name of the person on whose behalf they acted (06 §1.4); null when they acted for themselves.</param>
 /// <param name="DelegatedFrom">The manager whose approval was delegated (RN-202, "por delegación de"); null without a delegation.</param>
+/// <param name="ReasonCode">
+/// The code of the reason of a <c>Revoked</c> event (<see cref="RequestRevocationReasons"/>), when what it carries is exactly that; null for any other.
+/// </param>
 internal sealed record RequestEventView(
     Guid Id,
     string EventType,
@@ -68,7 +73,8 @@ internal sealed record RequestEventView(
     string ActorKind,
     string? Actor,
     string? OnBehalfOf,
-    RequestEmployee? DelegatedFrom);
+    RequestEmployee? DelegatedFrom,
+    string? ReasonCode);
 
 /// <summary>Reads a request (07 API-Requests <c>GET /requests/{requestId}</c>, <c>Request.View</c>).</summary>
 /// <param name="Scope">The scope of the caller for <c>Request.View</c>.</param>
@@ -141,7 +147,8 @@ internal sealed class GetRequestHandler(RequestsDbContext context, IEmployeeScop
             row.ActorKind,
             row.ActorUserId is { } actor ? Name(people, actor) : null,
             row.OnBehalfOfUserId is { } principal ? Name(people, principal) : null,
-            row.DelegatedFromEmployeeId is { } manager ? new RequestEmployee(manager.Value, names.GetValueOrDefault(manager)) : null);
+            row.DelegatedFromEmployeeId is { } manager ? new RequestEmployee(manager.Value, names.GetValueOrDefault(manager)) : null,
+            RequestRevocationReasons.Of(row.EventType, row.PayloadJson));
 
     private static string? Name(IReadOnlyDictionary<UserId, TenantMember> people, UserId user) => people.TryGetValue(user, out var person) ? person.DisplayName : null;
 }

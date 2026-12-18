@@ -325,9 +325,10 @@ internal static class RequestMachine
         new(RequestStatus.CounterProposed, RequestAct.RejectCounterProposal, RequestRole.Worker, RequestGuard.None, RequestEventType.CounterProposalRejected, RequestStatus.Rejected, VacationOnly),
         new(RequestStatus.CounterProposed, RequestAct.Expire, RequestRole.System, RequestGuard.None, RequestEventType.Expired, RequestStatus.Expired, VacationOnly),
 
-        // An approved permission: the worker cancels it before its time, and HR revokes it (RN-182, RN-183).
+        // An approved permission: the worker cancels it before its time, and HR revokes it before its date (RN-182, RN-183: "antes de la fecha o con
+        // recálculo"; the recalculation comes with BLK-F2-005, so until then a started permission is not revoked).
         new(RequestStatus.Approved, RequestAct.Cancel, RequestRole.Worker, RequestGuard.NotStarted, RequestEventType.Cancelled, RequestStatus.Cancelled, Permissions),
-        new(RequestStatus.Approved, RequestAct.Revoke, RequestRole.Hr, RequestGuard.None, RequestEventType.Revoked, RequestStatus.Cancelled, Permissions),
+        new(RequestStatus.Approved, RequestAct.Revoke, RequestRole.Hr, RequestGuard.NotStarted, RequestEventType.Revoked, RequestStatus.Cancelled, Permissions),
 
         // An approved vacation or leave: the worker cancels it before its start, without approval or with it (RN-108, RN-184, RN-185).
         new(RequestStatus.Approved, RequestAct.Cancel, RequestRole.Worker, RequestGuard.NotStartedWithoutApproval, RequestEventType.Cancelled, RequestStatus.Cancelled, Absences),

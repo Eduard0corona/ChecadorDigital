@@ -25,4 +25,6 @@ export interface RequestEventView {
   /** @nullable */
   onBehalfOf: string | null;
   delegatedFrom: null | RequestEmployee;
+  /** @nullable */
+  reasonCode: string | null;
 }
