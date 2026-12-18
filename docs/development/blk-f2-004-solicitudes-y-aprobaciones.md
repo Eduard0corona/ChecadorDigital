@@ -602,6 +602,9 @@ No se cambió 07; las propuestas están en §13.
     - después de una reasignación, 409 en el paso reemplazado, en el nuevo hacia el mismo usuario, y en uno aprobado y uno cancelado, que siguen igual. Hay una sola entrada de auditoría.
   - `SEC_028_…`: RH de otro centro, un paso que no existe y un paso del tenant B sobre el mismo trabajador dan 404, también para el administrador, y el paso del tenant B no cambia. El jefe y el trabajador, sin `Approval.Reassign`, reciben 403. El administrador sí reasigna (A).
 - `Tst050Tests` (4 pruebas): la matriz de roles, el aislamiento y el UUID vacío llaman la operación nueva.
+- `tests/Jornada.IntegrationTests/RequestEndpointsTests.cs` (de 5 a 7): las dos pruebas que pidieron los MINOR de la revisión de #482 (4e-2b, §8), sobre su código, que esta parte no cambia:
+  - `A_permission_starts_on_its_first_day_in_the_zone_of_the_work_site_in_force_or_in_the_reference_zone_without_one_never_in_UTC`: a las 01:00 UTC del 2 de marzo, un trabajador sin centro vigente (contratado el 5) todavía cancela su permiso aprobado del 2, porque en la zona de referencia es el 1, y no el del 1. A las 07:00 UTC, uno de un centro de Tijuana (UTC−8 hasta su horario de verano) cancela el del 2, que en Ciudad de México y en UTC ya empezó, y no el del 1 (`SUPUESTO` 83).
+  - `A_cancellation_that_another_change_of_the_request_overtakes_after_its_If_Match_answers_412_and_writes_nothing`: otra transacción cambia la fila de la solicitud sin confirmar; la cancelación lee la versión anterior (con `READ_COMMITTED_SNAPSHOT`, como Azure SQL), pasa `If-Match` y espera para escribir. La prueba confirma la otra transacción cuando ve a la API bloqueada por ella (`sys.dm_exec_requests`). La cancelación da 412 `ConcurrencyConflict`, sin evento ni entrada de auditoría, y vuelve a leer y cancela (`SUPUESTO` 86). Sin la versión por fila, la lectura esperaría y el 412 vendría de `If-Match`, no de la carrera.
 - También en verde, sin cambios en sus pruebas:
   - `ApprovalInboxTests` (5), `ApprovalDecisionTests` (4), `ApprovalManagerChangeTests` (2; sus helpers de pasos pasan a `internal` para reusarlos) y `ApprovalDelegationEndpointsTests` (6);
   - `Jornada.Api.Tests` (313, con el gate de OpenAPI y el de D56) y `Jornada.ArchitectureTests` (241);
@@ -624,6 +627,9 @@ No se cambió 07; las propuestas están en §13.
 | M11 | **El mismo aprobador aceptado** | 2 unitarias y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
 | M12 | **Motivo libre**: cualquier texto pasa como código | 2 unitarias (catálogo y validador) y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
 | M13 | **El alcance del destino no se revisa**: basta `Approval.Decide` en cualquier alcance, y RH de otro centro recibe el paso | 1 (`RN_205_a_step_that_no_longer_waits_…`) |
+| M14 | De 4e-2b: **sin centro vigente, el día se toma en UTC** (`now.InUtc()` en lugar de la zona de referencia) | 1 (`A_permission_starts_…`) |
+| M15 | De 4e-2b: **el centro vigente se ignora** (siempre la zona de referencia) | 1 (`A_permission_starts_…`) |
+| M16 | De 4e-2b: **sin `catch` de `DbUpdateConcurrencyException`** (la carrera da 500) | 1 (`A_cancellation_that_another_change_…`) |
 
 Ninguna mutación sobrevivió.
 
@@ -631,7 +637,7 @@ Ninguna mutación sobrevivió.
 
 **Sin acreditar:** RN-205, A-4 y TST-035 (CP-35) no se cierran. Faltan el aviso (4i), la ruta multinivel (4i) y la reasignación en la web (4f). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_205_…`, `RN_201_…`, `SEC_028_…`, `D14_…`), sin ids de CA.
 
-**Base:** la rama sale de 4e-2b en `0d3b1092` (§8), que va antes por D56 y por la matriz. 4e-2b es la primera parte que escribe `req.RequestEvent`, después de sus handlers ARCO, y sube la versión de la matriz. Esta parte agrega una operación a la lista de TST-050 que 4e-2b también toca. El tamaño se mide contra `0d3b1092`.
+**Base:** la rama salió de 4e-2b en `0d3b1092` (§8), que va antes por D56 y por la matriz. 4e-2b es la primera parte que escribe `req.RequestEvent`, después de sus handlers ARCO, y sube la versión de la matriz. Esta parte agrega una operación a la lista de TST-050 que 4e-2b también toca. Después se fusionó la cabeza de #482 (`dafaad92`, con la corrección del MAJOR de RN-182) y, al fusionarse #482, `main`.
 
 ## 10. `SUPUESTO`
 
@@ -695,7 +701,7 @@ Los `SUPUESTO` 29 a 38 y las preguntas `PA-F2-004-11` y `PA-F2-004-12` son de la
     - la respuesta es 200 con el paso nuevo, como en la decisión: `stepId`, `supersededStepId`, `subjectType`, `subjectId`, `level`, `assignee`, `userId`, `status` (`Pending`), `dueAt`, `reassignedAt` (07 `Instant`) y `etag`, más la cabecera `ETag`;
     - el paso viejo queda `Superseded` y el nuevo conserva su vencimiento y su nivel de escalamiento (`PA-F2-004-9`), sin delegación (`SUPUESTO` 42);
     - el destino nunca es el trabajador ni el solicitante, y nadie reasigna un paso sobre su propio registro o que pidió: 403 `ConflictOfInterest` (RN-201);
-    - un paso que ya no está pendiente da 409 `InvalidStateTransition`, igual que el mismo aprobador y un usuario que no decide (`SUPUESTO` 92);
+    - un paso que ya no está pendiente da 409 `InvalidStateTransition`, igual que el mismo aprobador y un usuario que no decide aprobaciones de ese trabajador (`SUPUESTO` 92);
     - reasignar nunca decide (D14).
 48. `SUPUESTO:` (4d) **un `OpenApprovalV1` de un sujeto creado antes del día del cambio, entregado después de que se reubicaron los pasos, abre el paso con el jefe de la fecha de creación** (RN-200), y ese paso ya no se reubica. Hace falta que la entrega se retrase de un día a otro, porque el organigrama se lee por día local y el cambio vale desde su primer día. RH del alcance lo puede decidir (A-4), y 4d-2 lo puede reasignar.
 
@@ -840,7 +846,7 @@ Los `SUPUESTO` 91 a 95 y la pregunta `PA-F2-004-30` son de 4d-2; el `SUPUESTO` 4
       4. Bajo el candado del sujeto, 403 `ConflictOfInterest` para quien reasigna.
       5. 409 si el paso ya no está pendiente.
       6. 403 `ConflictOfInterest` para el destino.
-      7. 409 si es el mismo aprobador o un usuario que no decide.
+      7. 409 si es el mismo aprobador o un usuario que no decide aprobaciones de ese trabajador.
       8. 412 por `If-Match`.
     - El destino se resuelve antes que el estado del paso. Así, un `userId` de otro tenant da 404 también sobre un paso propio ya reemplazado (la prueba mixta de TST-050).
 92. `SUPUESTO:` (4d-2) **a quién se reasigna** (`PA-F2-004-30`).
