@@ -1,12 +1,12 @@
 # BLK-F2-004 — Solicitudes, aprobaciones y bandeja (Requests)
 
-> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3), la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**) y la parte **4c-1** (#476: la API de delegaciones, §5, con los cuatro MINOR de la revisión de #472). En este PR: la parte **4e-1** (la base de las solicitudes, sus eventos y la máquina de estados común, §6) y los dos MINOR de la segunda revisión de #476 (§5: la prueba de SEC-003 cuenta las filas del tenant B, y un cursor con el año 0 da 400 y no 500); la API genérica de API-Requests queda para **4e-2**. Las demás están planeadas en §1.
+> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3), la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**) la parte **4c-1** (#476: la API de delegaciones, §5, con los cuatro MINOR de la revisión de #472) y la parte **4e-1** (#477: la base de las solicitudes, sus eventos y la máquina de estados común, §6, con los dos MINOR de la segunda revisión de #476). En este PR: la parte **4e-2a** (las lecturas de API-Requests: `GET /me/requests`, `GET /requests` y `GET /requests/{requestId}`, §7) y los dos MINOR de la revisión de #477 (§6: el nivel y la delegación de un evento, por las filas de aprobador, y las cifras de las pruebas). Cancelar y revocar quedan para **4e-2b**. Las demás están planeadas en §1.
 >
 > **Qué es** (10 BLK-F2-004): el motor único de solicitudes con rutas, delegación y escalamiento. Módulo `Requests`: `Request` base, `ApprovalStep` como puerto de aprobaciones de ADR-020 (`OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`) para correcciones, extra, justificaciones, excepciones de modalidad y viajes; rutas por política (02 §5.3); RN-200…206 (aprobador, conflicto de interés A-1, delegación, escalamiento en horas laborables con `EscalateRequestJob`, cadena, cambio de jefe con pendientes y acciones masivas); bandeja unificada web (UX-051, UX-052) y móvil con "Mi equipo hoy" sin mapas ni fotos (UX-050 móvil, D31); rutas de aprobación en UX-094. Implementa RF-INC-012, RF-ADM-009 (rutas) y RF-ADM-010; `ENT-Request`, `ENT-ApprovalRoute`, `ENT-ApprovalStep`, `ENT-ApprovalDelegation`, `ENT-RequestEvent`; API-Approvals, API-Requests y API-Team.
 >
 > **Por qué ahora:** 10 lo pone en el paso 4 (motor laboral), después de BLK-F2-003 y del núcleo web de BLK-F1-021, ya en `main`, y sus dependencias (BLK-F1-021 y BLK-F1-002) también lo están. BLK-F2-005, BLK-F2-010 y BLK-F2-011 dependen de este bloque.
 >
-> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1, 4c-1 ni 4e-1.
+> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1, 4c-1, 4e-1 ni 4e-2a.
 >
 > **Marcas del plan:** **[docs]** espera un PR de documentación (la parte puede empezar con su `SUPUESTO`, salvo que diga lo contrario); **[dueño]** espera una decisión del dueño; **[espera X]** espera otro bloque o parte. Por D60, lo móvil va en paralelo con la app y no detiene lo demás.
 >
@@ -46,10 +46,13 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - **4d-2:** `POST /approvals/{stepId}/reassign` para RH de su alcance y ADM (A-4), con motivo, `Idempotency-Key`, el conflicto de `ApprovalAuthority` y registro; el paso de un `SpecificUser` en la bandeja y en la decisión de su usuario, que 19h no muestra. 07 no define el cuerpo ni la respuesta: `SUPUESTO` 47 y `PA-F2-004-15`.
    - Bloqueo: ninguno.
 5. **4e — `Request` base, `RequestEvent` y API-Requests genérica.** Se parte en dos PR por tamaño: juntas pasaban de 1 500 líneas.
-   - **4e-1** (este PR, §6): `req.Request` (TPT, sin subtipos) y `req.RequestEvent` (append-only) con sus `CHECK` escritos desde la máquina de estados común de 03 §10, que es una función pura (`RequestMachine`), y las dos tablas en el inventario de D56 como `HandlerPending 33i-1`.
-   - **4e-2:** los endpoints comunes de API-Requests (`GET /me/requests`, `GET /requests`, `GET /requests/{requestId}`, `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke`) con alcance, `Idempotency-Key`, `If-Match`, el evento, la auditoría y los casos de TST-050.
+   - **4e-1** (#477, §6): `req.Request` (TPT, sin subtipos) y `req.RequestEvent` (append-only) con sus `CHECK` escritos desde la máquina de estados común de 03 §10, que es una función pura (`RequestMachine`), y las dos tablas en el inventario de D56 como `HandlerPending 33i-1`.
+   - **4e-2:** los endpoints comunes de API-Requests. Se parte otra vez en dos PR por tamaño: las cinco operaciones con sus pruebas pasaban de 1 500 líneas.
+     - **4e-2a** (este PR, §7): `GET /me/requests`, `GET /requests` y `GET /requests/{requestId}` con alcance, filtros, cursor, `ETag` y los casos de TST-050; también los dos MINOR de la revisión de #477.
+     - **4e-2b:** `POST /requests/{requestId}/cancel` y `POST /requests/{requestId}/revoke` con alcance, `Idempotency-Key`, `If-Match`, el evento, la auditoría, el aviso al aprobador (RF-INC-012 CA2) y los casos de TST-050.
    - Tamaño de 4e-1: unas 1 900 líneas sin la migración generada (850 de código, más de la mitad en comentarios y líneas en blanco; 890 de pruebas y 170 de esta nota). Pasa de la medida por las pruebas, que el encargo pide exhaustivas; si la revisión lo prefiere, la máquina pura y sus pruebas unitarias se pueden separar del esquema.
-   - Bloqueo: ninguno para 4e-1. 4e-2: `PA-F2-004-20` se sigue con su elección conservadora. Los handlers ARCO de las dos tablas (33i-1 de BLK-F1-033) tienen que llegar antes que el primer subtipo, que llega con BLK-F2-005.
+   - Tamaño de 4e-2a: unas 1 200 líneas sin lo generado (unas 660 de código, más de la mitad en comentarios y descripciones del contrato; unas 400 de pruebas y unas 140 de esta nota), más lo generado: 739 de `openapi/v1.json`, 710 del cliente y 711 de la migración.
+   - Bloqueo: ninguno para 4e-1 ni para 4e-2a. 4e-2b: `PA-F2-004-20` se sigue con su elección conservadora; `PA-F2-004-25` (con qué permiso se cancela y se revoca) y `PA-F2-004-26` (dónde vive el motivo de una revocación y de dónde sale el plazo de RN-108) tienen elección conservadora. Los handlers ARCO de las dos tablas (33i-1 de BLK-F1-033) tienen que llegar antes que el primer subtipo, que llega con BLK-F2-005.
 6. **4f — bandeja y detalle en la web** (UX-051, UX-052).
    - Implementa: la bandeja unificada con filtros y cursor, el detalle de un paso con su tarjeta, aprobar y rechazar con comentario, "por delegación de X" y la reasignación de RH (4d).
    - Bloqueo: ninguno; usa lo de 19h, 4c y 4d.
@@ -57,7 +60,7 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Bloqueo: ninguno; usa 4c-1 (y muestra lo de 4c-2 cuando llegue).
 8. **4h — rutas configurables** (RF-ADM-009).
    - Implementa: `req.ApprovalRoute` con su vigencia, la lectura y forma canónica de `LevelsJson` y `EscalationJson` hacia `RouteDefinition` y `EscalationRule`, `/approval-routes` (API-Admin-Policies) con su validación (como máximo el número de escalamientos de RN-203), la ruta más específica por alcance (`PolicyGroup` > `Employer` > `Tenant`) y `GET /employees/{id}/approval-preview`.
-   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§10).
+   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§11).
 9. **4i — ruta multinivel en el puerto.**
    - Implementa: `OpenApprovalConsumer` congela la ruta con `ApprovalRoutes.Freeze` (y la reevalúa con una contrapropuesta, RN-204); `DecideApproval` sigue `ApprovalChain.AfterDecision`: abre el siguiente nivel con `Final = false` o termina; `ApprovalStepOpenedV1`; `Approval.require_distinct_approvers` desde `Organization.Contracts`, como ya se lee `employee_request_approver`.
    - Bloqueo: **[docs]** `PA-F2-004-2` (dónde se guarda la ruta congelada de un sujeto del puerto); **[espera 4h]**.
@@ -323,7 +326,7 @@ La base de toda solicitud de 06 (`req.Request`, TPT sin subtipos) y sus eventos 
 - Los valores de `EventType`, que 06 no da (`SUPUESTO` 60).
 - `ActorKind` sin `Kiosk` ni `Support` (`SUPUESTO` 69, `PA-F2-004-22`).
 
-De 03 §10 la máquina toma las filas de RN-182 a RN-186, RN-108 y RN-122. Lo que 03 no dice está en los `SUPUESTO` 59 a 66. La única diferencia con 07 es de alcance: `/cancel` dice "EMP, HR" y 03 solo pone al trabajador (`SUPUESTO` 63, `PA-F2-004-20`). No se cambió 06, 07 ni 03; las propuestas están en §10.
+De 03 §10 la máquina toma las filas de RN-182 a RN-186, RN-108 y RN-122. Lo que 03 no dice está en los `SUPUESTO` 59 a 66. La única diferencia con 07 es de alcance: `/cancel` dice "EMP, HR" y 03 solo pone al trabajador (`SUPUESTO` 63, `PA-F2-004-20`). No se cambió 06, 07 ni 03; las propuestas están en §11.
 
 **Lo que 4e-1 no hace:** endpoints, comandos, el job de vencimiento, eventos de integración, subtipos, adjuntos, el `ApprovalStep` ligado a una `Request`, la web y los handlers ARCO de las dos tablas.
 
@@ -360,7 +363,7 @@ De 03 §10 la máquina toma las filas de RN-182 a RN-186, RN-108 y RN-122. Lo qu
 
 Ninguna mutación sobrevivió.
 
-**Lo que queda para 4e-2:**
+**Lo que quedaba para 4e-2** (las lecturas están en 4e-2a, §7; cancelar y revocar, en 4e-2b):
 
 - `GET /me/requests` (`Request.View` del trabajador) y `GET /requests` (equipo, alcance de RH, tenant de ADM, nómina, auditoría y soporte de solo lectura), con filtros, cursor y la política `read` de 07 §1.7.
 - `GET /requests/{requestId}` para los involucrados (UX-038).
@@ -373,7 +376,70 @@ El job de vencimiento llega con el primer subtipo que vence (BLK-F2-005), y los 
 
 **Base:** la rama salió de la de 4c-1 (#476, `8fe3dad7`). Antes de abrir este PR se le fusionó la cabeza de esa rama con los dos MINOR de la segunda revisión de #476 (`46553e05` y `c29e7311`, en `6fc3a403`). Cuando #476 se fusionó en `main` (`fb795935`), `main` se fusionó aquí (`afb524dc`) sin cambiar el árbol que se verificó.
 
-## 7. `SUPUESTO`
+## 7. API-Requests: las lecturas (parte 4e-2a)
+
+Las tres lecturas comunes de API-Requests sobre `req.Request` y `req.RequestEvent` de 4e-1. El encargo pedía las cinco operaciones de 4e-2 juntas, con los dos MINOR de #477, pero pasaban de 1 500 líneas. Se corta donde el encargo lo prevé: **4e-2a son las lecturas**, y cancelar y revocar quedan para **4e-2b**. Nada escribe todavía una solicitud, así que las pruebas siembran las filas por SQL respetando sus `CHECK`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoints | `Requests/RequestEndpoints.cs`, en `RequestsModule.MapRequestsEndpoints` | `GET /api/v1/me/requests` (`Requests_ListMine`), `GET /api/v1/requests` (`Requests_List`) y `GET /api/v1/requests/{requestId}` (`Requests_Get`), con la etiqueta `API-Requests`. Los tres piden `Request.View` (`SUPUESTO` 73) y usan la política `read` de 07 §1.7. `x-roles` sale de la matriz: EMP, MGR, HR, ADM, PAY, AUD y SUP. `x-sec` es SEC-002, SEC-003, SEC-028 y SEC-029, y `x-rf` va vacío: RF-INC-012 se acredita en 4n. |
+| Listas | `Requests/ListRequests.cs` | `type` y `status` son repetibles y llevan los valores exactos de 06 (otro caso o un número da 400). En `/requests`, `employeeId` fuera del alcance o que no existe da 404 (07 §2.3), y `from` y `to` (`AAAA-MM-DD`, incluidos) dejan las solicitudes cuyos días de efecto tocan el rango (`SUPUESTO` 74). El orden es la fecha de efecto más reciente primero y luego el id. El cursor es `NameCursor` con el primer día y el id de la última fila, atado a la lista y a sus filtros en forma canónica (`SUPUESTO` 75); el año 0 da 400. Una persona sin expediente recibe una lista vacía. |
+| Resumen | `RequestSummary` | `id`, `type`, `employee` (`id` y `displayName`), `origin`, `status`, `effectiveFrom`, `effectiveTo`, `submittedAt`, `resolvedAt`, `expiresAt`, `currentLevel` y `etag`. No lleva motivo, nota ni carga (`SUPUESTO` 76). |
+| Detalle | `Requests/GetRequest.cs` | Lo lee quien alcanza al trabajador con `Request.View` (`SUPUESTO` 77); fuera de ese alcance, de otro tenant o si no existe, 404 con el mismo cuerpo. Trae el resumen, `requestedBy` (el nombre de quien la presentó) y `timeline`: los eventos de `req.RequestEvent` por `RecordedAtUtc` e id, cada uno con `eventType`, `fromStatus`, `toStatus`, `level`, `recordedAt`, `actorKind`, `actor` y `onBehalfOf` (nombres) y `delegatedFrom` (`id` y `displayName` del jefe). Devuelve su `ETag`, que será el `If-Match` de 4e-2b. No trae el motivo, la ruta congelada, los pasos, el contexto del aprobador, la carga ni los textos (`SUPUESTO` 76, `PA-F2-004-24`). |
+| Nombres | `RequestLists.NamesAsync`, `ITenantMembers.FindManyAsync` | Los trabajadores y el jefe que delegó, por `IOrganizationQueries.GetEmployeeDisplayNamesAsync` en llamadas de 200; las personas que actuaron, por su membresía. Es `null` para quien ya no está (`SUPUESTO` 78). |
+| Contrato y cliente | `openapi/v1.json`, `packages/api-client` | Se regeneran (Orval: `hooks/api-requests`, `zod/api-requests` y siete modelos). |
+| TST-050 | `Tst050/OperationFixtures.cs`, `Tst050Tests` | `Requests_ListMine` no tiene ids. `Requests_List` (`employeeId`) y `Requests_Get` (`requestId`) siembran un trabajador vigente y una vacación pendiente suya (`RequestRowAsync`). |
+| MINOR 1 de #477 | `RequestChecks.ApproverRows`, migración `20261218141539_RequestEventApproverRows` | `CK_RequestEvent_Level` y `CK_RequestEvent_DelegatedFrom` admiten nivel y delegación solo en las filas de aprobador de la máquina, por el par `(EventType, FromStatus)`. Así un `Rejected` de RH desde `PendingValidation` (RN-185) ya no pasa con nivel ni con delegación. La migración es nueva (no se tocó la de 4e-1): borra y vuelve a crear los dos `CHECK`, y su `Down` deja los de 4e-1. Es compatible con N-1 porque el código de `main` no escribe `req.RequestEvent` (la tabla está vacía en todos los ambientes) y porque la regla nueva es la que la máquina ya cumplía. `check_expand_contract.py` revisa 1 migración: 0 hallazgos. |
+| MINOR 2 de #477 | §6 y §10 | `RequestMachineTests` tiene 13 pruebas, no 12, y `Jornada.Modules.Requests.Tests` tenía 158 antes de 4e-1, no 159 (158 + 13 + 3 = 174). |
+
+**Contra 07.** De las cinco operaciones de API-Requests, aquí están las tres de lectura. Las diferencias:
+
+- La lista de 07 nombra "EMP / MGR, HR, ADM, PAY, AUD". `x-roles` agrega SUP, porque la matriz de 07 §2.3 le da R en API-Requests (`SUPUESTO` 73).
+- "Involucrados" se lee como el alcance de `Request.View`, igual que el detalle de una corrección (19i-1) (`SUPUESTO` 77).
+- El detalle de 07 trae "ruta congelada, pasos, contexto y línea de tiempo". Aquí solo hay línea de tiempo, porque la forma de la ruta es de 4i (`PA-F2-004-2`), ninguna solicitud abre pasos todavía y el contexto es de los subtipos (`PA-F2-004-24`).
+- Los filtros son los de la fila más `limit` y `cursor` (07 §1.5). Los errores son los de 07 §1.3: 400 `ValidationFailed`, 404 `NotFound`, 403 sin `Request.View` y 429 por la política `read`.
+
+No se cambió 07; las propuestas están en §11.
+
+**Pruebas:**
+
+- `tests/Jornada.Modules.Requests.Tests/Requests/RequestListsTests.cs` (4, sin SQL): los filtros con los valores exactos de 06, varios a la vez y sin repetir lo enviado en el mensaje; el rango (en orden, `AAAA-MM-DD` exacto, el año 0 da 400); la página de 1 a 200 y el cursor de la misma lista con los mismos filtros (en otro orden vale; otro estado, otro trabajador, otro `to` u otra lista dan 400, y también un cursor hecho a mano con el año 0); el resumen de una fila en el texto de 07, sin motivo, nota ni carga.
+- `RequestChecksTests` (+1, 4 en total): `RN_185_…`: un `Rejected` es fila de aprobador desde `Pending` y de RH desde `PendingValidation`; solo la primera está en `ApproverRows`, y los dos `CHECK` nombran el par. `Jornada.Modules.Requests.Tests` pasa de 174 a 179.
+- `tests/Jornada.IntegrationTests/RequestEndpointsTests.cs` (2, SQL Server en Testcontainers, tokens reales y roles de `org.RoleAssignment`):
+  - `SEC_028_…`: el trabajador lista lo suyo en las dos listas y recibe 404 con otro trabajador; el jefe ve su equipo, y RH su centro de trabajo; quien no tiene `Request.View` recibe 403. El administrador ve todo el tenant y nunca la solicitud del tenant B (ni por su id). También cubre los filtros (tipo, estados, rango, trabajador), las páginas de uno con el cursor, y el 400 al cambiar los filtros, al llevar el cursor a la otra lista o con valores fuera de 06, un rango al revés, el año 0 o un límite de 201.
+  - `SEC_003_…`: el detalle de una vacación que RH presentó por la trabajadora y aprobaron el jefe (nivel 1) y Luis por delegación del jefe (nivel 2). Trae el `ETag` igual al `etag`, no trae el motivo sembrado y muestra la línea de tiempo del evento más antiguo al más reciente, con nombres ("Rosa de RH" en nombre de "Ana"; "Luis", por delegación del jefe). El jefe y RH del centro lo ven; otro trabajador, RH de otro centro y un id que no existe reciben el mismo 404. Una solicitud sin eventos tiene la línea vacía.
+- `RequestSchemaTests` (+2 casos en `D14_…`, ahora 26 rechazos): RH rechaza una incapacidad desde `PendingValidation` con nivel 1, o con delegación, y recibe 547.
+- `Tst050Tests` (3 pruebas): la matriz de roles y el aislamiento llaman las tres operaciones nuevas; la lista de operaciones con ids suma `Requests_List` y `Requests_Get`.
+- En verde: `MigrationsModelTests`, `RlsCoverageTests`, `AppendOnlyTests`, `DatabasePermissionsTests`, `ApprovalInboxTests`, `ApprovalDecisionTests`, `ApprovalApplicationTests`, `ApprovalManagerChangeTests` y `ApprovalDelegationEndpointsTests`; `Jornada.Modules.Compliance.Tests` (503), `Jornada.ArchitectureTests` (241), `Jornada.Api.Tests` (313, con el gate de OpenAPI y el de D56, que sigue viendo las dos tablas en `HandlerPending`) y `Jornada.Repo.Tests` (42); el cliente de la API (typecheck, lint y 61 pruebas) y el typecheck de la web.
+
+**Mutaciones manuales** (cada una aplicada, con su prueba en rojo, y revertida con `git checkout`):
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M1 | **La lista sin el filtro del alcance** (`workers.Contains`) | 1 (`SEC_028_…`: el jefe ve al otro trabajador) |
+| M2 | **El detalle con el alcance de todo el tenant** (sin `query.Scope`) | 1 (`SEC_003_…`: otro trabajador lo ve) |
+| M3 | **`employeeId` fuera del alcance** (sin `IncludesAsync`) | 1 (`SEC_028_…`: 200 en vez de 404) |
+| M4 | **`GET /requests` con `Request.Manage`** (otro permiso) | 1 (`SEC_028_…`: el trabajador recibe 403) |
+| M5 | **El cursor sin el estado en sus filtros** | 1 de `RequestListsTests` |
+| M6 | **`IgnoreQueryFilters` en el detalle** (el filtro del tenant) | 1 de `Jornada.ArchitectureTests` (regla 11). `RequestEndpointsTests` sigue en verde porque RLS sigue cerrando el tenant B: es la defensa en profundidad de SEC-002 y SEC-003 |
+| M7 | **El orden por fecha de efecto ascendente** | 1 (`SEC_028_…`) |
+| M8 | **`from` por el primer día en vez de por los días de efecto** | 1 (`SEC_028_…`) |
+| M9 | **La línea de tiempo del más reciente al más antiguo** | 1 (`SEC_003_…`) |
+| M10 | **La migración del MINOR 1 sin cambios** (su `Up` igual a su `Down`) | 1 de `RequestSchemaTests` (`D14_…`) |
+
+Ninguna mutación sobrevivió.
+
+**Lo que queda para 4e-2b:**
+
+- `POST /requests/{requestId}/cancel`, con el trabajador según el estado y RH solo una pendiente (`SUPUESTO` 62 y 63, `PA-F2-004-20`), y `POST /requests/{requestId}/revoke` de RH con su motivo. Las dos llevan `Idempotency-Key`, `If-Match` (el `etag` del detalle; 428 sin él y 412 si cambió), el evento en `req.RequestEvent` con su actor y la proyección en `req.Request`, la auditoría (solo ids y códigos), el aviso al aprobador por el outbox, sin datos personales en el mensaje (RF-INC-012 CA2), y los casos de TST-050.
+- El permiso de cada una (`PA-F2-004-25`), dónde vive el motivo de la revocación (`PA-F2-004-26`) y los hechos de la máquina: si ya empezó, contado desde el primer día de efecto en la zona del centro de trabajo del trabajador; y si se cancela sin aprobación, que en RN-108 lee `P.Vacation.auto_cancel_min_days_before`, un parámetro que hoy solo conoce el catálogo de Organization (`PA-F2-004-26`).
+- El cliente regenerado y las mutaciones de `If-Match`, la transición inválida y el conflicto de interés.
+
+**Sin acreditar:** RF-INC-012 y TST-035 no se cierran aquí. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`SEC_028_…`, `SEC_003_…`, `RN_185_…`), sin ids de CA.
+
+**Base:** la rama sale de `main` en `78e27195` (#477). Va después del PR de BLK-F1-033 33i-1e-4 (los handlers ARCO de `req.Request` y `req.RequestEvent`, D56), que se fusiona antes. Este PR no toca el inventario, sus pruebas ni `Requests/Retention`.
+
+## 8. `SUPUESTO`
 
 1. `SUPUESTO:` **el núcleo es puro y recibe todo como argumento** (organigrama de la fecha, política, delegaciones, horas laborables, festivos, plazos, "ahora"). Así los números de RN-203 y el horario por defecto nunca son constantes de `src/`, y 4h y 4j deciden de dónde salen (`PA-F2-004-1`).
 2. `SUPUESTO:` **`ApproverKind` y `StepStatus` usan los nombres de las columnas de 06**, y una prueba lo fija contra `RequestsVocabulary`. `RouteSubjectKind` usa los valores de `SubjectKind` de `ENT-ApprovalRoute`; el mapa desde `ApprovalSubjectKind` del puerto crece cuando crece el puerto.
@@ -404,7 +470,7 @@ El job de vencimiento llega con el primer subtipo que vence (BLK-F2-005), y los 
 27. `SUPUESTO:` **RH del alcance decide cualquier paso de su alcance (A-4), siempre que no tenga conflicto**; el conflicto se revisa antes que cualquier papel (aprobador, delegado, delegante, destino o RH).
 28. `SUPUESTO:` (para 4b) **un escalamiento a RH del alcance se guarda en `req.ApprovalEscalation` con `EscalatedToEmployeeId` y `EscalatedToUserId` nulos**, porque RH es un grupo (`PA-F2-004-8`).
 29. `SUPUESTO:` (4b) **`Status` de una delegación es `Active` o `Ended`.** 06 nombra la columna sin valores. Programada, vigente o vencida salen de las fechas, no del estado. Terminarla antes (`POST /approval-delegations/{id}/end`, 07) la deja en `Ended` con sus fechas planeadas; `UpdatedAtUtc` y `UpdatedByUserId`, y la auditoría de 4c, dicen cuándo y quién. Es el estado que lee el núcleo de 4a (`ApprovalDelegation.Ended`).
-30. `SUPUESTO:` (4b) **las dos fechas se incluyen y `EndDate >= StartDate`**: una delegación de un día es válida. No sigue el `ValidTo` exclusivo de 06 §1.4, porque 06 nombra `StartDate` y `EndDate` y RN-202 dice "desde, hasta" (como en 4a; propuesta en §10).
+30. `SUPUESTO:` (4b) **las dos fechas se incluyen y `EndDate >= StartDate`**: una delegación de un día es válida. No sigue el `ValidTo` exclusivo de 06 §1.4, porque 06 nombra `StartDate` y `EndDate` y RN-202 dice "desde, hasta" (como en 4a; propuesta en §11).
 31. `SUPUESTO:` (4b) **`IsDefault` y `ReassignPending` se guardan como 06 los da**, `bit` sin un CHECK que los relacione. Qué es una delegación por defecto queda abierto (`PA-F2-004-11`). Mientras tanto 4c no crea filas con `IsDefault = 1` ni las aplica de otro modo, y su activación al aprobarse las vacaciones del jefe espera BLK-F2-008, como ya dice el plan.
 32. `SUPUESTO:` (4b) **la forma canónica de `SubjectKindsJson` es un arreglo no vacío de los nombres exactos de `RouteSubjectKind`, sin repetidos y en orden ordinal**, no en el del enum: agregar un tipo no cambia ningún texto guardado ni cómo se compara. La lectura es estricta: un texto que no es el canónico da `null`, y quien lo lea (4c) lo trata como un dato dañado y falla cerrado, sin aplicar la delegación a medias. El CHECK de la tabla solo garantiza un texto JSON válido (`ISJSON`) que empieza con `["` y termina con `"]` (el `LIKE N'[[]"%"]'`), es decir, un arreglo no vacío cuyo primer y último elemento son cadenas: no mira los elementos de en medio (`["Leave",1,"Vacation"]` pasa) ni que cada cadena sea un tipo (`[""]` y `["vacation"]` pasan). Un CHECK no puede leer cada elemento, el único que escribe la columna es `SubjectKindsJson.Write` y lo demás lo rechaza la lectura.
 33. `SUPUESTO:` (4b) **las dos tablas son de la categoría `Requests` con `HandlerPending 33i-1`.** Sus handlers los escribe una rebanada de 33i-1 posterior a 33i-1e-2b (por ejemplo 33i-1e-3), en `Requests/Retention` sobre `RequestsStoreHandler`, como los de #464, antes de que 4c escriba una delegación o 4j un escalamiento con datos reales (D56: "antes de usarse con datos reales"). Mientras tanto las tablas están vacías. Esa rebanada decide también la retención de los escalamientos: la tabla es `AppendOnly` sin `retentionDelete`, así que si la retención llega a borrar pasos, primero tendrá que borrar sus escalamientos (la llave foránea es `NO ACTION`) y su clase necesitará `retentionDelete`, como `time.RiskSignal` (`PA-F2-004-12`). **Actualización (BLK-F1-033 parte 33i-1e-3, §27 de su nota):** los handlers existen ya, en `Requests/Retention` sobre `RequestsStoreHandler`, y las dos líneas están `Handled`. Las dos tablas se conservan como el paso: la supresión no procede, la disociación por plazo las deja seudónimas, el bloqueo por plazo espera BLK-F2-001 y nada se borra. Como R-LAB nunca borra un paso, tampoco sus escalamientos, y la clase `AppendOnly` no necesita `retentionDelete`.
@@ -510,8 +576,22 @@ Los `SUPUESTO` 39 a 48 y las preguntas `PA-F2-004-13` a `PA-F2-004-15` son de 4d
     - `SubmittedAtUtc` y `RecordedAtUtc` no tienen valor por defecto: los pone la aplicación con la hora confiable del servidor (NodaTime).
     - El índice de vencimiento de 06 solo cubre `Pending`, aunque una contrapropuesta también vence (`SUPUESTO` 59, `PA-F2-004-19`).
 72. `SUPUESTO:` (4e-1) **las dos tablas son de la categoría `Requests` con `HandlerPending 33i-1`**, como las de 4b (`SUPUESTO` 33): nombran al trabajador, a quien presentó la solicitud y a quien actuó. Sus handlers los escribe una rebanada de 33i-1 de BLK-F1-033, en `Requests/Retention` sobre `RequestsStoreHandler`, **antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales** (D56). Mientras tanto, las tablas están vacías.
+73. `SUPUESTO:` (4e-2a) **las tres lecturas piden `Request.View`.** Es el único permiso de lectura de la fila de 07 §2.3 (S · T · O · A · O R · O R · R). `GET /me/requests` lista las solicitudes del expediente de la persona, y `GET /requests` las de su alcance; un trabajador que llama la segunda ve solo las suyas (S), como en las listas de correcciones (19i-2). `x-roles` sale de la matriz, así que incluye a SUP, que la matriz deja leer y la fila de 07 no nombra. `x-rf` va vacío: los CA de RF-INC-012 son de la bandeja y de la cancelación, y se acreditan en 4n.
+74. `SUPUESTO:` (4e-2a) **el orden y el rango.**
+    - El orden es la fecha de efecto más reciente primero (`EffectiveFrom` y luego el id, de mayor a menor), por RF-INC-012 ("orden por fecha de efecto") y para que UX-030 muestre arriba lo próximo y lo reciente. La bandeja del aprobador tiene su propio orden (19h).
+    - `from` y `to` dejan las solicitudes cuyos días de efecto tocan el rango (`EffectiveTo ≥ from` y `EffectiveFrom ≤ to`): una vacación del 1 al 10 sale en una lista desde el 5. Los dos son días `AAAA-MM-DD` incluidos (07 §1.5), sin zona, como las columnas.
+75. `SUPUESTO:` (4e-2a) **los filtros y el cursor.**
+    - `type` y `status` se repiten (`type=Vacation&type=Leave`) y llevan los nombres exactos de 06: otro caso, un número o un tipo que no es de una solicitud (una corrección) dan 400, y el mensaje nunca repite lo enviado.
+    - El cursor guarda el primer día de efecto y el id de la última fila, junto con los filtros en forma canónica (sin repetir y en orden). Un cursor de la otra lista, o con otros filtros, da 400, como en las correcciones. Un cursor hecho a mano con el año 0 también da 400, y no 500 (el MINOR de #476).
+    - `limit` va de 1 a 200, y sin él la página es de 50 (07 §1.5).
+76. `SUPUESTO:` (4e-2a) **lo que muestra cada lectura.**
+    - La lista no muestra el motivo, la nota ni la carga: el motivo de una incapacidad o de una licencia puede ser un dato de salud, y nómina y auditoría leen la lista de todo su alcance.
+    - El detalle muestra la línea de tiempo con nombres. Tampoco muestra el código del motivo: su catálogo es de cada subtipo, que decide también quién lo ve (un jefe que aprueba lo necesita; nómina y auditoría tal vez no). No muestra los textos libres (la nota de la solicitud y el comentario de un evento), cuyo tipo de nota todavía no existe (`CK_RequestNote_Kind` solo admite `DecisionComment`), ni la carga de un evento, cuya forma es de cada subtipo.
+    - Tampoco muestra la ruta congelada, cuya forma es de 4i (`PA-F2-004-2`), ni los pasos, porque ninguna solicitud abre uno todavía, ni el contexto del aprobador, que es de los subtipos. Llegan con las partes que los escriben (`PA-F2-004-24`).
+77. `SUPUESTO:` (4e-2a) **"Involucrados" (07, el detalle) es quien alcanza al trabajador con `Request.View`**: el trabajador sus solicitudes, el jefe su equipo, RH, nómina y auditoría su alcance, ADM todo el tenant y soporte con su acceso de lectura. Es la misma lectura que el detalle de una corrección (19i-1). Fuera de ese alcance la solicitud no existe para quien llama: 404, igual que un id que no existe o de otro tenant (07 §2.3). Esto responde, para las lecturas, la duda de `SUPUESTO` 67 sobre 404 o 403. Quien la presentó y ya no la alcanza (RH que cambió de unidad), o un delegado sin equipo, no la ven; el asignado de un paso de la solicitud se agregará cuando las solicitudes abran pasos (4i, `PA-F2-004-24`).
+78. `SUPUESTO:` (4e-2a) **los nombres de la línea de tiempo.** Las personas que actuaron (actor, "en nombre de", quien presentó la solicitud) van solo por el nombre que muestra el tenant, sin su id de usuario. El trabajador y el jefe que delegó van con su id de expediente y su nombre, como en las delegaciones. Una persona que ya no está en el tenant sale con `null`, nunca con un error. Las lecturas no escriben auditoría, como el resto de las lecturas de 07.
 
-## 8. `PREGUNTA ABIERTA`
+## 9. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-004-1):` **¿Dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203** (plazos, relojes, destinos, el máximo de 2 escalamientos, las 2 h y los 60 min del permiso) **y el horario por defecto de S-18** (L–V 09:00–18:00)? No son parámetros legales (`RegulatoryParameterSet`), pero no pueden ser constantes. Opciones: (a, recomendada) filas de `req.ApprovalRoute` de alcance `Tenant` que se crean al dar de alta el tenant y se editan con `/approval-routes`, con el horario por defecto como una clave nueva del catálogo de políticas; (b) claves `Approval.*` del catálogo de políticas (03 §12) con sus valores por defecto, que las rutas pueden sobrescribir; (c) las dos. Bloquea 4h y, por ella, 4i, 4j y 4k.
 2. `PREGUNTA ABIERTA (PA-F2-004-2):` **¿Dónde se guarda la ruta congelada de un sujeto del puerto?** 06 solo tiene `RouteSnapshotJson` en `req.Request`, y una corrección, una extra o una justificación no tienen `Request`. Opciones: (a) una tabla `req.ApprovalRouteSnapshot` por sujeto, append-only; (b) `RouteSnapshotJson` en `req.ApprovalStep`; (c) crear todos los pasos al abrir el sujeto, con un estado nuevo "en espera". Recomendada: (a), porque la ruta es del sujeto, no de un paso, y no cambia el vocabulario de estados. Bloquea 4i.
@@ -545,8 +625,20 @@ Las preguntas 13 a 15 son de 4d.
 21. `PREGUNTA ABIERTA (PA-F2-004-21):` (para BLK-F2-011) **¿Se cancela una extra aprobada? ¿Dónde vive la aceptación de una extra asignada por el trabajador** ("opcional por política", RN-186)? Elección conservadora: ninguna de las dos está en la máquina común (`SUPUESTO` 61 y 64), y BLK-F2-011 agregará la fila o el estado con su `CHECK`.
 22. `PREGUNTA ABIERTA (PA-F2-004-22):` (4e-1) **¿Un evento de solicitud puede ser de `Kiosk` o de `Support`?** 06 §1.4 los admite en `[E]`. Elección: no (`SUPUESTO` 69).
 23. `PREGUNTA ABIERTA (PA-F2-004-23):` (para BLK-F2-010) **¿Qué parámetro decide si una licencia se cancela sin aprobación?** RN-185 le da a `LeaveRequest` "el mismo ciclo que RN-184", pero RN-108 lee `P.Vacation.auto_cancel_min_days_before`. Elección: la máquina recibe el hecho ya calculado (`SUPUESTO` 65), y el subtipo decide qué parámetro lee, nunca una constante.
+24. `PREGUNTA ABIERTA (PA-F2-004-24):` (4e-2a, para 4i y los subtipos) **¿Qué trae el detalle de una solicitud además de la línea de tiempo, y quién más lo ve?** 07 dice "ruta congelada, pasos, contexto y línea de tiempo" para los "Involucrados", sin la forma. Elección conservadora (`SUPUESTO` 76 y 77): solo el resumen y la línea de tiempo con nombres, para quien alcanza al trabajador con `Request.View`. Falta decidir:
+    - la forma de la ruta congelada (`PA-F2-004-2`) y de cada paso en el detalle;
+    - el contexto del aprobador (saldo, calendario del equipo e incidencias de 90 días, RF-INC-012), que leen otros módulos;
+    - si el asignado de un paso fuera del alcance (un delegado, un `SpecificUser`) también es "involucrado";
+    - quién ve el motivo (su código puede decir algo de la salud del trabajador, RN-185) y si el comentario de una decisión se muestra al trabajador, con qué tipo de nota.
+25. `PREGUNTA ABIERTA (PA-F2-004-25):` (para 4e-2b) **¿Con qué permiso se cancela y se revoca?** 07 dice "EMP, HR" para `/cancel` y "HR" para `/revoke`, pero ningún permiso de la matriz tiene esos roles: `Request.SubmitOwn` es solo del trabajador y `Request.Manage` también es del jefe. Opciones:
+    - (a, recomendada) dos permisos nuevos con esas filas, `Request.Cancel` (S EMP, O HR, A ADM) y `Request.Revoke` (O HR, A ADM), con la versión de la matriz y su prueba de transcripción, como `PunchReview.Reopen` en BLK-F1-018;
+    - (b) `Request.SubmitOwn` para el trabajador y `Request.Manage` para RH, con la parte de la máquina como barrera, de modo que el jefe recibe 403 `Forbidden`. Pero el contrato publicaría MGR en `x-roles`.
+26. `PREGUNTA ABIERTA (PA-F2-004-26):` (para 4e-2b) **¿Dónde vive el motivo de una revocación, y de dónde sale el plazo de RN-108 en una cancelación genérica?** 07 dice "con motivo", pero no si es un código o texto libre. Un texto necesita otro tipo de nota en `req.RequestNote` (ampliar `CK_RequestNote_Kind`, y que el handler ARCO de 33i-1 lo entregue). El plazo de RN-108 es `P.Vacation.auto_cancel_min_days_before`, que solo conoce el catálogo de políticas de Organization; ningún contrato lo expone, y cancelar una vacación o una licencia aprobada además reintegra días, que es del subtipo. Elección conservadora para 4e-2b:
+    - el motivo de una revocación es un código de un catálogo cerrado en `PayloadJson` del evento, sin texto libre;
+    - la cancelación genérica de una aprobada cubre solo los permisos (RN-182, antes de su inicio);
+    - en una vacación o una licencia aprobada responde 409 `InvalidStateTransition` hasta que su subtipo (BLK-F2-008 y BLK-F2-010) lea el parámetro y reintegre los días, nunca con una constante.
 
-## 9. Trazabilidad por parte
+## 10. Trazabilidad por parte
 
 | Parte | RF y CA | RN, A, D | Entidades y API | Pruebas |
 |---|---|---|---|---|
@@ -555,8 +647,9 @@ Las preguntas 13 a 15 son de 4d.
 | 4d-1 | — (el cambio de jefe de RF-ADM-009 ya existe; aquí solo publica) | RN-205, RN-200, RN-201, A-2, A-4, D14, D38; CP-35 (b) con el paso de un nivel; `PA-F2-004-9` | 07 §5.2 `ManagerChangedV1`; `ENT-ApprovalStep` (`Superseded`); 06 ENT-AuditEntry (`ApprovalStepReassigned`) | `PendingStepRoutesTests` (12), `ApprovalManagerChangeTests` (2), `StructureEndpointsTests` (1), `WorkerIntegrationEventsTests` (1) (§4) |
 | 4c-1 | — (RF-ADM-010 se acredita en 4n: aquí no hay avisos ni se aplica la delegación) | RN-202 (alta, traslape y fin); D56 (la API escribe la tabla cuyos handlers son de 33i-1e-3); SEC-002, SEC-003, SEC-028, SEC-029; los cuatro MINOR de #472 | 07 API-Approvals `GET` y `POST /approval-delegations`, `POST /approval-delegations/{id}/end`; 06 ENT-ApprovalDelegation; 06 ENT-AuditEntry (`ApprovalDelegationCreated`, `ApprovalDelegationEnded`) | `ApprovalDelegationRulesTests` (7), `ApprovalDelegationEndpointsTests` (5), `SubjectKindsJsonTests` (30), `ApprovalDelegationSchemaTests` y `ApprovalEscalationSchemaTests` (+3 casos), `Tst050Tests` (§5) |
 | 4e-1 | — (sin API: RF-INC-012 se acredita en 4n) | RN-182, RN-183, RN-184, RN-185, RN-186, RN-108, RN-111 y RN-122 (sus filas y con qué estado nace cada tipo); RN-201 (conflicto en la máquina); RN-204 (niveles); D14 (el sistema solo vence, también en la base); D56 (inventario); SEC-002 (RLS); SEC-005 (append-only) | 06 ENT-Request, ENT-RequestEvent; 06 §1.4, §5.1 y §5.2; los códigos de 07 §1.3 | `RequestMachineTests` (13), `RequestChecksTests` (3), `RequestSchemaTests` (5), `PersonalDataInventoryTests` (§6) |
+| 4e-2a | — (RF-INC-012 se acredita en 4n: sus CA son de la bandeja y de la cancelación) | SEC-002 (RLS), SEC-003 (404 con ids de otro tenant), SEC-028 (alcance de `Request.View`; 404 fuera de él, 07 §2.3), SEC-029 (TST-050); 07 §1.5 (cursor y filtros), §1.6 (`ETag`) y §1.7 (`read`); el MINOR de #477: RN-185 y D14 en `CK_RequestEvent_Level` y `_DelegatedFrom` | 07 API-Requests `GET /me/requests`, `GET /requests`, `GET /requests/{requestId}`; 06 ENT-Request y ENT-RequestEvent (lectura) | `RequestListsTests` (4), `RequestEndpointsTests` (2), `RequestChecksTests` (+1), `RequestSchemaTests` (+2 casos), `Tst050Tests` (3 operaciones nuevas) (§7) |
 
-## 10. Cambios a docs propuestos
+## 11. Cambios a docs propuestos
 
 Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
 
@@ -580,12 +673,14 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
 - 03 RN-202: que el primer día es hoy o después en la zona del delegante, y que terminar una programada la cancela y una vencida no se termina (`SUPUESTO` 52 y 53).
 - 07 §2.2: dónde y cómo se deriva `Delegate` de `req.ApprovalDelegation` sin que Organization consuma Requests (`PA-F2-004-17`).
 - 06 ENT-Request: `Origin` vc(24) (`PA-F2-004-18`); que `EffectiveFrom` y `EffectiveTo` se incluyen las dos (`SUPUESTO` 58); qué significa `ResolvedAtUtc` y `CurrentLevel` fuera de `Pending` (`SUPUESTO` 68); la llave alterna `(TenantId, Id)` a la que apuntan los eventos (`SUPUESTO` 71); el índice de vencimiento con `CounterProposed` si una contrapropuesta vence (`PA-F2-004-19`).
-- 06 ENT-RequestEvent: los valores de `EventType` y que `FromStatus` es nulo solo en el envío (`SUPUESTO` 60); que `Level` y `DelegatedFromEmployeeId` son de los eventos de aprobador; que su actor es `User` o `System` y el sistema solo vence (`SUPUESTO` 69, `PA-F2-004-22`); que su llave foránea incluye el tenant.
+- 06 ENT-RequestEvent: los valores de `EventType` y que `FromStatus` es nulo solo en el envío (`SUPUESTO` 60); que `Level` y `DelegatedFromEmployeeId` son de las filas de aprobador (el par evento y estado de origen: un `Rejected` de RH desde `PendingValidation` no los lleva); que su actor es `User` o `System` y el sistema solo vence (`SUPUESTO` 69, `PA-F2-004-22`); que su llave foránea incluye el tenant.
 - 03 §10: si una contrapropuesta vence y qué pasa con una cancelación pedida al llegar el inicio (`PA-F2-004-19`); quién cancela (`PA-F2-004-20`); si se cancela una extra aprobada y la aceptación de una asignada (`PA-F2-004-21`); qué parámetro de RN-108 usa una licencia (`PA-F2-004-23`); con qué estado nace cada tipo (`SUPUESTO` 61).
 - 07 API-Requests `/cancel`: RH cancela solo una solicitud pendiente, o también una aprobada (`PA-F2-004-20`).
 - 06 §8 (D56): `req.Request` y `req.RequestEvent` en la categoría `Requests`, y que sus handlers llegan antes que el primer subtipo (`SUPUESTO` 72).
+- 07 API-Requests, las lecturas: `type` y `status` repetibles con los valores de 06, el orden por fecha de efecto, que `from` y `to` tocan los días de efecto, el resumen y el cursor (`SUPUESTO` 73 a 75); que "Involucrados" es el alcance de `Request.View` (`SUPUESTO` 77); SUP en la fila de la lista, como en la matriz de 07 §2.3; qué trae el detalle, en qué forma y para quién (el motivo, la ruta congelada, los pasos y el contexto, `PA-F2-004-24`).
+- 07 API-Requests `/cancel` y `/revoke`: con qué permiso (`PA-F2-004-25`), y el cuerpo de la revocación con su motivo (`PA-F2-004-26`); y 03 RN-108: de dónde lee una cancelación genérica su plazo (`PA-F2-004-26`).
 
-## 11. Cómo se valida
+## 12. Cómo se valida
 
 ```bash
 dotnet restore Jornada.slnx --locked-mode
@@ -648,10 +743,29 @@ done
 python3 tools/check_expand_contract.py --base origin/main --head HEAD
 ```
 
-## 12. Rollback
+La parte 4e-2a agrega tres lecturas y una migración (el MINOR de #477): `openapi/v1.json` se regenera al compilar `Jornada.Api`, el cliente con Orval y TST-050 llama las tres operaciones. Con Docker, por clase (nunca la suite completa):
+
+```bash
+pnpm install --frozen-lockfile --offline && pnpm --filter @jornada/api-client generate
+pnpm --filter @jornada/api-client typecheck && pnpm --filter @jornada/api-client lint && pnpm --filter @jornada/api-client test
+pnpm --filter @jornada/web typecheck
+dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build
+dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build
+dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build
+for c in RequestEndpointsTests RequestSchemaTests MigrationsModelTests RlsCoverageTests AppendOnlyTests DatabasePermissionsTests Tst050Tests \
+  ApprovalInboxTests ApprovalDecisionTests ApprovalApplicationTests ApprovalManagerChangeTests ApprovalDelegationEndpointsTests; do
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.$c"
+done
+python3 tools/check_expand_contract.py --base origin/main --head HEAD
+```
+
+## 13. Rollback
 
 - **4a:** revertir el PR. No hay migración, endpoint, job ni mensaje: nada en tiempo de ejecución usa todavía el núcleo, y el proyecto de pruebas sale de la solución con él.
 - **4b:** las tablas están vacías y nada en tiempo de ejecución las usa. Si la migración no se aplicó en ningún ambiente, revertir el PR. Si ya se aplicó, revertir solo el código y dejar la migración y las dos líneas de `db/security/table-classes.json`: el código N-1 no conoce las tablas (_expand_), y una tabla en la base que `table-classes.json` no clasifica hace fallar el gate del migrador. Quitarlas de verdad es una migración nueva con `DropTable` y `DropUniqueConstraint` y la marca `// expand-contract: contract after …`, y después las dos líneas de clase y las dos del inventario.
 - **4d-1:** revertir el PR. No hay migración ni endpoint, y el estado `Superseded` ya estaba en el `CHECK` de 19h, así que los pasos reemplazados se quedan como están: el reemplazo es el paso pendiente de su sujeto y se decide como cualquier otro. Los `ManagerChangedV1` que sigan en el outbox sin entregar quedan desconocidos para el worker y se reintentan hasta envenenarse; para evitarlo, se entregan antes de desplegar la reversión o se declara el evento sin consumidor (`AddIntegrationEventWithoutConsumer`) mientras se vacía.
 - **4c-1:** revertir el PR. No hay migración. Las delegaciones que la API haya creado se quedan en `req.ApprovalDelegation`: nada las aplica hasta 4c-2, y los handlers de 33i-1e-3 las siguen entregando en el acceso ARCO. Sus entradas de auditoría se quedan (append-only). `openapi/v1.json`, el cliente de la API y los casos de TST-050 vuelven con la reversión. Los MINOR solo cambian la lectura de `SubjectKindsJson` (que vuelve a lanzar con un sustituto suelto, sin dañar nada), pruebas y textos.
 - **4e-1:** las dos tablas están vacías y nada en tiempo de ejecución las usa. Si la migración no se aplicó en ningún ambiente, revertir el PR. Si ya se aplicó, revertir solo el código y dejar la migración, las dos líneas de `db/security/table-classes.json` y las dos del inventario: una tabla en la base que `table-classes.json` no clasifica hace fallar el gate del migrador, y el gate de D56 no admite una línea `Future` (`StorePending`) de una tabla que ya existe. Quitarlas de verdad es una migración nueva con `DropTable` (primero `req.RequestEvent`, por su llave foránea) y la marca `// expand-contract: contract after …`, y después las líneas de clase y de inventario.
+- **4e-2a:** revertir el PR. Las lecturas no escriben nada, y `openapi/v1.json`, el cliente de la API y los casos de TST-050 vuelven con la reversión. La migración `RequestEventApproverRows` solo estrecha dos `CHECK` de una tabla vacía: si ya se aplicó, se puede dejar (el código N-1 no escribe `req.RequestEvent`, y la regla nueva es la que la máquina de 4e-1 ya cumple), o deshacer con una migración nueva que vuelva a los `CHECK` de 4e-1, como su `Down`.
