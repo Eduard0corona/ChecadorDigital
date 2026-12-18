@@ -294,6 +294,12 @@ internal static class OperationFixtures
             Headers = static ids => IfMatchSameKey("ApprovalDelegations_End", ids),
         },
 
+        // API-Requests (BLK-F2-004 part 4e-2a): the list of the person has no ids; the list of the scope names a seeded worker in force (employeeId), and the
+        // detail a pending request of that worker (requestId), as the lists and the detail of the corrections.
+        ["Requests_ListMine"] = new(),
+        ["Requests_List"] = new() { Seed = static (database, tenant) => RequestRowAsync(database, tenant) },
+        ["Requests_Get"] = new() { Seed = static (database, tenant) => RequestRowAsync(database, tenant) },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -2175,6 +2181,14 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@end", DelegationDay(40));
         var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["delegationId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
+    }
+
+    /// <summary>A pending vacation of a seeded worker in force (06 ENT-Request), with the worker and the request by the names of the parameters.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RequestRowAsync(TestDatabase database, TenantId tenant)
+    {
+        var employee = (await EmployeeAsync(database, tenant))["employeeId"];
+        var request = await RequestEndpointsTests.RequestAsync(database, tenant, Guid.Parse(employee), Guid.CreateVersion7(), "Vacation", "Pending", "2027-03-01", "2027-03-05");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["employeeId"] = employee, ["requestId"] = request.ToString() };
     }
 
     /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
