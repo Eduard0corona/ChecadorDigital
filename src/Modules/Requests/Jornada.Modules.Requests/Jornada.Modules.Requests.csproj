@@ -3,7 +3,9 @@
   <!--
     Módulo Requests (05 §3.2, §3.3, BLK-F0-003): esquema SQL "req". Cubre solicitudes con rutas de aprobación, delegaciones, saldos de vacaciones y el motor de aprobaciones de todos los módulos (puerto Requests.Contracts.Approvals, ADR-020).
     Un proyecto con tipos internal; lo único público es RequestsModule. Desde BLK-F1-019 parte 19h-1, el esquema req en Persistence/ (los pasos de las
-    aprobaciones), el consumidor de OpenApprovalV1 y la bandeja GET /approvals/inbox en Approvals/.
+    aprobaciones), el consumidor de OpenApprovalV1 y la bandeja GET /approvals/inbox en Approvals/. Desde BLK-F2-004 parte 4a, el núcleo puro de
+    RN-200…206 en Domain/Approvals/ (rutas, aprobador y conflicto de interés, delegación, escalamiento en horas laborables, cadena, cambio de jefe y
+    acciones masivas), sin esquema, endpoints ni jobs.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 19h-1) y proyectos
     .Contracts (el propio y, desde 19h-1, el de Organization, por el jefe directo vigente, la política de quién aprueba y los nombres de la bandeja).
     Nunca el proyecto interno de otro módulo.
@@ -27,6 +29,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The pure core of Domain/Approvals/ (BLK-F2-004 part 4a) is tested without SQL. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Requests.Tests" />
     <!-- The integration tests open the steps of the approvals (internal, BLK-F1-019 part 19h-1) over SQL Server, in a tenant scope, as Attendance's. -->
     <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
