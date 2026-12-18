@@ -114,7 +114,7 @@ public sealed class RequestSchemaTests(SqlServerFixture sql)
 
         (await AppendOnlyTests.ExecuteAsync(connection, EventOf(request, [("EventType", "'LevelApproved'"), ("FromStatus", "'Pending'"), ("Level", "1"),
             ("DelegatedFromEmployeeId", $"'{Manager}'"), ("NoteId", "NEWID()"), ("PayloadJson", "N'{\"level\":2}'")]))).ShouldBe(1, "an approval by delegation (RN-202)");
-        (await AppendOnlyTests.ExecuteAsync(connection, EventOf(request, [("OnBehalfOfUserId", "NEWID()")]))).ShouldBe(1, "HR submits it on behalf of the worker");
+        (await AppendOnlyTests.ExecuteAsync(connection, EventOf(request, [("OnBehalfOfUserId", "NEWID()")]))).ShouldBe(1, "a person who acts on behalf of another user (06 §1.4)");
         var taken = RequestChecks.EventRows.Count + 2;
 
         // A check constraint (547) or the foreign key (547) refuses anything else.
