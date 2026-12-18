@@ -178,6 +178,65 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     }
 
     [Fact]
+    public async Task A_template_with_xlsx_files_is_generated_by_the_job_into_the_package_with_typed_cells_and_their_hashes_without_rows()
+    {
+        // BLK-F1-029 part 29h-1: the workdays and the workers as XLSX, the punches as CSV.
+        await using var world = await WorldAsync();
+        world.Templates.Versions[Template] = new AuthorityExportTemplate(Template, "STPS-JORNADAS", 1, new ExportTemplateDefinition(
+        [
+            ExportSources.File("jornadas", ExportVocabulary.Workdays, ExportFileFormat.Xlsx),
+            ExportSources.File("marcajes", ExportVocabulary.Punches),
+            ExportSources.File("trabajadores", ExportVocabulary.Employees, ExportFileFormat.Xlsx),
+        ]));
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        await RunAsync(world.Database, job);
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.RowCount, export.ErrorCode).ShouldBe((nameof(ExportJobStatus.Completed), 8, null), "the rows of the sheets count");
+        var file = (await FilesAsync(world.Database, job)).ShouldHaveSingleItem();
+        var package = Package((await BlobsAsync(world.Container))[file.BlobPath].Content);
+        var manifest = ManifestV1.Parse(package[PackageV1.ManifestPath]);
+        ManifestSignatureV1.Verify(package[PackageV1.SignaturePath], package[PackageV1.ManifestPath], await world.Keys.GetAsync(Token))
+            .ShouldBe(new SignatureVerification(null, "export-signing-v1"));
+
+        // jornada-manifest/v1 gives rows only to a .csv or a .jsonl: each sheet is declared by its SHA-256 and its size.
+        var data = manifest.Files.Where(static entry => entry.Path.StartsWith("datos/", StringComparison.Ordinal)).ToList();
+        data.Select(static entry => (entry.Path, entry.Rows)).ShouldBe(
+        [
+            ("datos/convenios.csv", 2L), ("datos/correcciones.csv", 0L), ("datos/jornadas.xlsx", null), ("datos/marcajes.csv", 2L),
+            ("datos/trabajadores.xlsx", null),
+        ]);
+        foreach (var entry in data)
+        {
+            Convert.ToHexString(entry.Sha256.Span).ShouldBe(Convert.ToHexString(SHA256.HashData(package[entry.Path])), entry.Path);
+            entry.Bytes.ShouldBe(package[entry.Path].LongLength, entry.Path);
+        }
+
+        // RF-AUT-002 CA1 in a sheet: each start and end with its offset, as text; the date of the workday as a date and its minutes as numbers.
+        var workdays = Xlsx.Read(package["datos/jornadas.xlsx"]);
+        workdays.Name.ShouldBe("jornadas");
+        var headers = workdays.Rows[0].Select(static cell => cell.Value).ToList();
+        headers.ShouldBe(ExportSources.EveryField.Files[0].Columns.Select(static column => (string?)column.Header));
+        workdays.Rows.Count.ShouldBe(3);
+        var ana = workdays.Rows[1];
+        string Text(string key) => ana[headers.IndexOf(key)].AsCsvText();
+        (Text("workday.start"), Text("workday.end"), Text("workday.startLocal"), Text("workday.endLocal"))
+            .ShouldBe(("2027-03-03T09:00:00-06:00", "2027-03-03T18:00:00-06:00", "2027-03-03T07:00:00-08:00", "2027-03-03T18:00:00-06:00"));
+        ana[headers.IndexOf("workday.start")].IsText.ShouldBeTrue();
+        (ana[headers.IndexOf("workday.date")].IsNumber, Text("workday.date")).ShouldBe((true, "2027-03-03"));
+        ana[headers.IndexOf("workday.effectiveMinutes")].IsNumber.ShouldBeTrue();
+        Xlsx.ReadWithMiniExcel(package["datos/jornadas.xlsx"])[1][Column(headers.IndexOf("workday.date"))].ShouldBe(new DateTime(2027, 3, 3));
+
+        var workers = Xlsx.Read(package["datos/trabajadores.xlsx"]);
+        var workerHeaders = workers.Rows[0].Select(static cell => cell.Value).ToList();
+        workers.Rows.Skip(1).Select(row => (row[workerHeaders.IndexOf("employee.number")].Value, row[workerHeaders.IndexOf("employment.end")].AsCsvText()))
+            .ShouldBe([("001", ""), ("002", "2027-03-15")], "Beto left on 15 March (RF-AUT-001 CA1)");
+        workers.Rows[2][workerHeaders.IndexOf("employment.end")].IsNumber.ShouldBeTrue();
+        Csv.Read(package["datos/marcajes.csv"]).Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task An_export_that_cannot_be_generated_fails_at_once_with_its_code_and_its_event_and_leaves_no_file()
     {
         await using var world = await WorldAsync();
@@ -847,6 +906,9 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     // A file of datos/ in the package, the single file of the export.
     private static byte[] Data(Dictionary<string, (byte[] Content, string ContentType)> blobs, List<ExportFile> files, string fileName) =>
         Package(blobs[files.ShouldHaveSingleItem().BlobPath].Content)[$"datos/{fileName}"];
+
+    // The letter of the column at an index (the keys of a row MiniExcel reads back), up to Z.
+    private static string Column(int index) => ((char)('A' + index)).ToString();
 
     // Every entry of a package with its bytes, as System.IO.Compression reads them.
     private static Dictionary<string, byte[]> Package(byte[] zip)
