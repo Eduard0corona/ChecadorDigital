@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23). En este PR: la parte **33i-1e-2a** (los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24).
+> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24). En este PR: la parte **33i-1e-2b** (los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -38,8 +38,8 @@
 >     - **33i-1e:** Compliance y Requests, partida en dos por tamaño:
 >       - **33i-1e-1** (§21, PR #458): los ocho almacenes de Compliance con actos del titular (el convenio, los consentimientos, el DPA y las solicitudes ARCO);
 >       - **33i-1e-2:** la bitácora, el legal hold, la bitácora de purga y Requests, partida otra vez en dos por tamaño:
->         - **33i-1e-2a** (§24, este PR): los cuatro almacenes de Compliance (`AuditEntry`, `AuditEntryNetwork`, `LegalHold` y `PurgeLogEntry`); **[#48]** para la supresión de `AuditEntryNetwork`;
->         - **33i-1e-2b:** Requests (`ApprovalStep` y `RequestNote`); **[#48]** para la supresión de `RequestNote`;
+>         - **33i-1e-2a** (§24, PR #463): los cuatro almacenes de Compliance (`AuditEntry`, `AuditEntryNetwork`, `LegalHold` y `PurgeLogEntry`); **[#48]** para la supresión de `AuditEntryNetwork`;
+>         - **33i-1e-2b** (§25, este PR): Requests (`ApprovalStep` y `RequestNote`); **[#48]** para la supresión y la disociación de `RequestNote`;
 >     - **33i-1f:** Identity.
 >
 >     Cada rebanada escribe completos los handlers de sus almacenes (`SUPUESTO` de §16, que responde la `PREGUNTA ABIERTA` 27 sin cerrarla). `Location` y `Network` siguen en 33g-1.
@@ -1090,8 +1090,8 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 | **33i-1d-2a — el aviso escalado** (§23, PR #461) | `notif.MissingPunchEscalationNotice` (`Requests`) | El aviso de cada faltante del titular que escaló (D59), sin sus destinatarios. Se partió de 33i-1d-2 porque no espera la `PREGUNTA ABIERTA` 47. |
 | **33i-1d-2b — Integrity** | `integ.LedgerEntry`, `integ.ChainHead` | Las entradas de la cadena que nombran al titular. Integrity no puede referenciar hoy la parte de retención de `Compliance.Contracts` (`PREGUNTA ABIERTA` 47). |
 | **33i-1e-1 — Compliance: convenio, consentimientos, DPA y solicitudes ARCO** (§21, PR #458) | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun` | Los actos del titular que guarda Compliance. Se partió de 33i-1e porque sus catorce almacenes pasaban de 1 500 líneas. |
-| **33i-1e-2a — la bitácora, el legal hold y la purga** (§24, este PR) | `compl.AuditEntry`, `LegalHold`, `PurgeLogEntry` (`Audit`) y `compl.AuditEntryNetwork` (`Network`) | De la bitácora, 08 §4.10 da "la parte que identifica al titular": las entradas donde actuó y las que son sobre él, sin quién más actuó. Del hold, que existe y qué congela. `SUPUESTO:` se partió de 33i-1e-2 porque sus seis almacenes de dos módulos pasaban de 1 500 líneas; va primero la mitad de Compliance, que no cambia referencias ni lockfiles y fija cómo se retiene al actor (§24). **[#48]** para la supresión de `AuditEntryNetwork`. |
-| **33i-1e-2b — Requests** | `req.ApprovalStep`, `req.RequestNote` (`Requests`) | Quién decide un paso y su comentario se retienen, como el actor de la bitácora (§24). Requests ya puede referenciar la parte de retención de `Compliance.Contracts`. **[#48]** para la supresión de `RequestNote`. |
+| **33i-1e-2a — la bitácora, el legal hold y la purga** (§24, PR #463) | `compl.AuditEntry`, `LegalHold`, `PurgeLogEntry` (`Audit`) y `compl.AuditEntryNetwork` (`Network`) | De la bitácora, 08 §4.10 da "la parte que identifica al titular": las entradas donde actuó y las que son sobre él, sin quién más actuó. Del hold, que existe y qué congela. `SUPUESTO:` se partió de 33i-1e-2 porque sus seis almacenes de dos módulos pasaban de 1 500 líneas; va primero la mitad de Compliance, que no cambia referencias ni lockfiles y fija cómo se retiene al actor (§24). **[#48]** para la supresión de `AuditEntryNetwork`. |
+| **33i-1e-2b — Requests** (§25, este PR) | `req.ApprovalStep`, `req.RequestNote` (`Requests`) | Quién decide o decidió un paso se retiene, como el actor de la bitácora (§24); el resultado y su fecha se entregan. El comentario de quien aprueba se entrega cuando responde a lo que pidió el titular (RN-187, 09 F-11), como `CorrectionResponse` en §22; otro texto ajeno se retiene (`PREGUNTA ABIERTA` 90). Requests referencia la parte de retención de `Compliance.Contracts`. **[#48]** para la supresión y la disociación de `RequestNote`. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
 
 `Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork` y `RejectedSubmission`) siguen en 33g-1, con la supresión privilegiada (plan, punto 10). Su handler trae su `DeliverAsync`.
@@ -2554,3 +2554,239 @@ Revertir el commit. Sin migraciones, no queda nada en el esquema.
 - Las cuatro líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
 - Ningún handler de esta parte borra nada: no hay datos que restaurar.
 - `SuppressAsync` vuelve a no ser virtual y el DPA vuelve a leer sus usuarios por su cuenta; ningún otro handler cambia de comportamiento.
+
+## 25. Acceso ARCO de los pasos de las aprobaciones y sus notas (parte 33i-1e-2b)
+
+**Numeración.** §24 y las preguntas 80 a 86 son de 33i-1e-2a (PR #463). Esta sección es §25 y sus preguntas empiezan en la 90: las 87 a 89 no se usan.
+
+Es la segunda mitad de la rebanada 33i-1e-2 del punto 14 del plan: `req.ApprovalStep` y `req.RequestNote`, las dos líneas que §24 dejó en `HandlerPending 33i-1`. Con esta parte, de `req` no queda nada pendiente y la rebanada 33i-1e queda completa.
+
+Construye cuatro cosas:
+
+- los dos handlers completos de `Requests`, cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
+- sus dos líneas del inventario, de `HandlerPending 33i-1` a `Handled`;
+- la referencia de Requests a `Compliance.Contracts`, solo a su parte de retención, que la regla de arquitectura ya le permite (`Core("Requests", …).Port("Requests", "Compliance", …)`), con sus `packages.lock.json`;
+- el proyecto de pruebas unitarias del módulo, `tests/Jornada.Modules.Requests.Tests`, que no existía. CI lo corre sin otro cambio: `dotnet test --solution Jornada.slnx` corre todos los proyectos de la solución, como el de Notifications desde BLK-F1-021.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas ni paquetes nuevos. `db/security/table-classes.json` no cambia. Los lockfiles cambian solo por la referencia entre proyectos:
+
+- el de Requests suma `jornada.modules.compliance.contracts` como proyecto;
+- los de los tres hosts (API, Worker y DbMigrator) y los de `Api.Tests`, `ArchitectureTests` e `IntegrationTests` suman una línea a la entrada de Requests;
+- el del proyecto nuevo de pruebas resuelve los mismos paquetes, en las mismas versiones, que el de Notifications.
+
+**Por qué la rebanada tiene sentido aunque no borre nada.** Un paso es la aprobación de algo que el trabajador pidió (hoy, una corrección de su registro, BLK-F1-019 parte 19h-1), y una nota es el texto libre de esa decisión, aparte de ella (05 §13.3). 08 §4.10 da a las solicitudes el acceso ("Procede"), la rectificación por corrección cuando tocan un registro cerrado, y una cancelación que bloquea mientras sirvan de soporte laboral. 06 §8 les da R-LAB con disociación ("notas borradas"). El acceso se puede entregar hoy; lo que borraría el texto de una nota espera el camino privilegiado de 33g-1.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Base de los almacenes de `req` | `Requests/Retention/RequestsStoreHandler.cs` (nuevo) | La categoría, la rectificación, el acceso bajo `TenantScope.Begin` del tenant de la operación, el bloqueo de una resolución y los motivos de cada falla cerrada. Resuelve al titular y a sus usuarios (abajo). |
+| Qué se entrega de cada fila | `Requests/Retention/RequestsAccess.cs` (nuevo) | `Record(ApprovalStep, …)` y `Record(RequestNote, …)`: un `PersonalDataRecord` por fila, campo por campo (abajo). |
+| Los dos handlers | `Requests/Retention/RequestsHandlers.cs` (nuevo) | `ApprovalStepHandler` y `RequestNoteHandler`. Solo piden `RequestsDbContext` (regla R10) e `IEmployeeAccounts`. |
+| Registro | `RequestsModule.cs` | Como `IPersonalDataHandler`, con `AddEmployeeAccounts()`, que es idempotente y lee por la conexión de la unidad de trabajo. |
+| Referencia | `Jornada.Modules.Requests.csproj` | `Compliance.Contracts`, e `InternalsVisibleTo` para el proyecto de pruebas nuevo. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | Las dos líneas de `req` pasan a `Handled`. |
+| Pruebas | `tests/Jornada.Modules.Requests.Tests` (nuevo), `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs` (nuevo) | Abajo. El mundo de `ArcoAccessExportTests` compone ahora Requests, y la prueba del paquete de Compliance ve sus dos almacenes `Delivered` y vacíos en vez de pendientes. |
+
+Los hosts de la API y del Worker ya componen Requests, así que el gate de D56 encuentra los dos handlers sin otro cambio.
+
+### El titular y sus usuarios
+
+El titular es el trabajador sobre quien es el paso (`SubjectEmployeeId`): el de la corrección. La nota guarda el mismo trabajador (`EmployeeId`). Un usuario aparece en `req` solo como quien pidió, decide, decidió, escribió o cambió una fila, y eso es `Audit` (§24). Por eso:
+
+- **Un sujeto dado solo por usuario no encuentra nada y no se lee nada.** `IEmployeeAccounts` va del trabajador a su usuario, no al revés. Lo que un usuario hizo en `req` (pedir, decidir, comentar) le llega como las entradas de la bitácora donde actuó (§24).
+- **Los usuarios del titular** son el del sujeto, si lo trae, y el que `identity.TenantMembership` vincula a su trabajador en el tenant, en cualquier estado (`IEmployeeAccounts.FindUserAsync`, como el DPA y la bitácora de §21 y §24). Solo sirven para saber si él pidió un paso o escribió una nota. Un trabajador sin cuenta recibe todos sus pasos y notas, con lo ajeno retenido.
+
+### Qué entrega cada almacén
+
+Se entregan todos los pasos del titular en cualquier estado, también los que pidió otra persona a su nombre, porque son sobre su registro. Las notas son las de sus pasos. Los handlers los leen en el orden en que se abrieron o se escribieron (`CreatedAtUtc`, luego el id), y el paquete los ordena después por id (§16).
+
+**`req.ApprovalStep`** (el id del registro es el del paso):
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `subjectModule` | `SubjectModule` | texto | `TimeTracking`. |
+| `subjectType` | `SubjectType` | texto | `PunchCorrection`. |
+| `subjectId` | `SubjectId` | id | La corrección. Con su registro en `time.PunchCorrection` (§22), que entrega lo pedido con su evidencia, enlaza el paso con lo que pidió. |
+| `requesterUserId` | `RequesterUserId` | id o nulo | Su usuario, solo si él pidió el paso. |
+| `requesterWithheld` | — | booleano | Verdadero cuando lo pidió otra persona (RH a su nombre). |
+| `level` | `Level` | entero | El nivel de la ruta. |
+| `assigneeKind` | `AssigneeKind` | texto | `DirectManager`, `ManagerOfManager`, `HrOfScope` o `SpecificUser`: cómo viajó la solicitud (RN-200), nunca quién la decide (pregunta 92). |
+| `assigneeWithheld` | — | booleano | Verdadero si la fila nombra a quien decide (`AssigneeEmployeeId`, `AssigneeUserId`) o a quien delegó (`DelegatedFromEmployeeId`, RN-202). Con `HrOfScope` sin delegación es falso: nadie está nombrado. |
+| `status` | `Status` | texto | El resultado: `Pending`, `Approved`, `Rejected`, `Skipped`, `Cancelled` o `Superseded`. |
+| `dueAt` | `DueAtUtc` | instante | El plazo del paso. |
+| `escalationLevel` | `EscalationLevel` | entero | Cuántas veces escaló. |
+| `decidedAt` | `DecidedAtUtc` | instante o nulo | Cuándo se decidió. |
+| `decidedByWithheld` | — | booleano | Verdadero si se decidió (`DecidedByUserId`). Quien decide nunca es el titular (RN-201). |
+| `changesWithheld` | — | booleano | Verdadero si se aprobó con cambios (`DecisionPayloadJson`). |
+| `summaryWithheld` | — | booleano | Verdadero si el paso tiene tarjeta de la bandeja (`SummaryJson`; hoy siempre). |
+| `noteId` | `NoteId` | id o nulo | La nota del comentario de la decisión: su registro en `req.RequestNote`. |
+| `createdAt` | `CreatedAtUtc` | instante | |
+| `updatedAt` | `UpdatedAtUtc` | instante o nulo | El último cambio de estado. |
+
+**`req.RequestNote`** (el id del registro es el de la nota):
+
+| Campo | Columna | Forma | Nota |
+|---|---|---|---|
+| `kind` | `Kind` | texto | `DecisionComment` (BLK-F1-019 parte 19h-3). |
+| `subjectId` | `SubjectId` | id | El paso al que se refiere: su registro en `req.ApprovalStep`. |
+| `commitment` | `Commitment` | hexadecimal en minúsculas | `HMAC-SHA256(Salt, UTF-8(Text))` (ADR-004). Se conserva tras la supresión. |
+| `text` | `Text` | texto o nulo | Según la tabla de abajo. |
+| `textWithheld` | — | booleano | Verdadero cuando había texto y no se entrega. |
+| `createdAt` | `CreatedAtUtc` | instante | |
+| `retainUntil` | `RetainUntilUtc` | instante o nulo | Cuándo la retención lo suprime. |
+| `suppressedAt` | `SuppressedAtUtc` | instante o nulo | Cuándo se suprimió. Una nota suprimida no tiene texto que entregar ni que retener. |
+
+El texto de una nota se entrega así:
+
+| Quién la escribió | Sobre qué paso | Texto | Por qué |
+|---|---|---|---|
+| Un usuario del titular | Cualquiera | Se entrega | Es suyo. |
+| Otra persona, `DecisionComment` | Uno que pidió el titular | Se entrega | Es la respuesta a lo que él pidió: "con un comentario para que el trabajador sepa a qué atenerse" (RF-INC-006, RN-187) y "el trabajador ve el comentario" (09 F-11). Es la regla de `CorrectionResponse` en §22. |
+| Otra persona, `DecisionComment` | Uno que pidió otra persona (RH a su nombre) | Se retiene | No va dirigido a él (pregunta 90). |
+| Otra persona, otro tipo | Cualquiera | Se retiene | Hoy no existe otro tipo. Uno nuevo falla cerrado: se retiene hasta que se decida. |
+
+No se entregan:
+
+- el tenant ni el trabajador (`TenantId`, `SubjectEmployeeId`, `EmployeeId`), que nombra el paquete;
+- quién decide o decidió, ni quién delegó (`AssigneeEmployeeId`, `AssigneeUserId`, `DelegatedFromEmployeeId`, `DecidedByUserId`): son otra persona, su jefe, RH o un delegado, como el actor de la bitácora (§24). Cada uno se retiene con su marca;
+- quién escribió una nota (`AuthorUserId`) ni su sal (`Salt`, como en §22, pregunta 67);
+- la tarjeta de la bandeja ni los cambios de una aprobación (`SummaryJson`, `DecisionPayloadJson`), con su marca (pregunta 91);
+- quién creó o cambió la fila (`CreatedByUserId`, `UpdatedByUserId`): es `Audit` (§24);
+- `RowVersion`, el control de concurrencia, que no es dato personal.
+
+Lo demás sigue la forma de §21: los instantes en UTC al milisegundo, los niveles como entero, los ids como id, el compromiso en hexadecimal en minúsculas, y cada marca `…Withheld` verdadera solo cuando había algo que retener. Nada de esto llega a un log.
+
+### Retención, supresión y bloqueo: cómo falla cerrado
+
+06 §5.1 hace mutable al paso ("Configuración y solicitudes") y suprimible a la nota ("como `time.PunchNote`": la aplicación solo la inserta y solo `jornada_retention_role` suprime su texto y su sal). 06 §8 da a los dos R-LAB con disociación ("notas borradas"). 08 §4.10 da a las solicitudes la cancelación por bloqueo "mientras sirvan de soporte laboral; luego se suprimen", con la obligación legal como fundamento. Por eso:
+
+| Almacén | Rectificación | `SuppressAsync` (resolución) | `ExpireAsync` (plazo) | `BlockAsync` (resolución) |
+|---|---|---|---|---|
+| `req.ApprovalStep` | `ByCorrectionEvent` | `NotApplicable(LegalObligation)`, sin leer ni preguntar al filtro | `Dissociate`: no toca nada (`Of([])`; el paso no tiene texto libre y sus ids quedan seudónimos al disociar al trabajador); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra) | Solo se registra la resolución |
+| `req.RequestNote` | `ByCorrectionEvent` | Falla cerrado: borra el texto, y eso va por los procedimientos firmados de 33g-1 (**[#48]**) | `Dissociate`: falla cerrado ("notas borradas", 33g-1, **[#48]**); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra la fila) | Solo se registra la resolución |
+
+- **Falla cerrado** es lanzar una excepción con el motivo (la parte que lo cierra, sin datos personales). La tubería revierte toda la operación de la categoría y no escribe ni la bitácora de purga ni la auditoría.
+- **`IsHeld()` antes de borrar (D28).** Ningún camino de esta parte borra, así que ninguno pregunta al filtro. La supresión y la disociación de la nota, cuando existan, las harán los procedimientos de 33g-1, que preguntan `IsHeld()` antes de borrar. La prueba con un hold activo sobre las solicitudes de Ana, con el filtro real de `Requests`, que sí la retiene a ella y no a Bruno, lo comprueba:
+  - ninguna operación toca una fila de `req.ApprovalStep` ni de `req.RequestNote` (cada columna, con el `RowVersion` del paso, en A y en B);
+  - el filtro no se consulta ni una vez y no se escribe ninguna entrada de purga;
+  - el acceso sigue entregando lo que el hold conserva.
+- **Ninguna fila cambia.** Ningún handler escribe: el estado de un paso, su decisión y el texto de una nota quedan como estaban, y la bandeja de aprobaciones no se entera.
+- **Consecuencia:** una resolución que suprime `Requests` falla cerrado ahora por `req.RequestNote` hasta 33g-1. Antes `req` no tenía handler y la tubería no lo tocaba. Una que bloquea sigue registrando solo la resolución, que es la medida que 08 §4.10 da mientras las solicitudes soporten la relación. La disociación por plazo de la categoría ya fallaba cerrado por `compl.ArcoRequest` (§21), así que no cambia. Ningún job de retención corre todavía.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El titular es el trabajador del paso.** Un sujeto dado solo por usuario no encuentra nada y no se lee nada. Sus usuarios (el del sujeto y el de su cuenta en el tenant, en cualquier estado) solo deciden si él pidió un paso o escribió una nota (pregunta 95).
+- `SUPUESTO:` **Todos sus pasos**, también los que RH pidió a su nombre, en cualquier estado: son sobre su registro. De uno que pidió otra persona, quién lo pidió se retiene.
+- `SUPUESTO:` **El resultado y su fecha se entregan; quién decide o decidió, no.** El estado, el plazo, las escaladas y la fecha de la decisión son de su solicitud. Quien decide nunca es él (RN-201), y en un equipo pequeño su id basta para saber quién fue. La categoría de la ruta sí sale, como la del aviso de §23: dice cómo viajó la solicitud, y quién es su jefe ya se lo entrega `org` (§17) (pregunta 92).
+- `SUPUESTO:` **La tarjeta y los cambios se retienen.** Copian valores de la corrección, que `time.PunchCorrection` ya entrega con su evidencia (§22: una hora propuesta es `UnanchoredEstimate`). Como JSON llevarían una hora sin su evidencia (RN-007, D50), y la tarjeta de un tipo de solicitud futuro puede llevar texto libre de otra persona. El paso nombra su sujeto y las marca (pregunta 91).
+- `SUPUESTO:` **El texto de una nota:** el suyo, y el comentario de la decisión de un paso que él pidió (RN-187, RF-INC-006, 09 F-11), como `CorrectionResponse` en §22. Cualquier otro texto ajeno se retiene, y un tipo nuevo de nota se retiene hasta que se decida. Esto cambia lo que decía la fila de §16 ("quién decide un paso y su comentario se retienen"): la norma dirige el comentario al trabajador, y el autor sigue retenido (pregunta 90).
+- `SUPUESTO:` **El compromiso de la nota se entrega; la sal y el autor, nunca**, como en §22 (pregunta 67).
+- `SUPUESTO:` **Rectificación por evento de corrección** para los dos almacenes. 08 §4.10 da a las solicitudes la edición "si no afecta un registro ya cerrado; si lo afecta, por corrección". El sujeto de todo paso de hoy es una corrección del registro de la jornada, y nadie edita un paso ni una nota: el trabajador pide otra vez y un paso nuevo reemplaza al abierto (D14), como el aviso de §23 (pregunta 71).
+- `SUPUESTO:` **La cancelación de un paso no procede** (`NotApplicable(LegalObligation)`): soporta el registro de la jornada (LFT art. 804), y 08 §4.10 da a las solicitudes el bloqueo mientras lo soporten, que el bloqueo de la resolución registra. El "luego se suprimen" es la disociación por plazo, que conserva el paso seudónimo porque no tiene texto.
+- `SUPUESTO:` **La cancelación de una nota falla cerrado hasta 33g-1**, como lo fijan el plan (punto 14) y la fila de §16 (**[#48]** para su supresión). Suprimir una nota es borrar su texto y su sal, y eso solo lo hace el rol de retención. Es distinto de `time.PunchNote` en §22, cuya supresión no procede: el compromiso de aquella nota está en la cadena y la nota es parte del acto que comenta. La de una solicitud no está en la cadena, y 08 §4.10 dice que las solicitudes "luego se suprimen" (pregunta 96).
+- `SUPUESTO:` **La disociación conserva el paso y espera 33g-1 para la nota.** El paso no tiene texto libre: sus datos personales son ids, que quedan seudónimos al disociar al trabajador en `org.Employee` (§17). "Notas borradas" (06 §8) es borrar el texto de la nota, y eso va por el procedimiento firmado.
+- `SUPUESTO:` **Bloqueo** (§4, `SUPUESTO` 11), como en §17 a §24.
+- `SUPUESTO:` **Un proyecto de pruebas nuevo para Requests.** El módulo no tenía. Sus handlers son internos y se prueban, como los de los demás módulos, desde su propio proyecto con `InternalsVisibleTo`. Es el mismo caso de Notifications en BLK-F1-021.
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1. No se citan ids de criterios de aceptación.
+
+### `PREGUNTA ABIERTA` (continúan las de §24, que llegan a la 86; las 87 a 89 no se usan)
+
+90. **Los textos ajenos de las notas.** ¿Confirma el dueño que el acceso entrega el comentario de la decisión de un paso que pidió el titular, aunque lo haya escrito su jefe o RH, y que retiene el de un paso que RH pidió a su nombre? (Así: el primero se entrega y el segundo se retiene. La norma dirige el comentario a quien pidió (RN-187, RF-INC-006, 09 F-11), pero el texto puede nombrar a terceros, como `CorrectionResponse` en §22, pregunta 60. Recomendación: que 08 §4.10 diga, en una sola regla con la pregunta 60, qué textos de terceros alcanza el acceso. Si el dueño decide retenerlos todos, como decía la fila original de §16, basta con vaciar `AnswerKinds` en `RequestsAccess` y cambiar sus pruebas.)
+91. **La tarjeta y los cambios de un paso.** ¿Entrega el acceso `SummaryJson` y `DecisionPayloadJson`? (Así: se retienen con su marca, porque `time.PunchCorrection` ya entrega esos valores con su evidencia. Recomendación: mantenerlo. Si se quieren entregar, que sea campo por campo y con la evidencia de cada hora, no el JSON tal cual, y revisando que la tarjeta de cada tipo de solicitud nuevo no traiga texto de terceros.)
+92. **Quién decidió.** El detalle de la corrección ya le muestra al trabajador el nombre de cada actor (§22, pregunta 61). ¿Entrega el acceso quién decidió el paso, o al menos su papel? (Así: no; se entregan la categoría de la ruta y la marca. Recomendación: decidir una sola regla para la pantalla y el acceso. Mientras tanto, retener, como el actor de la bitácora de §24.)
+93. **El acceso de quien aprueba.** Los pasos que un jefe decidió y los comentarios que escribió no se le entregan como suyos: un sujeto dado por usuario no encuentra nada en `req`. (Recomendación: mantenerlo. Sus actos le llegan como las entradas de la bitácora donde actuó (§24). Los textos que escribió son sobre otra persona, y entregarlos le daría datos de ella.)
+94. **Índices por trabajador.** El acceso lee los pasos por `SubjectEmployeeId` y las notas por `EmployeeId`, y ninguna de las dos tablas tiene índice por trabajador: los del paso son la bandeja y el sujeto, y el agrupado de la nota es por paso. Hoy recorre los pasos y las notas del tenant. (Así: sin índice ni migración. Recomendación: medirlo con el volumen del piloto, porque el acceso es raro. Si hace falta, `(TenantId, SubjectEmployeeId)` y `(TenantId, EmployeeId)` en una migración _expand_ de Requests, con su línea en 06.)
+95. **El solicitante por su usuario actual.** Si el titular pidió un paso con un usuario que ya no es el de su cuenta en el tenant (una cuenta que se volvió a crear), el paso sale con el solicitante retenido y el comentario de su decisión retenido. Esa falla es cerrada: retiene, nunca entrega lo ajeno. (Recomendación: mantenerlo. Si Identity guarda la historia de las cuentas de un trabajador, que 33i-1f la exponga y estos handlers la lean.)
+96. **La cancelación de un paso y de una nota.** ¿La cancelación de un paso es `NotApplicable(LegalObligation)`, como el aviso de §23? ¿La de una nota espera 33g-1 para borrar su texto, o no procede, como `time.PunchNote` en §22? (Así: el paso no procede, porque no tiene texto que borrar y la disociación por plazo lo deja seudónimo; la nota falla cerrado hasta 33g-1, como lo fija el plan. Mientras tanto, una resolución que suprime `Requests` falla cerrado, y una que bloquea funciona. Recomendación: mantenerlo, y que 08 §4.10 diga cuándo, pasado el soporte laboral, se suprime el texto de una nota de solicitud: con la resolución o solo con la disociación por plazo.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso a las solicitudes: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | `ApprovalStepHandler`, `RequestNoteHandler`, `RequestsAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_the_requests_of_the_worker_with_the_answers_to_her_and_nothing_of_who_decided_another_text_a_colleague_or_tenant_B`; `PRV_018_a_user_alone_finds_nothing_in_req_and_a_worker_without_an_account_gets_her_steps_with_every_text_of_someone_else_withheld`; `RequestsAccessTests` (9) |
+| RN-187, RF-INC-006 y 09 F-11 (el comentario de la decisión va al trabajador) | `RequestsAccess.Record(RequestNote, …)`, `RequestNoteHandler` (los pasos que pidió) | La prueba de integración 1 (los dos comentarios a lo que pidió Ana salen; el del paso que pidió RH, no); `RequestsAccessTests` (la teoría de las notas) |
+| Protección de datos de terceros | `RequestsAccess` (quien decide, decidió, delegó o escribió, la tarjeta y los cambios, retenidos), los filtros por trabajador | La prueba de integración 1 (nada del jefe, de RH, de Bruno ni de Carla; ni la tarjeta, ni los cambios, ni la sal); `RequestsAccessTests` |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF, la RLS de `req`, `TenantScope.Begin` en la base | La prueba de integración 1 (el paso y la nota con el id de Ana en B no salen); la prueba de tenant de `RequestsHandlersTests` |
+| D28 (`IsHeld()` antes de suprimir) | Ningún handler borra; la nota falla cerrado | `ArcoAccessExportTests.D28_under_a_legal_hold_the_access_of_the_requests_still_delivers_and_no_operation_changes_a_row_of_req_nor_asks_a_hold` |
+| 06 §5.1 y §8 (R-LAB con disociación, la nota suprimible), 08 §4.10 (cancelación con bloqueo), §4 `SUPUESTO` 11, D56 (falla cerrado lo que no se puede hacer) | `SuppressAsync`, `ExpireAsync` y `BlockAsync` de los dos | `RequestsHandlersTests`; la prueba de D28 |
+| Invariante 9, PRV-002 (sin datos personales en logs) | Los handlers no registran nada | La prueba de integración 1 (los logs, con EF en `Trace`, no traen el id de Ana, su usuario, su paso ni el texto de sus notas) |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `RequestsModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests), `RequestsHandlersTests` (el registro) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Requests.Tests/Retention/RequestsAccessTests.cs` (9, nuevo):
+  - los dieciocho campos exactos de un paso que pidió el titular, en orden: todas las columnas salvo las doce excluidas, más las cinco marcas (lo comprueba la reflexión de la entidad), con sus valores y los instantes al milisegundo. Ni el titular, ni el tenant, ni quien decide, ni la tarjeta, ni los cambios;
+  - un paso que pidió otra persona, con cada marca verdadera solo cuando había algo que retener;
+  - la teoría del texto de una nota (6 casos): suya, la respuesta a lo que pidió, las dos cosas, la respuesta a lo que pidió otra persona, y un tipo futuro suyo y ajeno. Los ocho campos exactos, por la reflexión de la entidad;
+  - una nota suprimida: sin texto que entregar ni retener, con su compromiso.
+- `tests/Jornada.Modules.Requests.Tests/Retention/RequestsHandlersTests.cs` (10, nuevo), sin SQL, con la sonda del tenant:
+  - los dos pares, su estado en el inventario y su rectificación;
+  - el registro en `AddRequestsModule`, con las cuentas;
+  - el bloqueo que no toca nada (×2);
+  - un sujeto sin trabajador que no encuentra nada ni lee (×2);
+  - un trabajador y su cuenta que se leen bajo el tenant de la solicitud, y nada con otro tenant abierto (×2). La prueba falla si se quita `TenantScope.Begin`;
+  - la supresión de los dos, sin preguntar al filtro;
+  - la matriz de `ExpireAsync`, por personas y por fecha, sin leer nada.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Requests.cs` (3, nuevo), con SQL Server en Testcontainers y el motor real:
+  - **Ana con cuatro pasos y cinco notas:**
+    - un paso rechazado por su jefe, con su comentario y una nota suprimida por la retención;
+    - uno aprobado con cambios por RH, con su comentario y una escalada;
+    - uno pendiente;
+    - uno que RH pidió a su nombre, asignado al jefe por usuario y rechazado con su comentario, donde Ana escribió una nota.
+
+    Alrededor: un paso de Bruno con su comentario, uno de Carla (sin cuenta) que pidió RH, y en B un paso y una nota con el id de Ana. El paquete trae 11 elementos (la solicitud, su resolución, 4 pasos y 5 notas). Cada campo y cada marca se comprueban. Nada de quien decide, de RH, de Bruno, de Carla ni de B sale ni llega a un log, y tampoco la tarjeta, los cambios ni la sal.
+  - **Por el usuario y sin cuenta:** el usuario de Ana solo no encuentra nada. Ana por su trabajador recibe sus pasos y sus notas en orden. Carla, sin cuenta, recibe su paso con el solicitante retenido y el comentario de RH retenido.
+  - **Con un hold activo sobre las solicitudes de Ana** y el filtro real, para Ana y Bruno (los dos en la estructura, para que el filtro los ubique):
+    - la supresión del paso no procede y la de la nota falla cerrado, sin preguntar;
+    - el bloqueo solo registra la resolución;
+    - la disociación conserva el paso y falla cerrado en la nota;
+    - el bloqueo y el borrado por plazo fallan cerrado.
+
+    Ninguna fila de las dos tablas cambia, ni en A ni en B, y el acceso entrega igual.
+- `ArcoAccessExportTests` tiene ahora 28 pruebas. La del paquete de Compliance ve los dos almacenes de `req` `Delivered` y vacíos. `PersonalDataInventoryTests` refleja las dos líneas nuevas, y de `req` ya no queda nada pendiente.
+
+**Mutaciones**, siete, cada una detectada y revertida (con `git checkout` de `src/`, `git status` sin cambios en `src/` y recompilado; al final, la solución recompila con `-warnaserror` sin advertencias):
+
+1. `RequestsAccess` entrega el usuario de quien decidió (`decidedByUserId`) en vez de su marca: fallan las dos pruebas de los pasos de `RequestsAccessTests` y la prueba de integración 1.
+2. `RequestsAccess` entrega el texto de toda nota (`delivered = row.Text is not null`): fallan dos casos de la teoría de `RequestsAccessTests` (el comentario sobre lo que pidió otra persona y el tipo futuro ajeno) y las pruebas de integración 1 y 2 (salen el comentario del jefe sobre el paso que pidió RH y el de RH a Carla).
+3. `RequestsStoreHandler` sin `TenantScope.Begin` en el acceso y en la entrega: fallan las dos variantes de la prueba del tenant de `RequestsHandlersTests`.
+4. `ApprovalStepHandler` sin el filtro del trabajador: fallan las tres pruebas de integración (salen los pasos de Bruno y de Carla).
+5. `RequestNoteHandler` sin el filtro del trabajador: fallan las tres pruebas de integración (salen las notas de Bruno y de Carla).
+6. `RequestsModule` sin registrar `RequestNoteHandler`: fallan la prueba del registro de `RequestsHandlersTests`, el gate de Api.Tests y las tres pruebas de integración (el paquete no se arma con un almacén `Handled` sin handler).
+7. `ApprovalStepHandler` toma todo paso como pedido por el titular (`requestedByTitular: true`): fallan las pruebas de integración 1 y 2 (sale el usuario de RH como solicitante).
+
+Las mutaciones 4, 5 y 7 cambian la consulta o la lógica del handler, que las pruebas unitarias no ejecutan con SQL; las detectan las de integración.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build`: 19 (9 de `RequestsAccessTests` y 10 de `RequestsHandlersTests`).
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 503.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests`: 28 pruebas, tres corridas seguidas en verde sobre el código final. Las tres nuevas corrieron además con cada mutación que no es solo unitaria (seis de las siete).
+  - Las clases que componen Requests o usan sus tablas, cuyas composiciones se validan al construir (los handlers piden `IEmployeeAccounts`, que `AddRequestsModule` registra ahora): 8 clases y 49 pruebas en verde en una corrida (`ApprovalInboxTests`, `WorkdayEndToEndTests`, `ApprovalApplicationTests`, `ApprovalDecisionTests`, `ApprovalStepSchemaTests`, `RequestNoteSchemaTests`, `CorrectionCounterProposalTests` y `CorrectionRequestTests`).
+  - Los hosts de la API y del Worker, que registran Requests: 5 clases y 187 pruebas en verde en una corrida (`StructureEndpointsTests`, `LegalHoldEndpointsTests`, `AuditLogEndpointTests`, `TenantIsolationTests` y `AnchorDailyRootsJobTests`).
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados. Prettier no toca esta nota: `.prettierignore` deja fuera `docs/`.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO de los pasos y notas de las solicitudes (33i-1e-2b)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10, fila "Solicitudes":** qué entrega el acceso de un paso y de una nota, campo por campo (arriba); qué textos de terceros alcanza (pregunta 90, con la 60); si entrega quién decidió (pregunta 92); y que la cancelación de un paso no procede mientras soporte el registro, y la de una nota borra su texto (pregunta 96).
+- **06 ENT-ApprovalStep y ENT-RequestNote:** los índices por trabajador, si se deciden (pregunta 94).
+- **06 §8:** que "notas borradas" es suprimir el texto y la sal de `req.RequestNote` en `retention.usp_DissociateEmployee` (33g-1), y que el paso se conserva seudónimo.
+
+### Rollback
+
+Revertir los dos commits. Sin migraciones, no queda nada en el esquema.
+
+- Las dos líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
+- Requests deja de referenciar `Compliance.Contracts`, y los lockfiles y `Jornada.slnx` vuelven a su estado; el proyecto de pruebas nuevo desaparece con el commit.
+- Ningún handler de esta parte borra ni cambia nada: no hay datos que restaurar, y la bandeja de aprobaciones sigue igual.
