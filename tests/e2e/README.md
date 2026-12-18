@@ -70,7 +70,11 @@ migrador y en la API.
    export E2E_HR_EMAIL=rh.e2e@example.test
    export E2E_HR_PASSWORD="E2e-$(openssl rand -hex 16)-Rh9!"
    export E2E_TENANT="$(cat /proc/sys/kernel/random/uuid)"
+   export Encryption__LocalRootKey="$(openssl rand -base64 32)"
    ```
+
+   `Encryption__LocalRootKey` es la llave raíz de los KEK locales de Development, la misma para la API y el Worker: sin
+   ella cada proceso hace la suya y el Worker no puede leer lo que la API cifró (las coordenadas de un marcaje).
 
 2. Migraciones con el cliente BFF registrado para el origen local de la API:
 

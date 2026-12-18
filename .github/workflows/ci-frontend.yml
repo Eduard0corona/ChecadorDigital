@@ -104,6 +104,8 @@ jobs:
         with:
           persist-credentials: false
 
+      # `Encryption__LocalRootKey` es la llave raíz de los KEK locales de Development (BLK-F1-022 parte 22e-2), la misma para la API y el
+      # Worker: sin ella cada proceso hace la suya y el Worker no puede leer lo que la API cifró (las coordenadas de un marcaje).
       - name: Secretos efímeros de la corrida
         run: |
           sa="Sa-$(openssl rand -hex 16)-Z9"
@@ -112,12 +114,14 @@ jobs:
           admin="E2e-$(openssl rand -hex 16)-Ad9!"
           dispute="E2e-$(openssl rand -hex 16)-Di9!"
           hr="E2e-$(openssl rand -hex 16)-Rh9!"
+          root="$(openssl rand -base64 32)"
           echo "::add-mask::$sa"
           echo "::add-mask::$bff"
           echo "::add-mask::$password"
           echo "::add-mask::$admin"
           echo "::add-mask::$dispute"
           echo "::add-mask::$hr"
+          echo "::add-mask::$root"
           {
             echo "SA_PASSWORD=$sa"
             echo "BFF_SECRET=$bff"
@@ -125,6 +129,7 @@ jobs:
             echo "E2E_ADMIN_PASSWORD=$admin"
             echo "E2E_DISPUTE_PASSWORD=$dispute"
             echo "E2E_HR_PASSWORD=$hr"
+            echo "Encryption__LocalRootKey=$root"
             echo "E2E_TENANT=$(cat /proc/sys/kernel/random/uuid)"
             echo "E2E_EMPLOYEE_NUMBER=E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
             echo "E2E_DISPUTE_EMPLOYEE_NUMBER=E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
