@@ -10,8 +10,8 @@ namespace Jornada.Modules.Requests.Tests.Retention;
 /// What the access of a titular delivers of each request and each event of a request of <c>req</c> (BLK-F1-033 part 33i-1e-4; 08 §4.10, "Solicitudes"):
 /// the exact fields, in order, which are every column of the row but the excluded ones plus their marks (the reflection of the entity says so); who filed,
 /// created or changed a request and who acted in an event, or on whose behalf, only when it was a user of the titular; never its route, the manager whose
-/// delegate decided nor what an act carries, each said by its mark; and a route or what an act carries that do not read as JSON fail closed, without an id
-/// in the message.
+/// delegate decided nor what an act carries, each said by its mark, except the code of the reason of a revocation in its exact shape (BLK-F2-004 part
+/// 4e-2b); and a route or what an act carries that do not read as JSON fail closed, without an id in the message.
 /// </summary>
 public sealed class RequestAccessTests
 {
@@ -51,7 +51,7 @@ public sealed class RequestAccessTests
         nameof(RequestEventRecord.PayloadJson),
     ];
 
-    private static readonly string[] EventAdded = ["delegatedFromWithheld", "payloadWithheld", "titularActed", "actorWithheld", "onBehalfOfWithheld"];
+    private static readonly string[] EventAdded = ["delegatedFromWithheld", "payloadWithheld", "reasonCode", "titularActed", "actorWithheld", "onBehalfOfWithheld"];
 
     // A route of two levels, as part 4i may freeze it: it names who decides (the manager and HR), so it is withheld whole.
     private static readonly string Route =
@@ -158,12 +158,12 @@ public sealed class RequestAccessTests
         record.Id.ShouldBe(submitted.Id.ToString("D"));
         Names(record).ShouldBe(
         [
-            "requestId", "eventType", "fromStatus", "toStatus", "level", "delegatedFromWithheld", "payloadWithheld", "noteId", "recordedAt", "actorKind",
-            "titularActed", "actorUserId", "actorWithheld", "onBehalfOfUserId", "onBehalfOfWithheld",
+            "requestId", "eventType", "fromStatus", "toStatus", "level", "delegatedFromWithheld", "payloadWithheld", "reasonCode", "noteId", "recordedAt",
+            "actorKind", "titularActed", "actorUserId", "actorWithheld", "onBehalfOfUserId", "onBehalfOfWithheld",
         ]);
         record.Fields.Count.ShouldBe(
             typeof(RequestEventRecord).GetProperties().Length - EventExcluded.Length + EventAdded.Length,
-            "every column of the event but the excluded ones, plus whether the titular acted and the marks of what is withheld");
+            "every column of the event but the excluded ones, plus the reason of a revocation, whether the titular acted and the marks of what is withheld");
         foreach (var excluded in EventExcluded)
         {
             typeof(RequestEventRecord).GetProperty(excluded).ShouldNotBeNull(excluded);
@@ -172,6 +172,7 @@ public sealed class RequestAccessTests
         (Text(record, "requestId"), Text(record, "eventType"), Text(record, "fromStatus"), Text(record, "toStatus"))
             .ShouldBe((submitted.RequestId.ToString("D"), "Submitted", null, "Pending"));
         (Text(record, "level"), Flag(record, "delegatedFromWithheld"), Flag(record, "payloadWithheld"), Text(record, "noteId")).ShouldBe((null, false, false, null));
+        Text(record, "reasonCode").ShouldBeNull("only a revocation has one");
         (Text(record, "recordedAt"), Text(record, "actorKind"), Flag(record, "titularActed")).ShouldBe(("2027-06-01T15:00:00.250Z", "User", true));
         (Text(record, "actorUserId"), Flag(record, "actorWithheld"), Text(record, "onBehalfOfUserId"), Flag(record, "onBehalfOfWithheld"))
             .ShouldBe((AnaOldUser.Value.ToString("D"), false, null, false), "her user of then, still hers");
@@ -214,9 +215,40 @@ public sealed class RequestAccessTests
         (Flag(system, "onBehalfOfWithheld"), Flag(system, "delegatedFromWithheld"), Flag(system, "payloadWithheld")).ShouldBe((false, false, false));
     }
 
+    [Fact]
+    public void PRV_018_a_revocation_delivers_the_code_of_its_reason_and_withholds_nothing_when_it_carries_exactly_that()
+    {
+        var revoked = Revoked("""{"reasonCode":"OperationalNeed"}""");
+
+        var record = RequestsAccess.Record(revoked, AnaUsers);
+
+        (Text(record, "eventType"), Text(record, "fromStatus"), Text(record, "toStatus")).ShouldBe(("Revoked", "Approved", "Cancelled"));
+        (Text(record, "reasonCode"), Flag(record, "payloadWithheld")).ShouldBe(("OperationalNeed", false), "why HR took her permission away is hers");
+        (Flag(record, "titularActed"), Text(record, "actorUserId"), Flag(record, "actorWithheld")).ShouldBe((false, null, true), "HR stays withheld");
+        Never(record, Hr.Value);
+    }
+
+    [Theory]
+    [InlineData("Revoked", """{"reasonCode":"OperationalNeed","authorizedArrivalLocal":"09:30"}""")]
+    [InlineData("Revoked", """{"reasonCode":"Se necesita en la línea 3"}""")]
+    [InlineData("Revoked", """{"reasonCode":["OperationalNeed"]}""")]
+    [InlineData("Revoked", """["OperationalNeed"]""")]
+    [InlineData("Approved", """{"reasonCode":"OperationalNeed"}""")]
+    public void PRV_018_any_other_payload_of_an_event_stays_withheld_without_a_reason(string eventType, string payload)
+    {
+        var other = Revoked(payload);
+        other.EventType = eventType;
+
+        var record = RequestsAccess.Record(other, AnaUsers);
+
+        (Text(record, "reasonCode"), Flag(record, "payloadWithheld")).ShouldBe((null, true));
+        Values(record).ShouldNotContain(value => value.Contains("09:30", StringComparison.Ordinal) || value.Contains("línea", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{")]
+    [InlineData("""{"reasonCode":"OperationalNeed","reasonCode":"Other"}""")]
     [InlineData("""{"authorizedArrivalLocal":"09:30","authorizedArrivalLocal":"10:00"}""")]
     [InlineData("""{"a":1,}""")]
     public void PRV_018_what_an_act_carries_that_does_not_read_as_JSON_fails_closed_without_an_id(string payload)
@@ -232,6 +264,14 @@ public sealed class RequestAccessTests
         {
             refused.Message.ShouldNotContain(id.ToString("D"));
         }
+    }
+
+    // HR revoked Ana's approved permission (BLK-F2-004 part 4e-2b).
+    private static RequestEventRecord Revoked(string payload)
+    {
+        var revoked = Event();
+        (revoked.EventType, revoked.FromStatus, revoked.ToStatus, revoked.ActorUserId, revoked.PayloadJson) = ("Revoked", "Approved", "Cancelled", Hr, payload);
+        return revoked;
     }
 
     // Ana's vacation, filed by her from her client, approved by her manager at the second level.

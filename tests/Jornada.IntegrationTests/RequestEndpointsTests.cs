@@ -2,19 +2,27 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
 using Shouldly;
 using static Jornada.IntegrationTests.PunchPipelineTests;
 
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The reads of API-Requests through the API (BLK-F2-004 part 4e-2a; 07 <c>GET /me/requests · GET /requests · GET /requests/{requestId}</c>): each person
+/// API-Requests through the API. The reads (BLK-F2-004 part 4e-2a; 07 <c>GET /me/requests · GET /requests · GET /requests/{requestId}</c>): each person
 /// lists the requests of the workers their scope for <c>Request.View</c> reaches, the latest effect first, with the filters of 07 and a cursor; the detail
-/// shows the timeline to whoever reaches the worker and does not exist for anyone else, nor for another tenant. Real tokens, roles of
-/// <c>org.RoleAssignment</c> and RLS in SQL Server; the requests and their events are rows written by SQL under their <c>CHECK</c> (nothing writes them yet).
+/// shows the timeline to whoever reaches the worker and does not exist for anyone else, nor for another tenant. The cancellation and the revocation (part
+/// 4e-2b; <c>POST /requests/{requestId}/cancel</c> and <c>/revoke</c>): conditional (<c>If-Match</c>) and idempotent, within the scope of their permission,
+/// as the machine of 03 §10 admits, with their event, their projection and their entry of the audit log. Real tokens, roles of <c>org.RoleAssignment</c> and
+/// RLS in SQL Server; the requests are rows written by SQL under their <c>CHECK</c> (no subtype submits them yet).
 /// </summary>
 public sealed class RequestEndpointsTests(SqlServerFixture sql)
 {
+    // 09:00 of 1 March 2027 in Mexico City, the zone of the work sites of the persons: "today" for the start of a permission.
+    private static readonly Instant Nine = Instant.FromUtc(2027, 3, 1, 15, 0);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -146,6 +154,166 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         (await DetailAsync(workerClient, bare)).Body["timeline"]!.AsArray().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task SEC_028_the_worker_and_HR_of_the_scope_cancel_as_the_machine_admits_with_If_Match_and_Idempotency_Key_and_nobody_else_reaches_it()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        var (workerUser, worker, workerClient) = await PersonAsync(identity, api, "Ana");
+        var (_, _, otherClient) = await PersonAsync(identity, api, "Beto");
+        var (_, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, worker);
+        var hrUser = await MemberAsync(identity, "Rosa de RH");
+        await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, hrUser, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, worker));
+        using var hr = api.CreateClient(await TokenAsync(identity, hrUser));
+        using var elsewhere = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", Guid.NewGuid());
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+        var db = identity.Database;
+        var pending = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "Vacation", "Pending", "2027-03-10", "2027-03-12");
+        var pendingForHr = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "Leave", "Pending", "2027-03-15", "2027-03-15");
+        var tomorrow = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "LateArrivalPermission", "Approved", "2027-03-02", "2027-03-02");
+        var today = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "EarlyDeparture", "Approved", "2027-03-01", "2027-03-01");
+        var vacation = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "Vacation", "Approved", "2027-04-05", "2027-04-09");
+        var rejected = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "HourlyLeave", "Rejected", "2027-03-05", "2027-03-05");
+        var elsewhereRequest = await RequestAsync(db, TestDatabase.TenantB, worker, workerUser, "Vacation", "Pending", "2027-03-10", "2027-03-10");
+        var tag = (await DetailAsync(workerClient, pending)).ETag!;
+
+        // 07 §1.4 and §1.6: without a key or without If-Match, 428; with another version, 412; nothing changes.
+        (await CancelAsync(workerClient, pending, key: null, tag)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
+        var unconditional = await CancelAsync(workerClient, pending, Guid.NewGuid(), ifMatch: null);
+        (unconditional.Status, (string?)unconditional.Body["code"]).ShouldBe((HttpStatusCode.PreconditionRequired, "PreconditionRequired"));
+        var stale = await CancelAsync(workerClient, pending, Guid.NewGuid(), "\"AAAAAAAAAAA\"");
+        (stale.Status, (string?)stale.Body["code"]).ShouldBe((HttpStatusCode.PreconditionFailed, "ConcurrencyConflict"));
+        (await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", pending))["Status"].ShouldBe("Pending");
+
+        // The worker cancels their pending request: Cancelled, with its event and the new version; the same key repeats the same answer.
+        var key = Guid.NewGuid();
+        var cancelled = await CancelAsync(workerClient, pending, key, tag);
+        cancelled.Status.ShouldBe(HttpStatusCode.OK, cancelled.Body.ToJsonString());
+        ((Guid)cancelled.Body["requestId"]!, (string?)cancelled.Body["eventType"], (string?)cancelled.Body["fromStatus"], (string?)cancelled.Body["status"])
+            .ShouldBe((pending, "Cancelled", "Pending", "Cancelled"));
+        ((string?)cancelled.Body["recordedAt"], cancelled.ETag).ShouldBe(("2027-03-01T15:00:00.000Z", (string?)cancelled.Body["etag"]));
+        cancelled.ETag.ShouldNotBe(tag);
+        var again = await CancelAsync(workerClient, pending, key, tag);
+        (again.Status, again.Replayed, JsonNode.DeepEquals(again.Body, cancelled.Body)).ShouldBe((HttpStatusCode.OK, "true", true));
+        var twice = await CancelAsync(workerClient, pending, Guid.NewGuid(), cancelled.ETag);
+        (twice.Status, (string?)twice.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "RequestAlreadyResolved"), "the first resolution wins");
+        var row = await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", pending);
+        ((string?)row["Status"], (DateTime?)row["ResolvedAtUtc"], (Guid?)row["UpdatedByUserId"], (byte)row["CurrentLevel"]!)
+            .ShouldBe(("Cancelled", new DateTime(2027, 3, 1, 15, 0, 0), workerUser, (byte)1), "SUPUESTO 68: the level it had stays");
+        var recorded = await RowAsync(db, "SELECT * FROM req.RequestEvent WHERE RequestId = @id;", pending);
+        ((string?)recorded["EventType"], (string?)recorded["FromStatus"], (string?)recorded["ToStatus"], (string?)recorded["ActorKind"], (Guid?)recorded["ActorUserId"])
+            .ShouldBe(("Cancelled", "Pending", "Cancelled", "User", workerUser));
+        (recorded["PayloadJson"], recorded["Level"], recorded["OnBehalfOfUserId"], recorded["DelegatedFromEmployeeId"], recorded["NoteId"]).ShouldBe((null, null, null, null, null));
+        var timeline = (await DetailAsync(workerClient, pending)).Body["timeline"]!.AsArray();
+        ((string?)timeline.Single()!["eventType"], (string?)timeline.Single()!["actor"], timeline.Single()!["reasonCode"] is null).ShouldBe(("Cancelled", "Ana", true));
+
+        // HR of the work site cancels a pending request of the worker; an approved one is the worker's to cancel (403).
+        var byHr = await CancelAsync(hr, pendingForHr, Guid.NewGuid(), (await DetailAsync(hr, pendingForHr)).ETag);
+        (byHr.Status, (string?)byHr.Body["status"]).ShouldBe((HttpStatusCode.OK, "Cancelled"));
+        var hrApproved = await CancelAsync(hr, tomorrow, Guid.NewGuid(), (await DetailAsync(hr, tomorrow)).ETag);
+        (hrApproved.Status, (string?)hrApproved.Body["code"]).ShouldBe((HttpStatusCode.Forbidden, "Forbidden"));
+
+        // The worker cancels an approved permission before its day, never on it (RN-182, SUPUESTO 83); an approved vacation waits for its subtype
+        // (SUPUESTO 82), and a rejected request was already resolved.
+        (await CancelAsync(workerClient, tomorrow, Guid.NewGuid(), (await DetailAsync(workerClient, tomorrow)).ETag)).Body["status"]!.GetValue<string>().ShouldBe("Cancelled");
+        var started = await CancelAsync(workerClient, today, Guid.NewGuid(), (await DetailAsync(workerClient, today)).ETag);
+        (started.Status, (string?)started.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
+        var absence = await CancelAsync(workerClient, vacation, Guid.NewGuid(), (await DetailAsync(workerClient, vacation)).ETag);
+        (absence.Status, (string?)absence.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
+        var resolved = await CancelAsync(workerClient, rejected, Guid.NewGuid(), (await DetailAsync(workerClient, rejected)).ETag);
+        (resolved.Status, (string?)resolved.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "RequestAlreadyResolved"));
+        (await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", vacation))["Status"].ShouldBe("Approved");
+
+        // Without Request.Cancel (the manager, the administrator: SUPUESTO 79), 403; outside the scope, of another tenant or missing, 404.
+        var vacationTag = (await DetailAsync(workerClient, vacation)).ETag;
+        (await CancelAsync(manager, vacation, Guid.NewGuid(), vacationTag)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await CancelAsync(admin, vacation, Guid.NewGuid(), vacationTag)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await CancelAsync(otherClient, vacation, Guid.NewGuid(), vacationTag)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await CancelAsync(elsewhere, vacation, Guid.NewGuid(), vacationTag)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await CancelAsync(hr, elsewhereRequest, Guid.NewGuid(), vacationTag)).Status.ShouldBe(HttpStatusCode.NotFound);
+        var missing = await CancelAsync(workerClient, Guid.NewGuid(), Guid.NewGuid(), vacationTag);
+        (missing.Status, (string?)missing.Body["code"]).ShouldBe((HttpStatusCode.NotFound, "NotFound"));
+
+        // The audit log: one entry per cancellation, with ids and codes only.
+        var audit = (await AuditLogRows.ReadEntriesAsync(db, TestDatabase.TenantA)).Where(static entry => entry.EntityType == "Request").ToList();
+        audit.Select(static entry => (entry.Action, entry.EntityId)).ShouldBe(
+            [("RequestCancelled", pending.ToString()), ("RequestCancelled", pendingForHr.ToString()), ("RequestCancelled", tomorrow.ToString())]);
+        audit.Select(static entry => entry.ActorUserId).ShouldBe([workerUser, hrUser, workerUser]);
+        var scope = JsonNode.Parse(audit[0].ScopeJson!)!.AsObject();
+        ((string?)scope["employeeId"], (string?)scope["requestType"], (string?)scope["eventType"], scope.Count).ShouldBe((worker.ToString(), "Vacation", "Cancelled", 3));
+        audit[0].ChangesJson!.ShouldContain("\"Cancelled\"");
+        audit.ShouldAllBe(static entry => entry.Reason == null && !(entry.ScopeJson + entry.ChangesJson).Contains("Persona", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SEC_028_HR_revokes_an_approved_permission_of_its_scope_with_a_code_of_the_catalog_but_never_its_own()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        var (workerUser, worker, workerClient) = await PersonAsync(identity, api, "Ana");
+        var (_, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, worker);
+        var site = await ReviewPunchTests.SiteAsync(identity.Database, worker);
+        var (hrUser, hrEmployee, _) = await PersonAsync(identity, api, "Rosa de RH");
+        await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, hrUser, "HrGeneralist", "WorkSite", site);
+        await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, hrUser, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, hrEmployee));
+        using var hr = api.CreateClient(await TokenAsync(identity, hrUser));
+        using var elsewhere = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", Guid.NewGuid());
+        var db = identity.Database;
+        var started = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "HourlyLeave", "Approved", "2027-03-01", "2027-03-01");
+        var pending = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "LateArrivalPermission", "Pending", "2027-03-03", "2027-03-03");
+        var vacation = await RequestAsync(db, TestDatabase.TenantA, worker, workerUser, "Vacation", "Approved", "2027-04-05", "2027-04-09");
+        var own = await RequestAsync(db, TestDatabase.TenantA, hrEmployee, hrUser, "LateArrivalPermission", "Approved", "2027-03-04", "2027-03-04");
+        var ownPending = await RequestAsync(db, TestDatabase.TenantA, hrEmployee, hrUser, "Vacation", "Pending", "2027-03-20", "2027-03-20");
+        var tag = (await DetailAsync(hr, started)).ETag;
+
+        // A code of the catalog by its exact name, never free text (SUPUESTO 80); the message never repeats it.
+        var free = await RevokeAsync(hr, started, "Lo necesitamos en la línea 3", Guid.NewGuid(), tag);
+        (free.Status, free.Body["errors"]!.AsObject().ContainsKey("reasonCode")).ShouldBe((HttpStatusCode.BadRequest, true), free.Body.ToJsonString());
+        free.Body.ToJsonString().ShouldNotContain("línea 3");
+        (await RevokeAsync(hr, started, null, Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await RevokeAsync(hr, started, "OperationalNeed", key: null, tag)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await RevokeAsync(hr, started, "OperationalNeed", Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await RevokeAsync(hr, started, "OperationalNeed", Guid.NewGuid(), "\"AAAAAAAAAAA\"")).Status.ShouldBe(HttpStatusCode.PreconditionFailed);
+
+        // Without Request.Revoke (the worker, the manager), 403; HR of another work site, 404.
+        (await RevokeAsync(workerClient, started, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await RevokeAsync(manager, started, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await RevokeAsync(elsewhere, started, "OperationalNeed", Guid.NewGuid(), tag)).Status.ShouldBe(HttpStatusCode.NotFound);
+
+        // HR revokes the permission although its day started: Cancelled, by a Revoked event that keeps only the code, shown in the timeline.
+        var key = Guid.NewGuid();
+        var revoked = await RevokeAsync(hr, started, "OperationalNeed", key, tag);
+        revoked.Status.ShouldBe(HttpStatusCode.OK, revoked.Body.ToJsonString());
+        ((string?)revoked.Body["eventType"], (string?)revoked.Body["fromStatus"], (string?)revoked.Body["status"]).ShouldBe(("Revoked", "Approved", "Cancelled"));
+        var again = await RevokeAsync(hr, started, "OperationalNeed", key, tag);
+        (again.Status, again.Replayed, JsonNode.DeepEquals(again.Body, revoked.Body)).ShouldBe((HttpStatusCode.OK, "true", true));
+        var recorded = await RowAsync(db, "SELECT * FROM req.RequestEvent WHERE RequestId = @id;", started);
+        ((string?)recorded["EventType"], (string?)recorded["PayloadJson"], (Guid?)recorded["ActorUserId"]).ShouldBe(("Revoked", """{"reasonCode":"OperationalNeed"}""", hrUser));
+        var row = await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", started);
+        ((string?)row["Status"], (DateTime?)row["ResolvedAtUtc"]).ShouldBe(("Cancelled", new DateTime(2027, 3, 1, 15, 0, 0)), "SUPUESTO 68: the time of the resolution in force");
+        var step = (await DetailAsync(workerClient, started)).Body["timeline"]!.AsArray().Single()!;
+        ((string?)step["eventType"], (string?)step["reasonCode"], (string?)step["actor"]).ShouldBe(("Revoked", "OperationalNeed", "Rosa de RH"));
+        var twice = await RevokeAsync(hr, started, "Other", Guid.NewGuid(), revoked.ETag);
+        (twice.Status, (string?)twice.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "RequestAlreadyResolved"));
+
+        // Only an approved permission is revoked: a pending one is cancelled and a vacation has no revocation (409).
+        var notYet = await RevokeAsync(hr, pending, "OperationalNeed", Guid.NewGuid(), (await DetailAsync(hr, pending)).ETag);
+        (notYet.Status, (string?)notYet.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
+        (await RevokeAsync(hr, vacation, "OperationalNeed", Guid.NewGuid(), (await DetailAsync(hr, vacation)).ETag)).Status.ShouldBe(HttpStatusCode.Conflict);
+
+        // RN-201: HR never revokes its own permission, but withdraws its own pending request as the worker.
+        var mine = await RevokeAsync(hr, own, "ApprovedInError", Guid.NewGuid(), (await DetailAsync(hr, own)).ETag);
+        (mine.Status, (string?)mine.Body["code"]).ShouldBe((HttpStatusCode.Forbidden, "ConflictOfInterest"));
+        (await RowAsync(db, "SELECT * FROM req.Request WHERE Id = @id;", own))["Status"].ShouldBe("Approved");
+        (await CancelAsync(hr, ownPending, Guid.NewGuid(), (await DetailAsync(hr, ownPending)).ETag)).Status.ShouldBe(HttpStatusCode.OK);
+
+        // The audit log: the revocation with the code of its reason, the cancellation without one.
+        var audit = (await AuditLogRows.ReadEntriesAsync(db, TestDatabase.TenantA)).Where(static entry => entry.EntityType == "Request").ToList();
+        audit.Select(static entry => (entry.Action, entry.EntityId, entry.Reason)).ShouldBe(
+            [("RequestRevoked", started.ToString(), "OperationalNeed"), ("RequestCancelled", ownPending.ToString(), null)]);
+        audit.ShouldAllBe(entry => entry.ActorUserId == hrUser);
+    }
+
     // A member of tenant A with the given name and without any role.
     private static async Task<Guid> MemberAsync(IdentityServer identity, string name)
     {
@@ -222,6 +390,44 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@actor", actor);
         command.Parameters.AddWithValue("@onBehalfOf", (object?)onBehalfOf ?? DBNull.Value);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    private static Task<ApiServer> StartAsync(IdentityServer identity) =>
+        ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FieldEncryptionTests.MutableClock(Nine))));
+
+    private static Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? Replayed)> CancelAsync(HttpClient client, Guid request, Guid? key, string? ifMatch) =>
+        PostAsync(client, $"/api/v1/requests/{request}/cancel", body: null, key, ifMatch);
+
+    private static Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? Replayed)> RevokeAsync(
+        HttpClient client, Guid request, string? reasonCode, Guid? key, string? ifMatch) =>
+        PostAsync(client, $"/api/v1/requests/{request}/revoke", new JsonObject { ["reasonCode"] = reasonCode }, key, ifMatch);
+
+    private static async Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? Replayed)> PostAsync(
+        HttpClient client, string path, JsonObject? body, Guid? key, string? ifMatch)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative));
+        if (body is not null)
+        {
+            request.Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        }
+
+        if (key is { } idempotency)
+        {
+            request.Headers.Add("Idempotency-Key", idempotency.ToString());
+        }
+
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        using var response = await client.SendAsync(request, Token);
+        var text = await response.Content.ReadAsStringAsync(Token);
+        return (
+            response.StatusCode,
+            text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(),
+            response.Headers.ETag?.ToString(),
+            response.Headers.TryGetValues("Idempotent-Replayed", out var replayed) ? string.Join(',', replayed) : null);
     }
 
     private static List<Guid> Ids(JsonObject page) => [.. page["items"]!.AsArray().Select(static item => Guid.Parse((string)item!["id"]!))];

@@ -36,7 +36,7 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Corrections", [CorrectionView, CorrectionRespondOwn, CorrectionCreate, CorrectionPropose, CorrectionResolve], "S T O A O·R O·R — — — — R" },
         { "API-Timesheets", [TimesheetView, TimesheetRespondOwn, TimesheetManage], "S T·R O A O·R O·R — — — — R" },
         { "API-Notices", [NoticeView, NoticeSubmitOwn, NoticeAcknowledge], "S T O A O·R O·R — — — — R" },
-        { "API-Requests, API-Vacations, API-Overtime", [RequestView, RequestSubmitOwn, RequestManage], "S T O A O·R O·R — — — — R" },
+        { "API-Requests, API-Vacations, API-Overtime", [RequestView, RequestSubmitOwn, RequestManage, RequestCancel, RequestRevoke], "S T O A O·R O·R — — — — R" },
         { "API-Approvals", [ApprovalDecide, ApprovalReassign], "— T O A — — — — — — —" },
         { "API-Team", [TeamView], "— T O A — — — — — — R" },
 
@@ -134,9 +134,12 @@ public sealed class PermissionMatrixTranscriptionTests
         { NoticeSubmitOwn, "Employee" },
         { NoticeAcknowledge, "Manager Delegate HrGeneralist TenantAdmin" },
 
-        // API-Requests: the worker asks; T · O · A act.
+        // API-Requests: the worker asks; T · O · A act. Cancelling is "EMP, HR" and revoking "HR" (the rows of /requests/{requestId}/cancel and /revoke in
+        // 07; BLK-F2-004 part 4e-2b).
         { RequestSubmitOwn, "Employee" },
         { RequestManage, "Manager Delegate HrGeneralist TenantAdmin" },
+        { RequestCancel, "Employee HrGeneralist" },
+        { RequestRevoke, "HrGeneralist" },
 
         // API-Approvals: T · O (reasignar) · A.
         { ApprovalDecide, "Manager Delegate HrGeneralist TenantAdmin" },

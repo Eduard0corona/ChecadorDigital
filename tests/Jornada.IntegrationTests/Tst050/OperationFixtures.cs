@@ -300,6 +300,23 @@ internal static class OperationFixtures
         ["Requests_List"] = new() { Seed = static (database, tenant) => RequestRowAsync(database, tenant) },
         ["Requests_Get"] = new() { Seed = static (database, tenant) => RequestRowAsync(database, tenant) },
 
+        // API-Requests, the cancellation and the revocation (part 4e-2b): a pending vacation and an approved permission with their etag. The isolation suite
+        // calls the cancellation as the worker (S, the first role of x-roles) on a request of their own, and the revocation as HR; each applies once, so it
+        // repeats the same key for the same ids and the second credential gets the first answer again (07 §1.4).
+        ["Requests_Cancel"] = new()
+        {
+            Seed = static (database, tenant) => RequestWithTagAsync(database, tenant, employee: null, "Vacation", "Pending"),
+            SeedOwned = static (database, tenant, employee) => RequestWithTagAsync(database, tenant, employee, "Vacation", "Pending"),
+            Headers = static ids => IfMatchSameKey("Requests_Cancel", ids),
+            CallerIsAWorker = true,
+        },
+        ["Requests_Revoke"] = new()
+        {
+            Seed = static (database, tenant) => RequestWithTagAsync(database, tenant, employee: null, "LateArrivalPermission", "Approved"),
+            Body = static (_, _) => new { reasonCode = "OperationalNeed" },
+            Headers = static ids => IfMatchSameKey("Requests_Revoke", ids),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -2189,6 +2206,23 @@ internal static class OperationFixtures
         var employee = (await EmployeeAsync(database, tenant))["employeeId"];
         var request = await RequestEndpointsTests.RequestAsync(database, tenant, Guid.Parse(employee), Guid.CreateVersion7(), "Vacation", "Pending", "2027-03-01", "2027-03-05");
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["employeeId"] = employee, ["requestId"] = request.ToString() };
+    }
+
+    /// <summary>
+    /// A request of a seeded worker in force (or of <paramref name="employee"/>, the worker the caller is), far from its first day, with its id and its
+    /// <c>etag</c> for <c>If-Match</c>.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RequestWithTagAsync(TestDatabase database, TenantId tenant, Guid? employee, string type, string status)
+    {
+        var worker = employee ?? Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]);
+        var day = DelegationDay(60);
+        var request = await RequestEndpointsTests.RequestAsync(database, tenant, worker, Guid.CreateVersion7(), type, status, day, day);
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT RowVersion FROM req.Request WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", request);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["requestId"] = request.ToString(), [Etag] = EntityTags.Format(version) };
     }
 
     /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
