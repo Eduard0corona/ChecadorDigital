@@ -999,6 +999,7 @@
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
