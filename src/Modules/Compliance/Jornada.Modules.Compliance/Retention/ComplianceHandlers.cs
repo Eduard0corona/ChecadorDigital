@@ -1,7 +1,6 @@
 using Jornada.Infrastructure.Identity.Accounts;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Compliance.Persistence;
-using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Compliance.Retention;
@@ -137,19 +136,8 @@ internal sealed class DpaAcceptanceHandler(ComplianceDbContext context, IEmploye
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(PersonalDataSubject subject, CancellationToken cancellationToken)
     {
-        var users = new HashSet<UserId>();
-        if (subject.User is { } user)
-        {
-            users.Add(user);
-        }
-
-        if (subject.Employee is { } employee && await accounts.FindUserAsync(employee, cancellationToken).ConfigureAwait(false) is { } account)
-        {
-            users.Add(account);
-        }
-
         var rows = new List<DpaAcceptance>();
-        foreach (var each in users)
+        foreach (var each in await UsersAsync(subject, accounts, cancellationToken).ConfigureAwait(false))
         {
             rows.AddRange(await Context.DpaAcceptances.AsNoTracking().Where(row => row.AcceptedByUserId == each).ToListAsync(cancellationToken).ConfigureAwait(false));
         }
