@@ -10,6 +10,7 @@ import {
   History,
   House,
   Landmark,
+  ListChecks,
   ScrollText,
   Settings,
   Timer,
@@ -47,6 +48,9 @@ export interface MenuItem {
 /** The path of UX-050 "Mi equipo hoy" (09 §3.4), the start page of a manager. */
 export const TEAM_TODAY_PATH = '/equipo';
 
+/** The path of UX-051 "Bandeja de aprobaciones" (09 §3.4: "Aprobaciones"). */
+export const APPROVALS_PATH = '/aprobaciones';
+
 /**
  * 09 §3.5: "el menú se arma por permiso". A section is for the people who manage others, so it counts only a permission held over others
  * (`permissionsOverOthers` of the session): a worker holds Report.View for their own reports, and that never opens the reports of HR. The API refuses
@@ -61,6 +65,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.teamToday),
     icon: UsersRound,
     permission: 'Team.View',
+  },
+  // UX-051 "Bandeja de aprobaciones" (09 §3.4: "Aprobaciones", after "Mi equipo hoy"; BLK-F2-004 part 4f-1): with the permission the API reads it and
+  // decides with (07 GET /approvals/inbox, Approval.Decide over others: the manager over the team, HR and the administrator).
+  {
+    path: APPROVALS_PATH,
+    label: keyFromSelector(($) => $.nav.approvals),
+    icon: ListChecks,
+    permission: 'Approval.Decide',
   },
   // The portal of the worker in the web (09 §3.4 `[WT]`, UX-010; BLK-F1-007 part 7e-1): whoever records their own punches (Punch.Record, the role of
   // worker) registers their day here, whatever else the session may do.

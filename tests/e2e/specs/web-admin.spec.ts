@@ -885,6 +885,29 @@ test('el administrador configura la organización desde la web: asistente, razó
   ).toBeVisible();
   await expectAccessible(page);
   await capture(page, 'admin-correccion-no-encontrada');
+
+  // 19. "Aprobaciones" (UX-051; BLK-F2-004 part 4f-1), from the menu: the administrator decides approvals over the whole organization (Approval.Decide),
+  // so the entry is there. Nothing of this file asks for an approval, so a run in CI sees "Todo al día", and a database used before may show cards. With
+  // axe and its capture at both widths. Deciding is covered by the tests of the page: this run leaves the inbox as it found it.
+  const inbox = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/approvals/inbox',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Aprobaciones' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Aprobaciones' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/aprobaciones');
+  expect((await inbox).status()).toBe(200);
+  const inboxShown = page
+    .getByRole('heading', { level: 2, name: 'Todo al día' })
+    .or(page.getByRole('group', { name: 'Filtrar por tipo' }));
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(inboxShown).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-aprobaciones-${String(width)}`);
+  }
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
