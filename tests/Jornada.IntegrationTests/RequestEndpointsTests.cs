@@ -155,6 +155,52 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_cursor_walks_the_requests_of_one_same_first_day_in_the_order_SQL_Server_gives_their_ids_without_losing_or_repeating_any()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (workerUser, worker, _) = await PersonAsync(identity, api, "Ana");
+        var (_, other, _) = await PersonAsync(identity, api, "Beto");
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+
+        // Four requests of one same first day, of two workers, between one that starts later and one that starts earlier: only the id breaks the tie
+        // (the keyset of ListRequests). Their first field grows while their last six bytes shrink, so .NET sorts them one way and SQL Server, which
+        // compares a uniqueidentifier by its last bytes first, the other.
+        var middle = Guid.NewGuid().ToString("N")[8..20];
+        Guid Tied(int n) => Guid.ParseExact($"{n:x8}{middle}{5 - n:x12}", "N");
+        var later = await RequestAsync(identity.Database, TestDatabase.TenantA, worker, workerUser, "Vacation", "Pending", "2027-03-10", "2027-03-10");
+        Guid[] tied =
+        [
+            await RequestAsync(identity.Database, TestDatabase.TenantA, worker, workerUser, "Vacation", "Pending", "2027-03-05", "2027-03-05", id: Tied(3)),
+            await RequestAsync(identity.Database, TestDatabase.TenantA, other, workerUser, "Leave", "Approved", "2027-03-05", "2027-03-06", id: Tied(1)),
+            await RequestAsync(identity.Database, TestDatabase.TenantA, worker, workerUser, "LateArrivalPermission", "Cancelled", "2027-03-05", "2027-03-05", id: Tied(4)),
+            await RequestAsync(identity.Database, TestDatabase.TenantA, other, workerUser, "Vacation", "Pending", "2027-03-05", "2027-03-07", id: Tied(2)),
+        ];
+        var earlier = await RequestAsync(identity.Database, TestDatabase.TenantA, other, workerUser, "Vacation", "Pending", "2027-03-01", "2027-03-02");
+
+        // The order of SQL Server itself over those rows (the database is this test's own): the tie in the opposite order of .NET.
+        var expected = await SqlOrderAsync(identity.Database);
+        expected.ShouldBe([later, Tied(1), Tied(2), Tied(3), Tied(4), earlier]);
+        tied.OrderDescending().ToList().ShouldBe([Tied(4), Tied(3), Tied(2), Tied(1)], "the order of .NET is the opposite one");
+
+        // Pages of one with the cursor until it ends: each request once, in that order.
+        List<Guid> walked = [];
+        string? cursor = null;
+        do
+        {
+            var (status, page) = await PunchReadTests.GetAsync(admin, "/api/v1/requests?limit=1" + (cursor is null ? string.Empty : $"&cursor={cursor}"));
+            status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
+            Ids(page).Count.ShouldBe(1, page.ToJsonString());
+            walked.AddRange(Ids(page));
+            cursor = (string?)page["nextCursor"];
+        }
+        while (cursor is not null && walked.Count <= expected.Count);
+
+        walked.ShouldBeUnique();
+        walked.ShouldBe(expected);
+    }
+
+    [Fact]
     public async Task SEC_028_the_worker_and_HR_of_the_scope_cancel_as_the_machine_admits_with_If_Match_and_Idempotency_Key_and_nobody_else_reaches_it()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -342,9 +388,10 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         string from,
         string to,
         string origin = "Employee",
-        string? reason = null)
+        string? reason = null,
+        Guid? id = null)
     {
-        var id = Guid.CreateVersion7();
+        var key = id ?? Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -353,7 +400,7 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
             VALUES (@id, @tenant, @type, @employee, @requester, @origin, @status, @from, @to, '2027-02-20T15:00:00',
                 CASE WHEN @status = 'Pending' THEN NULL ELSE '2027-02-21T17:02:00' END, NULL, CASE WHEN @status = 'Pending' THEN 1 ELSE 0 END, N'[]', @reason);
             """;
-        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@id", key);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@type", type);
         command.Parameters.AddWithValue("@employee", employee);
@@ -364,7 +411,23 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@to", to);
         command.Parameters.AddWithValue("@reason", (object?)reason ?? DBNull.Value);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
-        return id;
+        return key;
+    }
+
+    // The requests of tenant A in the order SQL Server gives them: the latest first day of effect first, then the id as it compares a uniqueidentifier.
+    private static async Task<List<Guid>> SqlOrderAsync(TestDatabase database)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id FROM req.Request ORDER BY EffectiveFrom DESC, Id DESC;";
+        List<Guid> ids = [];
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return ids;
     }
 
     /// <summary>An event of a request of tenant A, by a person, as 06 ENT-RequestEvent and its <c>CHECK</c> take it.</summary>
