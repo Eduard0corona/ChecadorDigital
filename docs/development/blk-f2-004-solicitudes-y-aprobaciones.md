@@ -537,15 +537,15 @@ Ninguna mutación sobrevivió.
 
 ## 9. Reasignar un paso (parte 4d-2)
 
-La reasignación manual de A-4 y RN-205: RH de su alcance o un administrador pasa un paso pendiente a RH del alcance o a un usuario de la empresa que decide aprobaciones, con un código de motivo. Usa la misma mecánica que el cambio de jefe de 4d-1 (§4): el paso viejo queda `Superseded`, nadie lo decide (D14), y uno nuevo del mismo nivel espera al nuevo aprobador con el mismo vencimiento. También cierra lo que 19h no hacía: el paso de un usuario nombrado (`SpecificUser`) aparece en su bandeja y ese usuario lo decide.
+La reasignación manual de A-4 y RN-205: RH de su alcance o un administrador pasa un paso pendiente a RH del alcance o a un usuario de la empresa que decide aprobaciones de ese trabajador, con un código de motivo. Usa la misma mecánica que el cambio de jefe de 4d-1 (§4): el paso viejo queda `Superseded`, nadie lo decide (D14), y uno nuevo del mismo nivel espera al nuevo aprobador con el mismo vencimiento. También cierra lo que 19h no hacía: el paso de un usuario nombrado (`SpecificUser`) aparece en su bandeja y ese usuario lo decide.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
 | Endpoint | `Approvals/ApprovalEndpoints.cs` | `POST /api/v1/approvals/{stepId}/reassign` (`Approvals_Reassign`) con `Approval.Reassign`. La matriz ya lo tenía (HR con alcance O y ADM con alcance A), así que `x-roles` es `HR, ADM`, como la fila de 07, y no cambia la matriz. Pide `Idempotency-Key`: sin ella da 428, y la misma llave repite la respuesta con `Idempotent-Replayed: true`. `If-Match` es opcional, como en la decisión. `x-sec` es SEC-002, SEC-003, SEC-028 y SEC-029; `x-rf` va vacío. Responde 200 con el paso nuevo y su `ETag` (`SUPUESTO` 47). |
 | Núcleo | `Domain/Approvals/ApprovalReassignments.cs` | `ApprovalReassignments.Check` es una función pura. Recibe el estado del paso, a quién espera, el destino, el conflicto del sujeto, quién reasigna y si el destino decide. Rechaza en este orden: quién reasigna está en conflicto, el paso ya no está pendiente (`ApprovalChain.Allows` hacia `Superseded` por el sistema), el destino está en conflicto, es el mismo aprobador, o es un usuario que no decide. Un destino que no sea RH del alcance o un usuario, o que venga con delegación, es un error de programación. `ApprovalReassignmentReasons` es el catálogo cerrado del motivo. |
-| Handler | `Approvals/ReassignApproval.cs` | Valida el cuerpo (400) y lee el paso: si no existe o el alcance de `Approval.Reassign` no llega a su trabajador, 404. Después resuelve el destino. Un usuario que no es miembro activo del tenant da 404; si lo es, se revisa si tiene `Approval.Decide`. Luego toma el candado del sujeto (`RequestsLocks`, como 4d-1), vuelve a leer el paso, aplica `Check` y compara `If-Match`. Reemplaza el paso con `PendingStepReplacement` y deja la auditoría al final (`SUPUESTO` 91 a 95). |
+| Handler | `Approvals/ReassignApproval.cs` | Valida el cuerpo (400) y lee el paso: si no existe o el alcance de `Approval.Reassign` no llega a su trabajador, 404. Después resuelve el destino. Un usuario que no es miembro activo del tenant da 404; si lo es, se revisa si tiene `Approval.Decide` con un alcance que llegue al trabajador del paso (SEC-028), con el alcance de jefe de la empresa (`IManagerReachPolicy`). Luego toma el candado del sujeto (`RequestsLocks`, como 4d-1), vuelve a leer el paso, aplica `Check` y compara `If-Match`. Reemplaza el paso con `PendingStepReplacement` y deja la auditoría al final (`SUPUESTO` 91 a 95). |
 | Reemplazo compartido | `Approvals/ManagerChange.cs` (`PendingStepReplacement`) | El `SupersedeAsync` privado de 4d-1 pasa a ser un helper que también usa la reasignación. Recibe quien actúa: `null` para el sistema, que deja las columnas como 4d-1, o la persona, que queda en `UpdatedByUserId` del viejo y en `CreatedByUserId` del nuevo. Un `SpecificUser` guarda su usuario y, si lo tiene, su expediente. |
-| Bandeja | `Approvals/ApprovalInbox.cs` | Suma los pasos `SpecificUser` cuyo `AssigneeUserId` es la persona, sin importar su alcance. Ya no termina vacía cuando la persona no es jefe ni RH: un usuario nombrado no necesita ninguno de los dos. |
+| Bandeja | `Approvals/ApprovalInbox.cs` | Suma los pasos `SpecificUser` cuyo `AssigneeUserId` es la persona, por asignación, como los pasos de un delegado; su alcance se revisó al reasignar (`SUPUESTO` 92 y 93). Ya no termina vacía cuando la persona no es jefe ni RH: un usuario nombrado no necesita ninguno de los dos. |
 | Decisión | `Approvals/DecideApproval.cs` | `ReachesAsync` admite al usuario de un paso `SpecificUser` antes de mirar el equipo y las unidades. El conflicto (403 si es el trabajador) y el resto de la decisión no cambian. |
 | Contrato y cliente | `openapi/v1.json`, `packages/api-client` | Se regeneran con Orval: un hook y un esquema zod en `api-approvals`, y los modelos `ApprovalReassignRequest` (`userId` opcional) y `ApprovalReassignmentView`. |
 | TST-050 | `Tst050/OperationFixtures.cs`, `Tst050Tests` | `Approvals_Reassign` siembra el paso de RH de `Approvals_Approve` y un miembro del tenant con `TenantAdmin` (`userId`, un id del cuerpo), y repite la llave para los mismos ids (`SameKey`). La lista de operaciones con ids suma la nueva. En la prueba mixta, el paso propio ya reemplazado con el `userId` del tenant B da 404, porque el destino se resuelve antes que el estado (`SUPUESTO` 91). |
@@ -588,13 +588,13 @@ No se cambió 07; las propuestas están en §13.
     - La misma llave repite la respuesta (`Idempotent-Replayed: true`) y no crea otra fila.
     - No se publica ningún evento y la corrección sigue `PendingApproval`. El jefe ya no lo ve (404 al decidirlo) y RH sí.
     - Hay una entrada `ApprovalStepReassigned` de RH, con el alcance exacto, los cuatro cambios y `ApproverUnavailable` en `Reason`.
-    - Después, un administrador pasa el paso, sin `If-Match`, a un usuario de RH de otro centro que no alcanza al trabajador: queda `SpecificUser` con su usuario y su expediente. Ese usuario, que antes no lo veía ni lo decidía, ahora lo tiene en su bandeja y lo aprueba con su `etag`. `ApprovalDecidedV1` sale con su usuario, y la segunda entrada lleva `WrongApprover`.
+    - Después, un administrador devuelve el paso, sin `If-Match`, al jefe por su nombre, porque su equipo llega al trabajador: queda `SpecificUser` con su usuario y su expediente. El jefe, que tras la primera reasignación ya no lo veía ni lo decidía, ahora lo tiene en su bandeja como suyo y lo aprueba con su `etag`; sin la cláusula de `SpecificUser`, la bandeja y la decisión del jefe solo miran sus pasos de `DirectManager`. `ApprovalDecidedV1` sale con su usuario, y la segunda entrada lleva `WrongApprover`.
   - `RN_201_…`: RH que también es trabajador no reasigna un paso suyo, ni a un colega. Otra persona de RH no se lo pasa al trabajador, aunque decide como RH. Las dos llamadas dan 403 `ConflictOfInterest`, sin cambios ni auditoría.
   - `RN_205_a_step_that_no_longer_waits_…`:
     - 400 en cada campo del cuerpo, también con un miembro desconocido, y 428 sin llave;
     - 409 de RH a RH;
     - 404 para un usuario que no existe y para uno solo del tenant B;
-    - 409 para otro trabajador y para un miembro sin roles;
+    - 409 para otro trabajador, para un miembro sin roles y para RH de otro centro, que decide aprobaciones pero no de este trabajador (SEC-028);
     - 412 con otra versión;
     - después de una reasignación, 409 en el paso reemplazado, en el nuevo hacia el mismo usuario, y en uno aprobado y uno cancelado, que siguen igual. Hay una sola entrada de auditoría.
   - `SEC_028_…`: RH de otro centro, un paso que no existe y un paso del tenant B sobre el mismo trabajador dan 404, también para el administrador, y el paso del tenant B no cambia. El jefe y el trabajador, sin `Approval.Reassign`, reciben 403. El administrador sí reasigna (A).
@@ -620,6 +620,7 @@ No se cambió 07; las propuestas están en §13.
 | M10 | **El motivo fuera de la bitácora** (`Reason` nulo) | 1 (`RN_205_HR_gives_the_step_…`) |
 | M11 | **El mismo aprobador aceptado** | 2 unitarias y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
 | M12 | **Motivo libre**: cualquier texto pasa como código | 2 unitarias (catálogo y validador) y 1 de integración (`RN_205_a_step_that_no_longer_waits_…`) |
+| M13 | **El alcance del destino no se revisa**: basta `Approval.Decide` en cualquier alcance, y RH de otro centro recibe el paso | 1 (`RN_205_a_step_that_no_longer_waits_…`) |
 
 Ninguna mutación sobrevivió.
 
@@ -836,12 +837,12 @@ Los `SUPUESTO` 91 a 95 y la pregunta `PA-F2-004-30` son de 4d-2; el `SUPUESTO` 4
       8. 412 por `If-Match`.
     - El destino se resuelve antes que el estado del paso. Así, un `userId` de otro tenant da 404 también sobre un paso propio ya reemplazado (la prueba mixta de TST-050).
 92. `SUPUESTO:` (4d-2) **a quién se reasigna** (`PA-F2-004-30`).
-    - A RH del alcance (un grupo) o a un usuario activo del tenant que tenga `Approval.Decide` en alguno de sus roles vigentes, con cualquier alcance. El permiso se cuenta como en una sesión con segundo factor, porque todos los roles que lo tienen lo piden (SEC-024).
-    - Un usuario sin el permiso da 409 `InvalidStateTransition`: nunca vería el paso, porque la bandeja y la decisión piden ese permiso. Es el mismo criterio que `SUPUESTO` 51 usa para un delegado sin relación vigente: un estado que no admite la transición.
+    - A RH del alcance (un grupo) o a un usuario activo del tenant que tenga `Approval.Decide` en alguno de sus roles vigentes con un alcance que llegue al trabajador del paso (SEC-028: rol y alcance, con denegación por defecto): su jefe, si el alcance de jefe de la empresa lo incluye (`IManagerReachPolicy`; hoy, los reportes directos), RH de sus unidades o un administrador. Así nadie recibe en su bandeja la tarjeta de alguien fuera de su alcance. El permiso se cuenta como en una sesión con segundo factor, porque todos los roles que lo tienen lo piden (SEC-024).
+    - Un usuario sin el permiso, o cuyo alcance no llega al trabajador, da 409 `InvalidStateTransition`: el paso nunca sería suyo. Es el mismo criterio que `SUPUESTO` 51 usa para un delegado sin relación vigente: un estado que no admite la transición.
     - Nunca se reasigna a un jefe de la cadena por su tipo (`DirectManager`, `ManagerOfManager`), porque eso es la reubicación automática de RN-205 (4d-1), ni por delegación. A un jefe se le nombra como usuario.
     - El paso de un `SpecificUser` guarda el usuario y, si lo tiene, su expediente. Con el expediente, `CK_ApprovalStep_NotOwnSubject` también impide en la base que el trabajador sea su propio aprobador.
     - El mismo aprobador da 409: RH a RH, el jefe por su nombre, el delegado de un paso delegado (`SUPUESTO` 43) o el mismo usuario.
-93. `SUPUESTO:` (4d-2) **el paso de un usuario nombrado es suyo**: entra en su bandeja y él lo decide, aunque su alcance no llegue al trabajador. Para llegar a la bandeja y a la decisión necesita `Approval.Decide`, y de ahí el 409 de `SUPUESTO` 92. RH del alcance lo sigue viendo y lo puede decidir (A-4).
+93. `SUPUESTO:` (4d-2) **el paso de un usuario nombrado es suyo**: entra en su bandeja y él lo decide por su usuario, no por su equipo ni por sus unidades. Su alcance se revisa al reasignar (`SUPUESTO` 92) y no en cada lectura, como el paso de un delegado (RN-202): si después lo pierde, el paso lo sigue esperando hasta que RH lo reasigne o lo decida. RH del alcance lo sigue viendo y lo puede decidir (A-4).
     - Un paso que RH manda a RH puede volver a moverse con un `ManagerChangedV1` posterior, si la política del trabajador manda al jefe (`SUPUESTO` 25 y 41).
     - Un paso de un `SpecificUser` nunca se mueve por un cambio de jefe (4d-1).
 94. `SUPUESTO:` (4d-2) **`If-Match` es opcional**, como en la decisión de 19h-3 en la misma API: sin él se usa la versión vigente, y con otra versión da 412 `ConcurrencyConflict`. `Idempotency-Key` es obligatoria (la `K` de 07): sin ella da 428, y la misma llave repite la respuesta con `Idempotent-Replayed: true`.
@@ -922,8 +923,8 @@ Las preguntas 13 a 15 son de 4d.
 
     Elección conservadora para 4n: solo la cancelación del trabajador avisa al aprobador, y lo demás espera a que 09 agregue el evento (`SUPUESTO` 84).
 30. `PREGUNTA ABIERTA (PA-F2-004-30):` (4d-2) **¿A quién se puede reasignar un paso?** A-4 dice "reasignar" sin decir a quién. Opciones:
-    - (a, la que sigue 4d-2) RH del alcance o cualquier usuario activo del tenant con `Approval.Decide`, aunque su alcance no llegue al trabajador. Ese usuario ve la tarjeta y el nombre del trabajador en su bandeja (`SUPUESTO` 92 y 93);
-    - (b) solo una persona cuyo alcance de `Approval.Decide` llegue al trabajador (su jefe, otro jefe de la cadena o RH de sus unidades);
+    - (a) RH del alcance o cualquier usuario activo del tenant con `Approval.Decide`, aunque su alcance no llegue al trabajador. Ese usuario vería en su bandeja la tarjeta y el nombre de un trabajador fuera de su alcance, lo que SEC-028 no admite sin una decisión;
+    - (b, la que sigue 4d-2) solo una persona cuyo alcance de `Approval.Decide` llegue al trabajador al reasignar: su jefe, RH de sus unidades o un administrador; otro jefe de la cadena, solo si el alcance de jefe de la empresa llega a toda la cadena (`SUPUESTO` 92 y 93);
     - (c) cualquier miembro, autorizado por el paso y no por un rol, como la opción (b) de `PA-F2-004-17`.
 
     También falta confirmar si reasignar a RH un paso que ya está en RH debe dar 409 o no hacer nada, y si ADM, que la fila de 07 nombra, reasigna en todo el tenant.
@@ -959,7 +960,7 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
 - 07 API-Approvals: alinear la lista de `batch-approve` con RN-206 (`PA-F2-004-7`).
 - 07 §5.2 `ManagerChangedV1`: los campos cambiados como enumeración (`ManagerAssignmentField`), no como texto (`SUPUESTO` 39).
 - 07 API-Approvals `reassign`: el cuerpo con `reasonCode` y su catálogo, la respuesta, los errores y su orden, y que `If-Match` es opcional como en la decisión (`SUPUESTO` 47, 91 y 94, `PA-F2-004-15`); a quién se reasigna (`SUPUESTO` 92, `PA-F2-004-30`).
-- 07 API-Approvals, bandeja y decisión: que el paso de un `SpecificUser` está en la bandeja de su usuario y lo decide él, sin importar su alcance (`SUPUESTO` 93).
+- 07 API-Approvals, bandeja y decisión: que el paso de un `SpecificUser` está en la bandeja de su usuario y lo decide él por asignación, con su alcance revisado al reasignar (`SUPUESTO` 92 y 93).
 - 03 A-4 y RN-205: que la reasignación manual reemplaza el paso (`Superseded`) sin decidirlo y conserva su vencimiento, y que no avisa hasta 4i (`SUPUESTO` 95).
 - 03 RN-205: que el paso nuevo conserva el vencimiento y el nivel de escalamiento (`PA-F2-004-9`), que un paso de RH porque no había jefe pasa al primero (`SUPUESTO` 25) y qué pasa con la baja de un jefe (`PA-F2-004-14`).
 - 06 `ENT-ApprovalStep`: que un paso `Superseded` y su reemplazo se relacionan por el sujeto y por la auditoría (`ApprovalStepReassigned`), sin columna, o una columna `ReplacesStepId` si se quiere el enlace en la tabla.
