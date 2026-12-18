@@ -1,6 +1,6 @@
 # BLK-F2-004 — Solicitudes, aprobaciones y bandeja (Requests)
 
-> **Estado (18-dic-2026):** en curso. En este PR: la parte **4a** (esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), sobre `main` en `e3af0fb7`. Las demás están planeadas en §1.
+> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (esta nota con el plan de partes y el núcleo puro de RN-200…206, §2; #466). En este PR: la parte **4d-1** (el cambio de jefe con pasos pendientes: `ManagerChangedV1` y su consumidor en Requests, §3), sobre `main` en `5d9f24fa`; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**. Las demás están planeadas en §1.
 >
 > **Qué es** (10 BLK-F2-004): el motor único de solicitudes con rutas, delegación y escalamiento. Módulo `Requests`: `Request` base, `ApprovalStep` como puerto de aprobaciones de ADR-020 (`OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`) para correcciones, extra, justificaciones, excepciones de modalidad y viajes; rutas por política (02 §5.3); RN-200…206 (aprobador, conflicto de interés A-1, delegación, escalamiento en horas laborables con `EscalateRequestJob`, cadena, cambio de jefe con pendientes y acciones masivas); bandeja unificada web (UX-051, UX-052) y móvil con "Mi equipo hoy" sin mapas ni fotos (UX-050 móvil, D31); rutas de aprobación en UX-094. Implementa RF-INC-012, RF-ADM-009 (rutas) y RF-ADM-010; `ENT-Request`, `ENT-ApprovalRoute`, `ENT-ApprovalStep`, `ENT-ApprovalDelegation`, `ENT-RequestEvent`; API-Approvals, API-Requests y API-Team.
 >
@@ -24,13 +24,13 @@ BLK-F1-019 construyó en la parte 19h (#269 a #273) una rebanada mínima del pue
 | Esquema | `req.ApprovalStep` con todas las columnas de 06 (`DelegatedFromEmployeeId`, `EscalationLevel`, `Skipped` y `Superseded` en el `CHECK`) y `req.RequestNote`. | `req.ApprovalDelegation` y `req.ApprovalEscalation` (4b), `req.ApprovalRoute` (4h), `req.Request` y `req.RequestEvent` (4e). |
 | Decisión | `DecideApproval`: 403 `ConflictOfInterest` cuando decide el propio trabajador; RH de su alcance decide cualquier paso (A-4). | `ApprovalAuthority` (4a): delegado, delegante, destino de un escalamiento, aprobadores distintos y el solicitante; se conecta en 4c y 4i. |
 | Bandeja | `GET /approvals/inbox`; RH ve todos los pasos de su alcance; `escalated=true` no da nada. | "Por delegación de X" (4c), pasos escalados (4j), web (4f) y móvil (4m). |
-| Cambio de jefe | El paso del jefe anterior no se reasigna (`SUPUESTO` de 19h-2, MINOR de #269). | RN-205 y `/approvals/{stepId}/reassign` (4d). |
+| Cambio de jefe | El paso del jefe anterior no se reasigna (`SUPUESTO` de 19h-2, MINOR de #269). | RN-205 con `ManagerChangedV1` (4d-1, §3) y `/approvals/{stepId}/reassign` (4d-2). |
 
 ## 1. Plan por partes
 
 Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas como máximo (sin contar los lockfiles). El orden es núcleo → esquema → API → web, y **lo que espera una decisión va al final** (4h en adelante). Ninguna parte necesita una referencia nueva entre módulos: la regla de arquitectura ya permite a Requests consumir `Platform`, `Organization` y `Scheduling` (05 §3.4, `ContractWhitelist`).
 
-1. **4a — nota y núcleo puro** (este PR, §2).
+1. **4a — nota y núcleo puro** (#466, §2).
    - Implementa: la ruta congelada con umbrales y su aprobador por nivel (RN-200, A-2), el conflicto de interés en todos sus casos (RN-201, A-1, A-4), la delegación (RN-202), el escalamiento en horas laborables (RN-203), la cadena (RN-204), el cambio de jefe sobre los niveles pendientes (RN-205) y qué admite un lote (RN-206). Sin esquema, endpoints, jobs ni EF.
    - Bloqueo: ninguno.
    - Tamaño: unas 1 960 líneas sin el lockfile (980 de código, 780 de pruebas y esta nota), más que la medida del plan, porque el encargo pidió el núcleo de las siete reglas junto. Si la revisión lo prefiere, se parte en 4a-1 (rutas, conflicto, cadena y lote) y 4a-2 (delegación y escalamiento, unas 800 líneas con sus pruebas).
@@ -40,9 +40,10 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
 3. **4c — delegaciones: API y aplicación al paso de un nivel.**
    - Implementa: `GET/POST /approval-delegations` y su fin anticipado (RF-ADM-010), sin traslapes por delegante y tipo; `ApprovalDelegations.Apply` en `OpenApprovalConsumer` y `Reassign` al crear una delegación con `ReassignPending`; `ApprovalAuthority` en `DecideApproval` (delegado, delegante, conflicto); "por delegación de X" en la bandeja y en la decisión. Cubre la mitad (a) de CP-35 con el paso de un nivel de hoy.
    - Bloqueo: ninguno. La activación de la delegación por defecto al aprobarse las vacaciones del jefe **[espera BLK-F2-008]**. `PA-F2-004-5` y `PA-F2-004-6` se siguen con su elección conservadora.
-4. **4d — cambio de jefe con pendientes y reasignación** (RN-205, A-4).
-   - Implementa: el consumidor del cambio de jefe (`ManagerChangedV1` de 07 §5.2, que Organization todavía no publica: se agrega a `Organization.Contracts` con su prueba), `ApprovalRoutes.AfterManagerChange` sobre los pasos pendientes con `Superseded` y el paso nuevo, y `POST /approvals/{stepId}/reassign` para RH de su alcance, con registro. Cubre la mitad (b) de CP-35.
-   - Bloqueo: ninguno. `PA-F2-004-9` se sigue con su elección conservadora.
+4. **4d — cambio de jefe con pendientes y reasignación** (RN-205, A-4). Se parte en dos PR por tamaño: las dos mitades juntas pasaban de 1 500 líneas.
+   - **4d-1** (este PR, §3): `ManagerChangedV1` de 07 §5.2 en `Organization.Contracts`, publicado por el cambio de jefe, y su consumidor en Requests, que aplica `ApprovalRoutes.AfterManagerChange` a los pasos pendientes del trabajador con `Superseded` y el paso nuevo. Cubre la mitad (b) de CP-35 con el paso de un nivel de hoy. `PA-F2-004-9` se sigue con su elección conservadora.
+   - **4d-2:** `POST /approvals/{stepId}/reassign` para RH de su alcance y ADM (A-4), con motivo, `Idempotency-Key`, el conflicto de `ApprovalAuthority` y registro; el paso de un `SpecificUser` en la bandeja y en la decisión de su usuario, que 19h no muestra. 07 no define el cuerpo ni la respuesta: `SUPUESTO` 47 y `PA-F2-004-15`.
+   - Bloqueo: ninguno.
 5. **4e — `Request` base, `RequestEvent` y API-Requests genérica.**
    - Implementa: `req.Request` (TPT, sin subtipos), `req.RequestEvent` (append-only), la máquina de estados común de 03 (`Pending` → `Approved`/`Rejected`/`Cancelled`/`Expired`…) como función pura y los endpoints comunes de API-Requests (lista, detalle, cancelar).
    - Bloqueo: ninguno; su primer subtipo llega con BLK-F2-005.
@@ -53,7 +54,7 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Bloqueo: ninguno; usa 4c.
 8. **4h — rutas configurables** (RF-ADM-009).
    - Implementa: `req.ApprovalRoute` con su vigencia, la lectura y forma canónica de `LevelsJson` y `EscalationJson` hacia `RouteDefinition` y `EscalationRule`, `/approval-routes` (API-Admin-Policies) con su validación (como máximo el número de escalamientos de RN-203), la ruta más específica por alcance (`PolicyGroup` > `Employer` > `Tenant`) y `GET /employees/{id}/approval-preview`.
-   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§6).
+   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§7).
 9. **4i — ruta multinivel en el puerto.**
    - Implementa: `OpenApprovalConsumer` congela la ruta con `ApprovalRoutes.Freeze` (y la reevalúa con una contrapropuesta, RN-204); `DecideApproval` sigue `ApprovalChain.AfterDecision`: abre el siguiente nivel con `Final = false` o termina; `ApprovalStepOpenedV1`; `Approval.require_distinct_approvers` desde `Organization.Contracts`, como ya se lee `employee_request_approver`.
    - Bloqueo: **[docs]** `PA-F2-004-2` (dónde se guarda la ruta congelada de un sujeto del puerto); **[espera 4h]**.
@@ -115,7 +116,57 @@ Todo vive en `src/Modules/Requests/Jornada.Modules.Requests/Domain/Approvals/`, 
 
 **Sin acreditar:** RN-200…206, TST-035 y TST-008 no se completan aquí: el núcleo no guarda, no publica ni escala nada. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, ninguna prueba lleva un id de CA ni un `Trait` de TST, y las pruebas se nombran por su regla (`RN_201_…`).
 
-## 3. `SUPUESTO`
+## 3. Cambio de jefe con pasos pendientes (parte 4d-1)
+
+RN-205 sobre los pasos de un nivel de 19h: cuando un trabajador cambia de jefe directo, cada paso pendiente cuyo aprobador sale de la cadena de jefes pasa al nuevo jefe. El paso viejo queda `Superseded` (nadie lo decidió) y uno nuevo del mismo nivel espera al nuevo aprobador. Los pasos decididos, cancelados o de un usuario nombrado no cambian. La reasignación manual por RH es 4d-2 (§1).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Evento | `Organization.Contracts/IntegrationEvents/ManagerChangedV1.cs` | `ManagerChangedV1(EmployeeId, EffectiveDate, ChangedFields)` de 07 §5.2: el trabajador, el primer día con el nuevo jefe y los campos que cambiaron, como la enumeración `ManagerAssignmentField` (hoy solo `ManagerEmployeeId`). Lleva los nombres de los campos y nunca sus valores (05 §3.5): ni el jefe anterior ni el nuevo. La regla 7 de arquitectura no admite texto en un evento (`SUPUESTO` 39). |
+| Publicación | `Employees/Managers.cs` (`AssignManagerHandler`) | Se publica con `IOutbox` en la transacción de `POST /employees/{id}/manager`, después de guardar y antes de la auditoría. Un cambio rechazado (el mismo jefe, una fecha que traslapa o posterior a hoy, un ciclo) no publica nada, porque la unidad de trabajo descarta el outbox de un resultado fallido. La baja de un jefe no publica (`SUPUESTO` 45). |
+| Consumidor | `Approvals/ManagerChange.cs` (`ManagerChangedConsumer`, registrado en `AddRequestsWorker`) | Ignora un cambio que no toca `ManagerEmployeeId`. Si lo toca, envía `RerouteAfterManagerChangeCommand`, que se une a la transacción de la entrega y la hace fallar si falla, para que se reintente. El tenant es el del mensaje (`TenantScope` del transporte, como en todos los consumidores): filtro de EF y RLS. |
+| Reubicación | `RerouteAfterManagerChangeHandler` | Lee los pasos `Pending` del trabajador. Arma el organigrama vigente al entregar (`SUPUESTO` 40): el jefe directo y, mientras el alcanzado no pueda decidir, el de arriba. Lee la política del día del cambio. Toma el candado de cada sujeto en orden (`RequestsLocks`, como `OpenApprovalConsumer` y `CancelApprovalConsumer`) y lo vuelve a leer: si ya no está pendiente, lo deja. Si el aprobador cambia, guarda primero el viejo como `Superseded` (el índice único filtrado admite un solo paso pendiente por sujeto) y después agrega el nuevo con el mismo sujeto, nivel, tarjeta, solicitante, `DueAtUtc` y `EscalationLevel` (`PA-F2-004-9`), sin delegación (`SUPUESTO` 42). Registra `ApprovalStepReassigned` como sistema, con el sujeto, el trabajador, el paso nuevo, la causa `ManagerChanged`, el día y los cambios de `Status`, `AssigneeKind` y `AssigneeEmployeeId`. Solo ids y códigos. |
+| Nivel y aprobador del paso | `PendingStepRoutes` (`SpecOf`, `AssignmentOf`, `AfterManagerChange`) | Lee el nivel de la ruta de un paso de 19h (`SUPUESTO` 41) y aplica `ApprovalRoutes.AfterManagerChange` de 4a a una ruta de un nivel, sin niveles decididos antes. El resultado es nulo cuando el aprobador es la misma persona (o RH, y sigue siendo RH). Un paso delegado sigue igual mientras su delegante sea el jefe que da la cadena. |
+| Bandeja y decisión | Sin cambios (19h) | `GET /approvals/inbox` solo lista pasos `Pending` y `DecideApproval` responde 409 `RequestAlreadyResolved` a cualquier paso que no lo esté: un paso `Superseded` no se ve ni se decide. El nuevo lo ve y lo decide el nuevo jefe; `ApprovalDecidedV1` lleva el id del paso nuevo y el mismo sujeto, que es lo que aplica TimeTracking. |
+| Vocabulario | `RequestsVocabulary.Superseded` | La constante del estado que ya admitía el `CHECK` de 19h. El texto del `CHECK` no cambia y no hay migración. |
+
+**Pruebas:**
+
+- `tests/Jornada.Modules.Requests.Tests/Approvals/PendingStepRoutesTests.cs` (12 casos, sin SQL):
+  - el paso del jefe pasa al nuevo y no se mueve si ya está con el jefe vigente, sea cual sea la política;
+  - `SUPUESTO` 25: el paso de RH sin jefe pasa al nuevo jefe si la política lo manda al jefe, y se queda en RH por política, sin política o sin jefe;
+  - el paso del jefe va a RH si el trabajador se queda sin jefe;
+  - el usuario nombrado nunca se mueve;
+  - un paso que subió al jefe del jefe es un nivel del jefe directo;
+  - el paso delegado por el jefe vigente se queda, y el del jefe anterior pasa al nuevo sin la delegación;
+  - la lectura de las columnas;
+  - la paridad con `ApprovalRoute.FirstLevel` de 19h (4 casos: con el mismo organigrama nada se mueve);
+  - el consumidor envía el comando con el trabajador y el día, ignora un cambio de otros campos y hace fallar la entrega si el comando falla.
+- `tests/Jornada.IntegrationTests/ApprovalManagerChangeTests.cs` (2 casos, SQL Server con Testcontainers):
+  - Un trabajador con jefe A, una corrección pendiente y cuatro pasos más del mismo trabajador: uno escalado una vez con otro vencimiento, uno de un usuario nombrado, uno aprobado y uno cancelado. Al cambiar a B: los dos pendientes del jefe quedan `Superseded` y sus reemplazos esperan a B con el vencimiento y el nivel de escalamiento de antes, la tarjeta y el solicitante. Los otros tres no cambian. Hay dos entradas de auditoría del sistema con sus campos. B ve los dos en la bandeja, y A, que ya no es jefe de nadie, no tiene bandeja (403). RH del alcance recibe 409 `RequestAlreadyResolved` en el paso viejo, y B aprueba el nuevo.
+  - `SUPUESTO` 25 de punta a punta: un trabajador sin jefe tiene el paso en RH y recibe su primer jefe. El mismo evento, entregado primero en el tenant B (que tiene un paso falsificado del mismo trabajador), no mueve nada en ninguno de los dos. Entregado en su tenant, el paso pasa al jefe con su vencimiento. Entregado otra vez, no hace nada: dos filas y una entrada de auditoría. El paso de B nunca cambia.
+- `StructureEndpointsTests.Managers.cs` (1 caso): cada cambio publica un `ManagerChangedV1` con el trabajador, el día y `[0]`, sin el jefe. El mismo jefe, una fecha que traslapa, una fecha posterior a hoy y un ciclo no publican nada.
+- `WorkerIntegrationEventsTests` (1 caso): solo Requests consume el evento en el worker, y no está declarado sin consumidor (ADR-IMP-008).
+
+**Mutaciones manuales** (cada una aplicada, con al menos una prueba en rojo, y revertida con `git checkout`):
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M1 | **El paso viejo no queda `Superseded`** (queda `Cancelled`) | 2 de `ApprovalManagerChangeTests` |
+| M2 | **El paso nuevo no conserva su vencimiento** (ahora + 48 h) | 2 de `ApprovalManagerChangeTests` |
+| M3 | **El consumidor no corre en el tenant del mensaje** (otro `TenantScope` alrededor del comando): la entrega falla y nada se mueve | 2 de `ApprovalManagerChangeTests` |
+| M4 | **Se publica el evento sin cambio de jefe** (también uno para el jefe, cuyo jefe no cambió) | 1 de `StructureEndpointsTests` |
+| M5 | Se reemplaza el paso aunque el aprobador sea el mismo | 5 de `PendingStepRoutesTests` |
+| M6 | Se ignora la política para un paso de RH (cualquier política lo manda al jefe) | 2 de `PendingStepRoutesTests` |
+| M7 | El paso nuevo no conserva su nivel de escalamiento | 1 de `ApprovalManagerChangeTests` |
+| M8 | El consumidor ignora los campos que cambiaron | 1 de `PendingStepRoutesTests` |
+| M9 | Los pasos pendientes se leen sin el filtro de tenant de EF (`IgnoreQueryFilters`; RLS los seguiría aislando) | 1 de `Jornada.ArchitectureTests` (R11) |
+
+**Inventario D56:** no hay tabla nueva ni dato personal nuevo. Los pasos nuevos son filas de `req.ApprovalStep`, que el inventario ya tiene (`ApprovalStepHandler`), y el evento solo lleva ids, un día y una enumeración.
+
+**Sin acreditar:** RN-205 y TST-035 (CP-35) no se cierran. Falta la notificación (4i), la ruta multinivel (4i) y la reasignación por RH (4d-2). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_205_…`), sin ids de CA.
+
+## 4. `SUPUESTO`
 
 1. `SUPUESTO:` **el núcleo es puro y recibe todo como argumento** (organigrama de la fecha, política, delegaciones, horas laborables, festivos, plazos, "ahora"). Así los números de RN-203 y el horario por defecto nunca son constantes de `src/`, y 4h y 4j deciden de dónde salen (`PA-F2-004-1`).
 2. `SUPUESTO:` **`ApproverKind` y `StepStatus` usan los nombres de las columnas de 06**, y una prueba lo fija contra `RequestsVocabulary`. `RouteSubjectKind` usa los valores de `SubjectKind` de `ENT-ApprovalRoute`; el mapa desde `ApprovalSubjectKind` del puerto crece cuando crece el puerto.
@@ -146,7 +197,31 @@ Todo vive en `src/Modules/Requests/Jornada.Modules.Requests/Domain/Approvals/`, 
 27. `SUPUESTO:` **RH del alcance decide cualquier paso de su alcance (A-4), siempre que no tenga conflicto**; el conflicto se revisa antes que cualquier papel (aprobador, delegado, delegante, destino o RH).
 28. `SUPUESTO:` (para 4b) **un escalamiento a RH del alcance se guarda en `req.ApprovalEscalation` con `EscalatedToEmployeeId` y `EscalatedToUserId` nulos**, porque RH es un grupo (`PA-F2-004-8`).
 
-## 4. `PREGUNTA ABIERTA`
+Los `SUPUESTO` 29 a 38 y las preguntas `PA-F2-004-11` y `PA-F2-004-12` son de la parte 4b (#472, todavía sin fusionar); 4d sigue después para no repetir números.
+
+39. `SUPUESTO:` (4d) **los "nombres de campo" de `ManagerChangedV1` son una enumeración** (`ManagerAssignmentField`, que en el JSON va como número), porque la regla 7 de arquitectura no admite texto en un evento (05 §3.5, PRV-002). Hoy el único campo es `ManagerEmployeeId`.
+40. `SUPUESTO:` (4d) **el consumidor usa el organigrama vigente al entregar, no el del día del cambio.** Un cambio nunca es para un día posterior (Organization lo rechaza), así que el organigrama vigente ya lo incluye, y dos cambios entregados en cualquier orden terminan con el último jefe. El día del cambio solo sirve para leer la política (`SUPUESTO` 41).
+41. `SUPUESTO:` (4d) **hasta que se guarde la ruta congelada (`PA-F2-004-2`, 4i), el nivel de un paso se lee del paso:**
+    - el de un jefe (`DirectManager`, o `ManagerOfManager` que subió desde él, A-1) es un nivel del jefe directo;
+    - el de un usuario nombrado es un nivel de ese usuario;
+    - el de RH es un nivel del jefe directo que fue a RH porque no había jefe (A-2, `SUPUESTO` 25) si ese día `Correction.employee_request_approver` del trabajador manda al jefe, y un nivel de RH si no.
+
+    Se usa la política del día del cambio, no la de la fecha en que se congeló la ruta (`PA-F2-004-13`).
+42. `SUPUESTO:` (4d) **el paso nuevo no lleva delegación hasta 4c** (`ApprovalDelegations.Apply`), **y nadie recibe un aviso hasta `ApprovalStepOpenedV1` (4i).** RN-205 pide avisar a los dos jefes y al trabajador. Mientras tanto, el nuevo jefe ve el paso en su bandeja y el anterior deja de verlo.
+43. `SUPUESTO:` (4d) **un paso se reemplaza solo si cambia la persona.** Si el nuevo cálculo da la misma persona (o RH otra vez), el paso se queda, aunque su tipo pasara de `DirectManager` a `ManagerOfManager`. Así, una entrega repetida o un evento viejo no mueven nada. Un paso delegado se queda mientras su delegante sea el jefe que da la cadena.
+44. `SUPUESTO:` (4d) **solo se revisan los pasos del trabajador cuyo jefe cambió**, no los de quienes dependen de él con un nivel `ManagerOfManager`. 19h solo abre pasos de un nivel, y un paso del jefe del jefe solo aparece si el jefe directo está en conflicto, lo que no pasa mientras el solicitante sea el trabajador. Con la ruta multinivel (4i) ese caso se revisa.
+45. `SUPUESTO:` (4d) **solo publica el cambio de jefe (`POST /employees/{id}/manager`).** La baja de un jefe termina las asignaciones de quienes dependen de él (`ManagerTree.EndAsync`), pero no les da un jefe nuevo. Sus pasos pendientes se quedan con el jefe dado de baja hasta que RH los resuelva (A-4) o los reasigne (4d-2) (`PA-F2-004-14`).
+46. `SUPUESTO:` (4d) **al reubicar, el solicitante se reconoce solo por su usuario**, porque el paso no guarda su expediente (`SUPUESTO` 6): un nuevo jefe que fuera el solicitante sin ser el trabajador no se detecta. En esta versión el solicitante de una corrección siempre es el trabajador, y `DecideApproval` le impide decidir sobre lo suyo.
+47. `SUPUESTO:` (para 4d-2) **el cuerpo de `POST /approvals/{stepId}/reassign`, que 07 no define:**
+    - el cuerpo es `{"assignee":"HrOfScope","reason":"…"}` o `{"assignee":"SpecificUser","userId":"…","reason":"…"}`, con el motivo obligatorio;
+    - la respuesta es el paso nuevo, como en la decisión (`stepId`, `etag`);
+    - el paso viejo queda `Superseded` y el nuevo conserva su vencimiento (`PA-F2-004-9`);
+    - el destino nunca es el trabajador ni el solicitante (`ConflictOfInterest`);
+    - un paso que ya no está pendiente da 409 `InvalidStateTransition`;
+    - reasignar nunca decide (D14).
+48. `SUPUESTO:` (4d) **un `OpenApprovalV1` de un sujeto creado antes del día del cambio, entregado después de que se reubicaron los pasos, abre el paso con el jefe de la fecha de creación** (RN-200), y ese paso ya no se reubica. Hace falta que la entrega se retrase de un día a otro, porque el organigrama se lee por día local y el cambio vale desde su primer día. RH del alcance lo puede decidir (A-4), y 4d-2 lo puede reasignar.
+
+## 5. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-004-1):` **¿Dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203** (plazos, relojes, destinos, el máximo de 2 escalamientos, las 2 h y los 60 min del permiso) **y el horario por defecto de S-18** (L–V 09:00–18:00)? No son parámetros legales (`RegulatoryParameterSet`), pero no pueden ser constantes. Opciones: (a, recomendada) filas de `req.ApprovalRoute` de alcance `Tenant` que se crean al dar de alta el tenant y se editan con `/approval-routes`, con el horario por defecto como una clave nueva del catálogo de políticas; (b) claves `Approval.*` del catálogo de políticas (03 §12) con sus valores por defecto, que las rutas pueden sobrescribir; (c) las dos. Bloquea 4h y, por ella, 4i, 4j y 4k.
 2. `PREGUNTA ABIERTA (PA-F2-004-2):` **¿Dónde se guarda la ruta congelada de un sujeto del puerto?** 06 solo tiene `RouteSnapshotJson` en `req.Request`, y una corrección, una extra o una justificación no tienen `Request`. Opciones: (a) una tabla `req.ApprovalRouteSnapshot` por sujeto, append-only; (b) `RouteSnapshotJson` en `req.ApprovalStep`; (c) crear todos los pasos al abrir el sujeto, con un estado nuevo "en espera". Recomendada: (a), porque la ruta es del sujeto, no de un paso, y no cambia el vocabulario de estados. Bloquea 4i.
@@ -159,13 +234,20 @@ Todo vive en `src/Modules/Requests/Jornada.Modules.Requests/Domain/Approvals/`, 
 9. `PREGUNTA ABIERTA (PA-F2-004-9):` **Cuando RN-205 reasigna un paso, ¿el paso nuevo conserva su vencimiento y su nivel de escalamiento?** Elección conservadora (4d): sí, para que el trabajador no pierda tiempo por un cambio que no pidió.
 10. `PREGUNTA ABIERTA (PA-F2-004-10):` **¿Cuándo vence el segundo escalamiento de un permiso?** RN-203 da un solo plazo (`min(creación + 2 h, inicio solicitado − 60 min)`) y dos destinos. El núcleo aplica la misma fórmula desde el primer escalamiento (`SUPUESTO` 20).
 
-## 5. Trazabilidad por parte
+Las preguntas 11 y 12 son de 4b (#472).
+
+13. `PREGUNTA ABIERTA (PA-F2-004-13):` **¿Con qué política se lee el nivel de un paso de RH de 19h al reubicarlo?** (a, la que sigue 4d-1) la del día del cambio; (b) la de la fecha del sujeto, que guardará la ruta congelada (`PA-F2-004-2`). Solo difieren si el tenant cambió `Correction.employee_request_approver` entre la solicitud y el cambio de jefe.
+14. `PREGUNTA ABIERTA (PA-F2-004-14):` **¿La baja de un jefe reubica los pasos pendientes de quienes dependían de él?** RN-205 habla de "un nuevo ManagerAssignment", y la baja termina las asignaciones sin crear otras (D38): los pasos se quedan con quien se fue. Opciones: (a, la conservadora de 4d-1) no se mueven, y RH del alcance los decide (A-4) o los reasigna (4d-2); (b) Organization publica también el fin de la asignación y los pasos van a RH (A-2) desde el día de la baja.
+15. `PREGUNTA ABIERTA (PA-F2-004-15):` (para 4d-2) **¿Cómo se guarda el motivo de una reasignación?** 07 solo dice "con motivo". Opciones: (a, recomendada) texto libre en `req.RequestNote` con un tipo nuevo (`ReassignmentReason`), como el comentario de una decisión, lo que cambia `CK_RequestNote_Kind` (migración expand) y el inventario D56; (b) un código de catálogo en `Reason` de la auditoría, sin texto libre.
+
+## 6. Trazabilidad por parte
 
 | Parte | RF y CA | RN, A, D | Entidades y API | Pruebas |
 |---|---|---|---|---|
 | 4a | — (sin API ni efecto: RF-INC-012, RF-ADM-009 y RF-ADM-010 se acreditan en 4n) | RN-200, RN-201 (1)–(4), RN-202, RN-203, RN-204, RN-205, RN-206; A-1…A-4; D14, D38; RN-161 (paridad con 19h); CP-08 y CP-35 en su parte pura | — (la forma de `LevelsJson`, `EscalationJson`, `ENT-ApprovalDelegation`, `ENT-ApprovalEscalation` y los estados de `ENT-ApprovalStep`) | `ApprovalRoutesTests`, `ApprovalDelegationsTests`, `ApprovalEscalationsTests`, `ApprovalChainTests` (68, §2) |
+| 4d-1 | — (el cambio de jefe de RF-ADM-009 ya existe; aquí solo publica) | RN-205, RN-200, RN-201, A-2, A-4, D14, D38; CP-35 (b) con el paso de un nivel; `PA-F2-004-9` | 07 §5.2 `ManagerChangedV1`; `ENT-ApprovalStep` (`Superseded`); 06 ENT-AuditEntry (`ApprovalStepReassigned`) | `PendingStepRoutesTests` (12), `ApprovalManagerChangeTests` (2), `StructureEndpointsTests` (1), `WorkerIntegrationEventsTests` (1) (§3) |
 
-## 6. Cambios a docs propuestos
+## 7. Cambios a docs propuestos
 
 Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
 
@@ -178,8 +260,12 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
 - 02 §5.3 y 03 RN-203: alinear los destinos (02 escala el permiso solo al jefe del jefe y RN-203 agrega RH; la incapacidad y la licencia legal de 02 avisan a RH y no están en RN-203).
 - ADR-020 §2: aclarar que Requests puede leer de `Scheduling.Contracts` las horas laborables y los festivos del aprobador (`PA-F2-004-4`).
 - 07 API-Approvals: alinear la lista de `batch-approve` con RN-206 (`PA-F2-004-7`).
+- 07 §5.2 `ManagerChangedV1`: los campos cambiados como enumeración (`ManagerAssignmentField`), no como texto (`SUPUESTO` 39).
+- 07 API-Approvals `reassign`: el cuerpo, la respuesta y los errores (`SUPUESTO` 47, `PA-F2-004-15`).
+- 03 RN-205: que el paso nuevo conserva el vencimiento y el nivel de escalamiento (`PA-F2-004-9`), que un paso de RH porque no había jefe pasa al primero (`SUPUESTO` 25) y qué pasa con la baja de un jefe (`PA-F2-004-14`).
+- 06 `ENT-ApprovalStep`: que un paso `Superseded` y su reemplazo se relacionan por el sujeto y por la auditoría (`ApprovalStepReassigned`), sin columna, o una columna `ReplacesStepId` si se quiere el enlace en la tabla.
 
-## 7. Cómo se valida
+## 8. Cómo se valida
 
 ```bash
 dotnet restore Jornada.slnx --locked-mode
@@ -193,6 +279,19 @@ python3 tools/check_expand_contract.py --base origin/main --head HEAD
 
 La parte 4a no toca SQL ni la composición de los hosts: no tiene pruebas de integración, y las de 19h (`ApprovalInboxTests`, `ApprovalDecisionTests`, `ApprovalApplicationTests`) no cambian porque el código que prueban no cambia.
 
-## 8. Rollback
+La parte 4d-1 agrega, con Docker, las pruebas de integración por clase (nunca la suite completa) y las de Api.Tests y Organization:
 
-Revertir el PR. No hay migración, endpoint, job ni mensaje: nada en tiempo de ejecución usa todavía el núcleo, y el proyecto de pruebas sale de la solución con él.
+```bash
+dotnet test --project tests/Jornada.Modules.Organization.Tests -c Release --no-build
+dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.ApprovalManagerChangeTests"
+dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.ApprovalInboxTests"
+dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.ApprovalDecisionTests"
+dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.ApprovalApplicationTests"
+dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-method "*.StructureEndpointsTests.RN_205_*"
+```
+
+## 9. Rollback
+
+- **4a:** revertir el PR. No hay migración, endpoint, job ni mensaje: nada en tiempo de ejecución usa todavía el núcleo, y el proyecto de pruebas sale de la solución con él.
+- **4d-1:** revertir el PR. No hay migración ni endpoint, y el estado `Superseded` ya estaba en el `CHECK` de 19h, así que los pasos reemplazados se quedan como están: el reemplazo es el paso pendiente de su sujeto y se decide como cualquier otro. Los `ManagerChangedV1` que sigan en el outbox sin entregar quedan desconocidos para el worker y se reintentan hasta envenenarse; para evitarlo, se entregan antes de desplegar la reversión o se declara el evento sin consumidor (`AddIntegrationEventWithoutConsumer`) mientras se vacía.

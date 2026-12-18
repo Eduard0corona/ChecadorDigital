@@ -1,5 +1,6 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
@@ -43,8 +44,9 @@ public static class RequestsModule
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddRequestsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
     /// commands of other modules, <c>OpenApprovalV1</c>, which opens the first level of the route of a subject (ADR-020; BLK-F1-019 part 19h-1), and
-    /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2). The first one needs
-    /// the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
+    /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2), and the consumer of
+    /// <c>ManagerChangedV1</c> of Organization, which moves the pending steps of the worker to their new manager (RN-205; BLK-F2-004 part 4d). The first one
+    /// needs the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -54,6 +56,7 @@ public static class RequestsModule
 
         services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
         services.AddIntegrationEventConsumer<CancelApprovalV1, CancelApprovalConsumer>();
+        services.AddIntegrationEventConsumer<ManagerChangedV1, ManagerChangedConsumer>();
         return services;
     }
 
