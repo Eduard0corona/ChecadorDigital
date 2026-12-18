@@ -352,6 +352,8 @@ export const esMX = {
     myDocuments: 'Mis documentos',
     // UX-050 (09 §3.4: the start page of the manager; BLK-F1-032 part 32g-2): the people of the team today, for whoever holds Team.View over others.
     teamToday: 'Mi equipo hoy',
+    // UX-051 (09 §3.4: "Aprobaciones", after "Mi equipo hoy"; BLK-F2-004 part 4f-1): the inbox, for whoever decides approvals (Approval.Decide).
+    approvals: 'Aprobaciones',
     attendance: 'Asistencia',
     // UX-072 (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c), for whoever reads the corrections of others.
     corrections: 'Correcciones y disputas',
@@ -629,6 +631,65 @@ export const esMX = {
           title: 'No pudimos exportar la lista',
           body: 'Intenta de nuevo.',
         },
+      },
+    },
+    // UX-051 "Bandeja de aprobaciones" in the web (09 UX-051; BLK-F2-004 part 4f-1a): the steps that wait for the decision of the person (07 GET
+    // /approvals/inbox). Deciding from the card is part 4f-1b; the detail (UX-052) and the batch mode come in later parts.
+    approvals: {
+      title: 'Aprobaciones',
+      intro: 'Las solicitudes que esperan tu decisión, primero las que vencen antes.',
+      readOnly:
+        'Por ahora esta bandeja solo muestra las solicitudes: aprobarlas y rechazarlas desde aquí llega en una próxima versión.',
+      listTitle: 'Solicitudes por decidir',
+      filters: {
+        types: 'Filtrar por tipo',
+        all: 'Todas',
+        PunchCorrection: 'Correcciones',
+        other: 'Otras',
+        dueSoon: 'Vencen hoy',
+        dueSoonHelp:
+          '«Vencen hoy»: las que escalan en las próximas 24 horas y las que ya vencieron.',
+      },
+      types: {
+        PunchCorrection: 'Corrección de registro',
+        other: 'Otra solicitud',
+      },
+      empty: {
+        title: 'Todo al día',
+        body: 'No tienes solicitudes pendientes.',
+      },
+      filtered: {
+        title: 'No hay solicitudes con estos filtros',
+        body: 'Quita un filtro para ver las demás.',
+      },
+      card: {
+        heading: '{{name}} · {{type}}',
+        unnamed: 'Sin nombre',
+        reason: 'Motivo: {{reason}}',
+        unknown:
+          'Esta web aún no muestra los datos de esta solicitud, así que no se puede decidir desde aquí.',
+        escalated: 'Escalada a ti',
+        due: {
+          in: 'Vence en {{duration}}',
+          at: 'Vence el {{date}} a las {{time}}',
+          ago: 'Venció hace {{duration}}',
+          passed: 'Venció el {{date}} a las {{time}}',
+        },
+        context: {
+          label: 'Contexto',
+          LateArrivals90Days: '{{count}} retardo en 90 días',
+          LateArrivals90Days_other: '{{count}} retardos en 90 días',
+        },
+      },
+      session: {
+        title: 'Tu sesión terminó',
+        body: 'Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
+      notes: {
+        zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; los vencimientos, en la de la Ciudad de México.',
+        estimated:
+          'Una hora propuesta siempre dice «(estimada)»: la declaró quien la propuso y el servidor no la observó. La hora vigente se muestra como quedó; esta bandeja no sabe si fue estimada.',
       },
     },
     // UX-071 "Revisión de marcajes", its list (09 UX-071; RF-VER-014; BLK-F1-026 part 26a): the punches under review the person reaches, by risk and
