@@ -689,8 +689,8 @@ export const esMX = {
         moreLabel: 'Ver más de la corrección de {{name}} del {{day}}',
         moreOther: 'Ver más de la solicitud de {{name}}',
       },
-      // UX-052, the page of one step (BLK-F2-004 part 4f-3a-1; 07 GET /approvals/{stepId}): its person, type and status and its data, read only. The
-      // decision comes in part 4f-3a-2; the context panel by type, the timeline and "Aprobar con otro valor" in part 4f-3b.
+      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1 and 4f-3a-2; 07 GET /approvals/{stepId}): its person, type and status, its data and,
+      // while it waits, "Aprobar" and "Rechazar". The context panel by type, the timeline and "Aprobar con otro valor" come in part 4f-3b.
       detail: {
         back: 'Volver a la bandeja',
         dataTitle: 'Datos de la solicitud',
@@ -719,8 +719,15 @@ export const esMX = {
           skipped: 'Este paso de la solicitud se omitió{{when}}. Solo puedes consultarla.',
           other: 'Esta solicitud ya no espera una decisión{{when}}. Solo puedes consultarla.',
         },
-        decideInInbox: 'Por ahora, esta solicitud se aprueba o se rechaza desde la bandeja.',
-        toCard: 'Ir a su tarjeta',
+        sending: 'Registrando tu decisión…',
+        applied: 'Tu decisión ya se había registrado. La solicitud está actualizada.',
+        refused: {
+          resolved: 'No se registró tu decisión: esta solicitud ya se resolvió o se canceló.',
+          resolvedBy: 'No se registró tu decisión. {{resolution}}',
+          changed:
+            'La solicitud cambió mientras la veías. Ya está actualizada: revísala y vuelve a decidir.',
+          gone: 'No se registró tu decisión: esta solicitud ya no está a tu alcance o se canceló.',
+        },
         notFound: {
           title: 'No encontramos esta solicitud o ya no está a tu alcance',
           body: 'En la bandeja están las que esperan tu decisión.',

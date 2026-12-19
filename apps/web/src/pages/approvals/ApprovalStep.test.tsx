@@ -165,6 +165,8 @@ const requests = (sent: Sent[], method: string, path: string) =>
   sent.filter((request) => request.method === method && request.path === path);
 
 const LUPITA = 'Lupita García · Corrección de registro';
+const APPROVE_LUPITA = 'Aprobar la corrección de Lupita García del jueves 14/01/2027';
+const REJECT_LUPITA = 'Rechazar la corrección de Lupita García del jueves 14/01/2027';
 const MORE_LUPITA = 'Ver más de la corrección de Lupita García del jueves 14/01/2027';
 
 const title = (name = LUPITA) => screen.findByRole('heading', { level: 1, name });
@@ -178,7 +180,7 @@ afterEach(() => {
 });
 
 describe('UX-052, the page of a step', () => {
-  it('shows a pending step with its person, type and status, its datum and when it began to wait, read only', async () => {
+  it('shows a pending step with its person, type and status, its datum, when it began to wait and its actions', async () => {
     const { sent } = renderStep(manager);
 
     expect(await title()).toBeVisible();
@@ -194,10 +196,8 @@ describe('UX-052, the page of a step', () => {
     expect(data).toHaveTextContent('Empezó a esperar una decisión el 14/01/2027 a las 18:00.');
     expect(data).toHaveTextContent('Venció hace 40 min');
     expect(data).toHaveTextContent('Escalada a ti');
-    expect(screen.queryByRole('button', { name: /^(Aprobar|Rechazar)/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('main')).toHaveTextContent(
-      'Por ahora, esta solicitud se aprueba o se rechaza desde la bandeja.',
-    );
+    expect(screen.getByRole('button', { name: APPROVE_LUPITA })).toBeVisible();
+    expect(screen.getByRole('button', { name: REJECT_LUPITA })).toBeVisible();
     expect(screen.queryByText(/ya la resolvió|Solo puedes consultarla/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Volver a la bandeja' })).toHaveAttribute(
       'href',
@@ -258,7 +258,6 @@ describe('UX-052, the page of a step', () => {
       expect(screen.getByText(badge)).toBeVisible();
       expect(screen.getByRole('main')).toHaveTextContent(says);
       expect(screen.queryByRole('button', { name: /^(Aprobar|Rechazar)/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Ir a su tarjeta' })).not.toBeInTheDocument();
       const data = screen.getByRole('region', { name: 'Datos de la solicitud' });
       expect(data).not.toHaveTextContent(/Vence|Venció|Escalada a ti/);
       // Nobody is named but the one the API names.
@@ -330,23 +329,6 @@ describe('UX-051, "Ver más" and the way back', () => {
     });
     // The inbox was read again before the focus went back.
     expect(requests(sent, 'GET', INBOX)).toHaveLength(2);
-  });
-
-  it('sends a step that waits to its card in the inbox, until its page can decide it', async () => {
-    const user = userEvent.setup();
-    const { router } = renderStep(manager, { steps: [lupita, beto] });
-
-    await user.click(await screen.findByRole('link', { name: 'Ir a su tarjeta' }));
-
-    await waitFor(() => {
-      expect(card()).toHaveFocus();
-    });
-    expect(router.state.location.pathname).toBe('/aprobaciones');
-    expect(
-      within(card().closest('section') ?? document.body).getByRole('button', {
-        name: 'Aprobar la corrección de Lupita García del jueves 14/01/2027',
-      }),
-    ).toBeVisible();
   });
 
   it('gives the focus to the title of the list when the card is no longer there', async () => {
