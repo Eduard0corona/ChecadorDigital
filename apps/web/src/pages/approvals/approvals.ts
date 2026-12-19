@@ -316,6 +316,7 @@ export type DecisionFailure =
   | 'ownRecord'
   | 'forbidden'
   | 'invalid'
+  | 'sequence'
   | 'other';
 
 /**
@@ -343,13 +344,30 @@ export function decisionFailure(error: ApiProblem): DecisionFailure | 'applied' 
       return 'gone';
     case 409:
       return error.code === 'RequestAlreadyResolved' ? 'resolved' : 'other';
+    case 400:
+      // The body did not fit: for "Aprobar con otro valor", the counterproposal (`changes.proposed.*`, part 4f-3b-1), which the API says by field.
+      return 'invalid';
     case 412:
       return 'changed';
     case 422:
-      return error.code === 'IdempotencyKeyReused' ? 'other' : 'invalid';
+      switch (error.code) {
+        case 'IdempotencyKeyReused':
+          return 'other';
+        case 'CorrectionInvalidSequence':
+          // A counterproposal that leaves a punch of the workday out of sequence (RN-160, RN-022).
+          return 'sequence';
+        default:
+          return 'invalid';
+      }
     default:
       return 'other';
   }
+}
+
+/** What the API says of a body it refused: the messages of its fields (07 §1.3 `errors`), or its `detail`; null without either. */
+export function problemText(error: ApiProblem): string | null {
+  const messages = Object.values(error.problem.errors ?? {}).flat();
+  return messages.length > 0 ? messages.join(' ') : (error.problem.detail ?? null);
 }
 
 /** The same decision goes again with the same key (07 §1.4): the first may still be running, or may have gone through with its answer lost. */
