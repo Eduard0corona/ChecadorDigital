@@ -1,3 +1,4 @@
+using Jornada.Modules.Attendance.Domain.Timesheets;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -45,4 +46,37 @@ internal static class AttendanceVocabulary
     /// which does not fit one of the values it lists (<c>SUPUESTO</c> of the note, §4).
     /// </summary>
     public const int MissingPunchStatusMaxLength = 20;
+
+    /// <summary>06 ENT-Timesheet <c>Status</c> vc(16) (<see cref="TimesheetStatus"/>, RN-188; BLK-F1-028 part 28b).</summary>
+    public static IReadOnlyList<string> TimesheetStatuses { get; } = Enum.GetNames<TimesheetStatus>();
+
+    /// <summary>06 ENT-TimesheetAcknowledgement <c>Response</c> vc(16) (<see cref="TimesheetResponse"/>).</summary>
+    public static IReadOnlyList<string> TimesheetResponses { get; } = Enum.GetNames<TimesheetResponse>();
+
+    /// <summary>06 ENT-TimesheetObjectionCase <c>Status</c> vc(16) (<see cref="TimesheetObjectionCaseStatus"/>).</summary>
+    public static IReadOnlyList<string> TimesheetCaseStatuses { get; } = Enum.GetNames<TimesheetObjectionCaseStatus>();
+
+    /// <summary>06 ENT-TimesheetObjectionCase <c>ResolutionCode</c> vc(32) (<see cref="TimesheetCaseResolution"/>).</summary>
+    public static IReadOnlyList<string> TimesheetCaseResolutions { get; } = Enum.GetNames<TimesheetCaseResolution>();
+
+    /// <summary>The worker of the summary, who answers it with their user (block <c>[E]</c> of 06 §1.4).</summary>
+    public const string UserActor = "User";
+
+    /// <summary>The system, which only writes the <c>NoResponse</c> of a term that ended (D14).</summary>
+    public const string SystemActor = "System";
+
+    /// <summary>
+    /// The kinds of actor of an answer (block <c>[E]</c>): the worker or the system, the two parts of the rows of <see cref="TimesheetMachine.Transitions"/>
+    /// that append an answer. Never a kiosk nor support (<c>SUPUESTO</c> of the note, §2).
+    /// </summary>
+    public static IReadOnlyList<string> TimesheetActorKinds { get; } = [UserActor, SystemActor];
+
+    /// <summary>The length of <c>Status</c> and <c>Response</c> of the summary and of <c>Status</c> of its case (06: vc(16)).</summary>
+    public const int TimesheetStatusMaxLength = 16;
+
+    /// <summary>06 ENT-TimesheetObjectionCase <c>ResolutionCode</c> vc(32).</summary>
+    public const int TimesheetResolutionCodeMaxLength = 32;
+
+    /// <summary>The block <c>[E]</c>: <c>ActorKind</c> vc(16).</summary>
+    public const int ActorKindMaxLength = 16;
 }

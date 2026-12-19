@@ -153,6 +153,302 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.TimesheetAcknowledgementRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("IpCommitment")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("NoteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ObjectedDatesJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Response")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TimesheetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "TimesheetId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_TimesheetAcknowledgement_TenantId_TimesheetId");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "TimesheetId"));
+
+                    b.ToTable("TimesheetAcknowledgement", "att", t =>
+                        {
+                            t.HasTrigger("TR_TimesheetAcknowledgement_AppendOnly");
+
+                            t.HasCheckConstraint("CK_TimesheetAcknowledgement_Actor", "[ActorKind] NOT IN ('User', 'System') OR [Response] NOT IN ('Acknowledged', 'Objected', 'NoResponse') OR ([ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL AND [Response] IN ('NoResponse')) OR ([ActorKind] = 'User' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL AND [Response] IN ('Acknowledged', 'Objected'))");
+
+                            t.HasCheckConstraint("CK_TimesheetAcknowledgement_ActorKind", "[ActorKind] IN ('User', 'System')");
+
+                            t.HasCheckConstraint("CK_TimesheetAcknowledgement_LedgerSeq", "[LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_TimesheetAcknowledgement_ObjectedDatesJson", "[ObjectedDatesJson] IS NULL OR ISJSON([ObjectedDatesJson]) = 1");
+
+                            t.HasCheckConstraint("CK_TimesheetAcknowledgement_Objection", "[Response] NOT IN ('Acknowledged', 'Objected', 'NoResponse') OR ([Response] = 'Objected' AND [ObjectedDatesJson] IS NOT NULL) OR ([Response] <> 'Objected' AND [ObjectedDatesJson] IS NULL)");
+
+                            t.HasCheckConstraint("CK_TimesheetAcknowledgement_Response", "[Response] IN ('Acknowledged', 'Objected', 'NoResponse')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.TimesheetObjectionCaseRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AssignedToUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ObjectedDatesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ResolutionCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TimesheetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "TimesheetId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_TimesheetObjectionCase_TenantId_TimesheetId");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "TimesheetId"));
+
+                    b.ToTable("TimesheetObjectionCase", "att", t =>
+                        {
+                            t.HasTrigger("TR_TimesheetObjectionCase_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_TimesheetObjectionCase_Assigned", "[Status] NOT IN ('Open', 'InProgress', 'Resolved') OR ([Status] = 'Open' AND [AssignedToUserId] IS NULL) OR ([Status] <> 'Open' AND [AssignedToUserId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_TimesheetObjectionCase_ObjectedDatesJson", "ISJSON([ObjectedDatesJson]) = 1");
+
+                            t.HasCheckConstraint("CK_TimesheetObjectionCase_Resolution", "[Status] NOT IN ('Open', 'InProgress', 'Resolved') OR ([Status] = 'Resolved' AND [ResolvedAtUtc] IS NOT NULL AND [ResolutionCode] IS NOT NULL) OR ([Status] <> 'Resolved' AND [ResolvedAtUtc] IS NULL AND [ResolutionCode] IS NULL)");
+
+                            t.HasCheckConstraint("CK_TimesheetObjectionCase_ResolutionCode", "[ResolutionCode] IS NULL OR [ResolutionCode] IN ('CorrectionsResolved', 'NoChangeNeeded')");
+
+                            t.HasCheckConstraint("CK_TimesheetObjectionCase_Status", "[Status] IN ('Open', 'InProgress', 'Resolved')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.TimesheetRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChainHeadsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("DeliveredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("ResponseDueAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("SupersededById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_Timesheet_TenantId_Id");
+
+                    b.HasIndex("TenantId", "ResponseDueAtUtc")
+                        .HasDatabaseName("IX_Timesheet_TenantId_ResponseDueAtUtc")
+                        .HasFilter("[Status] = 'Pending'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "ResponseDueAtUtc"), new[] { "EmployeeId" });
+
+                    b.HasIndex("TenantId", "EmployeeId", "WeekStart", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Timesheet_TenantId_EmployeeId_WeekStart_Version");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "WeekStart", "Version"));
+
+                    b.ToTable("Timesheet", "att", t =>
+                        {
+                            t.HasTrigger("TR_Timesheet_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_Timesheet_ChainHeadsJson", "ISJSON([ChainHeadsJson]) = 1");
+
+                            t.HasCheckConstraint("CK_Timesheet_ContentJson", "DATALENGTH([ContentJson]) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]");
+
+                            t.HasCheckConstraint("CK_Timesheet_Status", "[Status] IN ('Pending', 'Acknowledged', 'Objected', 'NoResponse', 'Superseded')");
+
+                            t.HasCheckConstraint("CK_Timesheet_Superseded", "[Status] NOT IN ('Pending', 'Acknowledged', 'Objected', 'NoResponse', 'Superseded') OR ([Status] = 'Superseded' AND [SupersededById] IS NOT NULL AND [SupersededById] <> [Id]) OR ([Status] <> 'Superseded' AND [SupersededById] IS NULL)");
+
+                            t.HasCheckConstraint("CK_Timesheet_Times", "[DeliveredAtUtc] >= [GeneratedAtUtc] AND [ResponseDueAtUtc] > [DeliveredAtUtc]");
+
+                            t.HasCheckConstraint("CK_Timesheet_Version", "[Version] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.WorkdayRecord", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -436,6 +732,28 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_WorkdayRecord_WorkdayType", "[WorkdayType] IN ('Day', 'Night', 'Mixed')");
                         });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.TimesheetAcknowledgementRecord", b =>
+                {
+                    b.HasOne("Jornada.Modules.Attendance.Persistence.TimesheetRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TimesheetId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_TimesheetAcknowledgement_Timesheet");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.TimesheetObjectionCaseRecord", b =>
+                {
+                    b.HasOne("Jornada.Modules.Attendance.Persistence.TimesheetRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TimesheetId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_TimesheetObjectionCase_Timesheet");
                 });
 #pragma warning restore 612, 618
         }

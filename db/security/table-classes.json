@@ -10,6 +10,29 @@
     "att.RecalcQueue": {
       "class": "Projection"
     },
+    "att.Timesheet": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "SupersededById",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "att.TimesheetAcknowledgement": {
+      "class": "AppendOnly"
+    },
+    "att.TimesheetObjectionCase": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "AssignedToUserId",
+        "ResolvedAtUtc",
+        "ResolutionCode",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "att.WorkdayRecord": {
       "class": "Projection"
     },
