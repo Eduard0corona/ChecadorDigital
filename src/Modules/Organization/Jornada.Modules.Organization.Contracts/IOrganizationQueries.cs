@@ -53,6 +53,16 @@ public interface IOrganizationQueries
     ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The values of the three keys of the weekly summary of <paramref name="employee"/> on <paramref name="day"/> (RN-169, RN-220, RN-222; BLK-F1-028 part
+    /// 28d-1): each one at the levels where the worker is that date, as <see cref="GetCorrectionPoliciesAsync"/>, or the default of 03 §12.3. Null when the
+    /// worker is not placed that date.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="day">A date of the week of the summary (the issuing reads the last one on which the worker is placed).</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The direct manager of <paramref name="employee"/> at <paramref name="instant"/> (06 ENT-ManagerAssignment, D38): the manager of the assignment in force on
     /// the local date of the instant in the zone of the work site of the adscription in force that day, as <see cref="GetPunchContextAsync"/> reads it.
     /// The approvals of Requests freeze it when they open a step (RN-200: "el jefe directo vigente en la fecha de creación"). Null when the worker has no
