@@ -1,7 +1,17 @@
 import { ApiProblem } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { describe, expect, it } from 'vitest';
-import { contextTexts, decisionFailure, isDueSoon, keptRejectionOf, urgencyOf } from './approvals';
+import {
+  approvalFromOf,
+  contextTexts,
+  decisionFailure,
+  isDueSoon,
+  keptRejectionOf,
+  resolutionText,
+  stepBadge,
+  stepPath,
+  urgencyOf,
+} from './approvals';
 
 const t = createI18n().t;
 const NOW = Date.parse('2027-01-14T18:00:00Z');
@@ -85,5 +95,65 @@ describe('a rejection kept for the way to the sign-in', () => {
     ['a comment over 1,000 characters', { stepId: 's1', comment: 'a'.repeat(1001) }, null],
   ] as const)('reads %s', (_case, fields, kept) => {
     expect(keptRejectionOf(fields)).toEqual(kept);
+  });
+});
+
+describe('a step that no longer waits', () => {
+  const resolution = {
+    at: '2027-01-16T03:30:00.000Z',
+    by: 'Roberto Ruiz',
+    byYou: false,
+    withChanges: false,
+  };
+
+  it.each([
+    ['nothing while it still waits', 'Pending', null, null],
+    [
+      'a skipped step, with its date and time in Mexico City',
+      'Skipped',
+      resolution,
+      'Este paso de la solicitud se omitió el 15/01/2027 a las 21:30. Solo puedes consultarla.',
+    ],
+    [
+      'a status this web does not know, as one that no longer waits',
+      'Expired',
+      resolution,
+      'Esta solicitud ya no espera una decisión el 15/01/2027 a las 21:30. Solo puedes consultarla.',
+    ],
+    [
+      'no time when its row has none',
+      'Approved',
+      { ...resolution, at: 'ayer' },
+      'Esta solicitud ya la resolvió Roberto Ruiz.',
+    ],
+    ['nobody without a resolution', 'Approved', null, 'Esta solicitud ya se resolvió.'],
+  ] as const)('says %s', (_case, status, given, text) => {
+    expect(resolutionText(t, { status, resolution: given })).toBe(text);
+  });
+
+  it.each([
+    ['Pending', 'pending', 'Pendiente'],
+    ['Superseded', 'invalid', 'Reasignada'],
+    ['Skipped', 'invalid', 'Omitida'],
+    ['Expired', 'invalid', 'Ya no está pendiente'],
+  ] as const)('shows the status %s as a badge with its word', (status, badge, word) => {
+    const shown = stepBadge(status);
+    expect(shown.status).toBe(badge);
+    expect(t(shown.label)).toBe(word);
+  });
+});
+
+describe('the way back from the page of a step', () => {
+  it.each([
+    ['the step it comes from', { approvalFrom: 's1' }, 's1'],
+    ['no state', null, null],
+    ['an empty step', { approvalFrom: '' }, null],
+    ['another state', { delegationCreated: { before: true } }, null],
+  ] as const)('reads %s', (_case, state, from) => {
+    expect(approvalFromOf(state)).toBe(from);
+  });
+
+  it('puts the id of a step in its address', () => {
+    expect(stepPath('a/b')).toBe('/aprobaciones/a%2Fb');
   });
 });
