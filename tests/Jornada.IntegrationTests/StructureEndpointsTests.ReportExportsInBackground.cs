@@ -138,10 +138,9 @@ public sealed partial class StructureEndpointsTests
         using var executive = await PersonAsync(identity, api, Roles.ExecutiveViewer, "Employer", Guid.Parse(alfa));
         using var payroll = await PersonAsync(identity, api, Roles.Payroll);
 
-        // The answers of GET /reports/{reportCode}/export, before anything is queued: 422 for what 07 lists but does not exist yet, 404 for a report that
-        // does not exist or is not of the caller (REP-019 of payroll) and for an id the tenant does not have, 400 for a shape out of 07, 403 without the
-        // permission (the executive, D40).
-        await ShouldRefuseReportAsync(admin, November("attendance", ("format", "xlsx")), HttpStatusCode.UnprocessableEntity, "ReportOptionNotAvailable");
+        // The answers of GET /reports/{reportCode}/export, before anything is queued: 422 for what 07 lists but does not exist yet (the XLSX does, part
+        // 32j-1), 404 for a report that does not exist or is not of the caller (REP-019 of payroll) and for an id the tenant does not have, 400 for a
+        // shape out of 07, 403 without the permission (the executive, D40).
         await ShouldRefuseReportAsync(admin, November("attendance", ("format", "pdf")), HttpStatusCode.UnprocessableEntity, "ReportOptionNotAvailable");
         await ShouldRefuseReportAsync(admin, November("attendance", ("mode", "asClosed")), HttpStatusCode.UnprocessableEntity, "ReportOptionNotAvailable");
         await ShouldRefuseReportAsync(admin, November("REP-999"), HttpStatusCode.NotFound, "NotFound");
