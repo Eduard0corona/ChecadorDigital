@@ -77,10 +77,11 @@ export function BackgroundExport({
         setFailure(null);
         onPending(true);
       },
-      onSuccess: (result) => {
-        // Another request of the same report is another export, with its own key.
+      onSuccess: (result, { data }) => {
+        // Another request of the same report is another export, with its own key. Only the key of the body accepted is forgotten: another format whose
+        // answer was lost may have been queued, and asked for again it goes with its first key, so it is not queued twice (07 §1.4; review of #495).
         keyFor.reset();
-        keys.clear();
+        keys.delete(JSON.stringify(data));
         setAccepted(result);
         // 09 §8.2: the block that asked is gone; the focus goes to what replaced it.
         requestAnimationFrame(() => {

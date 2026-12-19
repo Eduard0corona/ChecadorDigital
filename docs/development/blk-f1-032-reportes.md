@@ -1551,7 +1551,7 @@ Cuando "Exportar CSV" responde 422 `ReportTooLarge`, el bloque "Generar en segun
 |---|---|---|
 | Los formatos | `pages/reports/reports.ts` (`BACKGROUND_FORMATS`, `BackgroundFormat`, `backgroundDraft`) | `csv` y `xlsx`, en ese orden. `backgroundDraft` recibe el formato (`csv` si no se dice) y lo escribe en el cuerpo, con el mismo separador (`comma`), que el XLSX guarda pero no usa (S27) |
 | La elección | `pages/reports/BackgroundExport.tsx` | Un `fieldset` con la leyenda "Formato del archivo" y dos radios, "CSV" (marcado) y "XLSX (Excel)", antes del botón. Se deshabilita mientras la solicitud espera su respuesta, como "Exportar CSV" (revisión de #430) |
-| Las llaves | `pages/reports/BackgroundExport.tsx` (`keyOf`) | Otro formato es otro cuerpo, y por eso otra llave: otro archivo. La llave del bloque de exportación (`keyFor`) solo recuerda el último cuerpo. Por eso el bloque guarda la llave de cada cuerpo que pidió: si se vuelve a un formato cuya respuesta se perdió (CSV, un 502, XLSX, CSV otra vez), sale con su primera llave y no se pide dos veces (07 §1.4). Al aceptarse, se olvidan todas |
+| Las llaves | `pages/reports/BackgroundExport.tsx` (`keyOf`) | Otro formato es otro cuerpo, y por eso otra llave: otro archivo. La llave del bloque de exportación (`keyFor`) solo recuerda el último cuerpo. Por eso el bloque guarda la llave de cada cuerpo que pidió: si se vuelve a un formato cuya respuesta se perdió (CSV, un 502, XLSX, CSV otra vez), sale con su primera llave y no se pide dos veces (07 §1.4). Al aceptarse una, solo se olvida la llave de ese cuerpo: otro formato cuya respuesta se perdió pudo encolarse, y pedido otra vez sale con su primera llave (revisión de #495) |
 | Textos | `packages/i18n/src/es-MX.ts` (`page.reports.export.background.format`) | `legend`, `csv` y `xlsx` |
 
 ### Decisiones y `SUPUESTO:`
@@ -1578,13 +1578,14 @@ No se acredita nada: RF-REP-012 sigue esperando N-29 (pregunta 9), y la parte no
 
 ### Pruebas
 
-- `apps/web/src/pages/reports/Reports.test.tsx`, tres pruebas nuevas en "Generar en segundo plano":
+- `apps/web/src/pages/reports/Reports.test.tsx`, cuatro pruebas nuevas en "Generar en segundo plano":
   - los radios son `csv` y `xlsx`, en ese orden, sin PDF, y CSV está marcado; con XLSX, el cuerpo es el de la prueba de 32i-2 con `format: 'xlsx'`;
   - CSV con 502, XLSX con 502 y CSV otra vez: los formatos son `csv`, `xlsx`, `csv`; la llave de XLSX es otra, y la del tercer intento es la del primero.
   - lo mismo, pero el tercer intento sale de otro "Exportar CSV" y su 422, que rehacen el bloque: la llave del tercer intento sigue siendo la del primero (revisión de #495).
+  - CSV con 502, XLSX con 202 y, tras otro "Exportar CSV" y su 422, CSV otra vez: sale con la llave del primer CSV, porque al aceptarse XLSX solo se olvidó la suya (revisión de #495).
 - En la de "keeps "Exportar CSV" disabled…", el radio de XLSX también está deshabilitado mientras espera.
 - `apps/web/src/pages/reports/reports.test.ts`: `backgroundDraft(…, 'xlsx')` es el cuerpo de CSV con `format: 'xlsx'`.
-- `src/pages/reports/`: 78 de 78.
+- `src/pages/reports/`: 79 de 79.
 
 ### Mutaciones manuales
 
@@ -1599,7 +1600,7 @@ Siguen la numeración de §19.
 
 ### Comandos y evidencia
 
-- `npx vitest run src/pages/reports/` en `apps/web`: 78 de 78.
+- `npx vitest run src/pages/reports/` en `apps/web`: 79 de 79.
 - `npx tsc --noEmit -p .` y `npx eslint src/pages/reports/` en `apps/web`: sin errores.
 - `npx prettier --check` sobre los archivos tocados: sin cambios.
 - `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py` y `check_banned_packages.py`: OK.
