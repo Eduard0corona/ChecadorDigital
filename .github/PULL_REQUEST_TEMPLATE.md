@@ -97,6 +97,7 @@ python3 tools/check_sec_tests.py
 - [ ] Lo derivado (jornada, métricas) no entra a la cadena y es reconstruible.
 - [ ] Ningún cambio a la forma canónica sin `v:2`, vectores dorados nuevos y ADR.
 - [ ] Datos suprimibles fuera de la cadena, con compromiso con sal.
+- [ ] Procedimiento de `retention` nuevo o cambiado: firmado con las condiciones de 06 §8 y con TST-119 (pruebas negativas del rol de retención) en verde.
 
 **Migraciones**
 - [ ] Solo aditivas (expand/contract); compatibles con el código N-1 (corren antes del *swap*).
