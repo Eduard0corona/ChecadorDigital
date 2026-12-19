@@ -116,6 +116,24 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
         JobLogs(logs).ShouldBe([(LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0))]);
     }
 
+    [Theory]
+    [Trait("TST", "TST-084")]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public async Task PA_028_23_a_week_due_within_the_six_weeks_the_sweep_looks_back_is_issued_and_one_further_back_is_not(int weeksLater, bool issued)
+    {
+        // Due on Tuesday 16, in the week of Monday 15. Five weeks later the week of Monday 8 is the oldest of the seven the sweep looks at; six weeks later it is out (review of #500).
+        var (world, ledger, _, logs) = World();
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs);
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+
+        world.Now = Due + Duration.FromDays(7 * weeksLater);
+        await RunAsync(database, TestDatabase.TenantA);
+
+        var week = (await VersionsAsync(database, TestDatabase.TenantA)).Where(static version => version.WeekStart == Monday.ToDateOnly()).ToList();
+        week.Select(static version => version.Version).ShouldBe(issued ? [1] : []);
+    }
+
     [Fact]
     [Trait("TST", "TST-084")]
     public async Task PA_028_1_a_summary_due_before_a_run_that_did_not_happen_is_issued_late_and_counted_as_late()
