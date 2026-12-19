@@ -25,8 +25,8 @@ namespace Jornada.Modules.Attendance.Timesheets;
 /// before it (PA-028-23): a summary due inside them is never skipped, and a change inside them issues a new version within the hour.
 /// </para>
 /// <para>
-/// It runs inside its tenant (<c>TenantJobFilter</c>), so every read and write is of that tenant (RLS and the filter of EF). A week that two runs issue at
-/// once is written by one of them; the other fails on the unique key of the version and is counted as raced, never retried in this run. A worker whose
+/// It runs inside its tenant (<c>TenantJobFilter</c>), so every read and write is of that tenant (RLS and the filter of EF). Two runs over the same week take
+/// turns on its lock, so the second one finds the version of the first; should they still meet on the unique key, it is counted as raced. A worker whose
 /// command fails is counted and the run goes on with the others. The log carries counts and the type of a failure: never a worker, a week or a content.
 /// </para>
 /// </remarks>

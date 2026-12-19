@@ -35,8 +35,8 @@ namespace Jornada.IntegrationTests;
 /// March 2027 in Mexico City (UTC−6). It closes on the 15th at 06:00Z, and with the default wait of 24 h its summary is due on the 16th at 06:00Z. Ana was
 /// hired on the 8th, so no earlier week has a summary. A due week gets version 1, issued only once. A late one is issued all the same. A change of
 /// content gives a new version that supersedes the previous one. A summary turned off, a week exempt on every date and a week without a labour relation
-/// get nothing. A week is issued in the worker's own zone. Each tenant issues its own versions. Two runs at once write one version. Issuing never writes
-/// to the chain, and the log names no worker, week or content.
+/// get nothing. A week is issued in the worker's own zone. Each tenant issues its own versions. Two runs at once take turns and write one version.
+/// Issuing never writes to the chain, and the log names no worker, week or content.
 /// </summary>
 public sealed class TimesheetIssuingTests(SqlServerFixture sql)
 {
@@ -235,30 +235,22 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Two_runs_at_once_write_one_version_and_one_event_and_the_one_that_lost_counts_the_week_as_raced()
+    public async Task Two_runs_at_once_take_turns_on_the_week_and_write_one_version_and_one_event_with_no_error_in_any_log()
     {
         var (world, ledger, _, logs) = World();
         await using var database = await CreateAsync(world, ledger, new Registration(), logs);
         world.Now = Due;
 
-        // While the first run reads the week, a second run issues it.
-        var raced = false;
-        world.WhileReadingDay = async () =>
-        {
-            if (!raced)
-            {
-                raced = true;
-                await RunAsync(database, TestDatabase.TenantA);
-            }
-        };
-        await RunAsync(database, TestDatabase.TenantA);
+        // Each reading of a date waits, so both runs read the week at the same time unless one waits for the other on its lock.
+        world.WhileReadingDay = () => Task.Delay(50, Token);
+        await Task.WhenAll(RunAsync(database, TestDatabase.TenantA), RunAsync(database, TestDatabase.TenantA));
 
+        // The second one found the version of the first: unchanged, so it logged nothing, and nothing hit the unique key (whose error names the worker).
         var v1 = (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
         (await IssuedAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, new TimesheetIssuedV1(v1.Id, Ana, Monday))]);
-        JobLogs(logs).ShouldBe([
-            (LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0)),
-            (LogLevel.Information, Run(issued: 0, late: 0, raced: 1, failed: 0)),
-        ]);
+        JobLogs(logs).ShouldBe([(LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0))]);
+        logs.Snapshot().ShouldAllBe(static log => log.Level < LogLevel.Warning);
+        NamesNothing(logs, v1.Id);
     }
 
     [Fact]
