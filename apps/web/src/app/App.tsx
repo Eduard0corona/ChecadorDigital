@@ -166,7 +166,7 @@ export const referenceEnabled =
 const sectionPages: Partial<Record<string, ReactNode>> = {
   // UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2): the start page of a manager, and a section for whoever reads the team over others.
   [TEAM_TODAY_PATH]: <TeamTodayPage />,
-  // UX-051 (BLK-F2-004 part 4f-1): the approvals inbox.
+  // UX-051 (BLK-F2-004 part 4f-1): the approvals inbox, each card decided from the list.
   [APPROVALS_PATH]: <ApprovalsPage />,
   '/mi': <MyDayPage />,
   // UX-020 (BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): the calculated workdays of the worker by week or by month with the summary of the period and

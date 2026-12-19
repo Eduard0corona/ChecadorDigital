@@ -1,6 +1,7 @@
+import { ApiProblem } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { describe, expect, it } from 'vitest';
-import { contextTexts, isDueSoon, urgencyOf } from './approvals';
+import { contextTexts, decisionFailure, isDueSoon, keptRejectionOf, urgencyOf } from './approvals';
 
 const t = createI18n().t;
 const NOW = Date.parse('2027-01-14T18:00:00Z');
@@ -40,5 +41,49 @@ describe('the context of a step', () => {
         { code: 'Absences', value: 4 },
       ]),
     ).toEqual(['1 retardo en 90 días', '0 retardos en 90 días']);
+  });
+});
+
+describe('the failure of a decision', () => {
+  it.each([
+    [401, 'Unauthorized', null, 'session'],
+    [409, 'Conflict', '1', 'running'],
+    [409, 'Conflict', null, 'applied'],
+    [0, 'NetworkError', null, 'unknown'],
+    [503, 'ServiceUnavailable', null, 'unknown'],
+    [403, 'ConflictOfInterest', null, 'ownRecord'],
+    [403, 'Forbidden', null, 'forbidden'],
+    [404, 'NotFound', null, 'gone'],
+    [409, 'RequestAlreadyResolved', null, 'resolved'],
+    [409, 'InvalidStateTransition', null, 'other'],
+    [412, 'PreconditionFailed', null, 'changed'],
+    [422, 'BusinessRuleViolated', null, 'invalid'],
+    [422, 'IdempotencyKeyReused', null, 'other'],
+    [428, 'IdempotencyKeyRequired', null, 'other'],
+  ] as const)('reads a %i %s (Retry-After: %s) as %s', (status, code, retryAfter, failure) => {
+    expect(decisionFailure(new ApiProblem(status, { status, code }, retryAfter))).toBe(failure);
+  });
+});
+
+describe('a rejection kept for the way to the sign-in', () => {
+  it.each([
+    ['nothing kept', null, null],
+    [
+      'its comment, trimmed',
+      { stepId: 's1', comment: '  Sí llegó  ' },
+      { stepId: 's1', comment: 'Sí llegó' },
+    ],
+    [
+      'a comment of 1,000 characters',
+      { stepId: 's1', comment: 'a'.repeat(1000) },
+      { stepId: 's1', comment: 'a'.repeat(1000) },
+    ],
+    ['no step', { comment: 'Sí llegó' }, null],
+    ['an empty step', { stepId: '', comment: 'Sí llegó' }, null],
+    ['no comment', { stepId: 's1' }, null],
+    ['a blank comment', { stepId: 's1', comment: '   ' }, null],
+    ['a comment over 1,000 characters', { stepId: 's1', comment: 'a'.repeat(1001) }, null],
+  ] as const)('reads %s', (_case, fields, kept) => {
+    expect(keptRejectionOf(fields)).toEqual(kept);
   });
 });

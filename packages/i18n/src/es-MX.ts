@@ -633,13 +633,12 @@ export const esMX = {
         },
       },
     },
-    // UX-051 "Bandeja de aprobaciones" in the web (09 UX-051; BLK-F2-004 part 4f-1a): the steps that wait for the decision of the person (07 GET
-    // /approvals/inbox). Deciding from the card is part 4f-1b; the detail (UX-052) and the batch mode come in later parts.
+    // UX-051 "Bandeja de aprobaciones" in the web (09 UX-051; BLK-F2-004 part 4f-1): the steps that wait for the decision of the person (07 GET
+    // /approvals/inbox), with "Aprobar" and "Rechazar" on each card. The detail (UX-052) and the batch mode come in later parts.
     approvals: {
       title: 'Aprobaciones',
-      intro: 'Las solicitudes que esperan tu decisión, primero las que vencen antes.',
-      readOnly:
-        'Por ahora esta bandeja solo muestra las solicitudes: aprobarlas y rechazarlas desde aquí llega en una próxima versión.',
+      intro:
+        'Las solicitudes que esperan tu decisión, primero las que vencen antes. Cada una se aprueba o se rechaza por separado.',
       listTitle: 'Solicitudes por decidir',
       filters: {
         types: 'Filtrar por tipo',
@@ -665,6 +664,8 @@ export const esMX = {
       card: {
         heading: '{{name}} · {{type}}',
         unnamed: 'Sin nombre',
+        someone: 'una persona sin nombre',
+        day: '{{weekday}} {{date}}',
         reason: 'Motivo: {{reason}}',
         unknown:
           'Esta web aún no muestra los datos de esta solicitud, así que no se puede decidir desde aquí.',
@@ -680,7 +681,45 @@ export const esMX = {
           LateArrivals90Days: '{{count}} retardo en 90 días',
           LateArrivals90Days_other: '{{count}} retardos en 90 días',
         },
+        approve: 'Aprobar',
+        reject: 'Rechazar',
+        approveLabel: 'Aprobar la corrección de {{name}} del {{day}}',
+        rejectLabel: 'Rechazar la corrección de {{name}} del {{day}}',
       },
+      reject: {
+        title: 'Rechazar la corrección de {{name}} del {{day}}',
+        warning: 'La corrección no se aplica y el registro queda como está.',
+        comment: 'Comentario',
+        confirm: 'Rechazar',
+      },
+      // 09 §2 "Sesión vencida": the comment of a rejection refused by a 401 is kept for the way to the sign-in and back (app/drafts.ts).
+      draft: {
+        kept: 'Guardamos tu comentario solo en esta pestaña del navegador, por {{minutes}} minutos: al volver lo verás para rechazar la solicitud.',
+        notKept:
+          'Este navegador no nos dejó guardar tu comentario: cópialo antes de volver a entrar.',
+        restored:
+          'Recuperamos el comentario que escribiste antes de volver a entrar. Todavía no se envía.',
+      },
+      result: {
+        label: 'Resultado de tu decisión',
+        approved: 'Aprobada: la corrección de {{name}} del {{day}}.',
+        rejected: 'Rechazada: la corrección de {{name}} del {{day}}.',
+        applied: 'Tu decisión ya se había registrado. La bandeja está actualizada.',
+      },
+      refused: {
+        resolved: 'Esta solicitud ya se resolvió o se canceló. La bandeja está actualizada.',
+        changed:
+          'La solicitud cambió mientras la veías. La bandeja está actualizada: revísala y vuelve a decidir.',
+        gone: 'Esta solicitud ya no está en tu bandeja: se canceló o quedó fuera de tu alcance. La bandeja está actualizada.',
+        ownRecord: 'No puedes decidir una solicitud sobre tu propio registro.',
+        forbidden: 'No tienes permiso para decidir esta solicitud.',
+        running: 'Tu decisión se sigue registrando. Intenta de nuevo en unos segundos.',
+        unknown:
+          'No sabemos si se registró tu decisión porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
+        invalid: 'No se pudo registrar la decisión.',
+        other: 'No se pudo registrar la decisión.',
+      },
+      retry: 'Intentar de nuevo',
       session: {
         title: 'Tu sesión terminó',
         body: 'Vuelve a entrar para continuar.',

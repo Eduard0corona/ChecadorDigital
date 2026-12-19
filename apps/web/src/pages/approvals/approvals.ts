@@ -1,18 +1,49 @@
 import {
   approvalsInbox,
   getApprovalsInboxQueryKey,
+  type ApiProblem,
   type ApprovalContextEntry,
   type ApprovalInboxItem,
 } from '@jornada/api-client';
 import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
+import { formatLocalDate, isoWeekday } from '@jornada/ui-web';
 import type { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import type { DraftFields } from '../../app/drafts';
+import { mayHaveArrived, sameKeyConflict } from '../../app/idempotency';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { validDate } from '../reports/reports';
 import { isOneOf } from '../reviews/punchReviews';
 import { PAGE_SIZE, pageParams, usePages } from '../schedules/paging';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** The most characters of the comment of a decision (07: "hasta 1,000 caracteres"; 06 ENT-RequestNote). */
+export const COMMENT_MAX = 1000;
+
+/**
+ * The name of the draft of "Rechazar" (`app/drafts.ts`, 09 §2 "Sesión vencida": the draft is kept): one for the page, since one decision goes at a
+ * time; the step it is about goes inside it, as an id.
+ */
+export const REJECT_DRAFT = 'approval.reject';
+
+/** A rejection as its draft kept it: the step and its comment, trimmed. */
+export interface KeptRejection {
+  stepId: string;
+  comment: string;
+}
+
+/** "Rechazar" as a draft kept it, or null when it holds none: a step and a comment within its limits (SUPUESTO 113). */
+export function keptRejectionOf(fields: DraftFields | null): KeptRejection | null {
+  const stepId = fields?.stepId ?? '';
+  const comment = (fields?.comment ?? '').trim();
+  return stepId !== '' && comment !== '' && comment.length <= COMMENT_MAX
+    ? { stepId, comment }
+    : null;
+}
+
+/** The first element of the keys of the inbox, to read it again after a decision. */
+export const INBOX_ROOT = getApprovalsInboxQueryKey()[0];
 
 /**
  * Every pending step of the person (07 `GET /approvals/inbox`, all its pages of 200, in the order of the API: the one that escalates first at the top).
@@ -71,6 +102,16 @@ export function correctionCardOf(item: Pick<ApprovalInboxItem, 'subjectType' | '
 
   const card = CORRECTION_CARD.safeParse(item.summary);
   return card.success ? card.data : null;
+}
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/** A local date inside a sentence: "jueves 14/11/2027", never moved by a zone (05 §2.4). */
+export function dayInSentence(t: Translate, date: string): string {
+  return t(($) => $.page.approvals.card.day, {
+    weekday: t(($) => $.page.schedules.dayNames[DAYS[isoWeekday(date) - 1] ?? 'Mon']),
+    date: formatLocalDate(date),
+  });
 }
 
 const MINUTE = 60_000;
@@ -135,3 +176,61 @@ export function contextTexts(t: Translate, context: readonly ApprovalContextEntr
       : [];
   });
 }
+
+/** Why a decision was not done, or why its answer is not known (07 API-Approvals and §1.4). */
+export type DecisionFailure =
+  | 'session'
+  | 'running'
+  | 'unknown'
+  | 'resolved'
+  | 'changed'
+  | 'gone'
+  | 'ownRecord'
+  | 'forbidden'
+  | 'invalid'
+  | 'other';
+
+/**
+ * The failure of an answer to "Aprobar" or "Rechazar"; `applied` when the decision was done and its answer lost (07 §1.4: 409 `Conflict` without
+ * `Retry-After`), which is no failure.
+ */
+export function decisionFailure(error: ApiProblem): DecisionFailure | 'applied' {
+  if (error.status === 401) {
+    return 'session';
+  }
+
+  const conflict = sameKeyConflict(error);
+  if (conflict !== null) {
+    return conflict;
+  }
+
+  if (mayHaveArrived(error)) {
+    return 'unknown';
+  }
+
+  switch (error.status) {
+    case 403:
+      return error.code === 'ConflictOfInterest' ? 'ownRecord' : 'forbidden';
+    case 404:
+      return 'gone';
+    case 409:
+      return error.code === 'RequestAlreadyResolved' ? 'resolved' : 'other';
+    case 412:
+      return 'changed';
+    case 422:
+      return error.code === 'IdempotencyKeyReused' ? 'other' : 'invalid';
+    default:
+      return 'other';
+  }
+}
+
+/** The same decision goes again with the same key (07 §1.4): the first may still be running, or may have gone through with its answer lost. */
+export const keepsAttempt = (failure: DecisionFailure) =>
+  failure === 'running' || failure === 'unknown';
+
+/** The inbox the page shows may no longer be the one of the API: it is read again. */
+export const readsAgain = (failure: DecisionFailure) =>
+  failure === 'resolved' || failure === 'changed' || failure === 'gone' || failure === 'unknown';
+
+/** The step is no longer the person's to decide (decided by someone else, cancelled, or out of their reach): its card leaves at once. */
+export const leaves = (failure: DecisionFailure) => failure === 'resolved' || failure === 'gone';
