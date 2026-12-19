@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 196941,
-      "sha256": "a5d1409be228a62d7a6727cd251b5df1b3b2b4534f730b76c8d176361058cd94"
+      "bytes": 197562,
+      "sha256": "d23daa7a565875a61d1267ae2a31b9939566ecb75ae97c930d632762264de95d"
     },
     {
       "path": "decision-log.md",
@@ -208,8 +208,8 @@
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29827,
-      "sha256": "196c9ef7755951bd48ba3027ff0ae75615bfc1bcef38f174b24de29531b5d490"
+      "bytes": 29842,
+      "sha256": "712d776df55b2672e7ff603f1eccfe0631a29893a2131b3367674e5e26612204"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
