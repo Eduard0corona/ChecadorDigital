@@ -659,6 +659,10 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 ```
 `POST /approvals/{stepId}/approve` → `{"comment": null, "changes": {"authorizedArrival": "10:30"}}`; otras formas de `changes`: `{"counterProposal":{"startDate":"…","endDate":"…"}}` (vacaciones), `{"ratifiedMinutes":60,"reason":"…"}` (extra), `{"proposed":{…}}` (corrección pedida por el trabajador → contrapropuesta `PendingEmployee`). Respuesta: paso actualizado + estado del sujeto; aviso de entrega diferida si el trabajador está en desconexión (`"deliveryDeferredUntil"`, RN-150). Errores: `RequestAlreadyResolved`, `ConflictOfInterest`, `OvertimeLimitExceeded`, `PeriodClosed`.
 
+`GET /approvals/{stepId}`, paso cancelado (resolución del dueño del 19-dic-2026, PA-F2-004-42, opción (a)): `resolution` da la fecha y hora de la cancelación y **no atribuye** la cancelación a nadie mientras no acredite al actor: un paso se cancela porque el trabajador retiró o reemplazó su solicitud, o porque la cerró otra persona o el sistema (`CancelApprovalV1`, D14), y el paso no guarda cuál. Ni la API ni la interfaz deducen "por el trabajador". Atribuirla en el futuro exige antes una causa **explícita y autorizada** definida en este documento: el campo y su catálogo, quién la registra y quién puede verla (RN-200, SEC-028), con el cambio del contrato y de UX-052.
+
+Al decidir (`approve`, `reject`, `reassign`, `batch-approve`), el servidor revalida siempre la autorización efectiva de quien decide (permiso, alcance, delegación vigente y conflicto de interés, RN-201, A-4); la ruta congelada (`Request.RouteSnapshotJson` o `ApprovalRouteSnapshot`, 06) es evidencia de con qué ruta se abrió el flujo, no una autorización (resolución del dueño del 19-dic-2026, PA-F2-004-2).
+
 ### API-Team — "mi equipo hoy"
 
 | Método | Ruta | Propósito | Roles | Idem. | Traza |
@@ -706,7 +710,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | POST | `/policies/impact` | Impacto de un cambio (trabajadores, recálculos en periodos abiertos) | ADM | — | RF-ADM-012 CA1 |
 | GET | `/legal-parameters?date=&key=` | Parámetros legales vigentes (solo lectura para el tenant) | HR, ADM, PAY, AUD | — | RF-PLT-008, RN-221 |
 | GET/POST · PUT `/{id}` | `/verification-rules` | Reglas `(A o B) y C` por modalidad y tipo de marcaje | ADM (reauth) | K / E | RF-VER-010, RN-141 |
-| GET/POST · PUT `/{id}` | `/approval-routes` | Rutas por tipo y alcance con umbrales y escalamiento | ADM | K / E | RF-ADM-009, RN-200, RN-203 |
+| GET/POST · PUT `/{id}` | `/approval-routes` | Rutas por tipo y alcance con umbrales y escalamiento: `LevelsJson` y `EscalationJson` con la forma de 06 ENT-ApprovalRoute, validados en servidor con los límites de RN-203 (como máximo dos escalamientos). Un `PUT` crea una versión nueva con su `validFrom` (versiona, como `/policies`) y nunca reescribe una versión que ya estuvo vigente. Las rutas de alcance `Tenant` vienen sembradas con los valores iniciales de 02 §5.3 y RN-203 | ADM | K / E | RF-ADM-009, RN-200, RN-203 |
 | GET/POST · POST `/{id}/versions` | `/work-schedules` | Plantillas y versiones (devuelve advertencias de RN-047; `block` en menores) | HR, ADM | K | RF-TUR-001..007, RN-047 |
 | GET/POST · PUT | `/shift-rotations` | Rotaciones y cuadrillas | HR, ADM | K / E | RF-TUR-003, RN-042 |
 | GET/POST · POST `/{id}/end` | `/schedule-assignments` | Asignaciones por nivel con vigencia | HR, ADM | K | RF-TUR-010 |

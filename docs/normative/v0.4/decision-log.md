@@ -22,6 +22,10 @@ Las decisiones y su texto completo viven en `README.md` §1.3 (D1–D63); el alc
 - **Preguntas de producto** (README §4.2): empresas piloto, plan gratuito y precios, tenants suspendidos, kioscos revocados, horas semanales y presupuesto. El proveedor de SMS quedó resuelto en parte (D58: Twilio condicionado y canal deshabilitado hasta aprovisionarlo) y la retención de coordenadas resuelta (D56).
 - **Punto de control STPS** (D44, 10 §2.8): al publicarse las disposiciones generales.
 
+## Resoluciones del dueño sin `D##` nueva
+
+- **2026-12-19 — BLK-F2-004, PA-F2-004-1, 2, 3, 4 y 42.** *Contexto:* la nota del bloque (`docs/development/blk-f2-004-solicitudes-y-aprobaciones.md` §14) dejaba abiertas dónde viven las rutas y los números de RN-203 (bloqueaba 4h, 4i, 4j y 4k), dónde se congela la ruta de un sujeto del puerto sin `req.Request` (4i), qué son "48 h laborables" (4j), si Requests puede leer el calendario del aprobador en `Scheduling.Contracts` (ADR-020 §2) y si el detalle UX-052 atribuye una cancelación. *Decide:* el dueño, en el comentario 7861321693 del PR #493 (05:08 UTC del 19-dic-2026; 23:08 del 18-dic-2026 en la Ciudad de México). *Opción elegida:* PA-42 (a), cancelación con su fecha y sin atribuirla; PA-1 (a), rutas de alcance `Tenant` sembradas de forma idempotente, versionadas y validadas con los límites de RN-203, y el respaldo de S-18 en políticas; PA-2, `req.ApprovalRouteSnapshot` append-only para los sujetos sin `req.Request`, revalidando la autorización al decidir; PA-3 (a), horas efectivas del horario del aprobador en su zona IANA sin festivos aplicables; PA-4, solo el calendario del aprobador por contrato acotado, precisando ADR-020 §2 y 05 §3.4 antes de la dependencia. *Registro:* fila en `registro-de-aprobaciones.md` §1; texto en 03, 05, 06, 07, 09, 10, 11 y ADR-020 (sigue *Propuesto*). Las demás preguntas `PA-F2-004-*` siguen abiertas.
+
 ## Cómo registrar una decisión nueva
 
 1. Anotarla aquí con fecha, contexto, opción elegida y quién decide.
