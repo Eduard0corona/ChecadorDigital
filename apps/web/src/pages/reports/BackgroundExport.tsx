@@ -44,11 +44,14 @@ export function BackgroundExport({
   choice,
   range,
   keyFor,
+  keys,
   onPending,
 }: {
   choice: ReportChoice;
   range: ReportRange;
   keyFor: IdempotencyKeys;
+  /** The key of each body asked for in the background, kept by the export block so it outlives this block. */
+  keys: Map<string, string>;
   /** Whether the request in the background is waiting for its answer. */
   onPending: (pending: boolean) => void;
 }) {
@@ -57,13 +60,13 @@ export function BackgroundExport({
   const [failure, setFailure] = useState<BackgroundFailure | null>(null);
   const [format, setFormat] = useState<BackgroundFormat>('csv');
   const formatName = useId();
-  // The key of each body asked for from this block. The key of the export block keeps only the last body, so a person who goes back to a format whose
-  // answer was lost (CSV, a 502, XLSX, CSV again) would ask for it with a new key and might queue it twice; here it goes again with its first key.
-  const keys = useRef(new Map<string, string>());
+  // The key of each body asked for in the background. The key of the export block keeps only the last body, so a person who goes back to a format whose
+  // answer was lost (CSV, a 502, XLSX, CSV again) would ask for it with a new key and might queue it twice; here it goes again with its first key. The map
+  // lives in the export block, so it is kept when this block is rebuilt by another "Exportar CSV" and its 422 (review of #495).
   const keyOf = (data: ReportExportDraft) => {
     const body = JSON.stringify(data);
-    const key = keys.current.get(body) ?? keyFor(data);
-    keys.current.set(body, key);
+    const key = keys.get(body) ?? keyFor(data);
+    keys.set(body, key);
     return key;
   };
   const doneHeading = useRef<HTMLHeadingElement>(null);
@@ -77,7 +80,7 @@ export function BackgroundExport({
       onSuccess: (result) => {
         // Another request of the same report is another export, with its own key.
         keyFor.reset();
-        keys.current.clear();
+        keys.clear();
         setAccepted(result);
         // 09 §8.2: the block that asked is gone; the focus goes to what replaced it.
         requestAnimationFrame(() => {

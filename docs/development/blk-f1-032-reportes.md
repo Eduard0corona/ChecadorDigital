@@ -1559,7 +1559,7 @@ Cuando "Exportar CSV" responde 422 `ReportTooLarge`, el bloque "Generar en segun
 - `SUPUESTO:` (S30) **El XLSX se elige solo en "Generar en segundo plano"**, como dice el plan de §19, porque la exportación síncrona es solo CSV (07, pregunta 14). Un reporte de hasta 10,000 filas no tiene XLSX en la web (pregunta 16).
 - `SUPUESTO:` (S31) **CSV queda marcado.** Es lo que la página pedía antes de esta parte, y lo que pide "Exportar CSV".
 - `SUPUESTO:` (S32) **El formato no cambia mientras la solicitud espera.** Si cambiara, el clic siguiente pediría otro archivo con otra llave antes de saber si el primero llegó.
-- `SUPUESTO:` (S33) **La llave de cada cuerpo vive en el bloque.** Si el bloque se rehace ("Exportar CSV" y otro 422), solo queda la del último cuerpo, la de `keyFor`, como antes de esta parte. Cambiar `useIdempotencyKey` para que recuerde varios cuerpos tocaría todos los formularios de la web.
+- `SUPUESTO:` (S33) **La llave de cada cuerpo vive en el bloque de exportación** (`ExportReport`), junto a `keyFor`, y se reconstruye con la elección. Si el bloque del segundo plano se rehace ("Exportar CSV" y otro 422), cada formato cuya respuesta se perdió vuelve con su primera llave. `useIdempotencyKey` no cambia, así que los demás formularios de la web no se tocan (revisión de #495; prueba `keeps the first key of a format whose answer was lost when the block is rebuilt…`).
 - `SUPUESTO:` (S34) **La confirmación no repite el formato.** "Pedimos tu reporte" y el centro de descargas muestran el archivo con su nombre, que lleva la extensión.
 
 ### Preguntas abiertas de la parte
@@ -1578,12 +1578,13 @@ No se acredita nada: RF-REP-012 sigue esperando N-29 (pregunta 9), y la parte no
 
 ### Pruebas
 
-- `apps/web/src/pages/reports/Reports.test.tsx`, dos pruebas nuevas en "Generar en segundo plano":
+- `apps/web/src/pages/reports/Reports.test.tsx`, tres pruebas nuevas en "Generar en segundo plano":
   - los radios son `csv` y `xlsx`, en ese orden, sin PDF, y CSV está marcado; con XLSX, el cuerpo es el de la prueba de 32i-2 con `format: 'xlsx'`;
   - CSV con 502, XLSX con 502 y CSV otra vez: los formatos son `csv`, `xlsx`, `csv`; la llave de XLSX es otra, y la del tercer intento es la del primero.
+  - lo mismo, pero el tercer intento sale de otro "Exportar CSV" y su 422, que rehacen el bloque: la llave del tercer intento sigue siendo la del primero (revisión de #495).
 - En la de "keeps "Exportar CSV" disabled…", el radio de XLSX también está deshabilitado mientras espera.
 - `apps/web/src/pages/reports/reports.test.ts`: `backgroundDraft(…, 'xlsx')` es el cuerpo de CSV con `format: 'xlsx'`.
-- `src/pages/reports/`: 77 de 77.
+- `src/pages/reports/`: 78 de 78.
 
 ### Mutaciones manuales
 
@@ -1598,7 +1599,7 @@ Siguen la numeración de §19.
 
 ### Comandos y evidencia
 
-- `npx vitest run src/pages/reports/` en `apps/web`: 77 de 77.
+- `npx vitest run src/pages/reports/` en `apps/web`: 78 de 78.
 - `npx tsc --noEmit -p .` y `npx eslint src/pages/reports/` en `apps/web`: sin errores.
 - `npx prettier --check` sobre los archivos tocados: sin cambios.
 - `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py` y `check_banned_packages.py`: OK.

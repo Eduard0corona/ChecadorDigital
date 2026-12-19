@@ -1703,6 +1703,40 @@ describe('"Generar en segundo plano" (07 POST /exports/reports, RF-REP-012, D54;
     expect(keys[2]).toBe(keys[0]);
   });
 
+  it('keeps the first key of a format whose answer was lost when the block is rebuilt by another "Exportar CSV" and its 422 (review of #495)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReports(hr, {
+      export: tooLarge,
+      background: (attempt) =>
+        attempt < 3
+          ? { status: 502, body: { status: 502, code: 'BadGateway', traceId: TRACE } }
+          : { status: 202, body: { exportId: EXPORT_ID, status: 'Queued' } },
+    });
+
+    await askInBackground(user);
+    await screen.findByRole('heading', { level: 3, name: 'No pudimos pedir el reporte' });
+    await user.click(screen.getByRole('radio', { name: 'XLSX (Excel)' }));
+    await user.click(screen.getByRole('button', { name: 'Generar en segundo plano' }));
+    await waitFor(() => {
+      expect(backgroundRequests(sent)).toHaveLength(2);
+    });
+    await screen.findByRole('heading', { level: 3, name: 'No pudimos pedir el reporte' });
+    // Another "Exportar CSV" answers 422 again and rebuilds the block, with CSV chosen.
+    await askInBackground(user);
+    expect(await screen.findByRole('heading', { name: 'Pedimos tu reporte' })).toBeInTheDocument();
+
+    expect(exportReads(sent)).toHaveLength(2);
+    const requests = backgroundRequests(sent);
+    expect(requests.map((request) => (request.body as { format: string }).format)).toEqual([
+      'csv',
+      'xlsx',
+      'csv',
+    ]);
+    const keys = requests.map((request) => request.headers.get('idempotency-key'));
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+  });
+
   it('keeps "Exportar CSV" disabled while the request in the background has no answer, so the same report is not asked for again with another key (review of #430)', async () => {
     const user = userEvent.setup();
     const { sent } = renderReports(hr, { export: tooLarge });
