@@ -784,37 +784,37 @@ También en verde, sin cambios: las demás pruebas de la web (typecheck, lint y 
 
 | # | Mutación | Pruebas en rojo |
 |---|---|---|
-| M27 | **La ruta solo con `Approval.Decide`** | 1 (`is neither offered nor opened to a manager…`) |
-| M28 | **El botón con `Approval.Decide`** en vez de `Organization.Manage` | 1 (`is neither offered nor opened to a manager…`) |
-| M29 | **"Las mías" manda el id del jefe buscado** en vez de nulo | 5 (`sends the own approvals…`, `places the error of the own record…` y las tres `sends it again with the same key…`) |
-| M30 | **Mandar otra vez no borra el rechazo anterior** | 3 (`sends it again with the same key…`) |
-| M31 | **Sin revisar que el delegado no sea el jefe** | 1 (`refuses the manager as their own delegate…`) |
-| M32 | **Sin revisar que el último día no vaya antes del primero** | 1 (`refuses the manager as their own delegate…`) |
-| M33 | **Sin revisar que haya un tipo** | 1 (`says what is missing under each field…`) |
-| M34 | **Los errores de un 400 en el orden en que llegan** | 1 (`places each error of a 400…`) |
-| M35 | **El error del expediente propio en el campo del jefe**, que no está a la vista | 1 (`places the error of the own record…`) |
-| M36 | **La llave sigue después de un rechazo** | 5 (las cinco `says why … did not register it…`) |
-| M37 | **La llave sigue después de un 400** | 1 (`places each error of a 400…`) |
-| M38 | **Llave nueva en cualquier error**, también perdida o en curso | 3 (`sends it again with the same key…`) |
-| M39 | **Sin reintento** | 3 (`sends it again with the same key…`) |
-| M40 | **Sin el traslape**: el 409 cae en "No se pudo registrar la delegación" | 1 (`says why an overlap…`) |
-| M41 | **Sin la relación laboral**: el 409 `InvalidStateTransition` cae en lo mismo | 1 (`says why a person without a labour relation…`) |
-| M42 | **Sin código de soporte** tras un 5xx | 1 (`sends it again … when the API failed…`) |
-| M43 | **Sin código de soporte** en "No se pudo registrar la delegación" | 1 (`says why a 422…`) |
-| M44 | **El 401 como un rechazo más** | 1 (`asks to sign in again…`) |
-| M45 | **Sin "ya se había registrado"**: el 409 `Conflict` sin `Retry-After` cae en un rechazo | 1 (`goes back to the list when it had been registered already…`) |
-| M46 | **Sin foco en el resultado** tras una respuesta | 9 (`asks to sign in again…`, las cinco `says why …` y las tres `sends it again…`) |
-| M47 | **"Intentar de nuevo" no mueve el foco** antes de irse | 3 (`sends it again with the same key…`) |
-| M48 | **La lista no lleva el foco a su resultado** al volver | 6 (las seis que vuelven a la lista) |
-| M49 | **La lista no dice el alta** al volver | 6 (las seis que vuelven a la lista) |
-| M50 | **La lista no dice "ya se había registrado"** | 1 (`goes back to the list when it had been registered already…`) |
-| M51 | **"Las mías" ya marcada** al abrir | 1 (`says what is missing under each field…`) |
-| M52 | **El primer día vacío** al abrir | 16 (`is offered from the list…` y las que no escriben el primer día) |
-| M53 | **Las pendientes nunca pasan** (`reassignPending` siempre falso) | 1 (`sends the own approvals…`) |
-| M54 | **Sin "Registrando la delegación…"** | 3 (`sends it again with the same key…`) |
-| M55 | **Un 201 no vuelve a la lista** | 5 (`sends the own approvals…`, `sends the approvals of a manager…` y las tres `sends it again…`) |
+| M86 | **La ruta solo con `Approval.Decide`** | 1 (`is neither offered nor opened to a manager…`) |
+| M87 | **El botón con `Approval.Decide`** en vez de `Organization.Manage` | 1 (`is neither offered nor opened to a manager…`) |
+| M88 | **"Las mías" manda el id del jefe buscado** en vez de nulo | 5 (`sends the own approvals…`, `places the error of the own record…` y las tres `sends it again with the same key…`) |
+| M89 | **Mandar otra vez no borra el rechazo anterior** | 3 (`sends it again with the same key…`) |
+| M90 | **Sin revisar que el delegado no sea el jefe** | 1 (`refuses the manager as their own delegate…`) |
+| M91 | **Sin revisar que el último día no vaya antes del primero** | 1 (`refuses the manager as their own delegate…`) |
+| M92 | **Sin revisar que haya un tipo** | 1 (`says what is missing under each field…`) |
+| M93 | **Los errores de un 400 en el orden en que llegan** | 1 (`places each error of a 400…`) |
+| M94 | **El error del expediente propio en el campo del jefe**, que no está a la vista | 1 (`places the error of the own record…`) |
+| M95 | **La llave sigue después de un rechazo** | 5 (las cinco `says why … did not register it…`) |
+| M96 | **La llave sigue después de un 400** | 1 (`places each error of a 400…`) |
+| M97 | **Llave nueva en cualquier error**, también perdida o en curso | 3 (`sends it again with the same key…`) |
+| M98 | **Sin reintento** | 3 (`sends it again with the same key…`) |
+| M99 | **Sin el traslape**: el 409 cae en "No se pudo registrar la delegación" | 1 (`says why an overlap…`) |
+| M100 | **Sin la relación laboral**: el 409 `InvalidStateTransition` cae en lo mismo | 1 (`says why a person without a labour relation…`) |
+| M101 | **Sin código de soporte** tras un 5xx | 1 (`sends it again … when the API failed…`) |
+| M102 | **Sin código de soporte** en "No se pudo registrar la delegación" | 1 (`says why a 422…`) |
+| M103 | **El 401 como un rechazo más** | 1 (`asks to sign in again…`) |
+| M104 | **Sin "ya se había registrado"**: el 409 `Conflict` sin `Retry-After` cae en un rechazo | 1 (`goes back to the list when it had been registered already…`) |
+| M105 | **Sin foco en el resultado** tras una respuesta | 9 (`asks to sign in again…`, las cinco `says why …` y las tres `sends it again…`) |
+| M106 | **"Intentar de nuevo" no mueve el foco** antes de irse | 3 (`sends it again with the same key…`) |
+| M107 | **La lista no lleva el foco a su resultado** al volver | 6 (las seis que vuelven a la lista) |
+| M108 | **La lista no dice el alta** al volver | 6 (las seis que vuelven a la lista) |
+| M109 | **La lista no dice "ya se había registrado"** | 1 (`goes back to the list when it had been registered already…`) |
+| M110 | **"Las mías" ya marcada** al abrir | 1 (`says what is missing under each field…`) |
+| M111 | **El primer día vacío** al abrir | 16 (`is offered from the list…` y las que no escriben el primer día) |
+| M112 | **Las pendientes nunca pasan** (`reassignPending` siempre falso) | 1 (`sends the own approvals…`) |
+| M113 | **Sin "Registrando la delegación…"** | 3 (`sends it again with the same key…`) |
+| M114 | **Un 201 no vuelve a la lista** | 5 (`sends the own approvals…`, `sends the approvals of a manager…` y las tres `sends it again…`) |
 
-Ninguna de la tabla sobrevivió. Una primera M30, mandar los tipos en el orden en que se marcan, dejó todo en verde: es equivalente, porque react-hook-form ya da las casillas marcadas en el orden de la página. La prueba del cuerpo exacto marca "Vacaciones" antes que "Permiso para llegar tarde" y fija el orden. Se cambió por la M30 de la tabla, con una línea más en las pruebas del reintento.
+Ninguna de la tabla sobrevivió. Una primera M89, mandar los tipos en el orden en que se marcan, dejó todo en verde: es equivalente, porque react-hook-form ya da las casillas marcadas en el orden de la página. La prueba del cuerpo exacto marca "Vacaciones" antes que "Permiso para llegar tarde" y fija el orden. Se cambió por la M89 de la tabla, con una línea más en las pruebas del reintento.
 
 **Sin acreditar:** RF-ADM-010 se acredita en 4n (§1): falta la aplicación de la delegación y su aviso (4c-2). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas no llevan ids de CA.
 
@@ -996,7 +996,7 @@ No se cambiaron 07 ni 09; las propuestas están en §16.
     - el trabajador reemplaza la solicitud: el paso nuevo queda `Cancelled`, sin acciones, con `by` nulo y la hora de la fila, y el paso de la solicitud nueva espera al jefe.
   - `SEC_028_the_worker_never_reads_a_step_about_themselves_…`:
     - una persona de RH que también es trabajadora de su centro no tiene en su bandeja el paso sobre sí misma, y su detalle da 404 (no el 403 de la decisión); otra persona de RH del centro lo lee y RH de otro centro no;
-    - un paso de un trabajador dado al delegado de su jefe (RN-202): el delegado lo lee con `delegatedFrom`, como su bandeja lo muestra, y el jefe que delegó lo lee solo si su bandeja lo trae.
+    - un paso de un trabajador dado al delegado de su jefe (RN-202): el delegado lo lee con `delegatedFrom`, como su bandeja lo muestra, y el jefe que delegó no lo lee (404) ni lo tiene en su bandeja hasta 4c-2 (`SUPUESTO` 114; revisión de #488).
   - `SEC_003_a_step_of_another_tenant_is_not_found_…`: el administrador del tenant A lee el paso de A; el del tenant B, con alcance de todo su tenant, recibe 404; un paso del tenant B sobre el mismo trabajador da 404 al administrador y a RH de A.
 - `Tst050Tests` (4 pruebas): la matriz de roles, el aislamiento y el UUID vacío llaman la operación nueva.
 - También en verde, sin cambios en sus pruebas:
@@ -1025,6 +1025,7 @@ No se cambiaron 07 ni 09; las propuestas están en §16.
 | M82 | **Un `ETag` débil**, distinto del `etag` de la bandeja | 1 unitaria (`RN_200_a_pending_step_…`) y 2 de integración (`RN_200_…` y `RN_205_…`) |
 | M83 | **Sin `delegatedFrom`** | 1 (`SEC_028_…`, el paso del delegado) |
 | M84 | **Sin el nombre del trabajador** | 1 (`RN_200_the_manager_and_HR_…`) |
+| M85 | **El jefe que delegó lee el paso de su delegado** (`ApprovalVisibility` también con `DelegatedFromEmployeeId`), en la bandeja y en el detalle | 1 (`SEC_028_…`, el paso del delegado; agregado con 4g-2 por la revisión de #488) |
 
 Ninguna mutación sobrevivió.
 
