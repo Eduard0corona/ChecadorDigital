@@ -18,22 +18,27 @@ import {
   decisionFailure,
   keepsAttempt,
   keptRejectionOf,
+  problemText,
   sessionTexts,
   subjectOf,
   type DecidableStep,
   type DecisionFailure,
   type KeptRejection,
 } from './approvals';
+import type { CorrectionChanges } from './counterProposal';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
-export type Action = 'Approve' | 'Reject';
 
-/** One decision as it goes to the API: the step as the page read it (its etag goes in If-Match) and, for a rejection, its comment. */
-export interface Attempt {
-  item: DecidableStep;
-  action: Action;
-  comment: string | null;
-}
+/**
+ * One decision as it goes to the API: the step as the page read it (its etag goes in If-Match), for a rejection its comment, and for "Aprobar con otro
+ * valor" its `changes` (07: `{"proposed":{…}}` for a correction, RN-187), which an approval as it was never carries.
+ */
+export type Attempt =
+  | { item: DecidableStep; action: 'Approve'; comment: null }
+  | { item: DecidableStep; action: 'ApproveWithChanges'; comment: null; changes: CorrectionChanges }
+  | { item: DecidableStep; action: 'Reject'; comment: string };
+
+export type Action = Attempt['action'];
 
 /** How the API answered a decision: done, done before with its answer lost (07 §1.4: 409 `Conflict` without `Retry-After`), or why not. */
 export type Answer = 'decided' | 'applied' | DecisionFailure;
@@ -99,16 +104,25 @@ export function useDecision({
   // Whether the comment of a rejection refused by a 401 is kept: true, false when the browser refused, null when nothing is kept.
   const [drafted, setDrafted] = useState<boolean | null>(null);
   const mutation = useMutation<ApprovalDecisionView, ApiProblem, Attempt>({
-    mutationFn: ({ item, action, comment }) => {
+    mutationFn: (attempt) => {
+      const { item, action, comment } = attempt;
+      const changes = attempt.action === 'ApproveWithChanges' ? attempt.changes : null;
+      // One key per step, etag, action, comment and changes: another counterproposal is another operation (07 §1.4: 422 IdempotencyKeyReused).
       const options = {
         headers: {
-          'Idempotency-Key': keys({ stepId: item.stepId, etag: item.etag, action, comment }),
+          'Idempotency-Key': keys({
+            stepId: item.stepId,
+            etag: item.etag,
+            action,
+            comment,
+            changes,
+          }),
           'If-Match': item.etag,
         },
       };
-      return action === 'Approve'
-        ? approvalsApprove(item.stepId, { comment: null, changes: null }, options)
-        : approvalsReject(item.stepId, { comment: comment ?? '' }, options);
+      return attempt.action === 'Reject'
+        ? approvalsReject(item.stepId, { comment: attempt.comment }, options)
+        : approvalsApprove(item.stepId, { comment: null, changes }, options);
     },
     onMutate: (attempt) => {
       setOutcome(null);
@@ -130,7 +144,9 @@ export function useDecision({
         text:
           attempt.action === 'Approve'
             ? t(($) => $.page.approvals.result.approved, subject)
-            : t(($) => $.page.approvals.result.rejected, subject),
+            : attempt.action === 'ApproveWithChanges'
+              ? t(($) => $.page.approvals.result.approvedWithChanges, subject)
+              : t(($) => $.page.approvals.result.rejected, subject),
       });
       onAnswer(attempt, 'decided');
     },
@@ -148,7 +164,7 @@ export function useDecision({
         keys.reset();
       }
 
-      if (failure === 'session' && attempt.action === 'Reject' && attempt.comment !== null) {
+      if (failure === 'session' && attempt.action === 'Reject') {
         setDrafted(
           saveDraft({ tenantId, userId }, REJECT_DRAFT, {
             stepId: attempt.item.stepId,
@@ -162,7 +178,7 @@ export function useDecision({
         failure,
         attempt,
         supportCode: failure === 'other' ? error.supportCode : null,
-        detail: failure === 'invalid' ? (error.problem.detail ?? null) : null,
+        detail: failure === 'invalid' ? problemText(error) : null,
       });
       onAnswer(attempt, failure);
     },
