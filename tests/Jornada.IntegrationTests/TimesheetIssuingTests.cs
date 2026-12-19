@@ -135,6 +135,12 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
         document["days"]![2]!["corrections"]!.AsArray().Select(static item => (string)item!["correctionId"]!).ShouldBe([correction.ToString("D")]);
         (await IssuedAsync(database)).Select(static issued => issued.Event).ShouldBe([new TimesheetIssuedV1(v1.Id, Ana, Monday), new TimesheetIssuedV1(v2.Id, Ana, Monday)]);
         ledger.Appended.ShouldBe(0);
+
+        // Version 2 comes an hour after the window of D37, yet it is not late: TST-084 measures only version 1 (review of #500).
+        JobLogs(logs).ShouldBe([
+            (LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0)),
+            (LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0)),
+        ]);
     }
 
     [Fact]

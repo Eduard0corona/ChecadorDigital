@@ -43,7 +43,7 @@ internal enum TimesheetIssueResult
 /// <summary>The outcome of <see cref="IssueTimesheetCommand"/>.</summary>
 /// <param name="Result">What it did.</param>
 /// <param name="Version">The number of the version it wrote; null when it wrote none.</param>
-/// <param name="InTime">Whether the version was generated within the window of D37 after the close (TST-084); true when it wrote none.</param>
+/// <param name="InTime">Whether version 1 was generated within the window of D37 after the close (TST-084); true for a later version and when it wrote none.</param>
 internal sealed record TimesheetIssueOutcome(TimesheetIssueResult Result, int? Version = null, bool InTime = true);
 
 /// <summary>Issues the summary of a worker for the week that starts on <paramref name="WeekStart"/> when it is due or its content changed (BLK-F1-028 part 28d-1).</summary>
@@ -168,8 +168,9 @@ internal sealed class IssueTimesheetHandler(
         });
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         outbox.Add(new TimesheetIssuedV1(id, employee, week.Start));
-        return new TimesheetIssueOutcome(
-            TimesheetIssueResult.Issued, plan.Version, TimesheetIssuing.GeneratedInTime(week, zone, now, policies.GenerationWindowHours));
+        // D37 and TST-084 measure the generation of the summary after the close: only version 1. A later version follows a change, not the close.
+        var inTime = plan.Step != TimesheetVersionStep.First || TimesheetIssuing.GeneratedInTime(week, zone, now, policies.GenerationWindowHours);
+        return new TimesheetIssueOutcome(TimesheetIssueResult.Issued, plan.Version, inTime);
     }
 
     /// <summary>
