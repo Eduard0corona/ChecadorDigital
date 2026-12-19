@@ -286,6 +286,13 @@ public sealed class RecordConsumersTests
 
             return ValueTask.FromResult(new EmployerWorkerRecipients([.. page.OfType<UserId>()], next));
         }
+
+        public ValueTask<UserId?> FindEscalationManagerAsync(EmployeeId employee, LocalDate workdayDate, Instant at, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The consumers of N-12, N-14 and N-25 notify workers; the notice of an escalation has its own delivery.");
+
+        public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
+            EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The consumers of N-12, N-14 and N-25 notify workers; the notice of an escalation has its own delivery.");
     }
 
     /// <summary>The store with the key of <c>notif.Notification</c>: a notification whose id exists is not written again.</summary>

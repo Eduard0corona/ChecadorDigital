@@ -130,7 +130,9 @@ internal sealed class GetUserHandler(ITenantMembers members, OrganizationDbConte
     public async Task<Result<UserView>> Handle(GetUserQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (await members.FindAsync(UserId.From(query.UserId), cancellationToken).ConfigureAwait(false) is not { } member)
+
+        // The empty UUID names no person, and UserId.From refuses it: the same 404 as one who never belonged to the tenant, never a 500.
+        if (query.UserId == Guid.Empty || await members.FindAsync(UserId.From(query.UserId), cancellationToken).ConfigureAwait(false) is not { } member)
         {
             return RoleAssignmentRules.NotMember();
         }

@@ -35,8 +35,9 @@ public interface IRetentionHandler
 /// <remarks>
 /// <para>
 /// The pipeline of Compliance is the only entry to these operations (§2, item 3): the suppression by term and the suppression by resolution run the same
-/// code of the module (§2, item 4 (b)). How the access delivers the data itself (the export engine of Reporting, 33i-1) is not part of this contract
-/// yet: <see cref="AccessAsync"/> reports what would be delivered, and 33i-1 adds the channel.
+/// code of the module (§2, item 4 (b)). The access has two faces (part 33i-1a): <see cref="AccessAsync"/> reports what would be delivered (a dry run, the
+/// counts of the tool), and <see cref="DeliverAsync"/> delivers it, writing each item with its fields to the package of the export engine of Reporting
+/// (<see cref="IArcoAccessPackages"/>); the pipeline refuses a delivery whose items do not match its outcome.
 /// </para>
 /// <para>
 /// Every operation, <see cref="IRetentionHandler.ExpireAsync"/> included, reads and writes <b>only through the connection and the transaction of the unit
@@ -55,6 +56,17 @@ public interface IPersonalDataHandler : IRetentionHandler
     /// <param name="context">The tenant, the request, the titular, the dry run and the filter of legal holds.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The access of the titular with their data (BLK-F1-033 part 33i-1a): writes to <paramref name="delivery"/> each item that <see cref="AccessAsync"/>
+    /// reports, by the same id, with the fields of the titular it holds, and returns the same result. A read only: it writes nothing to the store, and
+    /// legal holds do not apply (a hold keeps data from being erased, never from its titular). It writes no field that would name or describe another
+    /// person (08 §4.10, "sin datos de terceros"): such an item is delivered without that field, and says so.
+    /// </summary>
+    /// <param name="context">The tenant, the request, the titular, never a dry run, and the filter of legal holds.</param>
+    /// <param name="delivery">Where the items are written.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken);
 
     /// <summary>The block of the data of the titular (<c>jornada-admin arco bloquear</c>; PRV-020): kept only for the obligation, out of every ordinary use.</summary>
     /// <param name="context">The tenant, the request, the titular, the dry run and the filter of legal holds.</param>

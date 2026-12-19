@@ -308,6 +308,18 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
         public Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(
             PersonalDataResult.Of(PersonalDataOutcome.Of(PersonalDataAction.Delivered, context.Subject.Employee!.Value.Value, Of(context.Subject).Select(static item => item.Id))));
 
+        public async Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken)
+        {
+            foreach (var (id, _) in Of(context.Subject))
+            {
+                delivery.Write(new PersonalDataRecord(
+                    id.ToString(CultureInfo.InvariantCulture),
+                    new Dictionary<string, PersonalDataValue>(StringComparer.Ordinal) { ["punchLocationId"] = PersonalDataValue.WholeNumber(id) }));
+            }
+
+            return await AccessAsync(context, cancellationToken);
+        }
+
         public Task<PersonalDataResult> BlockAsync(PersonalDataContext context, CancellationToken cancellationToken) =>
             Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
 
@@ -396,6 +408,9 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
 
         public Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) =>
             Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
+
+        public Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken) =>
+            AccessAsync(context, cancellationToken);
 
         public Task<PersonalDataResult> BlockAsync(PersonalDataContext context, CancellationToken cancellationToken) =>
             Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));

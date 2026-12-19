@@ -110,6 +110,17 @@ internal static class PunchViews
     }
 
     /// <summary>
+    /// The start of the window of the recorded time of a punch (07 §4.7 <c>timeBound.notBefore</c>, RN-007): online, both ends of the window are the
+    /// receipt; an estimate without an anchor (the punch of a correction) has no start, and ends at its receipt. An anchored estimate would carry its
+    /// anchor, and none is recorded yet (BLK-F1-013). The summary of a punch and the detail of the day (<c>ITimeTrackingQueries.GetDayRecordAsync</c>)
+    /// read it here.
+    /// </summary>
+    /// <param name="timeEvidenceStatus">How certain the recorded time is (06 <c>TimeEvidenceStatus</c>).</param>
+    /// <param name="receivedAt">When the server received the punch.</param>
+    public static Instant? NotBefore(string timeEvidenceStatus, Instant receivedAt) =>
+        timeEvidenceStatus == PunchVocabulary.ServerObserved ? receivedAt : null;
+
+    /// <summary>
     /// The summary of a canonical punch with its view, the name of its work site, the fingerprint of its entry and the legible reference of its municipality
     /// ("Culiacán, Sin.", RF-VER-003), or null when no reading located it.
     /// </summary>
@@ -131,9 +142,11 @@ internal static class PunchViews
             TimeEvidenceStatus: punch.TimeEvidenceStatus,
             IsEstimated: punch.TimeEvidenceStatus != PunchVocabulary.ServerObserved,
 
-            // 07 §4.7, RN-007: online, both ends of the window are the receipt; an estimate without an anchor (the punch of a correction) has no start, and
-            // ends at its receipt. An anchored estimate would carry its anchor, and none is recorded yet (BLK-F1-013).
-            TimeBound: new TimeBound(NotBefore: punch.TimeEvidenceStatus == PunchVocabulary.ServerObserved ? receivedAt : null, NotAfter: receivedAt),
+            TimeBound: new TimeBound(
+                NotBefore: NotBefore(punch.TimeEvidenceStatus, Instant.FromDateTimeUtc(DateTime.SpecifyKind(punch.ReceivedAtUtc, DateTimeKind.Utc))) is { } start
+                    ? InstantText.Format(start)
+                    : null,
+                NotAfter: receivedAt),
             TimeUncertaintyReason: null,
             Local: new LocalTimes(Wall(occurredAt, reference), reference, Wall(occurredAt, punch.CaptureTimeZone), punch.CaptureTimeZone),
             Status: view.CurrentStatus,

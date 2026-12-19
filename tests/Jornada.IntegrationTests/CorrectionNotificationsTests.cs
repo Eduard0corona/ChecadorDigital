@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
@@ -12,6 +13,8 @@ using Jornada.Modules.Notifications.Events;
 using Jornada.Modules.Organization;
 using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.Modules.Platform;
+using Jornada.Modules.Scheduling;
+using Jornada.Modules.TimeTracking;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -222,6 +225,12 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
             services.AddPlatformModule();
             services.AddOrganizationModule();
             services.AddComplianceModule();
+
+            // The delivery of the notice of an escalated missing punch revalidates the occurrence with Attendance (part 21g-1), so the worker that consumes
+            // the events of Notifications composes Attendance as the real one does; its port reads only the schema att, which only those tests create.
+            services.AddSchedulingModule();
+            services.AddTimeTrackingModule();
+            services.AddAttendanceModule();
             services.AddNotificationsModule();
             services.AddAuditLogOfTheHost();
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
@@ -258,6 +267,9 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
                             break;
                         case MissingPunchDetectedV1 detected:
                             outbox.Add(detected);
+                            break;
+                        case MissingPunchEscalatedV1 escalated:
+                            outbox.Add(escalated);
                             break;
                         case AgreementVersionPublishedV1 published:
                             outbox.Add(published);

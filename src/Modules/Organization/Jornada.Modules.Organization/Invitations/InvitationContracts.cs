@@ -43,3 +43,19 @@ internal sealed record InvitationView(
 /// <param name="Items">The invitations of the page, the oldest sending first, then by id.</param>
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record InvitationPage(IReadOnlyList<InvitationView> Items, string? NextCursor);
+
+/// <summary>How to invite a worker (<c>POST /employees/{employeeId}/invitations</c>, RF-ADM-008; BLK-F1-009 part 9e).</summary>
+/// <param name="Channel"><c>Email</c> (D58) or <c>Sms</c>, which is not available yet (422 <c>InvitationChannelUnavailable</c>, part 9k).</param>
+internal sealed record InviteEmployeeDraft(string? Channel);
+
+/// <summary>The invitations human resources send by e-mail again (<c>POST /invitations/resend</c>, RF-ADM-008 CA2).</summary>
+/// <param name="InvitationIds">The invitations, 1 to 100, without repeats, each open and by e-mail.</param>
+internal sealed record ResendInvitationsDraft(IReadOnlyList<Guid>? InvitationIds);
+
+/// <summary>
+/// The workers whose invitation goes out (202): the worker host issues each code and sends it, so the response carries no code and can be kept with its
+/// <c>Idempotency-Key</c> (07 §1.4). <c>GET /invitations</c> shows each invitation once it was sent.
+/// </summary>
+/// <param name="Channel">The channel: <c>Email</c>.</param>
+/// <param name="EmployeeIds">The workers, in the order asked, without repeats.</param>
+internal sealed record RequestedInvitations(string Channel, IReadOnlyList<Guid> EmployeeIds);

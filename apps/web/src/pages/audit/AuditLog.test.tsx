@@ -778,6 +778,31 @@ describe('UX-076, the tab "Acciones" (RF-ADM-017, SEC-045)', () => {
     );
   });
 
+  it('names the request of an invitation by e-mail in words, on the worker, with its channel (BLK-F1-009 part 9e-2)', async () => {
+    const user = userEvent.setup();
+    renderAudit(auditor, {
+      audit: () =>
+        page([
+          entry(45, {
+            occurredAt: '2026-12-10T16:30:00Z',
+            action: 'InvitationRequested',
+            entityType: 'Employee',
+            entityId: WORKER,
+            scope: { channel: 'Email' },
+            reason: null,
+          }),
+        ]),
+    });
+
+    await entriesTable();
+    const row = rowAt('10/12/2026 a las 10:30');
+    expect(row).toHaveTextContent('Invitación por correo pedida');
+    expect(row).not.toHaveTextContent('InvitationRequested');
+    expect(row).toHaveTextContent(`Trabajador${WORKER}`);
+    await user.click(within(row).getByRole('button'));
+    expect(await screen.findByText('Canal')).toBeInTheDocument();
+  });
+
   it('says when the log has no entries yet', async () => {
     renderAudit(auditor, { audit: () => page([]) });
 

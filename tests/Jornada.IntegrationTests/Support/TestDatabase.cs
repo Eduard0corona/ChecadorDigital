@@ -139,13 +139,29 @@ public sealed class TestDatabase : IAsyncDisposable
             ]),
         new TableRule("rep.ExportFile", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("rep.ExportEmployee", TableClass.Mutable),
+        new TableRule("req.ApprovalDelegation", TableClass.Mutable),
+        new TableRule("req.ApprovalEscalation", TableClass.AppendOnly),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
+        new TableRule("req.Request", TableClass.Mutable),
+        new TableRule("req.RequestEvent", TableClass.AppendOnly),
         new TableRule("req.RequestNote", TableClass.Suppressible),
         new TableRule("notif.Notification", TableClass.Suppressible, AppUpdateColumns: ["ReadAtUtc", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule(
             "notif.NotificationDelivery",
             TableClass.Suppressible,
             AppUpdateColumns: ["Status", "Attempts", "ProviderMessageId", "LastErrorCode", "SentAtUtc"]),
+        new TableRule(
+            "notif.MissingPunchEscalationNotice",
+            TableClass.Suppressible,
+            AppUpdateColumns: ["Status", "Attempts", "LastAttemptAtUtc", "DeliveredAtUtc", "ClosedReason", "UpdatedAtUtc", "UpdatedByUserId"]),
+        new TableRule(
+            "notif.MissingPunchReconciliation",
+            TableClass.Suppressible,
+            AppUpdateColumns:
+            [
+                "InitialCheckpointJson", "InitialCompletedAtUtc", "PeriodicCheckpointJson", "BackupCheckpointJson", "BackupPassCompletedAtUtc", "LastRunAtUtc",
+                "Attempts", "LastErrorCode", "UpdatedAtUtc", "UpdatedByUserId",
+            ]),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,

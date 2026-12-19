@@ -1,7 +1,11 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
+using Jornada.Modules.Requests.Requests;
+using Jornada.Modules.Requests.Retention;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,22 +24,34 @@ public static class RequestsModule
     internal const string Schema = "req";
 
     /// <summary>
-    /// Registers the module in the container: the context of the <c>req</c> schema (BLK-F1-019 part 19h-1) and the command and query handlers and
-    /// validators of this assembly (today the inbox of approvals).
+    /// Registers the module in the container: the context of the <c>req</c> schema (BLK-F1-019 part 19h-1), the handlers of the personal data of its
+    /// stores (BLK-F1-033 parts 33i-1e-2b and 33i-1e-3) and the command and query handlers and validators of this assembly (today the inbox of approvals).
     /// </summary>
     public static IServiceCollection AddRequestsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddTenantDbContext<RequestsDbContext>(Schema);
+
+        // The personal data of the stores of req (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4, D56): one handler per pair category–store of the inventory, which the
+        // pipeline and the package of the access resolve. They read only through the context of the module, and find the user of the worker in
+        // identity.TenantMembership (IEmployeeAccounts, registered once whatever the order of the modules).
+        services.AddEmployeeAccounts();
+        services.AddScoped<IPersonalDataHandler, ApprovalStepHandler>();
+        services.AddScoped<IPersonalDataHandler, RequestNoteHandler>();
+        services.AddScoped<IPersonalDataHandler, ApprovalDelegationHandler>();
+        services.AddScoped<IPersonalDataHandler, ApprovalEscalationHandler>();
+        services.AddScoped<IPersonalDataHandler, RequestHandler>();
+        services.AddScoped<IPersonalDataHandler, RequestEventHandler>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddRequestsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
     /// commands of other modules, <c>OpenApprovalV1</c>, which opens the first level of the route of a subject (ADR-020; BLK-F1-019 part 19h-1), and
-    /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2). The first one needs
-    /// the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
+    /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2), and the consumer of
+    /// <c>ManagerChangedV1</c> of Organization, which moves the pending steps of the worker to their new manager (RN-205; BLK-F2-004 part 4d). The first one
+    /// needs the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -45,6 +61,7 @@ public static class RequestsModule
 
         services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
         services.AddIntegrationEventConsumer<CancelApprovalV1, CancelApprovalConsumer>();
+        services.AddIntegrationEventConsumer<ManagerChangedV1, ManagerChangedConsumer>();
         return services;
     }
 
@@ -60,13 +77,14 @@ public static class RequestsModule
     }
 
     /// <summary>
-    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): today the inbox of approvals (API-Approvals, BLK-F1-019 part 19h-1). Returns
-    /// the same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the inbox and the decisions of approvals (API-Approvals, BLK-F1-019 parts 19h-1
+    /// and 19h-3), the delegations (BLK-F2-004 part 4c-1) and the reads of the requests (API-Requests, part 4e-2a). Returns the same builder to allow
+    /// chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapRequestsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapApprovalEndpoints();
+        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints().MapRequestEndpoints();
     }
 }

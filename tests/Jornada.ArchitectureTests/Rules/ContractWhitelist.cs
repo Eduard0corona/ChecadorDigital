@@ -20,7 +20,14 @@ internal enum ContractEdgeKind
 }
 
 /// <summary>One allowed edge: <paramref name="Kind"/> and, for a port, the namespace segments under <c>Contracts</c> that it may use (one or more).</summary>
-internal sealed record ContractEdge(ContractEdgeKind Kind, IReadOnlyList<string> PortNamespaces);
+internal sealed record ContractEdge(ContractEdgeKind Kind, IReadOnlyList<string> PortNamespaces)
+{
+    /// <summary>
+    /// For a port, the types inside it whose methods it narrows: the type (its name under <c>Contracts</c>, as in <see cref="PortNamespaces"/>) and the only methods
+    /// of it the consumer may call. Empty: every method of the types of the port (<see cref="ContractWhitelist.PortMethods"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> PortMethods { get; init; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+}
 
 /// <summary>
 /// The table "Puede consumir contratos de" of 05 §3.4 as data: which module may reference the <c>*.Contracts</c> of which other
@@ -55,6 +62,31 @@ internal sealed class ContractWhitelist
         return Add(consumer, [provider], new ContractEdge(ContractEdgeKind.Port, portNamespaces));
     }
 
+    /// <summary>
+    /// Narrows the port from <paramref name="consumer"/> to <paramref name="provider"/>: of <c>{provider}.Contracts.{portType}</c>, a type inside the port
+    /// (one it names, or one under a namespace it names), the consumer may call only <paramref name="methods"/> (by name, every overload). The type check of the port alone lets it call any method of a type
+    /// it names (review of #442, thread 4958576360).
+    /// </summary>
+    public ContractWhitelist PortMethods(string consumer, string provider, string portType, params string[] methods)
+    {
+        if (Find(consumer, provider) is not { Kind: ContractEdgeKind.Port } edge
+            || !edge.PortNamespaces.Any(name => portType == name || portType.StartsWith(name + ".", StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("Only a type inside the port of the edge can be narrowed to some of its methods.", nameof(portType));
+        }
+
+        if (methods.Length == 0 || methods.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("A narrowed type keeps at least one method, and none is empty.", nameof(methods));
+        }
+
+        edges[(consumer, provider)] = edge with
+        {
+            PortMethods = new Dictionary<string, IReadOnlyList<string>>(edge.PortMethods, StringComparer.Ordinal) { [portType] = methods },
+        };
+        return this;
+    }
+
     private ContractWhitelist Add(string consumer, string[] providers, ContractEdge edge)
     {
         foreach (var provider in providers)
@@ -64,6 +96,26 @@ internal sealed class ContractWhitelist
 
         return this;
     }
+
+    /// <summary>
+    /// What Notifications reaches of <c>Attendance.Contracts</c> besides its events (BLK-F1-021 part 21g-1): <c>IAttendanceQueries</c>, narrowed to
+    /// <see cref="AttendanceQueriesOfNotifications"/>, and the types of the escalated occurrences they answer with.
+    /// </summary>
+    /// <remarks>Declared before <see cref="Official"/>, which reads it while the type is initialized.</remarks>
+    public static IReadOnlyList<string> EscalatedOccurrencesOfAttendance { get; } =
+    [
+        "IAttendanceQueries", "EscalatedOccurrence", "EscalatedOccurrenceCursor", "EscalatedOccurrencePage", "EscalatedOccurrenceState",
+        "EscalatedOccurrenceStatus",
+    ];
+
+    /// <summary>
+    /// The only methods of <c>IAttendanceQueries</c> that Notifications may call (03 RN-025, "Entrega del aviso" and "Conciliación"):
+    /// <c>GetEscalatedOccurrenceAsync</c>, with which the delivery of a notice revalidates its occurrence (21g-1), and
+    /// <c>ListEscalatedOccurrencesAsync</c>, with which the reconciliation reads the open escalated occurrences by pages (21g-2). The other queries of the
+    /// interface (the attendance days, the workdays of an export) stay out of reach (review of #442, thread 4958576360).
+    /// </summary>
+    /// <remarks>Declared before <see cref="Official"/>, which reads it while the type is initialized.</remarks>
+    public static IReadOnlyList<string> AttendanceQueriesOfNotifications { get; } = ["GetEscalatedOccurrenceAsync", "ListEscalatedOccurrencesAsync"];
 
     /// <summary>
     /// The table of 05 §3.4, row by row.
@@ -140,12 +192,17 @@ internal sealed class ContractWhitelist
             .Port("Reporting", "Compliance", retentionPart);
 
         // Notifications consumes the events of every module ("Eventos de todos") and asks Organization for recipients; Platform and the retention part
-        // of Compliance are consumable by every module.
+        // of Compliance are consumable by every module. SUPUESTO (BLK-F1-021 part 21g-1, PA-021-31): the notice of an escalated missing punch revalidates
+        // its occurrence and the reconciliation reads the open ones "por un contrato de IAttendanceQueries" (03 RN-025, 05 §9.2), so the port of Attendance
+        // names that interface and the types of its escalated occurrences besides the events, and narrows the interface to the two queries of those
+        // occurrences; the rest of Attendance.Contracts stays out of reach (a proposed change to 05 §3.4).
         const string Events = "IntegrationEvents";
         table.Core("Notifications", "Platform")
             .Port("Notifications", "Organization", Events, "Recipients")
-            .Port("Notifications", "Compliance", Events, "Retention");
-        foreach (var provider in new[] { "Scheduling", "TimeTracking", "Attendance", "Requests", "Reporting", "Integrity" })
+            .Port("Notifications", "Compliance", Events, "Retention")
+            .Port("Notifications", "Attendance", [Events, .. EscalatedOccurrencesOfAttendance])
+            .PortMethods("Notifications", "Attendance", "IAttendanceQueries", [.. AttendanceQueriesOfNotifications]);
+        foreach (var provider in new[] { "Scheduling", "TimeTracking", "Requests", "Reporting", "Integrity" })
         {
             table.Port("Notifications", provider, Events);
         }
