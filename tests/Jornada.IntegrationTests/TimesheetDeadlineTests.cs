@@ -186,6 +186,39 @@ public sealed class TimesheetDeadlineTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_end_of_a_term_waits_for_the_lock_of_the_week_that_the_issuing_takes_and_writes_nothing_while_another_holds_it()
+    {
+        // Another writer of the week (the issuing of a new version, from part 28e an answer) holds its lock past the wait of 10 s: the run writes nothing,
+        // counts a failure by its code and the next run ends the term.
+        var (world, logs) = World();
+        await using var database = await CreateAsync(world, logs);
+        await IssueAsync(database, world, TestDatabase.TenantA);
+        world.Now = Expired;
+
+        await using (var other = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (Microsoft.Data.SqlClient.SqlTransaction)await other.BeginTransactionAsync(Token);
+            await using var hold = other.CreateCommand();
+            hold.Transaction = transaction;
+            hold.CommandText = "EXEC sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction';";
+            hold.Parameters.AddWithValue("@resource", TimesheetLocks.Week(TestDatabase.TenantA, Ana, Monday));
+            await hold.ExecuteNonQueryAsync(Token);
+
+            await ExpireAsync(database, TestDatabase.TenantA);
+            (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().Status.ShouldBe("Pending");
+            (await AnswersAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+            JobLogs(logs).ShouldBe([
+                (LogLevel.Warning, "The end of the term of a weekly summary failed (TimesheetExpiryBusy); the next run tries again."),
+                (LogLevel.Information, Run(expired: 0, raced: 0, failed: 1)),
+            ]);
+        }
+
+        world.Now += Duration.FromHours(1);
+        await ExpireAsync(database, TestDatabase.TenantA);
+        (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().Status.ShouldBe("NoResponse");
+    }
+
+    [Fact]
     public async Task SEC_002_each_tenant_ends_only_the_terms_of_its_own_versions()
     {
         var (world, logs) = World();
