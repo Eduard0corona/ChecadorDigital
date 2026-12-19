@@ -1,15 +1,25 @@
+using System.Buffers.Text;
 using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Jornada.Modules.Attendance.Domain.Timesheets;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Retention;
+using Jornada.Modules.Attendance.Tests.Timesheets;
 using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.SharedKernel;
+using Jornada.Verifier;
 
 namespace Jornada.Modules.Attendance.Tests.Retention;
 
 /// <summary>
-/// What the access of a titular delivers of each row of <c>att</c> (BLK-F1-033 part 33i-1d-1; 08 §4.10): each record by the key of its row and with exactly
-/// its fields, as stored, and never what is not the titular's (who wrote a missing punch, the titular and the tenant that the package names, the version of
-/// the row). What each handler selects in SQL Server is in <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Attendance.cs</c>.
+/// What the access of a titular delivers of each row of <c>att</c> (BLK-F1-033 part 33i-1d-1; BLK-F1-028 part 28c; 08 §4.10): each record by the key of its
+/// row and with exactly its fields, as stored, and never what is not the titular's (who wrote a row, who answered or took a case, the titular and the tenant
+/// that the package names, the version of the row). A version of the weekly summary goes with the canonical text it showed, whole and only if it is what its
+/// hash names. What each handler selects in SQL Server is in <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Attendance.cs</c> and
+/// <c>ArcoAccessExportTests.Timesheets.cs</c>.
 /// </summary>
 public sealed class AttendanceAccessTests
 {
@@ -127,6 +137,218 @@ public sealed class AttendanceAccessTests
             Status = "ResolvedByPunch",
         });
         (Text(resolved, "escalatedAt"), Text(resolved, "occurrenceId"), Text(resolved, "updatedAt")).ShouldBe((null, null, null), "never escalated, before its occurrence");
+    }
+
+    [Fact]
+    public void PRV_018_a_version_of_the_summary_goes_with_the_exact_canonical_text_it_showed_which_hashes_to_its_contentSha256_never_with_who_wrote_it()
+    {
+        var shown = Shown(version: 2, new ChainCut(42, TimesheetFixtures.Hash(0x7f)));
+        var next = Guid.CreateVersion7();
+        var heads = $$"""{"seq":42,"entryHash":"{{Base64Url.EncodeToString(TimesheetFixtures.Hash(0x7f))}}"}""";
+        var record = AttendanceAccess.Record(new TimesheetRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            EmployeeId = Worker,
+            WeekStart = new DateOnly(2027, 1, 11),
+            Version = 2,
+            ContentJson = Gzip(shown),
+            ContentSha256 = SHA256.HashData(shown),
+            ChainHeadsJson = heads,
+            Status = nameof(TimesheetStatus.Superseded),
+            GeneratedAtUtc = new DateTime(2027, 1, 18, 6, 0, 0, DateTimeKind.Utc),
+            DeliveredAtUtc = new DateTime(2027, 1, 19, 6, 0, 0, DateTimeKind.Utc),
+            ResponseDueAtUtc = new DateTime(2027, 1, 25, 5, 59, 59, 999, DateTimeKind.Utc),
+            SupersededById = next,
+            CreatedAtUtc = new DateTime(2027, 1, 18, 6, 0, 0, 7, DateTimeKind.Utc),
+            CreatedByUserId = Writer,
+            UpdatedAtUtc = new DateTime(2027, 1, 20, 6, 0, 0, DateTimeKind.Utc),
+            UpdatedByUserId = Writer,
+            RowVersion = [7, 8, 9],
+        });
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(
+        [
+            "chainHeads", "content", "contentSha256", "createdAt", "deliveredAt", "generatedAt", "responseDueAt", "status", "supersededById", "updatedAt",
+            "version", "weekStart",
+        ]);
+        record.Fields.Count.ShouldBe(typeof(TimesheetRecord).GetProperties().Length - 6, "every column but the id, the tenant, the titular, the authors and the version");
+        var content = Text(record, "content").ShouldNotBeNull();
+        content.ShouldBe(Encoding.UTF8.GetString(shown), "the canonical text shown, whole");
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ShouldBe(Text(record, "contentSha256"), "the titular hashes it again");
+        Text(record, "contentSha256").ShouldBe(Convert.ToHexStringLower(SHA256.HashData(shown)), "the hash the titular answered, in lower-case hexadecimal");
+        (Text(record, "weekStart"), Number(record, "version"), Text(record, "status"), Text(record, "supersededById"), Text(record, "chainHeads"))
+            .ShouldBe(("2027-01-11", 2L, "Superseded", next.ToString("D"), heads));
+        (Text(record, "generatedAt"), Text(record, "deliveredAt"), Text(record, "responseDueAt"), Text(record, "createdAt"), Text(record, "updatedAt"))
+            .ShouldBe(("2027-01-18T06:00:00.000Z", "2027-01-19T06:00:00.000Z", "2027-01-25T05:59:59.999Z", "2027-01-18T06:00:00.007Z", "2027-01-20T06:00:00.000Z"));
+        Values(record).ShouldNotContain(value => value.Contains(Writer.Value.ToString("D"), StringComparison.Ordinal), "who wrote the row is Audit (§2)");
+        Values(record).ShouldNotContain(value => value.Contains(Tenant.Value.ToString("D"), StringComparison.Ordinal), "the package names the tenant once");
+        record.Fields.Where(static field => field.Key != "content").Select(static field => Convert.ToString(field.Value.Written, CultureInfo.InvariantCulture) ?? string.Empty)
+            .ShouldNotContain(value => value.Contains(Worker.Value.ToString("D"), StringComparison.Ordinal), "the titular only inside the document shown");
+        content.ShouldContain($"\"employeeId\":\"{Worker.Value:D}\"", Case.Sensitive, "the document shown names its worker, as it did");
+    }
+
+    [Fact]
+    public void PRV_018_a_version_whose_content_is_not_the_compressed_UTF_8_of_its_hash_is_never_delivered_as_what_was_shown_and_the_failure_names_no_content()
+    {
+        var shown = Shown(version: 1, chainHead: null);
+        var otherShown = Shown(version: 3, chainHead: null);
+        byte[] invalidUtf8 = [0x7b, 0xff, 0xfe, 0x7d];
+        var cases = new (string Why, byte[] ContentJson, byte[] ContentSha256)[]
+        {
+            ("another document under the hash", Gzip(otherShown), SHA256.HashData(shown)),
+            ("the bytes, not compressed", shown, SHA256.HashData(shown)),
+            ("a compressed nothing", Gzip([]), SHA256.HashData([])),
+            ("bytes that are no UTF-8, with their own hash", Gzip(invalidUtf8), SHA256.HashData(invalidUtf8)),
+            ("a truncated gzip", Gzip(shown)[..12], SHA256.HashData(shown)),
+        };
+
+        foreach (var (why, contentJson, contentSha256) in cases)
+        {
+            var refused = Should.Throw<InvalidOperationException>(
+                () => AttendanceAccess.Record(new TimesheetRecord
+                {
+                    Id = Row,
+                    TenantId = Tenant,
+                    EmployeeId = Worker,
+                    WeekStart = new DateOnly(2027, 1, 11),
+                    Version = 1,
+                    ContentJson = contentJson,
+                    ContentSha256 = contentSha256,
+                    ChainHeadsJson = "{}",
+                    Status = nameof(TimesheetStatus.Pending),
+                }),
+                why);
+
+            refused.Message.ShouldContain("CK_Timesheet_ContentJson", Case.Sensitive, why);
+            foreach (var secret in new[] { Row.ToString("D"), Worker.Value.ToString("D"), Tenant.Value.ToString("D"), "2027-01-11", "employeeId" })
+            {
+                refused.Message.ShouldNotContain(secret, Case.Sensitive, $"{why}: the failure names the store, never the row or its content");
+            }
+        }
+    }
+
+    [Fact]
+    public void PRV_018_an_answer_of_the_titular_goes_with_the_hash_answered_and_the_evidence_of_their_act_never_with_their_user()
+    {
+        var (version, note, device) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var commitment = TimesheetFixtures.Hash(0xa5);
+        var answered = TimesheetFixtures.Hash(0x3c);
+        var actor = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000f5"));
+        var record = AttendanceAccess.Record(new TimesheetAcknowledgementRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            TimesheetId = version,
+            EmployeeId = Worker,
+            Response = nameof(TimesheetResponse.Objected),
+            ContentSha256 = answered,
+            ObjectedDatesJson = """["2027-01-11","2027-01-12"]""",
+            NoteId = note,
+            DeviceId = device,
+            IpCommitment = commitment,
+            LedgerSeq = 43,
+            RecordedAtUtc = new DateTime(2027, 1, 20, 15, 4, 5, 6, DateTimeKind.Utc),
+            ActorUserId = actor,
+            ActorKind = AttendanceVocabulary.UserActor,
+        });
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(["actorKind", "contentSha256", "deviceId", "ipCommitment", "ledgerSeq", "noteId", "objectedDates", "recordedAt", "response", "timesheetId"]);
+        record.Fields.Count.ShouldBe(
+            typeof(TimesheetAcknowledgementRecord).GetProperties().Length - 5, "every column but the id, the tenant, the titular and the users of the act");
+        (Text(record, "timesheetId"), Text(record, "response"), Text(record, "objectedDates"), Text(record, "noteId"))
+            .ShouldBe((version.ToString("D"), "Objected", """["2027-01-11","2027-01-12"]""", note.ToString("D")), "the comment by its note, by id");
+        (Text(record, "contentSha256"), Text(record, "deviceId"), Text(record, "ipCommitment"))
+            .ShouldBe((Convert.ToHexStringLower(answered), device.ToString("D"), Convert.ToHexStringLower(commitment)), "the evidence of their own act");
+        (Number(record, "ledgerSeq"), Text(record, "recordedAt"), Text(record, "actorKind")).ShouldBe((43L, "2027-01-20T15:04:05.006Z", "User"));
+        Values(record).ShouldNotContain(actor.Value.ToString("D"), "the user of the act is not delivered: actorKind says who acted");
+        NeverTheTitularNorTheTenant(record);
+
+        var noResponse = AttendanceAccess.Record(new TimesheetAcknowledgementRecord
+        {
+            Id = Row,
+            TimesheetId = version,
+            EmployeeId = Worker,
+            Response = nameof(TimesheetResponse.NoResponse),
+            ContentSha256 = answered,
+            LedgerSeq = 44,
+            RecordedAtUtc = new DateTime(2027, 1, 25, 6, 0, 0, DateTimeKind.Utc),
+            ActorKind = AttendanceVocabulary.SystemActor,
+        });
+        (Text(noResponse, "response"), Text(noResponse, "actorKind"), Text(noResponse, "objectedDates"), Text(noResponse, "deviceId"), Text(noResponse, "ipCommitment"))
+            .ShouldBe(("NoResponse", "System", null, null, null), "the term that ended, written by the system (D14)");
+    }
+
+    [Fact]
+    public void PRV_018_a_case_of_an_objection_goes_with_its_dates_status_and_resolution_and_withholds_who_of_HR_took_it()
+    {
+        var version = Guid.CreateVersion7();
+        var hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000f6"));
+        var record = AttendanceAccess.Record(new TimesheetObjectionCaseRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            TimesheetId = version,
+            EmployeeId = Worker,
+            WeekStart = new DateOnly(2027, 1, 11),
+            ObjectedDatesJson = """["2027-01-12"]""",
+            Status = nameof(TimesheetObjectionCaseStatus.Resolved),
+            AssignedToUserId = hr,
+            ResolvedAtUtc = new DateTime(2027, 1, 22, 17, 0, 0, DateTimeKind.Utc),
+            ResolutionCode = nameof(TimesheetCaseResolution.NoChangeNeeded),
+            CreatedAtUtc = new DateTime(2027, 1, 20, 15, 4, 5, 6, DateTimeKind.Utc),
+            CreatedByUserId = Writer,
+            UpdatedAtUtc = new DateTime(2027, 1, 22, 17, 0, 0, DateTimeKind.Utc),
+            UpdatedByUserId = hr,
+            RowVersion = [1],
+        });
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(["assigneeWithheld", "createdAt", "objectedDates", "resolutionCode", "resolvedAt", "status", "timesheetId", "updatedAt", "weekStart"]);
+        record.Fields.Count.ShouldBe(
+            typeof(TimesheetObjectionCaseRecord).GetProperties().Length - 6, "every column but the id, the tenant, the titular, the authors and the version");
+        (Text(record, "timesheetId"), Text(record, "weekStart"), Text(record, "objectedDates"), Text(record, "status"), Text(record, "resolutionCode"))
+            .ShouldBe((version.ToString("D"), "2027-01-11", """["2027-01-12"]""", "Resolved", "NoChangeNeeded"));
+        (Text(record, "resolvedAt"), Text(record, "createdAt"), Text(record, "updatedAt"))
+            .ShouldBe(("2027-01-22T17:00:00.000Z", "2027-01-20T15:04:05.006Z", "2027-01-22T17:00:00.000Z"));
+        record.Fields["assigneeWithheld"].Written.ShouldBe(true, "someone of HR took it, and who is withheld: another person (Audit, §2)");
+        Values(record).ShouldNotContain(hr.Value.ToString("D"));
+        Values(record).ShouldNotContain(Writer.Value.ToString("D"));
+        NeverTheTitularNorTheTenant(record);
+
+        var open = AttendanceAccess.Record(new TimesheetObjectionCaseRecord
+        {
+            Id = Row,
+            TimesheetId = version,
+            EmployeeId = Worker,
+            WeekStart = new DateOnly(2027, 1, 11),
+            ObjectedDatesJson = """["2027-01-12"]""",
+            Status = nameof(TimesheetObjectionCaseStatus.Open),
+            CreatedAtUtc = new DateTime(2027, 1, 20, 15, 4, 5, 6, DateTimeKind.Utc),
+        });
+        (open.Fields["assigneeWithheld"].Written, Text(open, "resolvedAt"), Text(open, "resolutionCode"))
+            .ShouldBe(((object)false, (string?)null, (string?)null), "nobody took it yet: nothing to withhold");
+    }
+
+    // The canonical UTF-8 of a document of part 28a of the week of 11 January 2027 of the titular, as a version keeps it before compressing it.
+    private static byte[] Shown(int version, ChainCut? chainHead)
+    {
+        var week = TimesheetFixtures.TwoDays();
+        return Jcs.Canonicalize(TimesheetCanonical.Document(new TimesheetContent(Worker, week.Week, week.Days), version, chainHead));
+    }
+
+    // The gzip that SQL Server's COMPRESS writes.
+    private static byte[] Gzip(byte[] bytes)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Optimal))
+        {
+            gzip.Write(bytes);
+        }
+
+        return output.ToArray();
     }
 
     private static void NeverTheTitularNorTheTenant(PersonalDataRecord record)

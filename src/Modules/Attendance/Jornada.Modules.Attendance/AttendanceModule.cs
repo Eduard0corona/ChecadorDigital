@@ -29,7 +29,7 @@ public static class AttendanceModule
     /// <summary>
     /// Registers the module in the container: the context of the <c>att</c> schema, the reading of the inputs of the calculation of a workday
     /// (BLK-F1-017), the attendance by date that other modules query (<see cref="IAttendanceQueries"/>, part 17f-2), the handlers of the personal data of
-    /// its stores (BLK-F1-033 part 33i-1d-1), and the command and query handlers
+    /// its stores (BLK-F1-033 part 33i-1d-1; the weekly summary, BLK-F1-028 part 28c), and the command and query handlers
     /// and validators of this assembly (today the recalculation of the workdays of a date).
     /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
@@ -41,9 +41,13 @@ public static class AttendanceModule
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
 
         // The personal data of the stores of att (BLK-F1-033 part 33i-1d-1, D56): one handler per pair category–store of the inventory of Compliance, which
-        // the pipeline and the package of the access resolve. They read only through the context of the module.
+        // the pipeline and the package of the access resolve. They read only through the context of the module. The versions of the weekly summary, their
+        // answers and their cases of objection have theirs since BLK-F1-028 part 28c, before any part writes a row of real data in them (D56).
         services.AddScoped<IPersonalDataHandler, WorkdayRecordHandler>();
         services.AddScoped<IPersonalDataHandler, MissingPunchHandler>();
+        services.AddScoped<IPersonalDataHandler, TimesheetHandler>();
+        services.AddScoped<IPersonalDataHandler, TimesheetAcknowledgementHandler>();
+        services.AddScoped<IPersonalDataHandler, TimesheetObjectionCaseHandler>();
 
         // MissingPunchDetectedV1 (N-14, BLK-F1-021 part 21e-2) and MissingPunchEscalatedV1 (RN-025, D59; part 21g-1) are consumed by Notifications, which
         // removed their declarations without consumer (ADR-IMP-008).
