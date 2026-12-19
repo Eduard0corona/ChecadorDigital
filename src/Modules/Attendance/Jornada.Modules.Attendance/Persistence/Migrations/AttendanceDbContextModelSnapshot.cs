@@ -433,7 +433,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         {
                             t.HasTrigger("TR_Timesheet_ContentImmutable");
 
-                            t.HasCheckConstraint("CK_Timesheet_ChainHeadsJson", "ISJSON([ChainHeadsJson]) = 1");
+                            t.HasCheckConstraint("CK_Timesheet_ChainHeadsJson", "ISJSON([ChainHeadsJson], OBJECT) = 1");
 
                             t.HasCheckConstraint("CK_Timesheet_ContentJson", "ISNULL(DATALENGTH(DECOMPRESS([ContentJson])), 0) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]");
 

@@ -49,8 +49,8 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
                 ("SupersededById", status == TimesheetStatus.Superseded ? "NEWID()" : "NULL")))).ShouldBe(1, $"{status}");
         }
 
-        (await AppendOnlyTests.ExecuteAsync(connection, TimesheetOf(("Version", $"{++version}"), ("ChainHeadsJson", "N'[]'"))))
-            .ShouldBe(1, "heads as an array (SUPUESTO of the note, §2)");
+        (await AppendOnlyTests.ExecuteAsync(connection, TimesheetOf(("Version", $"{++version}"), ("ChainHeadsJson", "N'{}'"))))
+            .ShouldBe(1, "no chain yet: an empty object (PA-028-14)");
         (await AppendOnlyTests.ExecuteAsync(connection, TimesheetOf(("Version", $"{++version}"), ("DeliveredAtUtc", "'2027-01-18T06:00:00'"))))
             .ShouldBe(1, "delivered as it is generated");
 
@@ -67,7 +67,10 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
                 "a gzip of nothing with its header (20 bytes, as other writers than COMPRESS(0x) and GZipStream write it, which give back 0x)",
                 [("ContentJson", "0x1F8B08000000000002FF03000000000000000000"), ("ContentSha256", $"0x{Convert.ToHexString(SHA256.HashData([]))}")]),
             ("heads that are not JSON", [("ChainHeadsJson", "N'seq 42'")]),
-            ("heads as a bare null: ISJSON takes an object or an array", [("ChainHeadsJson", "N'null'")]),
+            ("heads as a bare null: a head is an object, {} without a chain (PA-028-14)", [("ChainHeadsJson", "N'null'")]),
+            ("heads as an empty array: one chain per worker gives one head, an object (PA-028-8)", [("ChainHeadsJson", "N'[]'")]),
+            ("a head inside an array", [("ChainHeadsJson", "N'[{\"seq\":42,\"entryHash\":\"7f3a\"}]'")]),
+            ("a head as a bare number", [("ChainHeadsJson", "N'42'")]),
             ("delivered before it was generated", [("DeliveredAtUtc", "'2027-01-18T05:59:59.999'")]),
             ("a term that ends when it is delivered", [("ResponseDueAtUtc", "'2027-01-19T06:00:00'")]),
             ("superseded without the version that took its place", [("Status", "'Superseded'")]),

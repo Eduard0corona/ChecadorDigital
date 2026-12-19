@@ -44,7 +44,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     table.PrimaryKey("PK_Timesheet", x => x.Id)
                         .Annotation("SqlServer:Clustered", false);
                     table.UniqueConstraint("UQ_Timesheet_TenantId_Id", x => new { x.TenantId, x.Id });
-                    table.CheckConstraint("CK_Timesheet_ChainHeadsJson", "ISJSON([ChainHeadsJson]) = 1");
+                    table.CheckConstraint("CK_Timesheet_ChainHeadsJson", "ISJSON([ChainHeadsJson], OBJECT) = 1");
                     table.CheckConstraint("CK_Timesheet_ContentJson", "ISNULL(DATALENGTH(DECOMPRESS([ContentJson])), 0) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]");
                     table.CheckConstraint("CK_Timesheet_Status", "[Status] IN ('Pending', 'Acknowledged', 'Objected', 'NoResponse', 'Superseded')");
                     table.CheckConstraint("CK_Timesheet_Superseded", "[Status] NOT IN ('Pending', 'Acknowledged', 'Objected', 'NoResponse', 'Superseded') OR ([Status] = 'Superseded' AND [SupersededById] IS NOT NULL AND [SupersededById] <> [Id]) OR ([Status] <> 'Superseded' AND [SupersededById] IS NULL)");

@@ -52,8 +52,12 @@ internal static class TimesheetChecks
     /// </summary>
     public const string ContentCheck = "ISNULL(DATALENGTH(DECOMPRESS([ContentJson])), 0) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]";
 
-    /// <summary><c>CK_Timesheet_ChainHeadsJson</c> (06 §1.3: JSON with <c>ISJSON</c>).</summary>
-    public const string ChainHeadsJsonCheck = "ISJSON([ChainHeadsJson]) = 1";
+    /// <summary>
+    /// <c>CK_Timesheet_ChainHeadsJson</c> (06 §1.3: JSON with <c>ISJSON</c>): a JSON object, never an array or a scalar. One chain per worker gives one head
+    /// (05 §5.5; <c>PA-028-8</c> and <c>PA-028-14</c>, resolved by the owner on 19-dic-2026): <c>{"seq":…,"entryHash":"…"}</c>, or <c>{}</c> while the worker
+    /// has no chain. The writer and the reader check its shape and types (28d-1); the database only refuses what is not an object.
+    /// </summary>
+    public const string ChainHeadsJsonCheck = "ISJSON([ChainHeadsJson], OBJECT) = 1";
 
     /// <summary>
     /// <c>CK_Timesheet_Times</c>: a version is delivered at or after its generation, and its term ends after its delivery (<see cref="TimesheetDeadline"/>:
