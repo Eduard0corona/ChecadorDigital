@@ -847,7 +847,16 @@
 #### RN-169 · Resumen semanal y conformidad (D21, D29, D37)
 `MVP` · Traza: NRM-016; RF-COR-009; D14, D21, D29, D37
 - **Definición:** activo por defecto (`P.Correction.weekly_summary_enabled = true`), periodo **semanal** (D21). Se genera por trabajador `P.Correction.summary_delay_hours` después del fin de la semana (para recibir sincronizaciones tardías) y se entrega en su ventana laboral. Contiene, por día: marcajes con valor vigente, correcciones y estado, `W_d`, extra clasificada (provisional), ausencias e incidencias; más el hash canónico del contenido ligado a las cabezas de la cadena. El trabajador tiene `summary_response_days` días **naturales** desde la entrega (D37; los vencimientos dentro de la desconexión se extienden, RN-150). Respuestas: `Acknowledged`; `Objected` (días y motivo) → crea **un solo** `TimesheetObjectionCase` para RH con todos los días objetados (D29), que RH resuelve con correcciones de origen RH (`PendingEmployee`, ligadas al caso con `ObjectionCaseId`) que el trabajador acepta o rechaza (D14), o cerrando el caso con explicación si no hay nada que corregir; o `NoResponse` al vencer el plazo (sin aceptación tácita). Cualquier cambio posterior en esa semana emite una **versión nueva**; la respuesta anterior queda como evidencia de la versión respondida. No bloquea la nómina. No se genera para exentos ni para semanas sin relación laboral vigente.
-- **Parámetros:** `summary_delay_hours` (24), `summary_response_days` (5).
+- **Parámetros:** `summary_delay_hours` (6; máximo 24, D37), `summary_response_days` (5).
+- **Generación, entrega y plazo** (resolución del dueño del 19-dic-2026, `PA-028-1` de BLK-F1-028): son tres cosas distintas y cada una se mide por separado.
+  - **Generación:** `summary_delay_hours` después del cierre de la semana laboral en la zona de referencia del trabajador. Por defecto **6 h**, configurable, para dejar margen a sincronizaciones tardías y a reintentos del job dentro de las **24 h** de D37, que son el máximo para generar (la clave no admite más de 24). TST-084 mide que el resumen se genere dentro de esa ventana. Un resumen que no se generó a tiempo (por ejemplo, porque el job no corrió) se genera igual en cuanto se pueda, nunca se omite, y cuenta como generado fuera de la ventana de D37.
+  - **Entrega:** en la ventana laboral del trabajador (RN-150); puede ser posterior a la generación.
+  - **Plazo de respuesta:** `summary_response_days` días naturales desde la **entrega**, no desde la generación ni desde el cierre; un resumen tardío conserva su plazo completo.
+  - Hasta el 19-dic-2026 el valor por defecto era 24 h. El código vigente lo conserva hasta un PR de código posterior que alinea el catálogo de políticas y coordina los valores ya guardados (06 §9.3 siembra por tenant los valores de §12.3); el comportamiento no cambia antes de ese PR.
+- **Cabeza de la cadena** (`PA-028-8` y `PA-028-14`): el hash del contenido se liga a la cabeza de la cadena **del trabajador** al generar (una por trabajador, 05 §5.5), o a ninguna si todavía no tiene cadena (06 ENT-Timesheet).
+- **Un caso por versión objetada** (`PA-028-4`; D29, D37): cada versión efectivamente objetada tiene **un** `TimesheetObjectionCase` con todos sus días objetados. El caso de una versión nueva se vincula con los antecedentes de la misma semana (los casos y las respuestas de versiones anteriores) y con las correcciones que comparten, para que ninguna corrección produzca efectos dos veces y no se pierda evidencia. La aceptación (`Acknowledged`) de una versión **nunca** se traslada a una versión nueva: cada versión tiene su propia respuesta (RN-188). La futura objeción diaria con el resumen desactivado (P-09 del PR #337, H-001, sin fusionar al 19-dic-2026) se coordina con este caso sin fabricar una versión semanal.
+- **Cierre sin cambios** (`PA-028-15`): RH cierra un caso como `NoChangeNeeded` solo con una **explicación obligatoria**. La transición se registra como `att.AttendanceEvent` y la explicación como `att.AttendanceNote`, ligada por `NoteId` (06 §3.7). Si procede suprimir el texto (retención o ARCO, siempre después de `IsHeld()`, D28), se suprime la nota y la transición se conserva. La falta de un mecanismo para corregir una pausa no justifica cerrar el caso como `NoChangeNeeded` (H-001, PR #337).
+- **Correcciones del caso** (`PA-028-10`, opción a; ADR-IMP-014): RH las propone desde el caso. Attendance valida el tenant, el trabajador, la autorización de RH, que el caso esté `InProgress`, las fechas y la concurrencia, y llama a un puerto de `TimeTracking.Contracts` que conserva las reglas de la corrección (RN-160…RN-166) y su idempotencia. `POST /corrections` no acepta el vínculo con un caso (`objectionCaseId`) sin esa validación (07 API-Corrections).
 
 #### RN-170 · Revisión de marcajes vs. corrección
 `MVP-N` · Traza: RF-VER-014
@@ -970,6 +979,8 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Pending` | "Objetar" (días, motivo) | Trabajador | `Objected` | crea **un** `TimesheetObjectionCase` (`Open`) para RH con los días objetados (D29); RH lo pasa a `InProgress` y a `Resolved` cuando las correcciones ligadas quedan resueltas o lo cierra con explicación |
 | `Pending` | Vencen los 5 días naturales desde la entrega (D37) | Sistema | `NoResponse` | sin aceptación tácita |
 | cualquiera | Cambia el contenido de la semana | Sistema | `Superseded` *(nuevo)* + nueva versión `Pending` | la respuesta previa se conserva |
+
+- **Una respuesta definitiva por versión** (resolución del dueño del 19-dic-2026, `PA-028-16`): cada versión tiene cero o una respuesta definitiva en `TimesheetAcknowledgement` (`Acknowledged`, `Objected` o `NoResponse`), con unicidad por tenant y versión (06 ENT-TimesheetAcknowledgement). Cuando la respuesta del trabajador y el vencimiento concurren, queda exactamente una, nunca dos ni ninguna; TST-070 prueba esa carrera. Una versión nueva tiene su propia respuesta y la anterior queda como evidencia de su versión.
 
 #### RN-189 · `TimeRecordingAgreement` y `AgreementAcceptance`
 `MVP-N` · Traza: NRM-014, NRM-015; D15
@@ -1127,7 +1138,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Correction.employee_response_days` / `reminders_days_before` | 5 / [3, 1] | RN-163 |
 | `Correction.employee_request_window_days` | 30 | RN-166 |
 | `Correction.reauth_on_accept` | false | RN-161 |
-| `Correction.weekly_summary_enabled` / `summary_delay_hours` / `summary_response_days` | true / 24 / 5 días naturales (D21, D37) | RN-169 |
+| `Correction.weekly_summary_enabled` / `summary_delay_hours` / `summary_response_days` | true / 6 (máximo 24, D37) / 5 días naturales (D21, D37) | RN-169 |
 | `Approval.require_distinct_approvers` | true | RN-201 |
 | `Travel.trip_retroactive_max_days` | 7 | RN-145 |
 | `Travel.off_trip_destination_km` | 100 | RN-147 |
