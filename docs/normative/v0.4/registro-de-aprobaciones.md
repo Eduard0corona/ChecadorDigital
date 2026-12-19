@@ -80,6 +80,17 @@
 >
 > La evidencia WAF de ADR-009 punto 6 sigue pendiente para staging y es aparte de esta aprobación documental. La forma concreta en 06 ENT-ImportJob de cómo se detecta y se aísla el conflicto (la precedencia por `CommitRequestedAtUtc`, `BusinessKeySha256`, el estado de fila `Isolated` y la detención con `KeyConflict`, también en `AllOrNothing` sin efectos) es del agente y no forma parte de esta decisión: la verifica el dueño al revisar y fusionar el PR.
 
+> **D57, decisión del dueño del 19-dic-2026 sobre los conflictos de claves de una importación (PR #336, P-04 de 06 §11; no es una decisión `D##` nueva):** por [comentario en el PR #336](https://github.com/Eduard0corona/ChecadorDigital/pull/336#issuecomment-7861315453) (19-dic-2026, 05:07 UTC; 18-dic-2026, 23:07 en la Ciudad de México), el dueño **aceptó** el mecanismo de 06 ENT-ImportJob de `ca6ed33` que la nota anterior dejaba como del agente, con estas precisiones:
+>
+> - **Admisión:** se mantiene la precedencia de admisión por `(CommitRequestedAtUtc, Id)`, estable al reanudar y distinta del turno de ejecución. La admisión se serializa por tenant, y el conflicto se comprueba en la misma transacción que aplica los efectos.
+> - **Identidad de la clave:** se calcula dentro del tenant y del `Kind`, con la misma normalización y equivalencia que las restricciones de negocio. Se documentan los campos y la representación estable de `BusinessKeySha256`, que facilita localizar conflictos; se mantienen las restricciones duraderas y se revalida el estado de negocio al aplicar, incluso si el job anterior ya terminó.
+> - **Por modo:** en `ValidOnly` se avanza con las filas independientes; en `AllOrNothing`, con un conflicto, se conservan solo la evidencia y el estado de control, con cero efectos de negocio.
+> - **Espera recuperable:** mientras haya filas `Isolated`, el job se detiene con `KeyConflict`, libera el turno y conserva el CSV y la deduplicación. `Failed` exige un fallo definitivo sin efectos ni filas aisladas. Al reanudar, cada clave se vuelve a evaluar con el modo original, sin duplicar lo ya aplicado. Se mantiene el escalamiento de 24 h y 72 h.
+> - **Pruebas de BLK-F1-009:** dos solicitudes concurrentes, también con empate temporal; conflicto aún presente tras reanudar; desaparición del conflicto; cambio de datos entre la validación y la confirmación; igualdad de claves entre tenants distintos, y caída durante la aplicación (también en TST-090, RF-ADM-007 CA2).
+> - **Alineación:** 05 §9.2, 06 ENT-ImportJob y §11 (P-04), 07 §1.7 y la ruta `commit`, 10 BLK-F1-009, 11 TST-090, este registro, `decision-log.md` y la descripción del PR (§4). El dueño pidió integrar `main` y repetir el CI.
+>
+> La evidencia WAF de ADR-009 punto 6 y la revisión de capacidad de la política `imports` siguen pendientes en staging; esta aprobación documental no las acredita. El detalle de redacción con que se aplicaron las precisiones en 06 (los campos por `Kind`, el prefijo `import-key/v1` de la representación, la toma del bloqueo `imports:{TenantId}` en la admisión) lo verifica el dueño al revisar y fusionar el PR.
+
 ## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
 
 D7 (cliente de API generado desde OpenAPI), D9 (idioma: documentación en español, código en inglés), D15–D21, D25–D41, D45, D46, D49 y D50. Son la mejor propuesta vigente y se siguen, pero pueden reabrirse. Para aprobarlas, el dueño agrega una fila a la tabla 1 con su alcance.
