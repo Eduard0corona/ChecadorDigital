@@ -32,7 +32,7 @@ namespace Jornada.Modules.Reporting.Exports;
 /// <param name="ManagerReach"><c>direct</c> or <c>chain</c>, with <paramref name="ManagerId"/>.</param>
 /// <param name="EmployeeId">Only the rows of this worker.</param>
 /// <param name="WorkMode"><c>onSite</c>, <c>remote</c> or <c>field</c>.</param>
-/// <param name="Format"><c>csv</c> or nothing; <c>xlsx</c> and <c>pdf</c> are of 07 but not available yet.</param>
+/// <param name="Format"><c>csv</c> (or nothing) or <c>xlsx</c> (part 32j-1); <c>pdf</c> is of 07 but not available yet (29h-2, D62).</param>
 /// <param name="Separator"><c>comma</c> (or nothing), <c>semicolon</c> or <c>tab</c>.</param>
 internal sealed record ReportExportDraft(
     string? ReportCode,
@@ -96,10 +96,13 @@ internal sealed record ReportExportRequest(ReportExportDraft Draft, bool SecondF
     public JsonObject Scope()
     {
         var scope = JsonSerializer.SerializeToNode(Draft, Web)!.AsObject();
-        scope["format"] = "csv";
+        scope["format"] = ReportExports.Name(Format);
         scope["separator"] = Draft.Separator is null or "" ? "comma" : Draft.Separator;
         return scope;
     }
+
+    /// <summary>The format of the file: <c>csv</c> without one; a format out of 07 (which the validator refuses) is read as <c>csv</c> too.</summary>
+    public ReportFileFormat Format => ReportExports.TryParseFormat(Draft.Format, out var format) ? format : ReportFileFormat.Csv;
 
     /// <summary>What <c>rep.ExportJob.FiltersJson</c> keeps.</summary>
     public string Json()
@@ -130,13 +133,14 @@ internal sealed record ReportExportRequest(ReportExportDraft Draft, bool SecondF
     }
 
     /// <summary>
-    /// The name of the file: the code of the report and its range, nothing personal (<c>rep-005_2026-11-02_2026-11-06.csv</c>). <c>SUPUESTO</c> (32i-1): in
-    /// lower case, unlike the synchronous one (<c>REP-005_…</c>), since <c>CK_ExportFile_FileName</c> takes only lower case.
+    /// The name of the file: the code of the report, its range and the extension of its format, nothing personal (<c>rep-005_2026-11-02_2026-11-06.csv</c>,
+    /// <c>….xlsx</c>). <c>SUPUESTO</c> (32i-1): in lower case, unlike the synchronous one (<c>REP-005_…</c>), since <c>CK_ExportFile_FileName</c> takes only
+    /// lower case.
     /// </summary>
-    public static string FileName(ReportView report)
+    public static string FileName(ReportView report, ReportFileFormat format = ReportFileFormat.Csv)
     {
         ArgumentNullException.ThrowIfNull(report);
-        return ReportExports.FileName(report).ToLowerInvariant();
+        return ReportExports.FileName(report, format).ToLowerInvariant();
     }
 }
 
@@ -168,9 +172,13 @@ internal sealed class RequestReportExportValidator : IValidator<RequestReportExp
 /// <remarks>
 /// <para>
 /// <c>SUPUESTO</c> (32i-1): the same answers as <c>GET /reports/{reportCode}/export</c> (part 32e-1): 404 for a report that does not exist or is not of
-/// the audience of the caller (REP-019) and for a filter the tenant does not have, 422 <c>ReportOptionNotAvailable</c> for <c>xlsx</c>, <c>pdf</c>,
-/// <c>asClosed</c>, <c>year</c> and <c>payPeriod</c>, 400 for a shape out of 07; a filter outside the scope only narrows the file to nothing. There is no
-/// limit of 10,000 lines (<see cref="ReportExportRequest.MaxLines"/> bounds the file), and the queue of the tenant is counted last, as for the authority.
+/// the audience of the caller (REP-019) and for a filter the tenant does not have, 422 <c>ReportOptionNotAvailable</c> for <c>pdf</c>, <c>asClosed</c>,
+/// <c>year</c> and <c>payPeriod</c>, 400 for a shape out of 07; a filter outside the scope only narrows the file to nothing. There is no limit of 10,000
+/// lines (<see cref="ReportExportRequest.MaxLines"/> bounds the file), and the queue of the tenant is counted last, as for the authority.
+/// </para>
+/// <para>
+/// Unlike the synchronous export, <c>xlsx</c> is accepted (07: "Reporte en CSV (UTF-8 con BOM), XLSX o PDF"; part 32j-1): its file is one sheet with the
+/// same lines as the CSV, each cell of its type (<see cref="ReportExportGenerator"/>).
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: the request asks for a recent authentication (07 §2.2: "exportaciones") and keeps in <c>FiltersJson</c> whether its session passed
@@ -192,10 +200,10 @@ internal sealed class RequestReportExportHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         var draft = command.Draft;
-        _ = ReportExports.TryParseFormat(draft.Format, out var later);
-        if (later)
+        _ = ReportExports.TryParseFormat(draft.Format, out var format);
+        if (format == ReportFileFormat.Pdf)
         {
-            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "La exportación en XLSX y PDF aún no está disponible; usa csv.");
+            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "El PDF de un reporte aún no está disponible; usa csv o xlsx.");
         }
 
         var report = draft.Report(command.Scope);
