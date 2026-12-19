@@ -12,7 +12,7 @@
 > 2. **28b — esquema `att`** (§2, #491): `att.Timesheet` (`[C]`, `ContentJson` con `COMPRESS`, `ContentSha256` b32, `ChainHeadsJson`, `Status` con `CHECK` desde `TimesheetStatus`, UQ `(TenantId, EmployeeId, WeekStart, Version)` e IX filtrado `WHERE Status = 'Pending'` para `TimesheetDeadlineJob`); `att.TimesheetAcknowledgement` (append-only, `[E]`, `DENY UPDATE, DELETE` como las demás AO de 06 §5.1, `Response` con `CHECK` desde `TimesheetResponse`, `LedgerSeq`); `att.TimesheetObjectionCase` (`[C]`, `Status` y `ResolutionCode` con `CHECK` desde los tipos de 28a). RLS por `SESSION_CONTEXT`, filtros de EF, clases de tabla, migración _expand_ y cobertura de la prueba del catálogo de tablas. El inventario pasa de `Future` a `HandlerPending` (`BLK-F1-028`), que 28c cierra. **Sin bloqueo.**
 > 3. **28c — ARCO de los tres almacenes** (§3, este PR): un `IPersonalDataHandler` por tabla con su acceso, como 33i-1d-1 hizo con los de Attendance, todos `TimeRecord`. La rectificación es por evento de corrección, como dice 08 §4.10 (se corrige el registro y sale una versión nueva; el plan decía "no aplica", `PA-028-17`). La supresión no aplica (obligación legal, 5 años después de la baja). La disociación no aplica a la versión ni a la respuesta (están en la cadena) y conserva la fila seudónima del caso. Nada se borra, así que no se pregunta `IsHeld()` (D28) y la marca **[#48]** no aplica. El inventario queda `Handled`.
 > 4. **28d — generación y vencimiento**, en dos PR por tamaño:
->    - **28d-1 — `IssueTimesheetsJob` y versiones:** por tenant y en la zona de referencia de cada trabajador; las tres claves por un contrato nuevo de Organization (`TimesheetPolicies`, como `CorrectionPolicies`); la exención total de cada fecha por `IRegistrationRules` (hoy el cálculo de la jornada escribe `Exempt: false`); el contenido desde `att.WorkdayRecord` y las correcciones de TimeTracking; la cabeza por `GetChainHeadsAsync`; la versión nueva cuando cambia el contenido de la semana (`TimesheetVersions`), con `SupersededById`; el evento `TimesheetIssuedV1` (07 §5.2) por el _outbox_. Sin datos personales en logs ni eventos.
+>    - **28d-1 — `IssueTimesheetsJob` y versiones:** por tenant y en la zona de referencia de cada trabajador; las tres claves por un contrato nuevo de Organization (`TimesheetPolicies`, como `CorrectionPolicies`); la exención total de cada fecha por `IRegistrationRules` (hoy el cálculo de la jornada escribe `Exempt: false`); el contenido desde `att.WorkdayRecord` y las correcciones de TimeTracking; la cabeza por `GetChainHeadsAsync`; la versión nueva cuando cambia el contenido de la semana (`TimesheetVersions`), con `SupersededById`; el evento `TimesheetIssuedV1` (07 §5.2) por el _outbox_. Sin datos personales en logs ni eventos. **Implementada en §4:** un barrido cada hora por tenant sobre la semana actual y las 6 anteriores, un comando por trabajador y semana con su transacción, la carrera contada sin tumbar el tenant, ninguna entrada en la cadena y `ICanonicalJson.Canonicalize` para los bytes que se guardan. 1 642 líneas agregadas (702 de código, 823 de pruebas y 117 de esta nota), sin migración.
 >    - **28d-2 — `TimesheetDeadlineJob`:** `NoResponse` al vencer, con su fila de `att.TimesheetAcknowledgement` y su entrada `TimesheetAcknowledged` (`body.response = NoResponse`), idempotente; el recordatorio queda en 28h. **[espera BLK-F2-007]** solo para extender el plazo que vence en una desconexión (RN-150).
 > 5. **28e — API del trabajador:** `GET /me/timesheets`, `GET /me/timesheets/{id}`, `POST …/acknowledge` y `POST …/object` (con `Idempotency-Key`, `409 TimesheetContentMismatch`, `422 InvalidStateTransition` fuera de plazo), la fila de la respuesta y su entrada `TimesheetAcknowledged` en la misma transacción, el caso de objeción y los eventos `TimesheetRespondedV1` y `TimesheetObjectionCaseOpenedV1`; OpenAPI con `x-rf` y `x-roles`, suite de aislamiento entre tenants y cliente de API regenerado. **[docs]** el catálogo de `reasonCode` de una objeción (pregunta 5).
 > 6. **28f — API de RH:** `GET /timesheets?weekStart=&status=&workSiteId=` (avance de conformidad con los conteos de 28a; jefe con su alcance vigente, D63), `GET /timesheet-objection-cases` y su detalle, `/assign` y `/resolve` (`NoChangeNeeded` con explicación). **[dueño]** el enlace de las correcciones con el caso: `POST /corrections` con `objectionCaseId` vive en TimeTracking, que no puede leer Attendance (pregunta 10).
@@ -389,6 +389,116 @@ Solo propuestas; ninguna se hace en este PR.
 
 Revertir el PR. No hay migración ni datos: las tablas están vacías. Al revertir, el inventario vuelve a `HandlerPending` y los handlers se van juntos, así que el gate de D56 queda en verde. Si 28d-1 o 28e ya escriben datos reales, no se revierte solo: D56 exige el handler antes del dato.
 
+## 4. Emisión y versiones (parte 28d-1)
+
+`IssueTimesheetsJob` escribe en `att.Timesheet`. Para cada trabajador vigente emite la versión 1 de una semana cerrada cuando pasa la espera, y una versión nueva solo cuando cambia el contenido de la semana. La versión, el reemplazo de la anterior y `TimesheetIssuedV1` entran en una sola transacción, con el _outbox_. Emitir no escribe en la cadena. No hay migración, endpoints, permisos ni tablas nuevas, así que no hace falta otro handler ARCO (28c ya cubre `att.Timesheet`).
+
+**Tamaño:** contra `main` con 28c (`29f45fe5`), 1 642 líneas agregadas, sin migración: 702 de código, 823 de pruebas y 117 de esta nota (11 borradas: 2 de código, 8 de pruebas y 1 de esta nota). Rebasa un poco la guía de ~1 500. Si la revisión prefiere partirla, el corte natural es **28d-1a** (el contrato `TimesheetPolicies`, `ICanonicalJson.Canonicalize` y `TimesheetSources`, con sus pruebas unitarias y la de Organization) y **28d-1b** (el comando, el job, el evento y `TimesheetIssuingTests`).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Las tres claves | `Organization.Contracts/TimesheetPolicies.cs`, `IOrganizationQueries.GetTimesheetPoliciesAsync`, `Policies/TimesheetPolicyValues.cs` | Se resuelven como `CorrectionPolicies`, por RN-220 en la fecha pedida (RN-222) o con el valor por defecto de 03 §12.3. Si el trabajador no tiene relación laboral ese día, devuelve `null`. `GenerationWindowHours` es la cota superior de `summary_delay_hours` en el catálogo (24, D37): nunca una constante (pregunta 1). |
+| Bytes canónicos | `Integrity.Contracts/Ledger/ICanonicalJson.Canonicalize` | Los bytes UTF-8 de la JCS que se hashean: lo que guarda `ContentJson` (`CK_Timesheet_ContentJson`). Es un miembro nuevo del puerto, sin cambiar `Sha256` ni `jornada-ledger/v1`. |
+| Lo que se lee de otros módulos | `Timesheets/TimesheetSources.cs` | Varias funciones puras. `LastPlacedDate` da la última fecha de la semana con relación laboral y adscripción. `ZoneOn` da su zona IANA. `Profile` arma el perfil de RN-241 de cada fecha. `WeekStartDay` lee el parámetro legal `week_start_day` y rechaza lo que no sea el nombre de un día. `Content` arma la semana: los marcajes que la jornada calculó, con sus valores vigentes y sin los invalidados; si la hora es estimada, según la evidencia (D50); las banderas de RN-031; las incidencias (`anomalies` y `alerts`); y las correcciones de cada fecha. `ChainHeadsJson` guarda la cabeza (`{seq, entryHash}` o `{}`) y la valida al escribir (`PA-028-14`). `Compress` y `Decompress` usan gzip. |
+| El comando | `Timesheets/IssueTimesheet.cs` (`IssueTimesheetCommand`) | Lee, en este orden, la semana (RN-006), el trabajador, su zona y sus claves, y la última versión de la semana. Sin versión: lo barato primero (apagado, todavía no), luego la exención de cada fecha (`IRegistrationRules.GetSubjectionAsync`) y `TimesheetIssuing.Decide`. Después arma el contenido y aplica `TimesheetVersions.Plan`. `Unchanged` no escribe nada. `Next` comprueba `TimesheetMachine.Supersede` y deja la anterior `Superseded` con `SupersededById`. Al insertar: `Pending`, entrega igual a la generación (`PA-028-9`), plazo según `TimesheetDeadline` en la zona del trabajador y la cabeza de `GetChainHeadsAsync`. Devuelve si la versión salió dentro de la ventana de D37 (`GeneratedInTime`, TST-084). |
+| El job | `IssueTimesheetsJob`, `IssueTimesheetsFanOut`, `IssueTimesheetsSchedule` | Cada hora (`0 * * * *`, `Etc/UTC`) el _fan-out_ encola un job por tenant en operación en la cola `default`. El job corre dentro de su tenant (`TenantJobFilter`) y manda un comando por trabajador vigente y semana (la actual y las 6 anteriores, de la más vieja a la más nueva), cada uno en su propio _scope_ y su propia transacción. Si pierde una carrera contra otra corrida (UQ de la versión o `RowVersion`), la cuenta como `raced`. Cualquier otra falla se cuenta y la corrida sigue. Los logs 2801 a 2803 llevan conteos y el tipo de la falla. Sin reintentos de Hangfire: la siguiente hora repite. |
+| Evento | `Attendance.Contracts/IntegrationEvents/TimesheetIssuedV1.cs` | `(TimesheetId, EmployeeId, WeekStart)`, solo ids y una fecha (07 §5.2). Se emite en cada versión. Se declara sin consumidor (ADR-IMP-008): N-24 (28h) y Reporting (28i) lo consumirán. |
+| Registro | `AttendanceModule.cs` | El evento en `AddAttendanceModule`; el job, el _fan-out_ y el `IHostedService` del horario en `AddAttendanceWorker`. |
+| Soporte de pruebas | `WorkdayReadServices.AddUnusedTimesheetIssuingServices`, `WorkdayWorld` | Las composiciones de Attendance sin Platform ni Integrity reciben negativas para `IRegistrationRules`, `IIntegrityLedger` e `ICanonicalJson`: el contenedor se valida al construirse. Si ya hay un servicio registrado, se conserva. El mundo de las jornadas suma las claves, la zona, la relación laboral y las correcciones de cada fecha. |
+
+**Emitir no escribe en la cadena.** Solo una respuesta entra a la cadena, como `TimesheetAcknowledged` (RN-188, 03 §11, 06 §5.3; partes 28d-2 y 28e). El hash de la versión ya liga su contenido a la cabeza de la cadena del momento de su generación (§1). Las pruebas lo comprueban con un ledger que falla y cuenta cualquier `AppendAsync`: el conteo queda en cero.
+
+### Decisiones y `SUPUESTO:` de la parte
+
+- `SUPUESTO:` **Un barrido cada hora, no una corrida semanal** (`PA-028-23`). El cierre es la medianoche en la zona de cada trabajador y la espera es un número de horas de cada empresa: una corrida semanal emitiría tarde casi todos los resúmenes. El job mira la semana actual y las 6 anteriores, así que nunca salta un resumen que vence dentro de ellas, y un cambio dentro de ellas sale como versión nueva en menos de una hora.
+- `SUPUESTO:` **La zona y las claves de la semana son las de la última fecha de la semana en la que el trabajador está adscrito** (`PA-028-2`, `PA-028-20`). La zona sale de su adscripción (Organization), no de la zona de referencia del día de Scheduling, que también considera el teletrabajo.
+- `SUPUESTO:` **El perfil de RN-241 va sin SCIAN ni puesto, y sin exenciones del tenant** (`PA-028-21`). Organization no los expone todavía y `org.RegistrationExemption` no existe. Así, solo las exenciones del instrumento por empleador, centro o grupo cambian el resultado. Es lo mismo que el cálculo de la jornada, que hoy escribe `Exempt: false`.
+- `SUPUESTO:` **Una corrección aparece en la fecha de su jornada** (`WorkdayDate`) y una sola vez (`PA-028-22`). Una que reasigna la fecha de un marcaje aparece en su fecha original. El marcaje movido aparece en la fecha de la jornada que lo tiene ahora.
+- `SUPUESTO:` **Una semana que ya tiene versión recibe una versión nueva por cada cambio, aunque la empresa haya apagado el resumen después** (`SUPUESTO` de §1, RN-169: "cualquier cambio posterior"). La exención y la relación laboral solo deciden la primera versión.
+- `SUPUESTO:` **`TimesheetIssuedV1` se emite en cada versión, no solo en la primera.** N-24 avisa de un resumen listo, y una versión nueva es un resumen nuevo que hay que responder.
+- **Con la espera por defecto de 24 h, casi todos los resúmenes salen unos segundos tarde** (`PA-028-1`, `PA-028-24`). La corrida de la hora en punto llega un poco después de cierre + 24 h, así que `GeneratedInTime` es falso y el log lo cuenta como tardío. No se salta ninguno. Esto se resuelve con el PR normativo de la respuesta del dueño (6 h por defecto), sin tocar este código.
+- `SUPUESTO:` **Una carrera termina con una sola versión.** La segunda corrida falla en `UQ_Timesheet_TenantId_EmployeeId_WeekStart_Version` (o en la `RowVersion` de la versión que reemplazaría), su transacción se revierte entera (sin evento) y el job la cuenta como `raced` sin tumbar el tenant.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RN-169 (emisión, contenido, versión nueva con `SupersededById`), 06 ENT-Timesheet | `IssueTimesheetHandler`, `TimesheetSources.Content` | `TimesheetIssuingTests.RN_169_…` (2), `TimesheetSourcesTests.RN_169_…` |
+| D37, TST-084 (cierre + espera, ventana, tardíos) | `TimesheetIssuing.IssueAt` y `GeneratedInTime`, log 2801 | `TimesheetIssuingTests.RN_169_D37_…` y `PA_028_1_…` (`[Trait("TST","TST-084")]`) |
+| D21 (resumen apagado) | `IssueTimesheetHandler` | `TimesheetIssuingTests.D21_…` |
+| RN-241 (exención total por fecha), 04 §2.3 | `SubjectDaysAsync`, `TimesheetSources.Profile` | `TimesheetIssuingTests.RN_241_…`, `TimesheetSourcesTests.RN_241_…` |
+| RN-006, RN-002 (semana y zona del trabajador), RN-163 (plazo) | `TimesheetSources.WeekStartDay`, `LastPlacedDate`, `ZoneOn` | `TimesheetIssuingTests.RN_006_D37_…` (Tijuana), `TimesheetSourcesTests.RN_006_…` y `PA_028_2_…` |
+| 03 §12.3, RN-220, RN-222 (las tres claves) | `TimesheetPolicyValues`, `OrganizationQueries` | `TimesheetPolicyValuesTests` (3), `StructureEndpointsTests.D21_D37_the_timesheet_policies_…` |
+| 07 §5.2 (`TimesheetIssuedV1`), ADR-IMP-008 | `AttendanceModule` | `TimesheetIssuingTests` (eventos del _outbox_), `WorkerIntegrationEventsTests` (Api.Tests) |
+| 05 §9.2 (`IssueTimesheetsJob` por tenant) | `IssueTimesheetsFanOut`, `IssueTimesheetsSchedule` | `TimesheetIssuingTests.The_recurring_job_…` |
+| 06 §4 (RLS), SEC-002 | `TenantJobFilter`, filtro de EF | `TimesheetIssuingTests.SEC_002_…` |
+| RN-188, 03 §11 (emitir no escribe en la cadena) | `IssueTimesheetHandler` | `Ledger.Appended == 0` en `RN_169_…` |
+| AI-01 §4 inv. 9 (sin datos personales en logs y eventos) | logs 2801 a 2803, `ReviewedLogParameters` | `TimesheetIssuingTests` (`NamesNothing`, logs exactos), `ArchitectureTests` |
+
+Esta parte no acredita ningún RF ni CA. Ninguna prueba lleva el nombre de un CA, y nada se agrega a `tools/gates/implemented-rf.txt` ni a `implemented-sec.txt` (TST-084 se cierra en 28j).
+
+### Pruebas
+
+- `tests/Jornada.Modules.Attendance.Tests/Timesheets/TimesheetSourcesTests.cs` (10, sin SQL): el contenido de un miércoles calculado de verdad (marcaje invalidado fuera, hora corregida estimada, banderas, incidencia, correcciones por fecha, falla si falta una fecha); la última fecha con adscripción y su zona; el perfil de RN-241; la cabeza como objeto o `{}`; gzip ida y vuelta; los bytes que se hashean; `week_start_day` válido e inválido.
+- `tests/Jornada.Modules.Organization.Tests/Policies/TimesheetPolicyValuesTests.cs` (3): los valores por defecto `(true, 24, 5, 24)`, el nivel más específico y las tres claves.
+- `tests/Jornada.IntegrationTests/TimesheetIssuingTests.cs` (9, SQL Server en Testcontainers):
+  - Una semana cerrada: nada una hora antes; al vencer la espera, la versión 1 con su contenido canónico (JCS), su hash, `{}`, su plazo, `Pending` y un evento del tenant. Una corrida posterior no escribe nada. Ninguna entrada en la cadena. Los logs no nombran nada.
+  - Una corrida tardía emite igual y se cuenta como tardía.
+  - Una corrección da la versión 2: la 1 queda `Superseded` con `SupersededById` y la cabeza `{seq: 7, …}`.
+  - Apagado: nada. Una semana ya emitida recibe versiones aunque se apague después.
+  - Exenta en todas sus fechas, exenta en todas las fechas de su relación, o sin relación: nada. Exenta en parte: sus siete fechas.
+  - Tijuana: cierra a las 08:00Z y el plazo termina con el cambio de horario.
+  - Cada tenant tiene sus versiones, sus eventos y su comparación.
+  - Dos corridas a la vez: una versión, un evento y una carrera contada.
+  - El _fan-out_ por tenant y el registro del trabajo recurrente.
+- `StructureEndpointsTests.TimesheetPolicies.cs` (1): las claves por el contrato, con los valores guardados por la API, `null` antes del alta y en otro tenant.
+- Las clases de integración que componen Attendance siguen en verde con las negativas nuevas (§4, soporte de pruebas).
+
+### Mutaciones manuales
+
+Continúan la numeración de §3. Cada una aplicada sola, compilada, con su prueba en rojo y revertida:
+
+| # | Mutación | Dónde | Fallan |
+|---|---|---|---|
+| 47 | No se compara el contenido: una semana sin cambios vuelve a emitirse | `IssueTimesheetHandler` | 1 (`RN_169_D37_…`: la corrida posterior choca con la UQ y se cuenta como carrera) |
+| 48 | Se olvida `SupersededById` al reemplazar | `IssueTimesheetHandler` | 2 (`RN_169_a_change_…`, `D21_…`: `CK_Timesheet_Superseded` rechaza la fila) |
+| 49 | Se ignora `weekly_summary_enabled` (`TimesheetSettings(true, …)`) | `IssueTimesheetHandler` | 1 (`D21_…`) |
+| 50 | La zona de la semana es UTC, no la del trabajador | `IssueTimesheetHandler` | 3 (`RN_006_D37_…`, `RN_169_D37_…` y la carrera) |
+| 51 | Se ignora la exención de cada fecha | `SubjectDaysAsync` | 1 (`RN_241_…`) |
+| 52 | El evento sale dos veces | `IssueTimesheetHandler` | 4 (las que cuentan eventos) |
+| 53 | Una versión 1 tardía no se emite | `IssueTimesheetHandler` | 3 (`PA_028_1_…`, `D21_…`, `RN_241_…`) |
+| 54 | El _fan-out_ corre solo el primer tenant | `IssueTimesheetsFanOut` | 1 (`The_recurring_job_…`) |
+| 55 | Se ignora la cabeza de la cadena (`null`) | `IssueTimesheetHandler` | 1 (`RN_169_a_change_…`: `ChainHeadsJson` y `chainHead`) |
+| 56 | El job mira solo la semana actual (`LookbackWeeks = 0`) | `IssueTimesheetsJob` | 8 (la semana cerrada ya no es la actual) |
+| 57 | Una carrera perdida cuenta como falla | `IssueTimesheetsJob` | 1 (`Two_runs_at_once_…`) |
+| 58 | El contenido conserva los marcajes invalidados | `TimesheetSources.Content` | 1 (`TimesheetSourcesTests.RN_169_…`) |
+| 59 | El plazo se cuenta en UTC | `IssueTimesheetHandler` | 2 (`RN_006_D37_…`, `RN_169_D37_…`) |
+
+Ninguna mutación sobrevivió. Una primera versión de la 49, que quitaba solo la salida temprana `!settings.Enabled`, no cambió nada: `TimesheetIssuing.Decide` también devuelve `Disabled` primero, así que esa salida solo evita leer las exenciones. Es un mutante equivalente y se reemplazó por el de la tabla. La primera versión de la 55 (otro trabajador en vez de `null`) fallaba por la razón equivocada y también se reemplazó.
+
+### Comandos y evidencia
+
+- `dotnet build Jornada.slnx -c Release -warnaserror` (después de revertir las mutaciones): 0 advertencias, 0 errores.
+- `dotnet test` de `Jornada.Modules.Attendance.Tests` (629), `Jornada.Modules.Organization.Tests` (750), `Jornada.Modules.Compliance.Tests` (503), `Jornada.Modules.TimeTracking.Tests` (529), `Jornada.Modules.Reporting.Tests` (606), `Jornada.Api.Tests` (313, con `WorkerIntegrationEventsTests` y la validación del contenedor) y `Jornada.ArchitectureTests` (241): todas correctas.
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.X"`: `TimesheetIssuingTests` (9), `TimesheetSchemaTests` (6), `ArcoAccessExportTests` (36), `AttendanceSchemaTests` (5), `RecalculateWorkdayTests` (9), `RecalcQueueTests` (9), `MissingPunchTests` (9), `MissingPunchDetectionTests` (7), `MissingPunchEscalationTests` (16), `EscalatedOccurrencesTests` (8), `DailyFactReconciliationTests` (20), `ReportingDailyFactTests` (9), `CorrectionNotificationsTests` (4) y `WorkdayEndToEndTests` (22): todas correctas. De `StructureEndpointsTests`, por método, las dos de las claves (la nueva y la de las correcciones).
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` sobre los 28 archivos `.cs` tocados: sin cambios.
+- `python3 tools/check_rf_tests.py` (25 RF), `check_sec_tests.py` (24 requisitos) y `check_banned_packages.py`: OK. `check_expand_contract.py --base origin/main --head HEAD`: 0 migraciones nuevas, 0 hallazgos. `check_conventional_commits.py` con el título `[BLK-F1-028] Emisión y versiones del resumen semanal (28d-1)`: OK.
+- `openapi/v1.json` y los _lockfiles_: sin cambios (sin endpoints ni referencias nuevas).
+
+### Cambios a docs propuestos
+
+Solo propuestas; ninguna se hace en este PR.
+
+- **05 §9.2:** `IssueTimesheetsJob` como barrido cada hora con una ventana de semanas hacia atrás, y el disparo por cambio que la reemplace (`PA-028-23`).
+- **05 §3.4:** agregar `IOrganizationQueries.GetTimesheetPoliciesAsync` e `ICanonicalJson.Canonicalize` a la tabla de contratos.
+- **07 §5.2:** decir que `TimesheetIssuedV1` sale en cada versión, no solo en la primera.
+- **RN-241 / 01 §5.3:** de dónde salen el SCIAN, el puesto y las exenciones del tenant para el perfil de una fecha (`PA-028-21`).
+- **RN-002 / RN-169:** qué zona cierra la semana de quien teletrabaja o cambia de adscripción (`PA-028-20`).
+
+### Rollback
+
+Revertir el PR. No hay migración. Las versiones que ya se escribieron se quedan: `att.Timesheet` es `ContentImmutable`, son evidencia de lo mostrado, y 28d-2 o 28e las leerán. Antes de revertir, dejar que el _dispatcher_ procese los `TimesheetIssuedV1` pendientes (no tienen consumidor, así que se marcan al momento). Uno que quede pendiente al revertir es un tipo desconocido: se reintenta hasta volverse _poison_ y dispara la alerta, que se atiende sin perder datos. Para pausar sin revertir: apagar `weekly_summary_enabled`, que detiene las versiones 1 nuevas, o quitar el trabajo recurrente `issue-timesheets` de Hangfire.
+
 ## Preguntas abiertas (`PREGUNTA ABIERTA`), con lo que se asume mientras tanto
 
 1. **`PA-028-1` (no bloquea 28a; [dueño] y [docs] antes de 28d-1):** D37 dice "dentro de las 24 h posteriores al cierre", y la espera por defecto (`summary_delay_hours` = 24) es exactamente esas 24 h: el job no tiene margen, y uno que corra un minuto tarde ya queda fuera de D37 (TST-084: "≤ 24 h después del cierre"). Además, con 24 h la entrega cae el martes a medianoche y el plazo vence el domingo, mientras 09 N-24 muestra la entrega del lunes con plazo al sábado. El catálogo no tiene clave para la ventana de D37: hoy solo es la cota superior de `summary_delay_hours`. Opciones: (a) espera por defecto menor (por ejemplo, 6 h) y la ventana de 24 h fija; (b) una clave de la ventana; (c) leer D37 como "a partir de las 24 h". Se asume: emitir en cierre + espera, nunca saltar uno tardío y medir con `GeneratedInTime` y la ventana como argumento. **Respuesta del dueño (19-dic-2026):** D37 fija el máximo de 24 h para generar, y propone 6 h como espera inicial configurable para dejar margen a sincronizaciones y reintentos. Como cambia las 24 h de RN-169 y 03 §12.3, va primero a un PR normativo que coordina los valores existentes; el comportamiento no cambia antes. 28d-1 mide TST-084, genera también los tardíos y separa generación, entrega en ventana y plazo de respuesta.
@@ -410,3 +520,9 @@ Revertir el PR. No hay migración ni datos: las tablas están vacías. Al revert
 17. **`PA-028-17` (no bloquea; [dueño]):** el plan de 28c decía rectificar "no aplica" con fundamento, pero 08 §4.10 dice que el registro de jornada, con sus resúmenes y objeciones, se rectifica "solo mediante un evento de corrección" (PRV-019). Se asume `ByCorrectionEvent` para las tres tablas (§3): se corrige el registro y sale una versión nueva. Si el dueño prefiere "no aplica" (por ejemplo `LegalObligation`, como `compl.DpaAcceptance`), el cambio es hacer virtual `Rectification` en la base y sobrescribirla en los tres handlers (los dos de 33i-1d-1 siguen igual).
 18. **`PA-028-18` (no bloquea; [docs]):** 08 §4.10 dice que el acceso entrega un "extracto JSON + PDF con folios y hashes", sin decir qué parte de un resumen. Se asume que cada versión, también las reemplazadas, va con su contenido canónico completo y su hash (§3), porque es la evidencia de lo mostrado y así el titular puede verificarlo. El PDF no es parte de este paquete.
 19. **`PA-028-19` ([docs] antes de 28e):** el comentario de una objeción va por `NoteId` a un almacén de notas de `att` que aún no existe (06 §3.7, `att.AttendanceNote`; con `PA-028-15`). D56 exige su línea de inventario y su handler antes de que 28e escriba una nota real. Se asume que la parte que lo cree (28e o 28f) agrega los dos. Hoy el acceso entrega solo el `noteId`.
+
+20. **`PA-028-20` (no bloquea; [docs]):** la zona que cierra la semana se toma de la adscripción de la última fecha de la semana en la que el trabajador está adscrito (Organization), no de la zona de referencia del día de Scheduling (RN-002), que además considera el teletrabajo. Las dos coinciden para quien trabaja en su centro. Para quien teletrabaja desde otra zona, el cierre puede moverse unas horas. Se asume la adscripción (§4), que no depende de la modalidad de cada día.
+21. **`PA-028-21` (no bloquea; [docs] y Organization):** el perfil de RN-241 de cada fecha va sin SCIAN ni puesto (Organization no los expone) y sin exenciones del tenant (`org.RegistrationExemption` no existe). Una exención del instrumento por sector o puesto no se aplica todavía. Es lo mismo que el cálculo de la jornada (`Exempt: false`). Se cierra cuando Organization exponga esos datos, y entonces el resumen y la jornada los leen juntos.
+22. **`PA-028-22` (no bloquea):** una corrección aparece en la fecha de su jornada (`WorkdayDate`). Una que reasigna la fecha de un marcaje aparece en su fecha original, y el marcaje en la fecha que lo tiene ahora. Se asume así (§4).
+23. **`PA-028-23` ([dueño], no bloquea 28d-1; antes de tenants grandes):** el job es un barrido cada hora sobre la semana actual y las 6 anteriores. Esto tiene dos efectos. (a) Un cambio en una semana más vieja no da versión nueva, lo que contradice lo que asume `PA-028-12` ("cualquier cambio posterior"). (b) Cada hora se vuelve a armar el contenido de cada semana ya emitida para compararlo: 7 semanas × 7 lecturas de TimeTracking por trabajador. Opciones: un disparo por cambio (`WorkdayRecalculated` y los eventos de corrección) para las versiones nuevas, con el barrido solo para las versiones 1; o una ventana hacia atrás configurable. Se asume el barrido hasta decidir, con el costo medido en 28j.
+24. **`PA-028-24` (no bloquea; con `PA-028-1`):** mientras la espera por defecto sea 24 h y la ventana de D37 también, la corrida de la hora en punto llega unos segundos después de cierre + 24 h. Casi todo resumen cuenta como tardío en TST-084 y en el log 2801, aunque se emite igual. Se resuelve con el PR normativo de la respuesta del dueño a `PA-028-1` (6 h por defecto), sin cambiar código.
