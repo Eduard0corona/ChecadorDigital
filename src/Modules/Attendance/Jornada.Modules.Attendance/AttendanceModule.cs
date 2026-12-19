@@ -55,6 +55,8 @@ public static class AttendanceModule
         // removed their declarations without consumer (ADR-IMP-008).
         // TimesheetIssuedV1 (BLK-F1-028 part 28d-1): Notifications (N-24, part 28h) and Reporting (part 28i) consume it, once their parts exist (ADR-IMP-008).
         services.AddIntegrationEventWithoutConsumer<TimesheetIssuedV1>();
+        // TimesheetRespondedV1 (part 28d-2, the NoResponse; part 28e, the answers of the worker): Notifications and Reporting (part 28i) consume it later.
+        services.AddIntegrationEventWithoutConsumer<TimesheetRespondedV1>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 
@@ -66,7 +68,7 @@ public static class AttendanceModule
     /// workdays whose deadline passed, every 5 minutes and per tenant, in the queue <c>default</c> (05 §9.2, RN-025 a; part 17d-2), and since part 17d-3b
     /// escalates the missing punches whose deadline passed behind the switch of the platform <c>Attendance:MissingPunchEscalation:Enabled</c>, off by
     /// default (<see cref="MissingPunchEscalationOptions"/>; RN-025, D59); and since BLK-F1-028 part 28d-1 the hourly <c>IssueTimesheetsJob</c> per tenant,
-    /// in the queue <c>default</c> (05 §9.2, RN-169, D37). It needs the <c>ITenantDirectory</c> of the Platform module.
+    /// in the queue <c>default</c> (05 §9.2, RN-169, D37), and since part 28d-2 the hourly <c>TimesheetDeadlineJob</c> per tenant (RN-188, D14). It needs the <c>ITenantDirectory</c> of the Platform module.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -88,6 +90,9 @@ public static class AttendanceModule
         services.TryAddScoped<IssueTimesheetsFanOut>();
         services.TryAddScoped<IssueTimesheetsJob>();
         services.AddHostedService<IssueTimesheetsSchedule>();
+        services.TryAddScoped<TimesheetDeadlineFanOut>();
+        services.TryAddScoped<TimesheetDeadlineJob>();
+        services.AddHostedService<TimesheetDeadlineSchedule>();
         return services;
     }
 
