@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-14 07:03 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-19 06:08 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1102 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D63. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
@@ -33,7 +33,7 @@
 | NRM-013 | Fase 2 | RF-AUT-003 | — | ENT-ExportFile, ENT-ExportJob · API-Exports | BLK-F1-030, BLK-F4-002 | TST-045 |
 | NRM-014 | MVP | RF-ADM-013, RF-AUT-002, RF-REP-010 | RN-168, RN-189 | ENT-AgreementAcceptance, ENT-EmployeeAgreementStatus, ENT-ExportFile, ENT-ExportJob, ENT-TimeRecordingAgreement (+1) · API-Admin-Policies, API-Agreement, API-Exports (+4) | BLK-F1-020, BLK-F1-028, BLK-F1-029, BLK-F1-030, BLK-F1-032 | TST-040, TST-069, TST-080, TST-091 |
 | NRM-015 | MVP | RF-ADM-013 | RN-168, RN-189 | ENT-AgreementAcceptance, ENT-EmployeeAgreementStatus, ENT-TimeRecordingAgreement, ENT-TimeRecordingAgreementVersion · API-Admin-Policies, API-Agreement, API-Privacy | BLK-F1-020, BLK-F1-030 | TST-040, TST-069 |
-| NRM-016 | MVP | RF-COR-009, RF-REP-010 | RN-169 | ENT-Timesheet, ENT-WeeklyEmployeeFact · API-Metrics, API-Reports, API-Timesheets | BLK-F1-028, BLK-F1-032 | TST-028, TST-070, TST-084, TST-091 |
+| NRM-016 | MVP | RF-COR-009, RF-REP-010 | RN-169 | ENT-AttendanceEvent, ENT-AttendanceNote, ENT-Timesheet, ENT-TimesheetObjectionCase, ENT-WeeklyEmployeeFact · API-Corrections, API-Metrics, API-Reports (+1) | BLK-F1-028, BLK-F1-032 | TST-028, TST-070, TST-084, TST-091 |
 | NRM-017 | Fase 2 | — | — | — | BLK-F4-005 | — |
 | NRM-018 | MVP | RF-PLT-008, RF-TUR-001, RF-TUR-010, RF-TUR-012 | RN-222 | ENT-PolicyValue, ENT-RegulatoryParameterSet, ENT-ScheduleAssignment, ENT-WorkSchedule, ENT-WorkScheduleVersion · API-Admin-Policies, API-Platform, API-SupportAccess | BLK-F1-001, BLK-F1-004 | TST-036, TST-079, TST-090 |
 | NRM-019 | MVP | RF-MAR-008, RF-TUR-005 | RN-045 | ENT-Punch, ENT-WorkSchedule, ENT-WorkScheduleVersion, ENT-WorkdayRecord · API-Admin-Policies | BLK-F1-004, BLK-F1-016, BLK-F1-017 | TST-001, TST-002, TST-003 |
@@ -67,7 +67,7 @@
 | NRM-047 | MVP | RF-INC-001, RF-INC-002, RF-INC-003, RF-INC-005, RF-INC-008, RF-INC-009 (+4) | RN-061, RN-062, RN-070 | ENT-Incident, ENT-WorkSchedule, ENT-WorkScheduleVersion, ENT-WorkdayRecord · API-Admin-Policies, API-Metrics, API-Notices (+2) | BLK-F2-003, BLK-F2-005, BLK-F3-004, BLK-F4-006 | TST-004, TST-090, TST-091 |
 | NRM-048 | MVP | RF-AUS-004, RF-INC-001, RF-INC-007, RF-INC-008, RF-INC-013, RF-INT-002 | RN-062, RN-070, RN-127 | ENT-ExportFile, ENT-ExportJob, ENT-Incident, ENT-LeaveRequest, ENT-PayrollExportLayout (+1) · API-Admin-Policies, API-Exports, API-Requests | BLK-F2-005, BLK-F2-010, BLK-F3-002, BLK-F4-006 | TST-039, TST-090 |
 | NRM-049 | MVP | RF-MOD-001, RF-MOD-002, RF-MOD-003, RF-MOD-006, RF-MOD-008 | RN-140, RN-146 | ENT-ComplianceAlert, ENT-HybridPattern, ENT-Punch, ENT-TeleworkLocation, ENT-WorkModeAssignment (+1) · API-Admin-Policies | BLK-F1-004, BLK-F1-016, BLK-F2-006 | TST-034, TST-090 |
-| NRM-050 | MVP | RF-MAR-011, RF-MOD-007, RF-NOT-005, RF-NOT-007 | RN-150 | ENT-Notification, ENT-Punch · API-Approvals, API-Notifications | BLK-F2-007 | TST-033, TST-090 |
+| NRM-050 | MVP | RF-MAR-011, RF-MOD-007, RF-NOT-005, RF-NOT-007 | RN-150 | ENT-Notification, ENT-Punch, ENT-Timesheet · API-Approvals, API-Notifications | BLK-F2-007 | TST-033, TST-090 |
 | NRM-051 | MVP | RF-MOD-006, RF-VER-001, RF-VER-010 | RN-147 | ENT-TeleworkLocation, ENT-VerificationRule · API-Admin-Policies, API-Me | BLK-F1-004, BLK-F1-005, BLK-F1-010, BLK-F1-012, BLK-F2-006 | TST-077, TST-090 |
 | NRM-052 | Fase 2 | RF-MOD-008 | — | — | BLK-F2-006, BLK-F4-006 | — |
 | NRM-053 | MVP | RF-MAR-006, RF-MOD-004, RF-MOD-005, RF-VER-003 | RN-130, RN-147, RN-148 | ENT-BusinessTrip, ENT-Punch · API-Admin-Policies, API-Devices, API-Sync | BLK-F1-010, BLK-F1-013, BLK-F1-014, BLK-F2-006, BLK-F2-010 | TST-029, TST-057, TST-061, TST-090 |

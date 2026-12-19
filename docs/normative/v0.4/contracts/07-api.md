@@ -504,7 +504,7 @@ La evaluación real ocurre en el servidor al recibir el marcaje; la evaluación 
 
 | Método | Ruta | Propósito | Roles | Idem. | Traza |
 |---|---|---|---|---|---|
-| POST | `/corrections` | Proponer (jefe/RH → `PendingEmployee`) o solicitar (trabajador → `PendingApproval`) | EMP, MGR (si `manager_can_propose`), HR, ADM | K | RF-COR-001..004, RN-160, RN-161 |
+| POST | `/corrections` | Proponer (jefe/RH → `PendingEmployee`) o solicitar (trabajador → `PendingApproval`); no acepta `objectionCaseId`: las correcciones de un caso de objeción se crean desde el caso (API-Timesheets, ADR-IMP-014) | EMP, MGR (si `manager_can_propose`), HR, ADM | K | RF-COR-001..004, RN-160, RN-161 |
 | POST | `/corrections/simulate` | Valida la secuencia resultante sin guardar (RN-160) | EMP, MGR, HR, ADM | — | RN-160 |
 | GET | `/corrections?employeeId=&status=&from=&to=&origin=` | Lista y disputas (`status=EmployerResolved`) | MGR, HR, ADM, PAY (R), AUD (R) | — | UX-072 |
 | GET | `/me/corrections?status=PendingEmployee` | Correcciones por responder | EMP | — | UX-023 |
@@ -526,11 +526,10 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
   "targetPunchId": null,
   "proposed": { "punchType": "ClockOut", "occurredAt": "2027-01-15T00:05:00.000Z", "workdayDate": null },
   "reasonCode": "ForgotToPunch",
-  "reasonText": "Salida registrada en bitácora de vigilancia a las 18:05.",
-  "objectionCaseId": null
+  "reasonText": "Salida registrada en bitácora de vigilancia a las 18:05."
 }
 ```
-`201` → `{"correctionId":"…","status":"PendingEmployee","responseDueAt":"2027-01-21T05:59:59.999Z","contentSha256":"…","proposedLocal":{"referenceTime":"2027-01-14T18:05:00.000-06:00"}}`. Errores: `CorrectionInvalidSequence`, `CorrectionAlreadyOpen`, `CorrectionWindowExpired`, `ConflictOfInterest`.
+`201` → `{"correctionId":"…","status":"PendingEmployee","responseDueAt":"2027-01-21T05:59:59.999Z","contentSha256":"…","proposedLocal":{"referenceTime":"2027-01-14T18:05:00.000-06:00"}}`. Errores: `CorrectionInvalidSequence`, `CorrectionAlreadyOpen`, `CorrectionWindowExpired`, `ConflictOfInterest`. El cuerpo no lleva `objectionCaseId`: si lo trae, con cualquier valor, → `400 ValidationFailed`. Ninguna corrección se liga a un caso de objeción por esta ruta, porque TimeTracking no puede validar el caso (05 §3.4); se crean con `POST /timesheet-objection-cases/{caseId}/corrections` (ADR-IMP-014).
 
 `POST /corrections/{id}/accept` → `{"contentSha256":"…"}`; si cambió la versión → `409 CorrectionContentMismatch`. `200` → corrección `Accepted` con `appliedAt` y, para `AddPunch`, `createdPunchId` (canal `Correction`).
 
@@ -546,7 +545,8 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
 | POST | `/me/timesheets/{timesheetId}/object` | Objeción por días → **un solo caso** para RH con los días objetados (no crea correcciones; RH las propone después) | EMP | K | D29, D37, RN-169 |
 | GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad (dueño: BLK-F1-028, D54 DD-4); alimenta el porcentaje de resúmenes confirmados, objetados y sin respuesta del reporte de calidad del registro | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-COR-009, RF-REP-010, NRM-016 |
 | GET | `/timesheet-objection-cases?status=` · GET `/{caseId}` | Casos de objeción (D29) | HR, ADM | — | D29 |
-| POST | `/timesheet-objection-cases/{caseId}/assign` · `/resolve` | Asignar y cerrar el caso; se resuelve con correcciones creadas con `POST /corrections` y `objectionCaseId` (el trabajador las acepta o rechaza, D14) o con `resolutionCode = NoChangeNeeded` y explicación | HR, ADM | K | D29 |
+| POST | `/timesheet-objection-cases/{caseId}/assign` · `/resolve` | Asignar y cerrar el caso; se resuelve con correcciones creadas desde el caso (fila siguiente; el trabajador las acepta o rechaza, D14) o con `resolutionCode = NoChangeNeeded` y explicación obligatoria (la transición en `att.AttendanceEvent` y el texto en `att.AttendanceNote`, RN-169) | HR, ADM | K | D29 |
+| POST | `/timesheet-objection-cases/{caseId}/corrections` | Proponer una corrección que resuelve el caso (`PendingEmployee`, ligada con `ObjectionCaseId`). Attendance valida el tenant, el trabajador, la autorización de RH, que el caso esté `InProgress`, las fechas y la concurrencia, y la crea con un puerto de `TimeTracking.Contracts` que conserva las reglas y la idempotencia de `POST /corrections` (ADR-IMP-014) | HR, ADM | K | D29, RN-169, RN-161 |
 
 `POST /me/timesheets/{id}/object`:
 ```json
@@ -554,7 +554,9 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
   { "date": "2027-01-12", "reasonCode": "MissingOvertime", "comment": "Salí a las 20:10, no a las 18:00.", "punchId": "0193f1…" },
   { "date": "2027-01-14", "reasonCode": "Other", "comment": "No tomé comida.", "punchId": null } ] }
 ```
-`200` → `{"timesheetId":"…","status":"Objected","objectionCaseId":"…","objectedDays":2}`. `409 TimesheetContentMismatch` si la versión ya fue reemplazada. Fuera del plazo de 5 días naturales → `422 InvalidStateTransition` (el resumen ya está en `NoResponse`). El resumen lo genera `IssueTimesheetsJob` dentro de las 24 h posteriores al cierre de la semana (05 §9.2, D37).
+`200` → `{"timesheetId":"…","status":"Objected","objectionCaseId":"…","objectedDays":2}`. `409 TimesheetContentMismatch` si la versión ya fue reemplazada. Fuera del plazo de 5 días naturales → `422 InvalidStateTransition` (el resumen ya está en `NoResponse`). El resumen lo genera `IssueTimesheetsJob` `summary_delay_hours` después del cierre de la semana (6 h por defecto), dentro de las 24 h de D37 (RN-169, 05 §9.2).
+
+`POST /timesheet-objection-cases/{caseId}/corrections` (ADR-IMP-014): el cuerpo es el de `POST /corrections` sin `employeeId` ni `objectionCaseId`, porque el trabajador y el caso salen de la ruta. `201` como en `POST /corrections`, con la corrección `PendingEmployee` ligada al caso. Antes de llamar al puerto, Attendance comprueba que el caso exista en el tenant y en el alcance de RH de quien llama (si no, `404`), que quien llama no sea el trabajador (`403 ConflictOfInterest`), que el caso esté `InProgress` (si no, `409 InvalidStateTransition`, también cuando el caso se cerró mientras tanto) y que la jornada corresponda a las fechas del caso. La creación y el cierre del caso no se intercalan: una corrección nunca queda ligada a un caso ya `Resolved`. Los errores de la corrección son los de `POST /corrections`; reenviar la misma `Idempotency-Key` devuelve la misma corrección.
 
 ### API-Notices — avisos de retardo, salida anticipada e inasistencia
 
