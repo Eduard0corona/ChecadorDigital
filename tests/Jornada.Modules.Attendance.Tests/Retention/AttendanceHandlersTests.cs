@@ -12,9 +12,9 @@ using NodaTime;
 namespace Jornada.Modules.Attendance.Tests.Retention;
 
 /// <summary>
-/// The stores of <c>att</c> against the contract of BLK-F1-033 (part 33i-1d-1), in what is decided before any row is read: the two pairs category–store of
-/// the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, that a subject who is no worker finds
-/// nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says under
+/// The stores of <c>att</c> against the contract of BLK-F1-033 (part 33i-1d-1; the weekly summary, BLK-F1-028 part 28c), in what is decided before any row
+/// is read: the five pairs category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them,
+/// that a subject who is no worker finds nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says under
 /// which tenant (<see cref="TenantProbe"/>). What they read in SQL Server, under the row-level security and the legal holds, is in
 /// <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Attendance.cs</c>.
 /// </summary>
@@ -23,6 +23,10 @@ public sealed class AttendanceHandlersTests
     private static readonly TenantId Tenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000a003"));
 
     private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b003"));
+
+    // The version of the weekly summary and its answer: their hash is in the chain of the worker (TimesheetAcknowledged), so their dissociation does not
+    // apply (08 §4.4, "se conserva el encabezado seudónimo con su hash").
+    private static readonly string[] Chained = ["TimeRecord att.Timesheet", "TimeRecord att.TimesheetAcknowledgement"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -34,10 +38,16 @@ public sealed class AttendanceHandlersTests
         using var context = Context();
         var handlers = Handlers(context);
 
-        handlers.Select(static handler => Pair(handler)).ShouldBe(["TimeRecord att.WorkdayRecord", "TimeRecord att.MissingPunch"], ignoreOrder: true);
+        handlers.Select(static handler => Pair(handler)).ShouldBe(
+            [
+                "TimeRecord att.WorkdayRecord", "TimeRecord att.MissingPunch",
+                "TimeRecord att.Timesheet", "TimeRecord att.TimesheetAcknowledgement", "TimeRecord att.TimesheetObjectionCase",
+            ],
+            ignoreOrder: true);
         handlers.ShouldAllBe(
             static handler => handler.Rectification == PersonalDataRectification.ByCorrectionEvent,
-            "08 §4.10: the record only by an event of correction, and what derives from it is recalculated");
+            "08 §4.10: the record, its weekly summaries and their objections only by an event of correction; what derives from it is recalculated, and a " +
+            "summary is never rewritten: a new version is issued");
     }
 
     [Theory]
@@ -113,6 +123,9 @@ public sealed class AttendanceHandlersTests
     [Fact]
     public async Task SUPUESTO_the_dissociation_keeps_the_pseudonymous_rows_the_block_by_term_waits_for_BLK_F2_001_and_nothing_is_deleted()
     {
+        // The projections and the case of an objection keep their pseudonymous rows (06 §8, R-LAB), touching nothing. A version of the summary and its answer
+        // are in the chain of the worker: their dissociation does not apply, with its ground (part 28c). For all: the block by term is of BLK-F2-001, and
+        // R-LAB never deletes.
         var probe = new TenantProbe();
         using var context = Context(probe);
         foreach (var handler in Handlers(context))
@@ -124,10 +137,17 @@ public sealed class AttendanceHandlersTests
                 {
                     var holds = new Holds();
                     Task<PersonalDataResult> Expire() => handler.ExpireAsync(Retention(measure, selection, holds), Token);
-                    if (measure == RetentionMeasure.Dissociate)
+                    if (measure == RetentionMeasure.Dissociate && Chained.Contains(pair))
                     {
                         var result = await Expire();
-                        (result.Applies, result.Outcomes.Count).ShouldBe((true, 0), $"{pair}: 06 §8 (R-LAB) keeps the pseudonymous row");
+                        (result.Applies, result.NotApplicableGround, result.Outcomes.Count)
+                            .ShouldBe((false, PersonalDataGround.SecurityAndIntegrity, 0), $"{pair}: the chain stays verifiable");
+                    }
+                    else if (measure == RetentionMeasure.Dissociate)
+                    {
+                        var result = await Expire();
+                        (result.Applies, result.NotApplicableGround, result.Outcomes.Count)
+                            .ShouldBe((true, null, 0), $"{pair}: 06 §8 (R-LAB) keeps the pseudonymous row");
                     }
                     else
                     {
@@ -153,7 +173,11 @@ public sealed class AttendanceHandlersTests
 
     private static IPersonalDataHandler Handler(AttendanceDbContext context, string pair) => Handlers(context).Single(handler => Pair(handler) == pair);
 
-    private static List<IPersonalDataHandler> Handlers(AttendanceDbContext context) => [new WorkdayRecordHandler(context), new MissingPunchHandler(context)];
+    private static List<IPersonalDataHandler> Handlers(AttendanceDbContext context) =>
+    [
+        new WorkdayRecordHandler(context), new MissingPunchHandler(context),
+        new TimesheetHandler(context), new TimesheetAcknowledgementHandler(context), new TimesheetObjectionCaseHandler(context),
+    ];
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
 
