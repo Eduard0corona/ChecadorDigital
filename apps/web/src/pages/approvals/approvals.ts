@@ -122,6 +122,21 @@ export function dayInSentence(t: Translate, date: string): string {
   });
 }
 
+/** What a step is about, as the inbox and the detail read it: enough to say it and to decide it. */
+export type DecidableStep = Pick<
+  ApprovalInboxItem,
+  'stepId' | 'etag' | 'subjectType' | 'summary' | 'employee' | 'allowedActions'
+>;
+
+/** The name and the day a decision is said with ("Lupita García", "jueves 14/01/2027"); only a correction this web reads has actions. */
+export function subjectOf(t: Translate, item: DecidableStep) {
+  const card = correctionCardOf(item);
+  return {
+    name: item.employee.displayName ?? t(($) => $.page.approvals.card.someone),
+    day: card === null ? '' : dayInSentence(t, card.workdayDate),
+  };
+}
+
 /** "Tu sesión terminó" of the inbox and of the page of a step (09 §2 "Sesión vencida"). */
 export function sessionTexts(t: Translate) {
   return {

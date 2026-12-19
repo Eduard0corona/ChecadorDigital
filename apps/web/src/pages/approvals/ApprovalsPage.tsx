@@ -1,81 +1,41 @@
-import {
-  approvalsApprove,
-  approvalsReject,
-  serverNow,
-  type ApiProblem,
-  type ApprovalContextEntry,
-  type ApprovalDecisionView,
-  type ApprovalInboxItem,
-} from '@jornada/api-client';
-import { Button, ConfirmWithReasonDialog, EmptyState, ErrorState } from '@jornada/ui-web';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { serverNow, type ApprovalContextEntry, type ApprovalInboxItem } from '@jornada/api-client';
+import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
+import { useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, ListFilter, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
-import { DRAFT_TTL_MINUTES, discardDraft, readDraft, saveDraft } from '../../app/drafts';
-import { useIdempotencyKey } from '../../app/idempotency';
-import { useSession } from '../../app/session';
 import { kindText, proposedText, punchValueText, reasonText } from '../corrections/corrections';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { dayText } from '../workdays/workdays';
 import {
-  COMMENT_MAX,
   INBOX_ROOT,
   KNOWN_TYPES,
-  REJECT_DRAFT,
   approvalFromOf,
   contextTexts,
   correctionCardOf,
-  dayInSentence,
-  decisionFailure,
   isDueSoon,
-  keepsAttempt,
-  keptRejectionOf,
   leaves,
   readsAgain,
   sessionTexts,
   stepPath,
+  subjectOf,
   typeOf,
   urgencyOf,
   useInbox,
-  type DecisionFailure,
-  type KeptRejection,
   type CorrectionCard,
+  type KeptRejection,
   type TypeFilter,
 } from './approvals';
-
-type Translate = ReturnType<typeof useTranslation>['t'];
-type Action = 'Approve' | 'Reject';
-
-/** One decision as it goes to the API: the step as the inbox read it (its etag goes in If-Match) and, for a rejection, its comment. */
-interface Attempt {
-  item: ApprovalInboxItem;
-  action: Action;
-  comment: string | null;
-}
-
-/** What the page says after a decision: done (also when it had gone through and its answer was lost) or why not, with the attempt to send again. */
-type Outcome =
-  | { kind: 'decided'; text: string }
-  | { kind: 'applied' }
-  | {
-      kind: 'refused';
-      failure: DecisionFailure;
-      attempt: Attempt;
-      supportCode: string | null;
-      detail: string | null;
-    };
-
-/** The name and the day a decision is said with ("Lupita García", "jueves 14/01/2027"); only a correction this web reads has actions. */
-function subjectOf(t: Translate, item: ApprovalInboxItem) {
-  const card = correctionCardOf(item);
-  return {
-    name: item.employee.displayName ?? t(($) => $.page.approvals.card.someone),
-    day: card === null ? '' : dayInSentence(t, card.workdayDate),
-  };
-}
+import {
+  DecisionRefusal,
+  RejectDialog,
+  refusalText,
+  useDecision,
+  useKeptRejection,
+  type Action,
+} from './decision';
 
 /**
  * UX-051 "Bandeja de aprobaciones" (RN-200, RN-203; BLK-F2-004 part 4f-1): every step that waits for the decision of the person (07 GET
@@ -84,13 +44,13 @@ function subjectOf(t: Translate, item: ApprovalInboxItem) {
  * its urgency, "Aprobar" / "Rechazar" when the API allows them and "Ver más" to its page (UX-052); a step this web cannot read shows a generic card
  * without actions (SUPUESTO 105). Back from the page of a step, the focus goes to its card, or to the title of the list once it left (SUPUESTO 128).
  *
- * A decision goes with the etag of the inbox (07 §1.6: If-Match) and its Idempotency-Key (07 §1.4): an answer that was lost or a first request still
- * running keeps the key, and "Intentar de nuevo" sends it again; any other answer is final and the next decision takes a new key. "Rechazar" asks for
- * its comment first (09 §2.5). The API decides who decides what (404 outside the scope, 403, 409 when someone else decided first): the page is never the
- * barrier. The result is said in a live region; when the card leaves, the focus goes to the heading of the card that takes its place, or to the title
- * of the list, never to the body of the page (WCAG 2.4.3). A rejection refused because the session ended keeps its comment for the way to the sign-in
- * and back (09 §2 "Sesión vencida", `app/drafts.ts`), and "Rechazar" opens again with it, still unsent, when its step is still in the inbox (SUPUESTO
- * 113).
+ * A decision is the one of `useDecision` (`decision.tsx`, shared with the page of a step): the etag of the inbox in If-Match (07 §1.6) and its
+ * Idempotency-Key (07 §1.4), kept after an answer that was lost or a first request still running, so "Intentar de nuevo" sends it again; any other
+ * answer is final and the next decision takes a new key. "Rechazar" asks for its comment first (09 §2.5). The API decides who decides what (404 outside
+ * the scope, 403, 409 when someone else decided first): the page is never the barrier. The result is said in a live region; when the card leaves, the
+ * focus goes to the heading of the card that takes its place, or to the title of the list, never to the body of the page (WCAG 2.4.3). A rejection
+ * refused because the session ended keeps its comment for the way to the sign-in and back (09 §2 "Sesión vencida", `app/drafts.ts`), and "Rechazar"
+ * opens again with it, still unsent, when its step is still in the inbox (SUPUESTO 113).
  */
 export function ApprovalsPage() {
   const { t } = useTranslation();
@@ -103,7 +63,6 @@ export function ApprovalsPage() {
   const [dueSoon, setDueSoon] = useState(false);
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
   const [rejecting, setRejecting] = useState<ApprovalInboxItem | null>(null);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [now, setNow] = useState(serverNow);
   const listRef = useRef<HTMLHeadingElement>(null);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
@@ -112,20 +71,10 @@ export function ApprovalsPage() {
   // The card whose page the person comes back from ("Volver a la bandeja"): its heading takes the focus once, when the inbox is read again (SUPUESTO 128).
   const from = approvalFromOf(useLocation().state);
   const returned = useRef(false);
-  const keys = useIdempotencyKey();
-  const { tenantId, userId } = useSession();
-  // What the person wrote to reject a step before signing in again: read once, then out of the browser at once.
-  const [kept] = useState(() => keptRejectionOf(readDraft({ tenantId, userId }, REJECT_DRAFT)));
-  useEffect(() => {
-    if (kept !== null) {
-      discardDraft({ tenantId, userId }, REJECT_DRAFT);
-    }
-  }, [kept, tenantId, userId]);
+  const kept = useKeptRejection();
   // The kept rejection while "Rechazar" shows it again; checked once, when the whole inbox was read.
   const [restoring, setRestoring] = useState<KeptRejection | null>(null);
   const [checked, setChecked] = useState(false);
-  // Whether the comment of a rejection refused by a 401 is kept: true, false when the browser refused, null when nothing is kept.
-  const [drafted, setDrafted] = useState<boolean | null>(null);
   const readAgain = () => void queryClient.invalidateQueries({ queryKey: [INBOX_ROOT] });
   const leave = (stepId: string) => {
     setLeft((before) => new Set(before).add(stepId));
@@ -208,22 +157,8 @@ export function ApprovalsPage() {
     (headings.current.get(from) ?? listRef.current)?.focus();
   });
 
-  const decide = useMutation<ApprovalDecisionView, ApiProblem, Attempt>({
-    mutationFn: ({ item, action, comment }) => {
-      const options = {
-        headers: {
-          'Idempotency-Key': keys({ stepId: item.stepId, etag: item.etag, action, comment }),
-          'If-Match': item.etag,
-        },
-      };
-      return action === 'Approve'
-        ? approvalsApprove(item.stepId, { comment: null, changes: null }, options)
-        : approvalsReject(item.stepId, { comment: comment ?? '' }, options);
-    },
-    onMutate: ({ item }) => {
-      setOutcome(null);
-      discardDraft({ tenantId, userId }, REJECT_DRAFT);
-      setDrafted(null);
+  const decision = useDecision({
+    onStart: ({ item }) => {
       refocus.current = {
         stepId: item.stepId,
         index: Math.max(
@@ -232,60 +167,19 @@ export function ApprovalsPage() {
         ),
       };
     },
-    onSuccess: (_, { item, action }) => {
-      keys.reset();
-      leave(item.stepId);
-      const subject = subjectOf(t, item);
-      setOutcome({
-        kind: 'decided',
-        text:
-          action === 'Approve'
-            ? t(($) => $.page.approvals.result.approved, subject)
-            : t(($) => $.page.approvals.result.rejected, subject),
-      });
-      readAgain();
-    },
-    onError: (error, attempt) => {
-      const failure = decisionFailure(error);
-      if (failure === 'applied') {
-        // Decided already and its answer lost (07 §1.4): not an error; the inbox read again no longer has it.
-        keys.reset();
-        leave(attempt.item.stepId);
-        setOutcome({ kind: 'applied' });
-        readAgain();
-        return;
+    onAnswer: ({ item }, answer) => {
+      // Done (also before, with its answer lost), or no longer the person's to decide: the card leaves at once, and the inbox is read again.
+      const done = answer === 'decided' || answer === 'applied';
+      if (done || leaves(answer)) {
+        leave(item.stepId);
       }
 
-      if (!keepsAttempt(failure)) {
-        keys.reset();
-      }
-
-      if (failure === 'session' && attempt.action === 'Reject' && attempt.comment !== null) {
-        setDrafted(
-          saveDraft({ tenantId, userId }, REJECT_DRAFT, {
-            stepId: attempt.item.stepId,
-            comment: attempt.comment,
-          }),
-        );
-      }
-
-      if (leaves(failure)) {
-        leave(attempt.item.stepId);
-      }
-
-      setOutcome({
-        kind: 'refused',
-        failure,
-        attempt,
-        supportCode: failure === 'other' ? error.supportCode : null,
-        detail: failure === 'invalid' ? (error.problem.detail ?? null) : null,
-      });
-      if (readsAgain(failure)) {
+      if (done || readsAgain(answer)) {
         readAgain();
       }
     },
   });
-
+  const { outcome, drafted } = decision;
   const said =
     outcome?.kind === 'decided'
       ? outcome.text
@@ -293,19 +187,8 @@ export function ApprovalsPage() {
         ? t(($) => $.page.approvals.result.applied)
         : '';
   const refused = outcome?.kind === 'refused' ? outcome : null;
-  const failure = refused?.failure;
-  const refusalText =
-    failure === undefined || failure === 'session'
-      ? ''
-      : (refused?.detail ?? t(($) => $.page.approvals.refused[failure]));
-  const session = sessionTexts(t);
   // The comment kept for the step "Rechazar" shows, if any.
   const restored = restoring !== null && restoring.stepId === rejecting?.stepId ? restoring : null;
-  const start = (attempt: Attempt) => {
-    if (!decide.isPending) {
-      decide.mutate(attempt);
-    }
-  };
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -322,51 +205,19 @@ export function ApprovalsPage() {
       >
         {said}
       </p>
-      {refused !== null &&
-        (refused.failure === 'session' ? (
-          <div className="rounded-card border border-border p-4">
-            <ReauthNotice expired sessionEnded texts={session}>
-              {drafted !== null && (
-                <p className="max-w-prose">
-                  {drafted
-                    ? t(($) => $.page.approvals.draft.kept, { minutes: DRAFT_TTL_MINUTES })
-                    : t(($) => $.page.approvals.draft.notKept)}
-                </p>
-              )}
-            </ReauthNotice>
-          </div>
-        ) : (
-          <div
-            className="flex max-w-prose flex-col gap-3 rounded-card border border-destructive p-4"
-            role="alert"
-          >
-            <p>
-              {refusalText}
-              {refused.supportCode !== null && (
-                <span className="block text-note tabular-nums">
-                  {t(($) => $.state.error.supportCode, { code: refused.supportCode })}
-                </span>
-              )}
-            </p>
-            {keepsAttempt(refused.failure) && (
-              <div>
-                <Button
-                  aria-busy={decide.isPending}
-                  disabled={decide.isPending}
-                  onClick={() => {
-                    // This button goes with the failure it retries: the focus waits on the card it decides (or the title of the list).
-                    (headings.current.get(refused.attempt.item.stepId) ?? listRef.current)?.focus();
-                    start(refused.attempt);
-                  }}
-                  type="button"
-                  variant="outline"
-                >
-                  {t(($) => $.page.approvals.retry)}
-                </Button>
-              </div>
-            )}
-          </div>
-        ))}
+      {refused !== null && (
+        <DecisionRefusal
+          busy={decision.pending}
+          drafted={drafted}
+          onRetry={() => {
+            // This button goes with the failure it retries: the focus waits on the card it decides (or the title of the list).
+            (headings.current.get(refused.attempt.item.stepId) ?? listRef.current)?.focus();
+            decision.start(refused.attempt);
+          }}
+          refused={refused}
+          text={refusalText(t, refused)}
+        />
+      )}
       <h2 className="text-heading font-semibold" id={listId} ref={listRef} tabIndex={-1}>
         {t(($) => $.page.approvals.listTitle)}
       </h2>
@@ -412,7 +263,7 @@ export function ApprovalsPage() {
       {query.isPending && <LoadingRows />}
       {query.isError &&
         (query.error.status === 401 ? (
-          <ReauthNotice expired sessionEnded texts={session} />
+          <ReauthNotice expired sessionEnded texts={sessionTexts(t)} />
         ) : (
           <ErrorState
             onRetry={() => {
@@ -443,7 +294,7 @@ export function ApprovalsPage() {
             {shown.map((item) => (
               <li key={item.stepId}>
                 <ApprovalCard
-                  busy={decide.isPending}
+                  busy={decision.pending}
                   headingRef={(element) => {
                     if (element === null) {
                       headings.current.delete(item.stepId);
@@ -454,10 +305,10 @@ export function ApprovalsPage() {
                   item={item}
                   now={now}
                   onApprove={() => {
-                    start({ item, action: 'Approve', comment: null });
+                    decision.start({ item, action: 'Approve', comment: null });
                   }}
                   onReject={() => {
-                    if (!decide.isPending) {
+                    if (!decision.pending) {
                       setRejecting(item);
                     }
                   }}
@@ -473,38 +324,14 @@ export function ApprovalsPage() {
           </p>
         </>
       )}
-      <ConfirmWithReasonDialog
-        confirmLabel={t(($) => $.page.approvals.reject.confirm)}
-        maxChars={COMMENT_MAX}
-        minChars={1}
-        onConfirm={async (comment) => {
-          if (rejecting === null) {
-            return;
-          }
-
-          try {
-            await decide.mutateAsync({ item: rejecting, action: 'Reject', comment });
-          } catch {
-            // Said by its outcome; the dialog closes on any answer.
-          }
+      <RejectDialog
+        item={rejecting}
+        onClose={() => {
+          setRejecting(null);
+          setRestoring(null);
         }}
-        initialReason={restored === null ? undefined : { text: restored.comment }}
-        onOpenChange={(open) => {
-          if (!open) {
-            setRejecting(null);
-            setRestoring(null);
-          }
-        }}
-        open={rejecting !== null}
-        reasonLabel={t(($) => $.page.approvals.reject.comment)}
-        title={
-          rejecting === null ? '' : t(($) => $.page.approvals.reject.title, subjectOf(t, rejecting))
-        }
-        warningText={
-          restored === null
-            ? t(($) => $.page.approvals.reject.warning)
-            : `${t(($) => $.page.approvals.draft.restored)} ${t(($) => $.page.approvals.reject.warning)}`
-        }
+        onConfirm={(item, comment) => decision.confirm({ item, action: 'Reject', comment })}
+        restored={restored}
       />
     </section>
   );
