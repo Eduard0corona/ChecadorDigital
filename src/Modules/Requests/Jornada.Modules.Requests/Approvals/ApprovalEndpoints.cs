@@ -18,8 +18,8 @@ using Microsoft.AspNetCore.Routing;
 namespace Jornada.Modules.Requests.Approvals;
 
 /// <summary>
-/// API-Approvals (07; BLK-F1-019 parts 19h-1 and 19h-3, BLK-F2-004 part 4d-2): the unified inbox of the pending steps the person decides, the decision of
-/// one step and its reassignment.
+/// API-Approvals (07; BLK-F1-019 parts 19h-1 and 19h-3, BLK-F2-004 parts 4d-2 and 4f-2): the unified inbox of the pending steps the person decides, the
+/// detail of one step, its decision and its reassignment.
 /// </summary>
 internal static class ApprovalEndpoints
 {
@@ -34,6 +34,9 @@ internal static class ApprovalEndpoints
 
     // RN-205 and A-4 are covered by ApprovalReassignTests; 07 gives the operation no RF.
     private static readonly ContractExtensions ReassignContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // 07 traces the detail to UX-052 only; BLK-F2-004 part 4f-2 credits no RF. The SEC are covered by ApprovalDetailTests and TST-050.
+    private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapApprovalEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -51,6 +54,22 @@ internal static class ApprovalEndpoints
             .Produces<ApprovalInboxPage>()
             .Produces(StatusCodes.Status304NotModified)
             .ProducesProblem(StatusCodes.Status400BadRequest);
+        api.MapGet("/approvals/{stepId:guid}", GetAsync).WithName("Approvals_Get")
+            .WithSummary("Detalle de un paso de aprobación")
+            .WithDescription(
+                "Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la " +
+                "tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se " +
+                "abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo " +
+                "reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo " +
+                "vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el " +
+                "trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la " +
+                "bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalDecide), DetailContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .ReturnsEntityTag()
+            .Produces<ApprovalStepDetail>()
+            .Produces(StatusCodes.Status304NotModified)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         api.MapPost("/approvals/{stepId:guid}/approve", ApproveAsync).WithName("Approvals_Approve")
             .WithSummary("Aprobar un paso de la bandeja")
             .WithDescription(
@@ -199,6 +218,25 @@ internal static class ApprovalEndpoints
         });
     }
 
+    // The ETag of a step is its version, the etag of the inbox (SUPUESTO 116 of the note): a 304 keeps the names the client already has, as the inbox.
+    private static async Task<IResult> GetAsync(
+        Guid stepId,
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        [FromHeader(Name = IfNoneMatchHeader)] string? ifNoneMatch,
+        CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var scope = await scopes.ResolveAsync(user, Permissions.ApprovalDecide, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Query(new GetApprovalStepQuery(Person(user), scope, stepId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(detail =>
+        {
+            http.Response.Headers.ETag = detail.ETag;
+            return Matches(ifNoneMatch, detail.ETag) ? Results.StatusCode(StatusCodes.Status304NotModified) : TypedResults.Ok(detail);
+        });
+    }
+
     /// <summary>
     /// The weak <c>ETag</c> of a page: the first 12 bytes of the SHA-256 of its steps, their versions and its cursor, in base64url. A step that is decided,
     /// opened or changed changes it; the names of the workers do not (they are not in the tag).
@@ -210,18 +248,24 @@ internal static class ApprovalEndpoints
         return "W/\"" + Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(content)).AsSpan(0, 12)) + "\"";
     }
 
-    // RFC 9110 §13.1.2: If-None-Match uses the weak comparison, over a list of tags or *.
-    private static bool Matches(string? ifNoneMatch, string tag)
+    /// <summary>
+    /// Whether an <c>If-None-Match</c> names <paramref name="tag"/>, weak (a page of the inbox) or strong (a step): RFC 9110 §13.1.2 uses the weak
+    /// comparison, over a list of tags or <c>*</c>.
+    /// </summary>
+    internal static bool Matches(string? ifNoneMatch, string tag)
     {
+        ArgumentNullException.ThrowIfNull(tag);
         if (string.IsNullOrWhiteSpace(ifNoneMatch))
         {
             return false;
         }
 
-        var opaque = tag[2..];
+        var opaque = Opaque(tag);
         return ifNoneMatch.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(candidate => candidate == "*" || string.Equals(candidate.StartsWith("W/", StringComparison.Ordinal) ? candidate[2..] : candidate, opaque, StringComparison.Ordinal));
+            .Any(candidate => candidate == "*" || string.Equals(Opaque(candidate), opaque, StringComparison.Ordinal));
     }
+
+    private static string Opaque(string tag) => tag.StartsWith("W/", StringComparison.Ordinal) ? tag[2..] : tag;
 
     private static UserId Person(ClaimsPrincipal user) =>
         UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)

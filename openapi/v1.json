@@ -2204,6 +2204,140 @@
         ]
       }
     },
+    "/api/v1/approvals/{stepId}": {
+      "get": {
+        "tags": [
+          "API-Approvals"
+        ],
+        "summary": "Detalle de un paso de aprobación",
+        "description": "Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.",
+        "operationId": "Approvals_Get",
+        "parameters": [
+          {
+            "name": "stepId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalStepDetail"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Approval.Decide",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
     "/api/v1/approvals/{stepId}/approve": {
       "post": {
         "tags": [
@@ -29002,6 +29136,130 @@
           }
         },
         "additionalProperties": false
+      },
+      "ApprovalResolution": {
+        "required": [
+          "at",
+          "by",
+          "byYou",
+          "withChanges"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "by": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byYou": {
+            "type": "boolean"
+          },
+          "withChanges": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApprovalStepDetail": {
+        "required": [
+          "stepId",
+          "subjectType",
+          "subjectId",
+          "level",
+          "status",
+          "employee",
+          "summary",
+          "context",
+          "openedAt",
+          "dueAt",
+          "escalated",
+          "delegatedFrom",
+          "allowedActions",
+          "batchApprovable",
+          "resolution",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectType": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "level": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/ApprovalEmployee"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalContextEntry"
+            }
+          },
+          "openedAt": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string"
+          },
+          "escalated": {
+            "type": "boolean"
+          },
+          "delegatedFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "batchApprovable": {
+            "type": "boolean"
+          },
+          "resolution": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovalResolution"
+              }
+            ]
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
       },
       "AssignmentChangeDraft": {
         "required": [

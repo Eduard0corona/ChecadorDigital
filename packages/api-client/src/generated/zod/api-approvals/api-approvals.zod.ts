@@ -159,6 +159,53 @@ export const ApprovalsInboxResponse = zod.object({
 })
 
 /**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export const ApprovalsGetParams = zod.object({
+  "stepId": zod.uuid()
+})
+
+export const ApprovalsGetHeader = zod.object({
+  "If-None-Match": zod.string().optional()
+})
+
+export const approvalsGetResponseLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalsGetResponseContextItemValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ApprovalsGetResponse = zod.object({
+  "stepId": zod.uuid(),
+  "subjectType": zod.string(),
+  "subjectId": zod.uuid(),
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalsGetResponseLevelRegExpTwo)]),
+  "status": zod.string(),
+  "employee": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable(),
+  "initials": zod.string().nullable()
+}),
+  "summary": zod.unknown(),
+  "context": zod.array(zod.object({
+  "code": zod.string(),
+  "value": zod.union([zod.int(),zod.stringFormat('int32', approvalsGetResponseContextItemValueRegExpTwo)])
+})),
+  "openedAt": zod.string(),
+  "dueAt": zod.string(),
+  "escalated": zod.boolean(),
+  "delegatedFrom": zod.uuid().nullable(),
+  "allowedActions": zod.array(zod.string()),
+  "batchApprovable": zod.boolean(),
+  "resolution": zod.union([zod.null(),zod.object({
+  "at": zod.string().nullable(),
+  "by": zod.string().nullable(),
+  "byYou": zod.boolean(),
+  "withChanges": zod.boolean()
+})]),
+  "etag": zod.string()
+})
+
+/**
  * Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección pedida por el trabajador, changes = {"proposed":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
  * @summary Aprobar un paso de la bandeja
  */

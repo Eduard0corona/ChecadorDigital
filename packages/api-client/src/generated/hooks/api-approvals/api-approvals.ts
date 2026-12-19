@@ -35,6 +35,7 @@ import type {
   ApprovalReassignRequest,
   ApprovalReassignmentView,
   ApprovalRejectRequest,
+  ApprovalStepDetail,
   ApprovalsInboxParams,
   ProblemDetails
 } from '../../model';
@@ -461,6 +462,119 @@ export function useApprovalsInbox<TData = Awaited<ReturnType<typeof approvalsInb
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getApprovalsInboxQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getApprovalsGetUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/approvals/${stepId}`
+}
+
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export const approvalsGet = async (stepId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalStepDetail> => {
+
+  return apiFetch<ApprovalStepDetail>(getApprovalsGetUrl(stepId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getApprovalsGetQueryKey = (stepId: string,) => {
+    return [
+    `/api/v1/approvals/${stepId}`
+    ] as const;
+    }
+
+
+export const getApprovalsGetQueryOptions = <TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getApprovalsGetQueryKey(stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof approvalsGet>>> = ({ signal }) => approvalsGet(stepId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ApprovalsGetQueryResult = NonNullable<Awaited<ReturnType<typeof approvalsGet>>>
+export type ApprovalsGetQueryError = ErrorType<void | ProblemDetails>
+
+
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalsGet>>,
+          TError,
+          Awaited<ReturnType<typeof approvalsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalsGet>>,
+          TError,
+          Awaited<ReturnType<typeof approvalsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getApprovalsGetQueryOptions(stepId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

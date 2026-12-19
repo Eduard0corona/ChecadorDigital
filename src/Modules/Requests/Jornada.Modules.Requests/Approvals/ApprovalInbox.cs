@@ -113,12 +113,9 @@ internal sealed class ApprovalInboxValidator : IValidator<ApprovalInboxQuery>
 /// Reads one page of the inbox: the pending steps assigned to the person as a manager, when they hold the permission for their team (T) or for the whole
 /// tenant (A), the ones reassigned to the person as a specific user (part 4d-2), and every pending step whose worker is in the units the person reaches as
 /// HR or in the whole tenant (A-2, A-4); never a step about the person themselves (A-1, RN-201). The step that escalates first comes first, then by id.
+/// Who sees a step is <see cref="ApprovalVisibility"/>, which the detail of a step shares (part 4f-2).
 /// </summary>
 /// <remarks>
-/// <para>
-/// The manager is the employee record of the person, not the one of the scope: a scope of the whole tenant drops the team when it joins it (an
-/// administrator who is also a direct manager), and the step assigned to them still reaches them.
-/// </para>
 /// <para>
 /// <c>SUPUESTO:</c> HR of the scope sees every pending step of the workers it reaches, also the ones assigned to a manager, because it may resolve any
 /// request of its scope (A-4). Until the escalation of BLK-F2-004 that is what keeps a step whose manager cannot decide it (without a user or without
@@ -148,31 +145,13 @@ internal sealed class ApprovalInboxHandler(
     public async Task<Result<ApprovalInboxPage>> Handle(ApprovalInboxQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var me = await members.GetEmployeeAsync(query.Person, cancellationToken).ConfigureAwait(false);
-        var asManager = query.Scope.IncludesTeam || query.Scope.IsWholeTenant ? me : null;
-        var hr = HrScope(query.Scope);
-        var reached = hr.IsNothing ? [] : await hr.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
+        var visibility = await ApprovalVisibility.ResolveAsync(query.Person, query.Scope, members, scopeFilter, cancellationToken).ConfigureAwait(false);
         if (query.Escalated == true)
         {
             return new ApprovalInboxPage([], NextCursor: null);
         }
 
-        // A step reassigned to one user (part 4d-2) is theirs, whatever their scope: neither a team nor units are needed to see it.
-        UserId? person = query.Person;
-        var steps = context.ApprovalSteps.AsNoTracking().Where(static step => step.Status == RequestsVocabulary.Pending);
-        var hrAll = reached is null;
-        var workers = reached?.ToList() ?? [];
-        var managerKinds = new[] { RequestsVocabulary.DirectManager, RequestsVocabulary.ManagerOfManager };
-        steps = steps.Where(step =>
-            (asManager != null && managerKinds.Contains(step.AssigneeKind) && step.AssigneeEmployeeId == asManager)
-            || (step.AssigneeKind == RequestsVocabulary.SpecificUser && step.AssigneeUserId == person)
-            || hrAll
-            || workers.Contains(step.SubjectEmployeeId));
-        if (me is { } self)
-        {
-            steps = steps.Where(step => step.SubjectEmployeeId != self);
-        }
-
+        var steps = visibility.Apply(context.ApprovalSteps.AsNoTracking().Where(static step => step.Status == RequestsVocabulary.Pending));
         if (query.SubjectType is { } type)
         {
             steps = steps.Where(step => step.SubjectType == type);
@@ -248,7 +227,11 @@ internal sealed class ApprovalInboxHandler(
 
     private static string Mark(DateTime dueAtUtc) => dueAtUtc.Ticks.ToString(CultureInfo.InvariantCulture);
 
-    private static ApprovalInboxItem Item(ApprovalStep step, string? displayName) =>
+    /// <summary>An instant of a column of <c>req</c> as 07 writes it: UTC with milliseconds and <c>Z</c>.</summary>
+    internal static string Text(DateTime utc) => DueText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
+
+    /// <summary>A step as the inbox shows it, with the name of its worker; the detail of a step (part 4f-2) starts from it.</summary>
+    internal static ApprovalInboxItem Item(ApprovalStep step, string? displayName) =>
         new(
             step.Id,
             step.SubjectType,
@@ -257,7 +240,7 @@ internal sealed class ApprovalInboxHandler(
             new ApprovalEmployee(step.SubjectEmployeeId.Value, displayName, Initials(displayName)),
             JsonDocument.Parse(step.SummaryJson).RootElement.Clone(),
             [],
-            DueText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(step.DueAtUtc, DateTimeKind.Utc))),
+            Text(step.DueAtUtc),
             Escalated: step.EscalationLevel > 0,
             step.DelegatedFromEmployeeId?.Value,
             Actions,
