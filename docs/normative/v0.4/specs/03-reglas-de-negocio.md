@@ -1000,7 +1000,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 
 #### RN-200 · Resolución del aprobador
 `MVP` · Traza: §5.3 de 02 (A-2); D38; RF-ADM-009
-- **Definición:** `ApprovalRoute` por tipo de solicitud y alcance (Tenant, Employer, PolicyGroup), con niveles `DirectManager`, `ManagerOfManager`, `HrOfScope`, `SpecificUser` y umbrales (p. ej., vacaciones > 10 días → + RH). El jefe es el jefe directo vigente (`ManagerAssignment`; uno solo por trabajador, D38) **en la fecha de creación**; la pertenencia a varios equipos no crea varios jefes; sin jefe → RH del alcance (A-2). La ruta se "congela" al crear la solicitud, salvo RN-205.
+- **Definición:** `ApprovalRoute` por tipo de solicitud y alcance (Tenant, Employer, PolicyGroup), con niveles `DirectManager`, `ManagerOfManager`, `HrOfScope`, `SpecificUser` y umbrales (p. ej., vacaciones > 10 días → + RH). El jefe es el jefe directo vigente (`ManagerAssignment`; uno solo por trabajador, D38) **en la fecha de creación**; la pertenencia a varios equipos no crea varios jefes; sin jefe → RH del alcance (A-2). La ruta se "congela" al crear la solicitud, salvo RN-205. **Ruta congelada (resolución del dueño del 19-dic-2026, PA-F2-004-2):** al abrir el flujo se guarda la ruta resuelta con el id y la versión de la `ApprovalRoute` de la que salió; una solicitud de `req` la guarda en `Request.RouteSnapshotJson`, y un sujeto del puerto de aprobaciones sin `Request` (ADR-020), en `ApprovalRouteSnapshot` (append-only, una por tenant, tipo, sujeto e instancia del flujo); nunca en los dos lugares. Un cambio posterior de la configuración no la toca: es la evidencia de con qué ruta se abrió. La ruta congelada no autoriza: al decidir, el servidor revalida siempre la autorización efectiva de quien decide (rol, permiso y alcance vigentes, RN-201, delegación vigente, A-4).
 
 #### RN-201 · Conflicto de interés
 `MVP` · Traza: A-1; RF-ADM-010 CA2
@@ -1012,7 +1012,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 
 #### RN-203 · Escalamiento por falta de respuesta
 `MVP` · Traza: §5.3 de 02; RF-NOT-006
-- **Definición:** al vencer el plazo sin resolución, la solicitud se notifica al siguiente destino; **el aprobador original puede seguir resolviendo**; máximo 2 escalamientos; primera resolución gana (las demás acciones se rechazan con "ya resuelta").
+- **Definición:** al vencer el plazo sin resolución, la solicitud se notifica al siguiente destino; **el aprobador original puede seguir resolviendo**; máximo 2 escalamientos; primera resolución gana (las demás acciones se rechazan con "ya resuelta"). Los plazos, relojes, destinos y la anticipación de los permisos de esta tabla son los valores iniciales de las rutas de alcance `Tenant` (`ApprovalRoute.EscalationJson`, 06), no constantes del código; el servidor rechaza al guardar una ruta que exceda los límites de esta regla, incluido un tercer escalamiento (resolución del dueño del 19-dic-2026, PA-F2-004-1).
 
   | Tipo | Plazo | Reloj | Destino 1 → 2 |
   |---|---|---|---|
@@ -1024,8 +1024,8 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
   | Corrección solicitada por el trabajador | 48 h | laborable | RH |
   | Excepción de modalidad / viaje | 24 h | laborable | jefe del jefe |
 
-  "Laborable" = horario del aprobador en su zona; si no tiene horario, L–V 09:00–18:00 sin festivos de su centro — `SUPUESTO`.
-- **Ejemplo:** permiso para llegar a las 11:00 enviado a las 07:00 → escala a las 09:00 (RF-NOT-006 CA1).
+  "Laborable" (resolución del dueño del 19-dic-2026, PA-F2-004-3, opción (a)): el plazo acumula **horas efectivas del horario del aprobador**, en su zona IANA, sin los festivos que le aplican (RN-048); un fin de semana o un día sin horario no cuentan, y en una jornada parcial solo cuentan sus horas. Si el aprobador no tiene horario, se usa el horario de respaldo de la política `Approval.fallback_business_hours` (L–V 09:00–18:00, S-18, §12.3), en la misma zona y sin festivos aplicables. "48 h laborables" son 48 horas así acumuladas, no dos días hábiles. El reloj natural se conserva donde la tabla lo dice (permisos para llegar tarde, salida anticipada y por horas).
+- **Ejemplo:** permiso para llegar a las 11:00 enviado a las 07:00 → escala a las 09:00 (RF-NOT-006 CA1). Corrección pedida por el trabajador el viernes 8-ene-2027 a las 17:00 a un jefe sin horario (respaldo L–V 09:00–18:00, sin festivos esos días) → 1 h el viernes y 45 h de lunes a viernes; escala a RH el lunes 18-ene-2027 a las 11:00.
 
 #### RN-204 · Aprobación en cadena
 `MVP` · Traza: RF-ADM-009 CA2
@@ -1129,6 +1129,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Correction.reauth_on_accept` | false | RN-161 |
 | `Correction.weekly_summary_enabled` / `summary_delay_hours` / `summary_response_days` | true / 24 / 5 días naturales (D21, D37) | RN-169 |
 | `Approval.require_distinct_approvers` | true | RN-201 |
+| `Approval.fallback_business_hours` | L–V 09:00–18:00 (`{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00"}`), en la zona IANA del aprobador | RN-203 (S-18) |
 | `Travel.trip_retroactive_max_days` | 7 | RN-145 |
 | `Travel.off_trip_destination_km` | 100 | RN-147 |
 | `Travel.normal_commute_minutes` / `field_home_legs` | 0 / `count_over_commute` | RN-148 |
@@ -1396,7 +1397,7 @@ Supuestos comunes salvo indicación: zona `America/Mexico_City`; semana inicia l
 - **SUPUESTO S-15:** la suspensión disciplinaria se cuenta en días naturales (RN-121, RN-127).
 - **SUPUESTO S-16:** ~~ventana offline de 72 h (RN-008).~~ **Resuelto por D25:** 72 h por defecto, configurable hasta 7 días.
 - **SUPUESTO S-17:** desconexión activa por defecto para todas las modalidades; obligatoria en remoto (RN-150).
-- **SUPUESTO S-18:** "horas laborables" para escalamiento = horario del aprobador o L–V 09–18 (RN-203); rutas multinivel con aprobadores distintos (RN-201).
+- **SUPUESTO S-18:** "horas laborables" para escalamiento = horario del aprobador o L–V 09–18 (RN-203); rutas multinivel con aprobadores distintos (RN-201). **Precisado por el dueño (19-dic-2026, PA-F2-004-1 y PA-F2-004-3):** horas efectivas del horario del aprobador en su zona IANA, sin festivos aplicables; el respaldo L–V 09:00–18:00 vive en la política `Approval.fallback_business_hours` (§12.3), su única configuración.
 - **SUPUESTO S-19:** descanso mínimo entre jornadas de 8 h, solo informativo (RN-032).
 - **SUPUESTO S-20:** minutos de extra bajo el umbral acumulan y generan un registro semanal al llegar a 60 (RN-087).
 - **SUPUESTO S-21:** `Team` se ubica entre `WorkSite` y `PolicyGroup` en la jerarquía (RN-220).
