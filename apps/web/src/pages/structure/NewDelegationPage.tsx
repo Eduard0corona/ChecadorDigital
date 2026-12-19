@@ -348,7 +348,15 @@ export function NewDelegationPage() {
                 className="size-5"
                 type="radio"
                 value={choice}
-                {...form.register('whose')}
+                {...form.register('whose', {
+                  onChange: (event: { target: { value: string } }) => {
+                    // The search of the manager leaves the page with "Las mías" and comes back empty: so does its choice, never sent unseen.
+                    if (event.target.value !== 'other') {
+                      form.setValue('delegatorEmployeeId', '');
+                      form.clearErrors('delegatorEmployeeId');
+                    }
+                  },
+                })}
               />
               {t(($) => $.page.structure.delegations.form[choice])}
             </label>
