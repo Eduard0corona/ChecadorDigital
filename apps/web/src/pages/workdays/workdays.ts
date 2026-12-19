@@ -426,13 +426,16 @@ export function changeOf(punch: WorkdayDetailPunchView): { time: boolean; type: 
   };
 }
 
-/** The zone of a day (RN-003): that of its workdays, else that of its punches; the one of reference of the API as the last resort. */
-export function zoneOf(detail: WorkdayDetail): string {
+/** The zone a day carries (RN-003): that of its workdays, else that of its punches; `null` when it has neither. */
+export function knownZoneOf(detail: WorkdayDetail): string | null {
   return (
-    detail.workdays.at(0)?.referenceTimeZone ??
-    detail.punches.at(0)?.referenceTimeZone ??
-    REFERENCE_ZONE
+    detail.workdays.at(0)?.referenceTimeZone ?? detail.punches.at(0)?.referenceTimeZone ?? null
   );
+}
+
+/** The zone of a day (RN-003): the one it carries (`knownZoneOf`); the one of reference of the API as the last resort. */
+export function zoneOf(detail: WorkdayDetail): string {
+  return knownZoneOf(detail) ?? REFERENCE_ZONE;
 }
 
 /** Whether any time the day shows is an estimate, so the page explains what "(estimada)" means. */

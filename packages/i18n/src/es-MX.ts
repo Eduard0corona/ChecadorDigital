@@ -748,6 +748,8 @@ export const esMX = {
           zoneFailed:
             'No pudimos leer la jornada de la persona para saber su zona horaria, así que desde aquí no puedes proponer otra hora. Puedes aprobarla como está o rechazarla.',
           zoneRetry: 'Leer otra vez',
+          zoneUnknown:
+            'La jornada de la persona no tiene registros ni horario de ese día, así que no sabemos su zona horaria y desde aquí no puedes proponer otra hora. Puedes aprobarla como está o rechazarla.',
           submit: 'Aprobar con este valor',
           cancel: 'Cancelar',
         },

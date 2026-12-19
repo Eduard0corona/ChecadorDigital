@@ -1044,6 +1044,39 @@ describe('UX-052, "Aprobar con otro valor" of a correction', () => {
     expect(await timeIn(MEXICO)).toHaveValue('18:00');
     expect(requests(sent, 'GET', DAY)).toHaveLength(2);
   });
+
+  it('offers no time when the day of the worker carries no zone, never one of Mexico City (review of #498)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager, {
+      day: () => ({
+        status: 200,
+        body: {
+          workdayDate: '2027-01-14',
+          workdays: [],
+          punches: [],
+          corrections: [],
+          annotations: [],
+        },
+      }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+
+    expect(
+      await within(counter()).findByText(
+        /no sabemos su zona horaria y desde aquí no puedes proponer otra hora/,
+      ),
+    ).toBeVisible();
+    expect(within(counter()).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(
+      within(counter()).queryByRole('button', { name: 'Aprobar con este valor' }),
+    ).not.toBeInTheDocument();
+    await user.click(within(counter()).getByRole('button', { name: 'Cancelar' }));
+    expect(
+      screen.queryByRole('region', { name: 'Aprobar con otro valor' }),
+    ).not.toBeInTheDocument();
+    expect(decisions(sent)).toHaveLength(0);
+  });
 });
 
 describe('UX-051, "Ver más" and the way back', () => {

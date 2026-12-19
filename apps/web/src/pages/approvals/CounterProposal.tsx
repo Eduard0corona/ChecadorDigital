@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { PUNCH_TYPES, datesAround, needsOf } from '../corrections/proposal';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { typeText as punchTypeText } from '../reviews/punchReviews';
-import { dayText, useEmployeeWorkday, zoneOf } from '../workdays/workdays';
+import { dayText, knownZoneOf, useEmployeeWorkday } from '../workdays/workdays';
 import { sessionTexts, type CorrectionCard } from './approvals';
 import {
   counterChanges,
@@ -23,7 +23,8 @@ import {
  * BLK-F2-004 part 4f-3b-1): the value the approver proposes instead, which reaches the worker as a correction they accept or reject (D14: nothing is
  * applied until then). It starts with what the person asked for (SUPUESTO 135). A time is typed as the wall clock of the zone of the workday, which the
  * card does not carry: the day of the worker is read for it (07 `GET /employees/{employeeId}/workdays/{workdayDate}`, as the sheet of UX-055), and
- * until it is read no time is shown or sent; if it cannot be read, no time can be proposed from here (SUPUESTO 136). The heading takes the focus when it
+ * until it is read no time is shown or sent; if it cannot be read, or it carries no zone (no workday and no punches), no time can be proposed from
+ * here (SUPUESTO 136). The heading takes the focus when it
  * opens (09 §8.2).
  */
 export function CounterProposal({
@@ -49,7 +50,8 @@ export function CounterProposal({
     encodeURIComponent(detail.employee.id),
     needs.time ? card.workdayDate : null,
   );
-  const zone = needs.time && day.isSuccess ? zoneOf(day.data) : null;
+  // A day with no workday and no punches carries no zone: no time is proposed in one assumed (SUPUESTO 136, D50; review of #498).
+  const zone = needs.time && day.isSuccess ? knownZoneOf(day.data) : null;
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -100,6 +102,16 @@ export function CounterProposal({
             </div>
           </div>
         ))}
+      {needs.time && day.isSuccess && zone === null && (
+        <div className="flex max-w-prose flex-col gap-3">
+          <p>{t(($) => $.page.approvals.detail.counter.zoneUnknown)}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={onCancel} variant="outline">
+              {t(($) => $.page.approvals.detail.counter.cancel)}
+            </Button>
+          </div>
+        </div>
+      )}
       {(!needs.time || zone !== null) && (
         <CounterForm
           busy={busy}
