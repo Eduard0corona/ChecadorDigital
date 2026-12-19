@@ -19,6 +19,8 @@ public sealed class PersonalDataInventoryTests
 
     private static readonly string[] DerivedTimeRecord = ["att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact"];
 
+    private static readonly string[] WeeklySummaryTimeRecord = ["att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase"];
+
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
 
@@ -67,6 +69,10 @@ public sealed class PersonalDataInventoryTests
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty(
             "the steps and notes of req have their handlers (part 33i-1e-2b), the delegations and escalations of BLK-F2-004 part 4b theirs (part 33i-1e-3), and the requests and their events of part 4e-1 theirs (part 33i-1e-4), before the first subtype; the rest come with phase 2");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("att.Timesheet", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
+            [.. WeeklySummaryTimeRecord.Select(static table => $"TimeRecord Sql:{table} HandlerPending BLK-F1-028")],
+            ignoreOrder: true,
+            "the weekly summary, its answers and its cases exist since BLK-F1-028 part 28b and wait for their handlers in part 28c of the same block");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
