@@ -302,6 +302,34 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_command_that_fails_writes_nothing_is_logged_by_its_type_alone_and_the_next_run_issues_the_week()
+    {
+        // The first reading of a date throws: the command fails inside its transaction (review of #500).
+        var (world, ledger, _, logs) = World();
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs);
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+        var throws = 1;
+        world.WhileReadingDay = () => Interlocked.Exchange(ref throws, 0) == 1 ? throw new InvalidOperationException("Ana, 2027-03-10") : Task.CompletedTask;
+
+        world.Now = Due;
+        await RunAsync(database, TestDatabase.TenantA);
+        (await VersionsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        (await IssuedAsync(database)).ShouldBeEmpty();
+        JobLogs(logs).ShouldBe([
+            (LogLevel.Warning, "The issuing of a weekly summary failed (InvalidOperationException); the next run tries again."),
+            (LogLevel.Information, Run(issued: 0, late: 0, raced: 0, failed: 1)),
+        ]);
+        logs.Snapshot().ShouldAllBe(static log => !log.Message.Contains("Ana") && !log.Message.Contains("2027-03-10"));
+
+        // The next run issues the week (late by then): the failure left nothing half written.
+        world.Now = Due + Duration.FromHours(1);
+        await RunAsync(database, TestDatabase.TenantA);
+        var v1 = (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (await IssuedAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, new TimesheetIssuedV1(v1.Id, Ana, Monday))]);
+        JobLogs(logs)[^1].ShouldBe((LogLevel.Information, Run(issued: 1, late: 1, raced: 0, failed: 0)));
+    }
+
+    [Fact]
     public async Task The_recurring_job_runs_every_hour_and_enqueues_one_run_per_tenant_in_operation_in_the_queue_default()
     {
         var (world, ledger, _, logs) = World();
