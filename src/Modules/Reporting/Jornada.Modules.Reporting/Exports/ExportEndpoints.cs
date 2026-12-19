@@ -76,15 +76,16 @@ internal static class ExportEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/exports/reports", RequestReportAsync).WithName("Exports_RequestReports")
-            .WithSummary("Pedir en segundo plano el archivo CSV de un reporte, sin el límite de 10,000 líneas de la exportación síncrona")
+            .WithSummary("Pedir en segundo plano el archivo CSV o XLSX de un reporte, sin el límite de 10,000 líneas de la exportación síncrona")
             .WithDescription(
                 "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue y, completa, su archivo se descarga como cualquier otra "
                 + "exportación (7 días). reportCode es el código (REP-005) o el alias (attendance); los demás campos son los parámetros de GET "
-                + "/reports/{reportCode}/export sin limit ni cursor, con las mismas respuestas: 404 para un reporte que no existe o no es para ti y para "
-                + "un filtro que el tenant no tiene, 422 ReportOptionNotAvailable para format xlsx o pdf, mode asClosed y granularity year o payPeriod, y "
-                + "400 para lo demás. separator es comma (por defecto), semicolon o tab. El archivo se genera con tu alcance de ese momento, no el de la "
-                + "solicitud: si ya no tienes el permiso o tu alcance no alcanza a nadie, la exportación falla sin archivo; su descarga vuelve a revisar "
-                + "que tu alcance alcance a todos los trabajadores del archivo (404 si no). Pide una autenticación reciente e Idempotency-Key. Cuota "
+                + "/reports/{reportCode}/export sin limit ni cursor, con las mismas respuestas: 404 para un reporte que no existe o no es para ti y para un "
+                + "filtro que el tenant no tiene, 422 ReportOptionNotAvailable para format pdf, mode asClosed y granularity year o payPeriod, y 400 para lo "
+                + "demás. format es csv (por defecto) o xlsx: el XLSX trae una hoja con los mismos encabezados, líneas y Total que el CSV, con números y "
+                + "fechas como tales. separator (comma por defecto, semicolon o tab) es del CSV. El archivo se genera con tu alcance de ese momento, no el "
+                + "de la solicitud: si ya no tienes el permiso o tu alcance no alcanza a nadie, la exportación falla sin archivo; su descarga vuelve a "
+                + "revisar que tu alcance alcance a todos los trabajadores del archivo (404 si no). Pide una autenticación reciente e Idempotency-Key. Cuota "
                 + "exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso; más allá, 429 RateLimited con Retry-After.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ReportExport), ReportContract)
             .RequireRecentAuthentication()
