@@ -148,6 +148,11 @@ internal static class PersonalDataInventory
     /// <c>SUPUESTO</c> (BLK-F1-032 part 32i-1): <c>rep.ExportEmployee</c>, the ids of the workers in the file of an export of a report (which its download
     /// checks against the scope of today, D54), lives as long as that file: the cleanup of the exports deletes its rows when the files expire (7 days).
     /// </para>
+    /// <para>
+    /// <c>notif.MissingPunchReconciliation</c> (BLK-F1-021 part 21g-2), the state of the reconciliation of the escalated notices of a tenant, holds no personal
+    /// data and lives as long as the tenant (06 §8, «Operativas»): <c>retention.usp_PurgeTenant</c> deletes it. <c>PREGUNTA ABIERTA</c> (<c>PA-021-33</c> of
+    /// the note of BLK-F1-021): that procedure does not exist yet (BLK-F1-033, the offboarding of a tenant), so until it does nothing deletes the row.
+    /// </para>
     /// </remarks>
     public static IReadOnlyList<PersonalDataStore> Operational { get; } =
     [
@@ -164,6 +169,7 @@ internal static class PersonalDataInventory
         PersonalDataStore.Table("hangfire.Server"),
         PersonalDataStore.Table("hangfire.Set"),
         PersonalDataStore.Table("hangfire.State"),
+        PersonalDataStore.Table("notif.MissingPunchReconciliation"),
         PersonalDataStore.Table("outbox.InboxMessage"),
         PersonalDataStore.Table("outbox.OutboxMessage"),
         PersonalDataStore.Table("rep.ExportEmployee"),
@@ -197,26 +203,20 @@ internal static class PersonalDataInventory
         void Future(DataCategory category, string block, params string[] tables) =>
             entries.AddRange(tables.Select(table => PersonalDataInventoryEntry.StorePending(category, PersonalDataStore.Table(table), block)));
 
+        void Handled(DataCategory category, params string[] tables) =>
+            entries.AddRange(tables.Select(table => PersonalDataInventoryEntry.Handled(category, PersonalDataStore.Table(table))));
+
         // TimeRecord: the record of the workday and what makes it (§2), the relations of org and the assignments of Scheduling (SUPUESTO of §2).
         Pending(
             DataCategory.TimeRecord,
             AccessPart,
-            "time.Punch",
-            "time.PunchAttempt",
-            "time.PunchAnnotation",
-            "time.PunchStatusChange",
-            "time.PunchCorrection",
-            "time.PunchCorrectionEvent",
-            "time.PunchNote",
-            "time.EmployeePunchState",
-            "time.PunchView",
             "integ.LedgerEntry",
-            "integ.ChainHead",
-            "att.WorkdayRecord",
-            "att.MissingPunch",
-            "compl.AgreementAcceptance",
-            "compl.ConsentEvent",
-            "compl.EmployeeAgreementStatus",
+            "integ.ChainHead");
+        Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+
+        // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
+        Handled(
+            DataCategory.TimeRecord,
             "org.Employee",
             "org.Employment",
             "org.EmployeeAssignment",
@@ -227,26 +227,52 @@ internal static class PersonalDataInventory
             "org.WorkSite",
             "org.RoleAssignment",
             "org.PolicyGroupMembership",
-            "org.PolicyValue",
-            "rep.DailyEmployeeFact",
-            "sched.ScheduleAssignment",
-            "sched.HybridPattern",
-            "sched.WorkModeAssignment",
-            "sched.ShiftOverride");
-        Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+            "org.PolicyValue");
 
-        // Requests: the approvals and notes that exist, the ARCO requests (SUPUESTO above), and the requests and incidents of phase 2 (06 §8: req.*,
-        // att.Incident, att.*Notice, Justification).
-        Pending(
-            DataCategory.Requests,
-            AccessPart,
-            "req.ApprovalStep",
-            "req.RequestNote",
-            "compl.ArcoRequest",
-            "compl.ArcoRequestEvent",
-            "compl.ArcoResolution",
-            "compl.ArcoCommandRun");
-        Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent", "req.ApprovalDelegation", "req.ApprovalEscalation");
+        // The assignments of schedule and of work mode of a person and their changes of shift, with their handlers (part 33i-1c-2), registered by the module.
+        Handled(DataCategory.TimeRecord, "sched.ScheduleAssignment", "sched.HybridPattern", "sched.WorkModeAssignment", "sched.ShiftOverride");
+
+        // The punch and what surrounds it: the punches, the attempts, the annotations and the changes of status of the chain, the state of the sequence and
+        // the status in force of each punch, with their handlers (part 33i-1b-1), registered by the module.
+        Handled(
+            DataCategory.TimeRecord,
+            "time.Punch",
+            "time.PunchAttempt",
+            "time.PunchAnnotation",
+            "time.PunchStatusChange",
+            "time.EmployeePunchState",
+            "time.PunchView");
+
+        // The corrections of the record with the events of their life and the notes about the punches and the corrections, with their handlers (part
+        // 33i-1b-2), registered by the module.
+        Handled(DataCategory.TimeRecord, "time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote");
+
+        // What derives from the record (06 §5.1: projections; 08 §4.10, the aggregates "como parte del acceso"): the calculated workdays and the missing
+        // punches of att and the daily facts of rep, with their handlers (part 33i-1d-1), registered by their modules.
+        Handled(DataCategory.TimeRecord, "att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact");
+
+        // The acts of the worker before the agreements, their standing and their consents, with their handlers (part 33i-1e-1), registered by Compliance.
+        Handled(DataCategory.TimeRecord, "compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus");
+
+        // Requests: the steps of the approvals and their notes, with their handlers (part 33i-1e-2b), registered by Requests; the ARCO requests (SUPUESTO
+        // above); and the requests and incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
+        Handled(DataCategory.Requests, "req.ApprovalStep", "req.RequestNote");
+
+        // The delegations of the approvals and the escalations of their steps (BLK-F2-004 part 4b creates them, with no writer yet), with their handlers
+        // (part 33i-1e-3), registered by Requests before part 4c writes a delegation or part 4j an escalation of real data (D56).
+        Handled(DataCategory.Requests, "req.ApprovalDelegation", "req.ApprovalEscalation");
+
+        // The requests and their events (BLK-F2-004 part 4e-1 creates their base, with no writer yet), with their handlers (part 33i-1e-4), registered by
+        // Requests before the first subtype (BLK-F2-005) writes a request of real data (D56; SUPUESTO 72 of the note of BLK-F2-004).
+        Handled(DataCategory.Requests, "req.Request", "req.RequestEvent");
+
+        // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
+        Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
+
+        // The notice of an escalated missing punch (BLK-F1-021 part 21g-1; 06 §8: «Solicitudes e incidencias», R-LAB with dissociation, not the 90 days of
+        // the notifications, or the reconciliation would give the notice again). Since BLK-F1-033 part 33i-1d-2a its handler delivers it to its worker and
+        // keeps it: the dissociation keeps the pseudonymous row (it has no note), and nothing deletes it (PA-021-30 of the note of BLK-F1-021).
+        Handled(DataCategory.Requests, "notif.MissingPunchEscalationNotice");
         Future(DataCategory.Requests, "BLK-F2-005", "att.Incident", "att.LateArrivalNotice", "att.EarlyDepartureNotice", "att.Justification");
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
         Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");
@@ -258,14 +284,20 @@ internal static class PersonalDataInventory
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.Selfie, PersonalDataStore.Container("selfies"), "BLK-F1-023"));
 
         Pending(DataCategory.Network, "33g-1", "time.PunchNetwork", "time.RejectedSubmission");
-        Pending(DataCategory.Network, AccessPart, "compl.AuditEntryNetwork");
 
-        Pending(DataCategory.RiskSignals, AccessPart, "time.RiskSignal");
+        // The network of the entries of the audit log where the titular acted, with its handler (part 33i-1e-2a), registered by Compliance: it delivers;
+        // its suppression waits, failing closed, for the privileged path of part 33g-1.
+        Handled(DataCategory.Network, "compl.AuditEntryNetwork");
+
+        // The risk signals of the punches, with their handler (part 33i-1b-2), registered by TimeTracking.
+        Handled(DataCategory.RiskSignals, "time.RiskSignal");
 
         Future(DataCategory.HealthDocuments, "BLK-F2-010", "req.MedicalLeave", "compl.Attachment");
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.HealthDocuments, PersonalDataStore.Container("attachments"), "BLK-F2-010"));
 
-        Pending(DataCategory.Audit, AccessPart, "compl.AuditEntry", "compl.LegalHold", "compl.PurgeLogEntry");
+        // The audit log, the legal holds and the purge log, with their handlers (part 33i-1e-2a), registered by Compliance (PREGUNTA ABIERTA 26 for the
+        // last two).
+        Handled(DataCategory.Audit, "compl.AuditEntry", "compl.LegalHold", "compl.PurgeLogEntry");
 
         // Account: the whole identity schema with a person (§2), the invitation, the contact of the employee and the DPA (SUPUESTO of §2).
         Pending(
@@ -279,16 +311,16 @@ internal static class PersonalDataInventory
             "identity.UserPasskey",
             "identity.UserToken",
             "identity.OpenIddictAuthorizations",
-            "identity.OpenIddictTokens",
-            "org.Invitation",
-            "org.Employee",
-            "compl.DpaAcceptance");
+            "identity.OpenIddictTokens");
+        Handled(DataCategory.Account, "org.Invitation", "org.Employee");
+
+        // The DPA the user of the worker accepted for the tenant, with its handler (part 33i-1e-1).
+        Handled(DataCategory.Account, "compl.DpaAcceptance");
         Future(DataCategory.Account, "BLK-F1-021", "notif.DeviceToken");
         Future(DataCategory.Account, "BLK-F2-002", "org.KioskCredential");
 
         // Notifications: the tables of BLK-F1-021 and their handlers (part 21e-1), registered by the module before real data (D56).
-        entries.Add(PersonalDataInventoryEntry.Handled(DataCategory.Notifications, PersonalDataStore.Table("notif.Notification")));
-        entries.Add(PersonalDataInventoryEntry.Handled(DataCategory.Notifications, PersonalDataStore.Table("notif.NotificationDelivery")));
+        Handled(DataCategory.Notifications, "notif.Notification", "notif.NotificationDelivery");
 
         return entries;
     }

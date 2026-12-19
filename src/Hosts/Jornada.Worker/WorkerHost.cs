@@ -107,6 +107,15 @@ public static class WorkerHost
         // push and e-mail are off (D58, D60).
         builder.Services.AddNotificationsWorker();
 
+        // And the invitations by e-mail (D58, BLK-F1-009 part 9e): the job of the queue notifications that issues each code and sends it through the e-mail
+        // of Notifications. Only with e-mail on does the worker issue codes, with the pepper of Activation:CodePepper (Key Vault, validated at start, fails
+        // closed outside Development); with it off the worker needs no pepper and its job sends nothing.
+        builder.Services.AddOrganizationWorker();
+        if (NotificationsModule.EmailEnabled(builder.Configuration))
+        {
+            builder.Services.AddActivationCodeIssuing();
+        }
+
         // And the signature of the manifest of the evidence packages with the active key export-signing-v{n} of Key Vault (Exports:Signing; 05 §5.7,
         // ADR-IMP-011), local keys only in Development: the job of the queue exports signs with it (BLK-F1-030 parts 30b and 30d).
         builder.Services.AddJornadaManifestSigning(builder.Configuration, builder.Environment);

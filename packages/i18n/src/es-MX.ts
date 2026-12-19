@@ -346,11 +346,17 @@ export const esMX = {
     home: 'Inicio',
     // The portal of the worker in the web (`/mi`, 09 §3.4 `[WT]`, UX-010): its entry of the menu and its title.
     myDay: 'Mi jornada',
+    // UX-020/021 in the portal of the worker (`/mi/historial`, 09 §3.2; BLK-F1-022 part 22b): its entry of the menu and its title.
+    myHistory: 'Mi historial',
     // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2): its entry of the menu and its title.
     myDocuments: 'Mis documentos',
     // UX-050 (09 §3.4: the start page of the manager; BLK-F1-032 part 32g-2): the people of the team today, for whoever holds Team.View over others.
     teamToday: 'Mi equipo hoy',
+    // UX-051 (09 §3.4: "Aprobaciones", after "Mi equipo hoy"; BLK-F2-004 part 4f-1): the inbox, for whoever decides approvals (Approval.Decide).
+    approvals: 'Aprobaciones',
     attendance: 'Asistencia',
+    // UX-072 (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c), for whoever reads the corrections of others.
+    corrections: 'Correcciones y disputas',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
     reports: 'Reportes',
@@ -625,6 +631,152 @@ export const esMX = {
           title: 'No pudimos exportar la lista',
           body: 'Intenta de nuevo.',
         },
+      },
+    },
+    // UX-051 "Bandeja de aprobaciones" in the web (09 UX-051; BLK-F2-004 part 4f-1): the steps that wait for the decision of the person (07 GET
+    // /approvals/inbox), with "Aprobar", "Rechazar" and "Ver más" on each card; the page of a step (UX-052) is `detail`. The batch mode comes later.
+    approvals: {
+      title: 'Aprobaciones',
+      intro:
+        'Las solicitudes que esperan tu decisión, primero las que vencen antes. Cada una se aprueba o se rechaza por separado.',
+      listTitle: 'Solicitudes por decidir',
+      filters: {
+        types: 'Filtrar por tipo',
+        all: 'Todas',
+        PunchCorrection: 'Correcciones',
+        other: 'Otras',
+        dueSoon: 'Vencen hoy',
+        dueSoonHelp:
+          '«Vencen hoy»: las que escalan en las próximas 24 horas y las que ya vencieron.',
+      },
+      types: {
+        PunchCorrection: 'Corrección de registro',
+        other: 'Otra solicitud',
+      },
+      empty: {
+        title: 'Todo al día',
+        body: 'No tienes solicitudes pendientes.',
+      },
+      filtered: {
+        title: 'No hay solicitudes con estos filtros',
+        body: 'Quita un filtro para ver las demás.',
+      },
+      card: {
+        heading: '{{name}} · {{type}}',
+        unnamed: 'Sin nombre',
+        someone: 'una persona sin nombre',
+        day: '{{weekday}} {{date}}',
+        reason: 'Motivo: {{reason}}',
+        unknown:
+          'Esta web aún no muestra los datos de esta solicitud, así que no se puede decidir desde aquí.',
+        escalated: 'Escalada a ti',
+        due: {
+          in: 'Vence en {{duration}}',
+          at: 'Vence el {{date}} a las {{time}}',
+          ago: 'Venció hace {{duration}}',
+          passed: 'Venció el {{date}} a las {{time}}',
+        },
+        context: {
+          label: 'Contexto',
+          LateArrivals90Days: '{{count}} retardo en 90 días',
+          LateArrivals90Days_other: '{{count}} retardos en 90 días',
+        },
+        approve: 'Aprobar',
+        reject: 'Rechazar',
+        approveLabel: 'Aprobar la corrección de {{name}} del {{day}}',
+        rejectLabel: 'Rechazar la corrección de {{name}} del {{day}}',
+        more: 'Ver más',
+        moreLabel: 'Ver más de la corrección de {{name}} del {{day}}',
+        moreOther: 'Ver más de la solicitud de {{name}}',
+      },
+      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1 and 4f-3a-2; 07 GET /approvals/{stepId}): its person, type and status, its data and,
+      // while it waits, "Aprobar" and "Rechazar". The context panel by type, the timeline and "Aprobar con otro valor" come in part 4f-3b.
+      detail: {
+        back: 'Volver a la bandeja',
+        dataTitle: 'Datos de la solicitud',
+        opened: 'Empezó a esperar una decisión{{when}}.',
+        status: {
+          Superseded: 'Reasignada',
+          Skipped: 'Omitida',
+          other: 'Ya no está pendiente',
+        },
+        resolution: {
+          at: ' el {{date}} a las {{time}}',
+          decided: {
+            someone: 'Esta solicitud ya la resolvió {{name}}{{when}}.',
+            you: 'Ya la resolviste tú{{when}}.',
+            nobody: 'Esta solicitud ya se resolvió{{when}}.',
+          },
+          withChanges: 'Se aprobó con cambios.',
+          superseded: {
+            someone:
+              '{{name}} pasó esta solicitud a otra persona{{when}}. Solo puedes consultarla.',
+            you: 'Pasaste tú esta solicitud a otra persona{{when}}. Solo puedes consultarla.',
+            nobody: 'Esta solicitud pasó a otra persona{{when}}. Solo puedes consultarla.',
+          },
+          cancelled:
+            'Esta solicitud se canceló{{when}} y ya no espera una decisión. Solo puedes consultarla.',
+          skipped: 'Este paso de la solicitud se omitió{{when}}. Solo puedes consultarla.',
+          other: 'Esta solicitud ya no espera una decisión{{when}}. Solo puedes consultarla.',
+        },
+        sending: 'Registrando tu decisión…',
+        applied: 'Tu decisión ya se había registrado. La solicitud está actualizada.',
+        refused: {
+          resolved: 'No se registró tu decisión: esta solicitud ya se resolvió o se canceló.',
+          resolvedBy: 'No se registró tu decisión. {{resolution}}',
+          changed:
+            'La solicitud cambió mientras la veías. Ya está actualizada: revísala y vuelve a decidir.',
+          gone: 'No se registró tu decisión: esta solicitud ya no está a tu alcance o se canceló.',
+        },
+        notFound: {
+          title: 'No encontramos esta solicitud o ya no está a tu alcance',
+          body: 'En la bandeja están las que esperan tu decisión.',
+        },
+        zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; las demás, en la de la Ciudad de México.',
+      },
+      reject: {
+        title: 'Rechazar la corrección de {{name}} del {{day}}',
+        warning: 'La corrección no se aplica y el registro queda como está.',
+        comment: 'Comentario',
+        confirm: 'Rechazar',
+      },
+      // 09 §2 "Sesión vencida": the comment of a rejection refused by a 401 is kept for the way to the sign-in and back (app/drafts.ts).
+      draft: {
+        kept: 'Guardamos tu comentario solo en esta pestaña del navegador, por {{minutes}} minutos: al volver lo verás para rechazar la solicitud.',
+        notKept:
+          'Este navegador no nos dejó guardar tu comentario: cópialo antes de volver a entrar.',
+        restored:
+          'Recuperamos el comentario que escribiste antes de volver a entrar. Todavía no se envía.',
+      },
+      result: {
+        label: 'Resultado de tu decisión',
+        approved: 'Aprobada: la corrección de {{name}} del {{day}}.',
+        rejected: 'Rechazada: la corrección de {{name}} del {{day}}.',
+        applied: 'Tu decisión ya se había registrado. La bandeja está actualizada.',
+      },
+      refused: {
+        resolved: 'Esta solicitud ya se resolvió o se canceló. La bandeja está actualizada.',
+        changed:
+          'La solicitud cambió mientras la veías. La bandeja está actualizada: revísala y vuelve a decidir.',
+        gone: 'Esta solicitud ya no está en tu bandeja: se canceló o quedó fuera de tu alcance. La bandeja está actualizada.',
+        ownRecord: 'No puedes decidir una solicitud sobre tu propio registro.',
+        forbidden: 'No tienes permiso para decidir esta solicitud.',
+        running: 'Tu decisión se sigue registrando. Intenta de nuevo en unos segundos.',
+        unknown:
+          'No sabemos si se registró tu decisión porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
+        invalid: 'No se pudo registrar la decisión.',
+        other: 'No se pudo registrar la decisión.',
+      },
+      retry: 'Intentar de nuevo',
+      session: {
+        title: 'Tu sesión terminó',
+        body: 'Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
+      notes: {
+        zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; los vencimientos, en la de la Ciudad de México.',
+        estimated:
+          'Una hora propuesta siempre dice «(estimada)»: la declaró quien la propuso y el servidor no la observó. La hora vigente se muestra como quedó; esta bandeja no sabe si fue estimada.',
       },
     },
     // UX-071 "Revisión de marcajes", its list (09 UX-071; RF-VER-014; BLK-F1-026 part 26a): the punches under review the person reaches, by risk and
@@ -960,6 +1112,485 @@ export const esMX = {
             'No se validó ninguno: un lote lleva de 1 a 50 marcajes distintos y un comentario de hasta 1,000 caracteres.',
           failed: 'No pudimos validar el lote. Intenta de nuevo.',
         },
+      },
+    },
+    // UX-072 "Correcciones y disputas" (09 UX-072; BLK-F1-022 part 22c): the corrections of the workers in scope by tab (07 GET /corrections), each with
+    // its detail (GET /corrections/{correctionId}), and the actions of HR on a proposal the worker rejected or did not answer, one at a time (RN-164).
+    corrections: {
+      title: 'Correcciones y disputas',
+      intro:
+        'Da seguimiento a las correcciones de las personas a tu alcance y resuelve las que el trabajador no aceptó. Cada corrección se resuelve por separado: no hay acciones en lote.',
+      unknownStatus: 'Otro estado',
+      dateTime: '{{date}} {{time}}',
+      requestedHelp:
+        'Cambios que pidieron los trabajadores y esperan la decisión de su aprobador. Se aprueban o rechazan en la bandeja de aprobaciones.',
+      tabs: {
+        label: 'Pestañas de correcciones',
+        waiting: 'Esperando al trabajador',
+        rejected: 'No aceptadas',
+        noResponse: 'Sin respuesta',
+        disputed: 'En disputa',
+        requested: 'Solicitadas por trabajadores',
+        // The counter: what the first page brought (07 gives no totals), and its unit for a screen reader.
+        more: '{{count}} o más',
+        unit: 'corrección',
+        unit_other: 'correcciones',
+        unitMore: 'correcciones',
+        unknown: 'sin conteo todavía',
+      },
+      kind: {
+        AddPunch: 'Agregar un registro',
+        ChangeTime: 'Cambiar la hora',
+        ChangeType: 'Cambiar el tipo',
+        InvalidatePunch: 'Invalidar el registro',
+        ReassignWorkdayDate: 'Cambiar de jornada',
+        other: 'Otro cambio',
+      },
+      origin: {
+        Employee: 'Solicitada por el trabajador',
+        Manager: 'Propuesta por el jefe',
+        Hr: 'Propuesta por RH',
+        Objection: 'Por una objeción al resumen semanal',
+        other: 'Otro origen',
+      },
+      empty: {
+        waiting: 'No hay correcciones esperando al trabajador.',
+        rejected: 'No hay correcciones no aceptadas.',
+        noResponse: 'No hay correcciones sin respuesta.',
+        disputed: 'No hay disputas.',
+        requested: 'No hay solicitudes de trabajadores pendientes.',
+        body: 'Cuando haya una, aparecerá aquí.',
+      },
+      failure: {
+        offlineTitle: 'Sin conexión',
+        offlineBody: 'Revisa tu conexión e intenta de nuevo.',
+      },
+      list: {
+        caption: 'Correcciones: {{tab}}, de la propuesta más reciente a la más antigua',
+        worker: 'Trabajador',
+        workday: 'Jornada',
+        change: 'Registrado → propuesto',
+        author: 'Autor',
+        status: 'Estado',
+        dates: 'Fechas',
+        open: 'Ver la corrección de {{name}} de la jornada del {{date}}',
+        unknownAuthor: 'Sin dato del autor',
+        loaded: 'Se muestra {{count}} corrección.',
+        loaded_other: 'Se muestran {{count}} correcciones.',
+        moreAvailable: 'Hay más: usa «Cargar más» al final de la lista.',
+        more: 'Cargar {{count}} más',
+        zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; las fechas de propuesta, plazo y cambios, en la de la Ciudad de México.',
+        estimated:
+          'Una hora propuesta siempre dice «(estimada)»: la declaró quien la propuso y el servidor no la observó. La hora registrada se muestra como quedó; esta lista no sabe si fue estimada: lo dice el detalle de cada corrección.',
+      },
+      dates: {
+        proposed: 'Propuesta: {{when}}',
+        due: 'Vence: {{when}}',
+        applied: 'Aplicada: {{when}}',
+        changed: 'Último cambio: {{when}}',
+      },
+      values: {
+        heading: 'Valores',
+        recordedLabel: 'Registrado:',
+        inForceLabel: 'Vigente:',
+        proposedLabel: 'Propuesto:',
+        punch: '{{type}} {{time}}',
+        timeOnDate: '{{time}} del {{date}}',
+        type: 'Tipo: {{type}}',
+        invalidate: 'Invalidar el registro',
+        reassign: 'Pasar a la jornada del {{date}}',
+        unknown: 'Sin dato',
+        none: 'Sin registro (se agrega uno)',
+        folio: 'folio {{folio}}',
+        sameAsRecorded: 'Igual al registrado',
+        evidenceUnknown: 'sin dato de si su hora es estimada',
+        evidenceChecking: 'verificando si su hora es estimada…',
+        estimatedNote:
+          'Una hora «(estimada)» no la observó el servidor: la declaró quien la propuso o se registró sin conexión. Nunca es una hora certificada.',
+      },
+      actor: {
+        system: 'El sistema',
+        unknown: 'Una persona sin nombre a la vista',
+      },
+      detail: {
+        back: 'Volver a Correcciones y disputas',
+        title: 'Corrección de {{name}}, jornada del {{date}}',
+        titleNoName: 'Corrección de la jornada del {{date}}',
+        workday: 'Ver la jornada del {{date}}',
+        extemporaneous: 'Corrige un periodo cerrado: se registra como ajuste extemporáneo.',
+        kind: 'Qué cambia',
+        origin: 'Origen',
+        proposedBy: 'Propuesta por',
+        byAt: '{{who}}, {{when}}',
+        reason: 'Motivo',
+        textErased: 'el texto ya no se conserva',
+        due: 'Plazo de respuesta',
+        applied: 'Aplicada',
+        notFound: {
+          title: 'No encontrada o fuera de tu alcance',
+          body: 'Revisa el enlace o vuelve a la lista de correcciones.',
+        },
+      },
+      counter: {
+        heading: 'Contrapropuesta del trabajador',
+        body: 'Propone: {{value}}.',
+        reason: 'Su motivo: {{text}}',
+      },
+      timeline: {
+        heading: 'Pasos',
+        event: {
+          Proposed: 'Propuesta al trabajador',
+          Requested: 'Solicitada por el trabajador',
+          ApprovedAsIs: 'Aprobada',
+          ApprovedWithChanges: 'Aprobada con cambios',
+          Accepted: 'Aceptada por el trabajador',
+          Rejected: 'No aceptada',
+          CounterProposed: 'Contrapropuesta',
+          NoResponse: 'Sin respuesta en el plazo',
+          Withdrawn: 'Retirada',
+          EmployerResolved: 'Aplicada sin acuerdo del trabajador (en disputa)',
+          other: 'Otro paso',
+        },
+        reauthenticated: 'confirmó su identidad',
+        note: 'Comentario: {{text}}',
+        justification: 'Justificación: {{text}}',
+        evidence: 'Evidencia: {{text}}',
+      },
+      actions: {
+        heading: 'Acciones',
+        help: 'El trabajador no aceptó esta propuesta o no respondió a tiempo. Puedes retirarla o aplicarla sin su acuerdo, una por una.',
+        withdraw: 'Retirar',
+        resolve: 'Aplicar sin acuerdo',
+        subject: 'Corrección de {{name}}: {{value}}.',
+        subjectNoName: 'Corrección: {{value}}.',
+        withdrawDialog: {
+          title: '¿Retirar la corrección?',
+          body: 'El registro y su valor vigente no cambian, y el registro queda libre para otra corrección.',
+        },
+        dialog: {
+          title: 'Aplicar sin acuerdo',
+          warning:
+            'Quedará marcada como en disputa / no aceptada por el trabajador en reportes, exportación a nómina y exportación para la autoridad. El trabajador recibirá tu justificación.',
+          justification: 'Justificación',
+          evidence: 'Evidencia',
+          evidenceHelp:
+            'Describe el documento o el hecho que respalda la corrección (por ejemplo, la bitácora de la caseta). Los adjuntos llegarán después.',
+          acknowledge: 'Entiendo las consecuencias',
+        },
+        reauth: {
+          title: 'Confirma tu identidad',
+          body: 'Aplicar sin acuerdo pide haber confirmado tu identidad en los últimos 10 minutos. Vuelve a entrar y regresarás a esta corrección.',
+          expired:
+            'No se aplicó: tu confirmación de identidad venció. Vuelve a entrar y aplícala de nuevo.',
+        },
+        // 09 §2.5 "Sesión vencida": any 401 that is not ReauthenticationRequired (the session of the browser ended).
+        session: {
+          title: 'Tu sesión terminó',
+          expired: 'No se hizo: tu sesión terminó. Vuelve a entrar para continuar.',
+          action: 'Volver a entrar',
+        },
+        draft: {
+          kept: 'Guardamos la justificación y la evidencia solo en esta pestaña del navegador, por {{minutes}} minutos: al volver las verás en «Aplicar sin acuerdo», con la casilla sin marcar.',
+          notKept:
+            'Este navegador no nos dejó guardar la justificación ni la evidencia: cópialas antes de volver a entrar.',
+          restored:
+            'Recuperamos la justificación y la evidencia que escribiste antes de volver a entrar: las verás al abrir «Aplicar sin acuerdo», con la casilla sin marcar. Todavía no se aplica.',
+        },
+        resultLabel: 'Resultado de la acción',
+        resolved:
+          'Aplicada sin acuerdo: la corrección queda en disputa. El trabajador recibirá tu justificación.',
+        resolvedFolio:
+          'Aplicada sin acuerdo: el registro con folio {{folio}} queda en disputa. El trabajador recibirá tu justificación.',
+        withdrawn: 'Retirada: el registro y su valor vigente no cambiaron.',
+        failure: {
+          offline:
+            'No sabemos si se hizo: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          serverError:
+            'No sabemos si se hizo: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          reauth: 'Tu confirmación de identidad venció.',
+          ownRecord: 'No se hizo: nadie resuelve una corrección de su propio registro.',
+          forbidden: 'No se hizo: no tienes permiso para esta acción sobre esta corrección.',
+          gone: 'No se hizo: la corrección ya no existe o ya no está a tu alcance.',
+          running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+          applied:
+            'Ya se había hecho, pero su respuesta se perdió. Mostramos la corrección al día.',
+          state:
+            'No se hizo: la corrección ya no espera una resolución (cambió de estado, o el trabajador contrapropuso y su solicitud espera aprobación). Mostramos la corrección al día.',
+          notApplicable:
+            'No se hizo: el registro agregado cae en una hora en que el trabajador no tenía relación laboral con este empleador.',
+          busy: 'No se hizo: otro cambio del trabajador se estaba registrando. Intenta de nuevo.',
+          invalid:
+            'No se hizo: escribe la justificación y la evidencia, cada una de hasta 1,000 caracteres.',
+          failed: 'No pudimos hacerlo. Intenta de nuevo.',
+        },
+      },
+      // "Nueva corrección" of UX-072 (BLK-F1-022 part 22d): the worker and the workday, then the sheet of UX-055.
+      newCorrection: {
+        action: 'Nueva corrección',
+        title: 'Nueva corrección',
+        intro:
+          'Elige a la persona y la jornada; después propones el cambio en la hoja de esa jornada. Cada corrección es para una sola persona.',
+        workerError: 'Elige a una persona.',
+        date: 'Jornada',
+        dateHelp: 'El día de la jornada que quieres corregir; no puede ser un día futuro.',
+        dateError: 'Escribe la fecha de una jornada que no sea futura.',
+        submit: 'Continuar',
+        cancel: 'Cancelar',
+      },
+      // "Proponer corrección" of UX-055 and "Nueva propuesta" of UX-072 (09 F-10; BLK-F1-022 part 22d): one sheet for both.
+      propose: {
+        action: 'Proponer corrección',
+        again: 'Nueva propuesta',
+        title: 'Proponer corrección',
+        titleDay: 'Proponer corrección · {{day}}',
+        back: 'Volver a la jornada',
+        intro:
+          'El registro original nunca cambia. La persona verá tu propuesta y decide si la acepta; mientras no la acepte, su registro se queda como está.',
+        replacing:
+          'Nueva propuesta en lugar de la anterior: la hoja trae lo que se había propuesto. Escribe el motivo de esta.',
+        replacingWorker:
+          'Nueva propuesta en lugar de la anterior: la hoja trae la hora que dio la persona al no aceptarla. Escribe el motivo de esta.',
+        replacingMissing:
+          'No encontramos la propuesta anterior en esta jornada: llena la hoja desde el principio.',
+        replacingAdd:
+          'Una propuesta que agrega un registro no reemplaza a la anterior: si ya no aplica, retírala en su página.',
+        kind: 'Qué cambia',
+        kindError: 'Elige qué cambia.',
+        kindHelp: {
+          AddPunch: 'Falta un registro, por ejemplo la salida.',
+          ChangeTime: 'La hora de un registro no es la correcta.',
+          ChangeType: 'El registro es de otro tipo, por ejemplo una salida y no una entrada.',
+          InvalidatePunch:
+            'El registro no debió contar. No se borra: queda invalidado si la persona acepta.',
+          ReassignWorkdayDate:
+            'El registro pertenece a la jornada del día anterior o del siguiente.',
+        },
+        punch: 'Registro',
+        punchPlaceholder: 'Elige un registro',
+        punchOption: '{{value}} · folio {{folio}}',
+        punchOpen: '{{value}} · folio {{folio}} · con una corrección pendiente',
+        punchHelp:
+          'Si el registro ya tiene una corrección pendiente o no aceptada, la nueva toma su lugar solo si tú puedes retirarla.',
+        punchError: 'Elige el registro que cambia.',
+        noPunches:
+          'Esta jornada no tiene registros que se puedan corregir: solo puedes proponer agregar uno.',
+        type: 'Tipo de registro',
+        typePlaceholder: 'Elige un tipo',
+        typeError: 'Elige el tipo de registro.',
+        sameType: 'Es el mismo tipo que ya tiene el registro.',
+        date: 'Día de la hora',
+        dateHelp: 'Una salida después de medianoche cae en el día siguiente.',
+        time: 'Hora (24 h, zona {{zone}})',
+        timeHelp:
+          'La hora del reloj de la jornada, por ejemplo 18:05. Siempre se mostrará como estimada.',
+        timeError: 'Escribe una hora válida, de 00:00 a 23:59.',
+        timeSkipped:
+          'Esa hora no existe en la zona de la jornada por el cambio de horario. Escribe otra.',
+        timeFuture: 'La hora no puede ser posterior a la actual.',
+        sameTime: 'Es la misma hora que ya tiene el registro.',
+        workdayDate: 'Pasar a la jornada del',
+        workdayDatePlaceholder: 'Elige el día',
+        workdayDateError: 'Elige el día anterior o el siguiente.',
+        reasonCode: 'Motivo',
+        reasonPlaceholder: 'Elige un motivo',
+        reasonCodeError: 'Elige un motivo.',
+        reasonText: 'Explica el motivo',
+        reasonTextHelp: 'Lo leerá la persona. De 10 a 1,000 caracteres.',
+        reasonTextError: 'Escribe el motivo, de 10 a 1,000 caracteres.',
+        evidence:
+          'Los adjuntos de evidencia llegarán después: describe en el motivo el documento o el hecho que respalda el cambio.',
+        preview: {
+          heading: 'Así lo verá la persona',
+          titleHr: 'RH propone un cambio en tu registro',
+          titleManager: 'Tu jefe o jefa propone un cambio en tu registro',
+          day: 'Jornada del {{day}}',
+          none: 'Sin registro',
+          reason: 'Motivo: {{reason}}: {{text}}',
+          due: 'Tendrá un plazo para responder que fija la política de la empresa (5 días naturales si no dice otro). Si no responde, el cambio no se aplica solo.',
+          explanation:
+            'Si aceptas, este será tu registro oficial. Si no aceptas, se queda como estaba y RH verá tu respuesta. El registro original nunca se borra.',
+        },
+        simulate: 'Revisar la secuencia',
+        simulation: {
+          heading: 'La jornada con tu propuesta',
+          valid: 'La secuencia de la jornada queda en orden.',
+          invalid:
+            'La secuencia queda fuera de orden: el sistema no aceptará esta propuesta. Revisa los registros marcados.',
+          item: '{{type}} {{time}}',
+          proposed: 'lo que propones',
+          offending: 'fuera de secuencia',
+          verdict: {
+            InSequence: 'en orden',
+            MissingClockIn: 'sin entrada antes',
+            OutOfSequence: 'fuera de orden',
+            other: 'otro resultado',
+          },
+          unknownEvidence: 'sin dato de si su hora es estimada',
+          failed: 'No pudimos revisar la secuencia. Revisa los campos e intenta de nuevo.',
+        },
+        submit: 'Enviar propuesta',
+        cancel: 'Cancelar',
+        resultLabel: 'Resultado de la propuesta',
+        sent: 'Propuesta enviada: espera la respuesta de la persona.',
+        sentDue:
+          'Propuesta enviada: espera la respuesta de la persona hasta el {{date}} a las {{time}} (zona {{zone}}). Si no responde, el cambio no se aplica solo: queda sin respuesta y RH decide.',
+        open: 'Ver la corrección',
+        failure: {
+          offline:
+            'No sabemos si se envió: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          serverError:
+            'No sabemos si se envió: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          reauth: 'No se envió: confirma tu identidad y vuelve a intentarlo.',
+          ownRecord: 'No se envió: nadie propone cambios a su propio registro.',
+          forbidden: 'No se envió: no tienes permiso para proponer cambios en este registro.',
+          gone: 'No se envió: la persona o el registro no existen, no están a tu alcance o su política no permite que su jefe proponga cambios.',
+          running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+          applied:
+            'Ya se había enviado, pero su respuesta se perdió. Revisa la jornada: la propuesta está ahí.',
+          state:
+            'No se envió: el registro ya está invalidado. Propón agregar uno nuevo en su lugar.',
+          notApplicable: 'No se envió: el cambio no se puede aplicar a este registro.',
+          busy: 'No se envió: otro cambio de la persona se estaba registrando. Intenta de nuevo.',
+          invalid: 'No se envió: revisa los campos marcados.',
+          failed: 'No pudimos enviarla. Intenta de nuevo.',
+          alreadyOpen:
+            'No se envió: el registro ya tiene una corrección que tú no puedes retirar. Espera a que se resuelva.',
+          sequence:
+            'No se envió: la propuesta deja fuera de secuencia la jornada. Usa «Revisar la secuencia» para ver qué registro.',
+          changed: 'No se envió: la jornada cambió. Revísala y vuelve a intentarlo.',
+          window: 'No se envió: la jornada ya está fuera del plazo para cambios.',
+        },
+      },
+    },
+    // UX-023 in the web of the worker (09 §3.2 `/mi/correcciones/{id}`, F-10; BLK-F1-022 part 22d): one change at a time, never "aceptar todas" (D14).
+    myCorrection: {
+      back: 'Volver a mi historial',
+      title: {
+        Hr: 'RH propone un cambio en tu registro',
+        Manager: 'Tu jefe o jefa propone un cambio en tu registro',
+        Objection: 'RH propone un cambio en tu registro por tu objeción',
+        Employee: 'Tu solicitud de cambio',
+        other: 'Un cambio a tu registro',
+      },
+      position: 'Cambio {{index}} de {{count}} por revisar',
+      next: 'Revisar el siguiente cambio',
+      remaining: 'Te queda {{count}} cambio por revisar.',
+      remaining_other: 'Te quedan {{count}} cambios por revisar.',
+      day: 'Jornada del {{day}}',
+      reason: 'Motivo',
+      proposedBy: 'Propuso',
+      byAt: '{{who}}, el {{date}} a las {{time}}',
+      textErased: 'el texto ya no se conserva',
+      zone: 'Fechas y horas en la zona {{zone}}.',
+      zoneFallback: 'Fechas en la zona {{zone}}: no pudimos leer la zona de tu jornada.',
+      due: 'Responde a más tardar el {{day}} a las {{time}} ({{left}}).',
+      left: 'queda {{count}} día',
+      left_other: 'quedan {{count}} días',
+      leftToday: 'vence hoy',
+      explanation:
+        'Si aceptas, este será tu registro oficial. Si no aceptas, se queda como estaba y RH verá tu respuesta. El registro original nunca se borra.',
+      noTacit:
+        'Si no respondes, el cambio no se aplica solo: RH decide y, si lo aplica, queda marcado como no aceptado por ti.',
+      actions: 'Tu respuesta',
+      accept: 'Acepto el cambio',
+      reject: 'No acepto',
+      rejectForm: {
+        heading: 'No acepto el cambio',
+        comment: 'Por qué no lo aceptas',
+        commentHelp: 'Lo leerá RH. De 10 a 1,000 caracteres.',
+        commentError: 'Escribe por qué no lo aceptas, de 10 a 1,000 caracteres.',
+        counter: '¿Cuál es la hora correcta?',
+        counterHelp:
+          'Opcional. Si la escribes, tu hora queda como solicitud y la revisa quien aprueba tus cambios. Se mostrará como estimada.',
+        counterDate: 'Día de la hora correcta',
+        counterTime: 'Hora correcta (24 h, zona {{zone}})',
+        counterError: 'Escribe una hora válida, de 00:00 a 23:59, o déjala vacía.',
+        counterSkipped: 'Esa hora no existe en la zona de tu jornada por el cambio de horario.',
+        counterFuture: 'La hora no puede ser posterior a la actual.',
+        counterSame: 'Es la misma hora que te proponen: si estás de acuerdo, acepta el cambio.',
+        submit: 'Enviar mi respuesta',
+        cancel: 'Cancelar',
+      },
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Tu empresa pide confirmar tu identidad para aceptar un cambio. Vuelve a entrar; regresarás a este cambio para aceptarlo.',
+        expired:
+          'No se aceptó: tu empresa pide confirmar tu identidad. Vuelve a entrar; regresarás a este cambio para aceptarlo.',
+      },
+      // 07 §2.2 asks for it only to accept; if the API ever asks for it to reject, the answer is said the same way.
+      reauthReject: {
+        title: 'Confirma tu identidad',
+        body: 'Tu empresa pide confirmar tu identidad para responder un cambio. Vuelve a entrar; regresarás a este cambio.',
+        expired:
+          'No se envió tu respuesta: tu empresa pide confirmar tu identidad. Vuelve a entrar; regresarás a este cambio.',
+      },
+      // 09 §2.5 "Sesión vencida": any other 401 (the session of the browser ended).
+      session: {
+        title: 'Tu sesión terminó',
+        accept: 'No se aceptó: tu sesión terminó. Vuelve a entrar para continuar.',
+        reject: 'No se envió tu respuesta: tu sesión terminó. Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
+      draft: {
+        kept: 'Guardamos lo que escribiste solo en esta pestaña del navegador, por {{minutes}} minutos: al volver lo verás aquí para enviarlo.',
+        notKept:
+          'Este navegador no nos dejó guardar lo que escribiste: cópialo antes de volver a entrar.',
+        restored:
+          'Recuperamos la respuesta que escribiste antes de volver a entrar. Todavía no se envía: revísala y envíala.',
+      },
+      resultLabel: 'Resultado de tu respuesta',
+      accepted: 'Aceptaste el cambio · {{date}} {{time}}',
+      acceptedFolio: 'Aceptaste el cambio · {{date}} {{time}} · Folio {{folio}}',
+      rejected: 'Enviaste tu respuesta a RH.',
+      rejectedCounter:
+        'Enviaste tu respuesta a RH. Tu hora quedó como solicitud y la revisará quien aprueba tus cambios.',
+      state: {
+        expired:
+          'El plazo terminó sin tu respuesta. RH puede aplicar el cambio, pero quedará marcado como no aceptado por ti.',
+        accepted:
+          'Aceptaste este cambio: ahora es tu registro oficial. El registro original se conserva.',
+        rejected:
+          'No aceptaste este cambio: tu registro se quedó como estaba y RH verá tu respuesta.',
+        resolved: 'RH aplicó este cambio sin tu acuerdo. Queda marcado como en disputa.',
+        justification: 'Justificación de RH: {{text}}',
+        evidence: 'Evidencia: {{text}}',
+        withdrawn: 'RH retiró esta propuesta. Tu registro no cambió.',
+        approval: 'Tu solicitud espera la decisión de quien aprueba tus cambios.',
+        requestApproved:
+          'Tu solicitud se aprobó: ahora es tu registro oficial. El registro original se conserva.',
+        requestRejected: 'Tu solicitud se rechazó: tu registro se quedó como estaba.',
+        requestWithdrawn: 'Esta solicitud se retiró. Tu registro no cambió.',
+        other: 'Este cambio ya no espera tu respuesta.',
+      },
+      notFound: {
+        title: 'No encontramos este cambio',
+        body: 'Puede que ya no exista o que no sea de tu registro. Revisa tu historial.',
+      },
+      failure: {
+        offline:
+          'No sabemos si se registró tu respuesta: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no contará dos veces.',
+        serverError:
+          'No sabemos si se registró tu respuesta: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no contará dos veces.',
+        reauth: 'Falta confirmar tu identidad.',
+        ownRecord: 'No se registró: no puedes responder un cambio que tú propusiste.',
+        forbidden: 'No se registró: no puedes responder este cambio.',
+        gone: 'No se registró: este cambio ya no existe o no es de tu registro.',
+        running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+        applied:
+          'Tu respuesta ya se había registrado, pero se perdió su confirmación. Mostramos el cambio al día.',
+        state:
+          'No se registró: este cambio ya no espera tu respuesta (cambió o venció su plazo). Mostramos el cambio al día.',
+        notApplicable:
+          'No se registró: el registro que agrega cae en una hora en que no trabajabas para esta empresa. Habla con RH.',
+        busy: 'No se registró: otro cambio de tu registro se estaba guardando. Intenta de nuevo.',
+        invalid: 'No se registró: revisa los campos marcados.',
+        failed: 'No pudimos registrar tu respuesta. Intenta de nuevo.',
+        alreadyOpen: 'No se registró: tu registro ya tiene otra solicitud abierta.',
+        sequence:
+          'No se registró: tu hora deja fuera de orden los registros de la jornada. Revisa la hora.',
+        changed:
+          'No se registró: la propuesta cambió desde que la abriste. Mostramos la versión al día: revísala antes de responder.',
+        window: 'No se registró: ya pasó el plazo para pedir cambios. Habla con RH.',
       },
     },
     // UX-111 "Reportes" básicos in the web (09 UX-111, §2.4, §6; BLK-F1-032 part 32g-3): attendance (REP-005) and its matrix (REP-004), worked vs.
@@ -2949,6 +3580,7 @@ export const esMX = {
         departments: 'Áreas',
         teams: 'Equipos',
         managers: 'Jefes',
+        delegations: 'Delegaciones',
       },
       departments: {
         title: 'Áreas',
@@ -3223,6 +3855,133 @@ export const esMX = {
               title: 'No se puede cambiar',
               body: 'Alguien más pudo cambiar su jefe, o el trabajador o el jefe pudo darse de baja. Revisa el historial actualizado.',
             },
+          },
+        },
+      },
+      // The delegations of approvals (RN-202, RF-ADM-010; BLK-F2-004 part 4g): a manager, or HR for a manager of their scope, passes some kinds of
+      // requests to another person for some days, both included.
+      delegations: {
+        title: 'Delegaciones',
+        intro:
+          'Quién aprueba por un jefe mientras está ausente: del primer al último día, ambos incluidos, y solo en los tipos de solicitud elegidos.',
+        notApplied:
+          'Por ahora las delegaciones quedan registradas, pero aún no cambian quién recibe las solicitudes ni pasan las pendientes.',
+        ended: 'Se terminó la delegación de {{delegator}} en {{delegate}}.',
+        add: 'Nueva delegación',
+        created: 'Se registró la delegación de {{delegator}} en {{delegate}}.',
+        createdBefore: 'La delegación ya se había registrado. La lista está actualizada.',
+        resultLabel: 'Resultado del último cambio',
+        showAll: 'Ver también las concluidas y las terminadas',
+        unnamed: 'Sin nombre',
+        empty: {
+          open: 'No hay delegaciones activas ni programadas',
+          all: 'Aún no hay delegaciones',
+          body: 'Aquí aparecen las delegaciones de los jefes de tu alcance y las que das o recibes.',
+        },
+        list: {
+          caption: 'Delegaciones de aprobación',
+          delegator: 'Jefe que delega',
+          delegate: 'Aprueba en su lugar',
+          days: 'Días',
+          range: 'Del {{from}} al {{to}}',
+          kinds: 'Tipos de solicitud',
+          pending: 'Pendientes',
+          withPending: 'También las pendientes',
+          onlyNew: 'Solo las nuevas',
+          status: 'Estado',
+          actions: 'Acciones',
+          end: 'Terminar',
+          endLabel: 'Terminar la delegación de {{delegator}} en {{delegate}}',
+        },
+        phases: {
+          Scheduled: 'Programada',
+          Current: 'Vigente',
+          Past: 'Concluida',
+          Ended: 'Terminada',
+        },
+        kinds: {
+          LateArrivalPermission: 'Permiso para llegar tarde',
+          EarlyDeparture: 'Salida anticipada',
+          HourlyLeave: 'Permiso por horas',
+          Vacation: 'Vacaciones',
+          Leave: 'Permisos y licencias',
+          MedicalLeave: 'Incapacidad',
+          Overtime: 'Horas extra',
+          PunchCorrection: 'Corrección de registro',
+          OvertimeRatification: 'Ratificación de horas extra',
+          Justification: 'Justificación de retardo o falta',
+          WorkModeException: 'Trabajo desde otro lugar',
+          BusinessTrip: 'Viaje o comisión',
+        },
+        session: {
+          title: 'Tu sesión terminó',
+          body: 'Vuelve a entrar para continuar.',
+          action: 'Volver a entrar',
+        },
+        end: {
+          title: '¿Terminar la delegación de {{delegator}} en {{delegate}}?',
+          body: 'Deja de aplicar desde ahora y queda en la lista como terminada, con sus días. Si estaba programada, ya no empieza.',
+          confirm: 'Terminar delegación',
+          applied: 'La delegación ya se había terminado. La lista está actualizada.',
+          retry: 'Intentar de nuevo',
+          refused: {
+            forbidden: 'No tienes permiso para terminar delegaciones.',
+            notFound:
+              'Esta delegación ya no existe o está fuera de tu alcance. La lista está actualizada.',
+            ended: 'Esta delegación ya terminó o su último día ya pasó. La lista está actualizada.',
+            changed:
+              'Alguien cambió esta delegación mientras la veías. La lista está actualizada: revísala y vuelve a intentarlo.',
+            running: 'La delegación se sigue terminando. Intenta de nuevo en unos segundos.',
+            unknown:
+              'No sabemos si se terminó porque se perdió la respuesta. Intenta de nuevo: no se terminará dos veces.',
+            other: 'No se pudo terminar la delegación.',
+          },
+        },
+        // The form of a new delegation (BLK-F2-004 part 4g-2): for HR and the administrator, who find people (PA-F2-004-32).
+        form: {
+          title: 'Nueva delegación',
+          intro:
+            'Elige de quién son las aprobaciones, quién decide en su lugar, los días y los tipos de solicitud.',
+          whose: '¿De quién son las aprobaciones?',
+          mine: 'Las mías',
+          other: 'Las de un jefe de mi alcance',
+          whoseError: 'Elige de quién son las aprobaciones.',
+          delegatorSearch: 'Buscar al jefe',
+          delegatorResults: 'Jefe que delega',
+          delegatorError: 'Elige al jefe en la búsqueda.',
+          delegateSearch: 'Buscar a quien aprueba en su lugar',
+          delegateResults: 'Aprueba en su lugar',
+          delegateError: 'Elige en la búsqueda a quien aprueba en su lugar.',
+          self: 'Elige a otra persona: nadie aprueba en su propio lugar.',
+          startDate: 'Primer día',
+          startDateHelp: 'Hoy o después, en la zona del centro de trabajo del jefe.',
+          startDateError: 'Elige el primer día.',
+          endDate: 'Último día',
+          endDateHelp: 'Ese día también se incluye.',
+          endDateError: 'Elige el último día.',
+          endBeforeStart: 'El último día es el primero o uno posterior.',
+          kinds: 'Tipos de solicitud',
+          kindsError: 'Elige al menos un tipo de solicitud.',
+          pending: 'Pasarle también las pendientes',
+          pendingHelp:
+            'Las solicitudes de esos tipos que ya esperan al jefe también pasan a quien aprueba en su lugar.',
+          submit: 'Registrar delegación',
+          cancel: 'Cancelar',
+          sending: 'Registrando la delegación…',
+          resultLabel: 'Resultado de registrar la delegación',
+          retry: 'Intentar de nuevo',
+          refused: {
+            forbidden: 'No tienes permiso para registrar delegaciones.',
+            notFound:
+              'El jefe o quien aprueba en su lugar ya no existe o está fuera de tu alcance. Búscalos de nuevo.',
+            overlap:
+              'El jefe ya delega uno de esos tipos en alguno de esos días. Termina esa delegación en la lista, o elige otros días o tipos.',
+            inactive:
+              'El jefe o quien aprueba en su lugar no tiene una relación laboral vigente. Elige a otra persona.',
+            running: 'La delegación se sigue registrando. Intenta de nuevo en unos segundos.',
+            unknown:
+              'No sabemos si se registró porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
+            other: 'No se pudo registrar la delegación.',
           },
         },
       },
@@ -3513,6 +4272,8 @@ export const esMX = {
           data: 'Datos',
           work: 'Laboral',
           moves: 'Movimientos',
+          // "Jornadas (→ UX-055)" of UX-078 (BLK-F1-022 part 22b): a link to the workdays of the person, for whoever reads them (Punch.View).
+          workdays: 'Jornada',
         },
         loading: 'Cargando…',
         unread: 'No se pudo leer',
@@ -3863,6 +4624,91 @@ export const esMX = {
               'Toca «Activar mi cuenta» y escanea este código QR, o escribe el código y tu número de empleado.',
             step3: 'Sigue los pasos para confirmar que eres tú y elegir cómo entrar.',
             personal: 'Este código es personal y sirve una sola vez. No lo compartas.',
+          },
+        },
+        // The invitations by e-mail (BLK-F1-009 part 9e-2; RF-ADM-008, 05 §8.4 step 1, D58): "Invitar por correo" in the record and in the list of the
+        // workers, and "Reenviar" in the list of the invitations. The API answers no code: only the e-mail carries it.
+        email: {
+          invite: 'Invitar por correo',
+          inviteColumn: 'Invitar por correo',
+          inviteRow: 'Invitar',
+          inviteRowLabel: 'Invitar por correo a {{name}}',
+          noEmail:
+            'No tiene correo en sus datos: agrégalo en Datos para invitarlo por correo, o imprime su invitación desde Personas.',
+          inviteDialog: {
+            title: '¿Invitar por correo a {{name}}?',
+            body: 'Le enviaremos un correo, a la dirección de sus datos, con un código de activación nuevo, personal y de un solo uso, que vence en 7 días. Si tenía otra invitación sin activar, ese código deja de servir.',
+            confirm: 'Enviar invitación',
+          },
+          resendColumn: 'Reenviar por correo',
+          resendRow: 'Reenviar',
+          resendRowLabel: 'Reenviar por correo la invitación de {{name}}',
+          resendAll: 'Reenviar por correo a todos ({{count}})',
+          resendTooMany: 'Se reenvían hasta {{max}} a la vez: filtra por más días para ver menos.',
+          resendDialog: {
+            title: '¿Reenviar por correo la invitación de {{name}}?',
+            titleMany: '¿Reenviar por correo {{count}} invitaciones?',
+            body: 'Recibirá un correo con un código de activación nuevo, que vence en 7 días; el código anterior deja de servir.',
+            bodyMany:
+              'Cada trabajador recibirá un correo con un código de activación nuevo, que vence en 7 días; el código anterior deja de servir.',
+            confirm: 'Reenviar invitación',
+            confirmMany: 'Reenviar {{count}} invitaciones',
+          },
+          resultLabel: 'Resultado del envío por correo',
+          invited:
+            'Listo: pedimos el correo de invitación de {{name}}. Debería llegarle en unos minutos.',
+          resent:
+            'Listo: pedimos reenviar por correo la invitación de {{name}}. Debería llegarle en unos minutos, con un código nuevo.',
+          resentMany:
+            'Listo: pedimos reenviar por correo {{count}} invitaciones. Cada correo debería llegar en unos minutos, con un código nuevo.',
+          applied:
+            'Ya se había pedido el correo, pero su respuesta se perdió. Mostramos los datos al día.',
+          retry: 'Intentar de nuevo',
+          printInstead: 'Imprimir su invitación',
+          printInsteadMany: 'Imprimir sus invitaciones',
+          someone: 'uno de los trabajadores',
+          // 401 ReauthenticationRequired: the sign-in that confirms the identity, back to this page.
+          reauth: {
+            title: 'Confirma tu identidad',
+            expired:
+              'No se pidió el correo: tu confirmación de identidad venció. Confírmala y vuelve a pedirlo.',
+          },
+          // 09 §2.5 "Sesión vencida": any other 401 (the session of the browser ended), a plain sign-in back to this page.
+          session: {
+            title: 'Tu sesión terminó',
+            expired:
+              'No se pidió el correo: tu sesión terminó. Vuelve a entrar; regresarás a esta página.',
+            action: 'Volver a entrar',
+          },
+          failure: {
+            offline:
+              'No sabemos si se pidió: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no se pedirá dos veces.',
+            serverError:
+              'No sabemos si se pidió: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no se pedirá dos veces.',
+            running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+            channelOff:
+              'No se envió: el envío por correo todavía no está disponible. Imprime la invitación: el trabajador escanea la hoja o escribe el código en la app.',
+            kioskOnly:
+              'No se envió: {{name}} marca solo en el kiosco, sin correo ni celular, así que no tiene cuenta que activar.',
+            withoutEmail:
+              'No se envió: {{name}} no tiene correo en sus datos. Agrégalo en su ficha o imprime su invitación.',
+            sentRecently:
+              'No se envió: {{name}} recibió un correo de invitación hace unos minutos. Espera a que le llegue antes de pedir otro.',
+            terminated: 'No se envió: {{name}} tiene la baja registrada y no recibe invitación.',
+            activated: 'No se envió: {{name}} ya activó su cuenta y no necesita invitación.',
+            revoked:
+              'No se envió: la invitación de {{name}} ya no está abierta; se canceló o se reemplazó por otra. Mostramos las invitaciones al día.',
+            notByEmail:
+              'No se envió: la invitación de {{name}} no salió por correo. Vuelve a imprimirla, o invítalo por correo desde Personas.',
+            changed:
+              'No se envió: la invitación cambió mientras tanto. Mostramos los datos al día.',
+            forbidden:
+              'No se envió: {{name}} no está en tu alcance, o no tienes permiso para invitar.',
+            notFound:
+              'No se envió: el trabajador o la invitación ya no existe. Mostramos los datos al día.',
+            invalid:
+              'No se envió: la solicitud no es válida. Recarga la página e intenta de nuevo.',
+            failed: 'No se envió. Intenta de nuevo más tarde.',
           },
         },
       },
@@ -4732,6 +5578,341 @@ export const esMX = {
         readBody: 'Cuando abras una notificación, aparecerá aquí.',
       },
     },
+    // The workdays (BLK-F1-022 part 22b): the history of the worker (`/mi/historial`, the minimum of UX-020 that leads to a day), the detail of a day
+    // (UX-021), the workdays of a worker for a manager and HR by week and by day (UX-055) and `WorkdayTimeline` (09 §2.4). With the vocabulary for the
+    // worker (09 §2.5: "registro", never "marcaje"). An estimated time always says so in words (RN-007, D50: `time.estimated`).
+    workdays: {
+      // 09 §2.5 "Sesión vencida" (the pattern of BLK-F1-022 part 22e-1): a read of a workday or a list that answers 401 says so, and nothing is read again.
+      session: {
+        title: 'Tu sesión terminó',
+        body: 'Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
+      history: {
+        intro:
+          'Tus jornadas calculadas por semana o por mes. Abre un día para ver cada registro, sus correcciones y tus notas.',
+        caption: 'Tus jornadas de {{period}}, del primer día al último',
+        weekCaption: 'Tus jornadas de la semana del {{from}} al {{to}}, del primer día al último',
+        empty: {
+          title: 'No hay jornadas calculadas en este mes.',
+          body: 'Cuando registres tu entrada y tu salida, tu jornada aparecerá aquí.',
+        },
+        weekEmpty: {
+          title: 'No hay jornadas calculadas en esta semana.',
+          body: 'Cuando registres tu entrada y tu salida, tu jornada aparecerá aquí.',
+        },
+        back: 'Volver a Mi historial',
+        // UX-020 item 1: the segmented "Semana | Mes" (BLK-F1-027 part 27g-1).
+        modes: {
+          label: 'Ver tu historial por',
+          week: 'Semana',
+          month: 'Mes',
+        },
+        loaded: {
+          week: '{{count}} jornada calculada en esta semana.',
+          week_other: '{{count}} jornadas calculadas en esta semana.',
+          month: '{{count}} jornada calculada en este mes.',
+          month_other: '{{count}} jornadas calculadas en este mes.',
+        },
+        weekStartLoading: 'Consultando en qué día empieza la semana en tu empresa…',
+        weekStartFailed: 'No pudimos saber en qué día empieza la semana en tu empresa.',
+        // UX-020 item 3: the summary of the period (07 GET /me/summary; part 27b-2). D63: a day without a record is "Sin registro", never an absence.
+        summary: {
+          week: 'Resumen de la semana',
+          month: 'Resumen del mes',
+          worked: '{{worked}} de {{scheduled}} programadas',
+          workedOnly: '{{worked}} trabajadas',
+          none: 'Todavía no hay días que resumir en este periodo.',
+          difference: 'Diferencia con lo programado',
+          withoutRecord: 'Días sin registro',
+          underReview: 'Días en revisión',
+          corrected: 'Días corregidos',
+          disputed: 'Días en disputa',
+          incomplete: 'Días incompletos',
+          lates: 'Retardos',
+          latesNotified: '{{lates}} ({{notified}} avisados)',
+          overtime: 'Tiempo extra registrado',
+          notYet: {
+            lates: 'Aún no se calculan',
+            overtime: 'Aún no se registra',
+          },
+          unavailable: 'Sin dato',
+          provisional: 'De lo trabajado, {{duration}} está en revisión: puede cambiar.',
+          disputedHours: 'De lo trabajado, {{duration}} está en disputa.',
+          notices: 'Avisos del resumen',
+          // The legend of D54 (DD-2) that 07 sends in `notices`: what the summary cannot tell yet. One this web does not know yet is left out.
+          notice: {
+            AuthorizedAbsencesNotRecorded:
+              'Las ausencias autorizadas (vacaciones, permisos, incapacidades) aún no se registran aquí: un día programado sin registros cuenta como «Sin registro».',
+            AuthorizedOvertimeNotRecorded:
+              'Las horas extra autorizadas aún no se registran: la diferencia es lo trabajado menos lo programado y no son horas extra.',
+          },
+          dataAsOf: 'Cifras al {{date}} a las {{time}}.',
+        },
+        // UX-020 item 5: the month as a calendar, an icon per day with its legend, and its alternative list (A11y of UX-020, 09 §8).
+        calendar: {
+          caption: 'Calendario de {{period}}',
+          asList: 'Ver como lista',
+          asCalendar: 'Ver como calendario',
+          shownList: 'Ahora ves la lista de días.',
+          shownCalendar: 'Ahora ves el calendario.',
+          legend: 'Leyenda del calendario',
+          // The visible number of a day is a word of its name (WCAG 2.5.3, «Label in Name»): "Jueves 10 de diciembre de 2026", never "10/12/2026".
+          date: '{{weekday}} {{number}} de {{month}}',
+          day: '{{day}}: {{state}}',
+          weekdays: {
+            Mon: 'Lun',
+            Tue: 'Mar',
+            Wed: 'Mié',
+            Thu: 'Jue',
+            Fri: 'Vie',
+            Sat: 'Sáb',
+            Sun: 'Dom',
+          },
+          marks: {
+            dispute: 'En disputa',
+            incomplete: 'Incompleta',
+            review: 'En revisión',
+            corrected: 'Corregido',
+            open: 'En curso',
+            calculated: 'Jornada calculada',
+            none: 'Sin jornada calculada',
+          },
+        },
+      },
+      mine: {
+        title: 'Tu jornada del {{day}}',
+        notFound: {
+          title: 'No hay una jornada calculada de ese día.',
+          body: 'Puede que ese día no tuvieras registros o que tu jornada aún no se calcule.',
+        },
+        showHistory: 'Ver historial de cambios',
+        hideHistory: 'Ocultar historial de cambios',
+      },
+      employee: {
+        title: 'Jornada de un trabajador',
+        intro:
+          'Sus jornadas calculadas, semana por semana. Abre un día para ver cada registro con sus correcciones y quién las hizo.',
+        caption: 'Jornadas de la semana del {{from}} al {{to}}, del primer día al último',
+        dayTitle: 'Jornada del {{day}}',
+        week: 'Ver la semana',
+        empty: {
+          title: 'No hay jornadas calculadas en esta semana.',
+          body: 'Elige otra semana con las flechas.',
+        },
+        // 07: a worker out of the scope, of another company or that does not exist, and a date out of the scope, all answer 404, without telling which.
+        notFound: {
+          title: 'No encontrada o fuera de tu alcance.',
+          body: 'La persona o el día no existen, o no están a tu alcance.',
+        },
+        weekStartFailed: 'No pudimos saber en qué día empieza la semana en tu empresa.',
+        loaded: '{{count}} jornada calculada en esta semana.',
+        loaded_other: '{{count}} jornadas calculadas en esta semana.',
+      },
+      // The days of a week or a month, one row each; a date without a calculated workday says so (PA-022-3).
+      days: {
+        day: 'Día',
+        hours: 'Entrada y salida',
+        worked: 'Trabajado',
+        state: 'Estado',
+        dayName: '{{weekday}} {{date}}',
+        none: 'Sin jornada calculada',
+        range: '{{from}} a {{to}}',
+        noEnd: '{{from}} a — (sin salida)',
+        noStart: '— a {{to}} (sin entrada)',
+        empty: 'Sin registros',
+        noFlags: 'Sin marcas',
+        // The kind of a day with a calculated workday, as a chip of UX-020 ("Descanso", "Festivo"); a workday on a working day has none.
+        dayKinds: {
+          RestDay: 'Descanso',
+          NonWorkingDay: 'No laborable',
+          Holiday: 'Festivo',
+        },
+        separator: '; ',
+        noValue: '—',
+      },
+      summary: {
+        heading: 'Resumen del día',
+        headingOf: 'Jornada {{place}} de {{total}}',
+        range: 'De {{from}} a {{to}}',
+        rangeNextDay: 'De {{from}} a {{to}} del {{day}}',
+        noEnd: 'Desde {{from}}, sin salida registrada',
+        noStart: 'Hasta {{to}}, sin entrada registrada',
+        noPunches: 'Sin registros de entrada ni de salida',
+        dayKind: 'Tipo de día',
+        dayKinds: {
+          Workday: 'Laboral',
+          NonWorkingDay: 'No laborable',
+          RestDay: 'Descanso',
+          Holiday: 'Festivo',
+          unknown: 'Otro',
+        },
+        holiday: '{{kind}}, festivo',
+        workMode: 'Modalidad',
+        workdayType: 'Tipo de jornada',
+        workdayTypeActual: '{{type}} (lo trabajado fue {{actual}})',
+        scheduled: 'Programado',
+        gross: 'Tiempo bruto',
+        breaks: 'Pausas que no cuentan',
+        paidBreaks: 'Pausas que cuentan como trabajadas',
+        earlyExcluded: 'Llegada anticipada que no cuenta',
+        worked: 'Tiempo trabajado',
+        provisional: 'De lo trabajado, en revisión',
+        disputed: 'De lo trabajado, en disputa',
+        night: 'Tiempo nocturno',
+        calculatedAt: 'Calculada el {{date}} a las {{time}}.',
+        // The flags of RN-031 that have no state of 09 §2.2 (the others are StatusBadge: Incompleta, En revisión, Corregido, En disputa).
+        flags: {
+          Open: 'En curso',
+          PostClose: 'Ajustada después del cierre',
+          Exempt: 'Sin control de horario',
+        },
+        notices: {
+          heading: 'Avisos del día',
+          missing: {
+            ClockIn: 'Falta registrar la entrada.',
+            ClockOut: 'Falta registrar la salida.',
+            BreakStart: 'Falta registrar el inicio de una pausa.',
+            BreakEnd: 'Falta registrar el fin de una pausa.',
+            other: 'Falta un registro.',
+          },
+          outOfSequence: 'Un registro no sigue el orden del día (entrada, pausas y salida).',
+          breakNotRecorded: 'No se registró la pausa de {{kind}} del horario ({{minutes}}).',
+          breakOverrun: 'La pausa de {{kind}} duró {{over}} más de lo previsto ({{minutes}}).',
+          deducted: 'Se descontó la pausa de {{kind}} sin registrarla: {{minutes}}.',
+          unknown: 'Otro aviso del cálculo de la jornada.',
+        },
+      },
+      timeline: {
+        heading: 'Registros del día',
+        caption: 'Registros del día en el orden de su hora vigente',
+        asTable: 'Ver como tabla',
+        asList: 'Ver como lista',
+        shownAsTable: 'Mostramos los registros como tabla.',
+        shownAsList: 'Mostramos los registros como lista.',
+        empty: 'Este día no tiene registros.',
+        folio: 'Folio {{folio}}',
+        types: {
+          ClockIn: 'Entrada',
+          ClockOut: 'Salida',
+          BreakStart: 'Inicio de pausa',
+          BreakEnd: 'Fin de pausa',
+        },
+        typeWithBreak: '{{type}} ({{kind}})',
+        channels: {
+          App: 'Desde la app del celular',
+          Kiosk: 'En el kiosco',
+          Web: 'Desde la web',
+          Correction: 'Agregado por una corrección',
+          SupervisorAssisted: 'Con un supervisor',
+          unknown: 'Por otro medio',
+        },
+        // RF-MAR-013 CA1 and UX-021 A11y: both values, the original struck through, said "Original 18:00, reemplazado por 19:00".
+        change: {
+          original: 'Original:',
+          inForce: 'Vigente:',
+          said: 'Original {{from}}, reemplazado por {{to}}',
+        },
+        estimatedNote:
+          'Una hora con «(estimada)» no la observó el servidor: se registró sin conexión o se declaró en una corrección. No es una hora certificada.',
+        evidence: {
+          source: 'Origen de la hora registrada: {{source}}.',
+          sources: {
+            ServerReceipt: 'la del servidor al recibirlo',
+            MonotonicEstimate: 'estimada con el reloj del celular desde su última conexión',
+            DeviceClockCorrected: 'la del celular, ajustada con la del servidor',
+            Unverifiable: 'no se puede confirmar',
+            unknown: 'sin dato',
+          },
+          capture: 'En la zona donde se registró: {{time}} ({{zone}}).',
+        },
+        corrections: {
+          label: 'Correcciones de este registro',
+          others: 'Otras correcciones del día',
+          othersHelp: 'Correcciones de este día que no cambian un registro de la lista.',
+        },
+        correction: {
+          kinds: {
+            AddPunch: 'Agregar un registro',
+            ChangeTime: 'Cambiar la hora',
+            ChangeType: 'Cambiar el tipo',
+            InvalidatePunch: 'Invalidar el registro',
+            ReassignWorkdayDate: 'Pasar el registro a otra jornada',
+            unknown: 'Otra corrección',
+          },
+          proposed: 'Propuesta por {{who}} el {{date}} a las {{time}}',
+          requested: 'Solicitada por {{who}} el {{date}} a las {{time}}',
+          value: {
+            typeAndTime: 'Propone: {{type}} {{time}}',
+            time: 'Propone la hora {{time}}',
+            type: 'Propone el tipo {{type}}',
+            invalidate: 'Propone invalidar el registro',
+            date: 'Propone pasarlo a la jornada del {{date}}',
+          },
+          // RN-187 with the words of 09 §2.5 and F-10, for HR and the manager; `self` is how the worker reads them (UX-021, RN-164).
+          status: {
+            PendingEmployee: 'Esperando al trabajador',
+            PendingApproval: 'En aprobación',
+            Accepted: 'Aceptada',
+            Rejected: 'No aceptada por el trabajador',
+            RejectedRequest: 'Rechazada',
+            NoResponse: 'Sin respuesta',
+            EmployerResolved: 'Aplicada sin acuerdo del trabajador · en disputa',
+            Withdrawn: 'Retirada',
+            unknown: 'Otro estado',
+          },
+          statusSelf: {
+            PendingEmployee: 'Esperando tu respuesta',
+            Rejected: 'No la aceptaste',
+            EmployerResolved: 'Aplicada sin tu acuerdo · en disputa',
+          },
+          by: 'por {{who}} el {{date}} a las {{time}}',
+          due: 'Plazo para responder: hasta el {{date}} a las {{time}}.',
+          // The way from the day of the worker to the change (UX-023, BLK-F1-022 part 22d): to answer it, or to read it whole.
+          respond: 'Revisar y responder este cambio',
+          open: 'Ver este cambio',
+          history: 'Historial de la corrección',
+          step: '{{event}}: {{who}}, el {{date}} a las {{time}}',
+          events: {
+            Proposed: 'Propuesta',
+            Requested: 'Solicitada',
+            ApprovedAsIs: 'Aprobada sin cambios',
+            ApprovedWithChanges: 'Aprobada con cambios',
+            Accepted: 'Aceptada',
+            Rejected: 'Rechazada',
+            CounterProposed: 'Contrapropuesta',
+            NoResponse: 'Venció el plazo sin respuesta',
+            Withdrawn: 'Retirada',
+            EmployerResolved: 'Aplicada sin acuerdo (en disputa)',
+            unknown: 'Otro paso',
+          },
+        },
+        actor: {
+          self: 'ti',
+          system: 'el sistema',
+          unknown: 'una persona que ya no está en la empresa',
+        },
+        notes: {
+          mine: 'Tu nota',
+          theirs: 'Nota del trabajador',
+          written: 'Escrita el {{date}} a las {{time}}.',
+          removed: 'El texto de esta nota ya se borró al vencer su plazo de conservación.',
+        },
+        table: {
+          time: 'Hora vigente',
+          type: 'Tipo',
+          original: 'Valor original',
+          channel: 'Cómo llegó',
+          state: 'Estado',
+          folio: 'Folio',
+          corrections: 'Correcciones',
+          notes: 'Notas',
+          unchanged: 'Sin cambios',
+          none: 'Ninguna',
+          correction: '{{kind}}: {{status}}',
+        },
+      },
+    },
     assistant: {
       title: 'Asistente de configuración',
       intro:
@@ -5566,6 +6747,9 @@ export const esMX = {
         AllowedIpRangeCreated: 'Red de la oficina agregada',
         AllowedIpRangeDeactivated: 'Red de la oficina desactivada',
         InvitationSent: 'Invitación enviada',
+        // BLK-F1-009 part 9e: human resources asked for the invitation of a worker by e-mail, a first one or again; the worker host records
+        // `InvitationSent` once the e-mail went out.
+        InvitationRequested: 'Invitación por correo pedida',
         InvitationActivated: 'Invitación activada',
         GeofenceCreated: 'Zona para registrar creada',
         GeofenceChanged: 'Zona para registrar modificada',

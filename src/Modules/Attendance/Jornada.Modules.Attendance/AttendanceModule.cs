@@ -1,13 +1,16 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts;
-using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Retention;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Attendance;
 
@@ -25,7 +28,8 @@ public static class AttendanceModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>att</c> schema, the reading of the inputs of the calculation of a workday
-    /// (BLK-F1-017), the attendance by date that other modules query (<see cref="IAttendanceQueries"/>, part 17f-2), and the command and query handlers
+    /// (BLK-F1-017), the attendance by date that other modules query (<see cref="IAttendanceQueries"/>, part 17f-2), the handlers of the personal data of
+    /// its stores (BLK-F1-033 part 33i-1d-1), and the command and query handlers
     /// and validators of this assembly (today the recalculation of the workdays of a date).
     /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
@@ -36,7 +40,13 @@ public static class AttendanceModule
         services.AddScoped<WorkdayInputsReader>();
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
 
-        // MissingPunchDetectedV1 is consumed by Notifications (N-14, BLK-F1-021 part 21e-2), which removed its declaration without consumer (ADR-IMP-008).
+        // The personal data of the stores of att (BLK-F1-033 part 33i-1d-1, D56): one handler per pair category–store of the inventory of Compliance, which
+        // the pipeline and the package of the access resolve. They read only through the context of the module.
+        services.AddScoped<IPersonalDataHandler, WorkdayRecordHandler>();
+        services.AddScoped<IPersonalDataHandler, MissingPunchHandler>();
+
+        // MissingPunchDetectedV1 (N-14, BLK-F1-021 part 21e-2) and MissingPunchEscalatedV1 (RN-025, D59; part 21g-1) are consumed by Notifications, which
+        // removed their declarations without consumer (ADR-IMP-008).
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 
@@ -45,8 +55,9 @@ public static class AttendanceModule
     /// consumer of <c>WorkdayInputsChangedV1</c> that queues the dates to recalculate in <c>att.RecalcQueue</c>, the one of <c>AgreementAcceptedV1</c> that
     /// queues those an acceptance of the agreement of register can tie (BLK-F1-020 part 20h), the job of the tenant that recalculates
     /// them, in the queue <c>recalc</c> (05 §9.2, §11.2; BLK-F1-017 part 17c-2), and the recurring <c>MissingPunchDetectionJob</c> that queues the open
-    /// workdays whose deadline passed, every 5 minutes and per tenant, in the queue <c>default</c> (05 §9.2, RN-025 a; part 17d-2). It needs the
-    /// <c>ITenantDirectory</c> of the Platform module.
+    /// workdays whose deadline passed, every 5 minutes and per tenant, in the queue <c>default</c> (05 §9.2, RN-025 a; part 17d-2), and since part 17d-3b
+    /// escalates the missing punches whose deadline passed behind the switch of the platform <c>Attendance:MissingPunchEscalation:Enabled</c>, off by
+    /// default (<see cref="MissingPunchEscalationOptions"/>; RN-025, D59). It needs the <c>ITenantDirectory</c> of the Platform module.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -60,6 +71,9 @@ public static class AttendanceModule
         services.TryAddScoped<IWorkdayRecalculationJobs, HangfireWorkdayRecalculationJobs>();
         services.TryAddScoped<RecalculateWorkdaysJob>();
         services.TryAddScoped<MissingPunchDetectionFanOut>();
+        services.AddOptions<MissingPunchEscalationOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MissingPunchEscalationOptions>, MissingPunchEscalationOptionsSetup>());
+        services.TryAddScoped<MissingPunchEscalator>();
         services.TryAddScoped<MissingPunchDetectionJob>();
         services.AddHostedService<MissingPunchDetectionSchedule>();
         return services;
@@ -78,13 +92,25 @@ public static class AttendanceModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// The backfill of the occurrence of the missing punches (06 ENT-MissingPunch: <c>OccurrenceId = Id</c> on the rows with <c>NULL</c>, deterministic and
+    /// idempotent; BLK-F1-017 part 17d-3a), tenant by tenant, each in its own scope (row-level security exempts no one). Only <c>Jornada.DbMigrator</c>
+    /// calls it, on every run, right after <see cref="MigrateAsync"/>: running the migrator again repeats it.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="tenants">Every tenant of the platform, whatever its state.</param>
+    /// <param name="cancellationToken">Cancels the backfill; what was done stays and the next run goes on.</param>
+    /// <returns>How many rows took their occurrence (0 when none was left without one).</returns>
+    public static Task<int> BackfillMissingPunchOccurrencesAsync(string connectionString, IEnumerable<TenantId> tenants, CancellationToken cancellationToken) =>
+        MissingPunchOccurrenceBackfill.RunAsync(connectionString, tenants, cancellationToken);
+
+    /// <summary>
+    /// Maps the module endpoints, each under its own <c>MapGroup</c> (05 §3.3): since BLK-F1-022 part 22a, the reads of the calculated workday
+    /// (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapAttendanceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapWorkdayEndpoints();
     }
 }

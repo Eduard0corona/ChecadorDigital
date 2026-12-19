@@ -317,6 +317,10 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
     public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+        EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
@@ -379,6 +383,13 @@ internal sealed class AttendanceDouble : IAttendanceQueries
     public ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
+        Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public void Add(EmployeeId employee, WorkdayForExport workday)
     {
         if (!Workdays.TryGetValue(employee, out var workdays))
@@ -438,6 +449,13 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
         LocalDate day,
         Instant asOf,
         CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+        EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<DayRecord> GetDayRecordAsync(
+        EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public void Add(EmployeeId employee, PunchForExport punch)
     {

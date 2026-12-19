@@ -26,6 +26,8 @@
     <ProjectReference Include="..\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+    <!-- Solo la parte de retención (05 §3.4, "consumible por todos"): los handlers de los datos personales de sched (BLK-F1-033 parte 33i-1c-2). -->
+    <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

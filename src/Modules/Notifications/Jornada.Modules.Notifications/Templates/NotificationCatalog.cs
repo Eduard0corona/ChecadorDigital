@@ -4,8 +4,8 @@ using Jornada.Modules.Notifications.Domain.Templating;
 namespace Jornada.Modules.Notifications.Templates;
 
 /// <summary>
-/// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente;
-/// BLK-F1-032: exportación lista), with their default channels, whether they are mandatory and critical, their classified variables and their templates
+/// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante y su escalamiento,
+/// convenio pendiente; BLK-F1-032: exportación lista), with their default channels, whether they are mandatory and critical, their classified variables and their templates
 /// (RF-NOT-003 in its subset, 09 §7.2, 05 §10.3). Versioned in the repository (05 §10.3); TST-075 checks every template of <see cref="All"/>.
 /// </summary>
 /// <remarks>
@@ -168,6 +168,34 @@ internal static class NotificationCatalog
         push: Push("Te falta un registro"),
         email: Email("Te falta un registro"));
 
+    /// <summary>
+    /// N-14 escalado · Falta un marcaje que sigue sin corregirse a los N días → jefe directo con alcance sobre esa fecha o, si no hay, RH con permiso y
+    /// alcance · in-app, por web (RN-025 "Entrega del aviso", D59, D63; BLK-F1-021 part 21g-1).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Only in-app (D59: "la hace Notifications por web"; e-mail and push are additional channels, not requirements, and out of 21g-1), so it has no push
+    /// or e-mail template nor a link variable: the link of the notification is its deep link.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO</c> (<c>PA-021-28</c>): the text is not in 09 §7.2, whose row of N-14 only says "Trabajador; al jefe a los N días". It names the type of
+    /// the punch and the date of the workday, which the event carries, and not the worker: it is minimized (D59: "lleva datos laborales"), and the
+    /// workday it opens shows who it is to whoever may see it. "A tu cargo" fits both the manager and HR. Not mandatory and not critical, as N-14.
+    /// </para>
+    /// </remarks>
+    public static NotificationEventDefinition MissingPunchEscalated { get; } = new(
+        NotificationEventCode.MissingPunchEscalated,
+        "N-14",
+        isMandatory: false,
+        isCritical: false,
+        [NotificationChannel.InApp],
+        [MissingPunchType, WorkdayDate],
+        inApp: ChannelTemplate.Of(
+            "Registro faltante sin corregir",
+            "Una persona a tu cargo no registró su {{ tipo_registro }} del {{ fecha_jornada }} y sigue sin corregirse. Revisa su jornada para proponer la corrección."),
+        push: null,
+        email: null);
+
     /// <summary>N-25 · Convenio nuevo pendiente → trabajador · push, in-app · obligatoria (RN-189, PRV-007).</summary>
     public static NotificationEventDefinition AgreementPending { get; } = new(
         NotificationEventCode.AgreementPending,
@@ -217,6 +245,7 @@ internal static class NotificationCatalog
         CorrectionEmployerResolved,
         PunchReviewed,
         MissingPunchDetected,
+        MissingPunchEscalated,
         AgreementPending,
         ExportReady,
     ];

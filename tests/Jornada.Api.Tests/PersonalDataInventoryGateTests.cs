@@ -75,7 +75,10 @@ public sealed partial class PersonalDataInventoryGateTests
         var delivery = PersonalDataStore.Table("notif.NotificationDelivery");
         List<PersonalDataInventoryEntry> inventory =
         [
-            .. PersonalDataInventory.Entries.Where(entry => entry.Category != DataCategory.Notifications),
+            // The stores the hosts handle beyond Notifications (Organization, part 33i-1c-1) as pending: this host registers none of their handlers.
+            .. PersonalDataInventory.Entries.Where(entry => entry.Category != DataCategory.Notifications).Select(entry => entry.Status == PersonalDataStoreStatus.Handled
+                ? PersonalDataInventoryEntry.HandlerPending(entry.Category, entry.Store, "33i-1")
+                : entry),
             PersonalDataInventoryEntry.Handled(DataCategory.Notifications, notification),
             PersonalDataInventoryEntry.Handled(DataCategory.Notifications, delivery),
             PersonalDataInventoryEntry.HandlerPending(DataCategory.RiskSignals, PersonalDataStore.Table("time.RiskSignal"), "33i-1"),
@@ -286,6 +289,9 @@ internal static class PersonalDataHandlerFakes
         public Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
 
         public Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
+
+        public Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken) =>
+            Task.FromResult(PersonalDataResult.Of());
 
         public Task<PersonalDataResult> BlockAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
 

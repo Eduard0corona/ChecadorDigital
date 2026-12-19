@@ -425,17 +425,25 @@ internal sealed class GetReportHandler(
         HashSet<EmployeeId>? managers = null;
         if (query.ManagerId is { } managerId)
         {
-            var manager = EmployeeId.From(managerId);
-            if (!await organization.EmployeeExistsAsync(manager, cancellationToken).ConfigureAwait(false))
+            // The empty UUID names no one, and EmployeeId.From refuses it: the same 404 as a person that does not exist, never a 500.
+            if (managerId == Guid.Empty || !await organization.EmployeeExistsAsync(EmployeeId.From(managerId), cancellationToken).ConfigureAwait(false))
             {
                 return (null, NotFound("No encontramos a esa persona."));
             }
+
+            var manager = EmployeeId.From(managerId);
 
             managers = [manager];
             if (managerReach == ManagerReach.WholeChain)
             {
                 managers.UnionWith(await scopeFilter.EmployeesAsync(EmployeeScope.TeamOf(manager, ManagerReach.WholeChain), cancellationToken).ConfigureAwait(false));
             }
+        }
+
+        if (query.EmployeeId == Guid.Empty)
+        {
+            // The empty UUID names no one, and EmployeeId.From refuses it: the same 404 as a person that does not exist, never a 500.
+            return (null, NotFound("No encontramos a esa persona."));
         }
 
         EmployeeId? employee = query.EmployeeId is { } employeeId ? EmployeeId.From(employeeId) : null;

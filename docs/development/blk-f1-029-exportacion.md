@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (10-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15), 29i-2 (descarga del archivo, §16), 29i-3 (limpieza de las exportaciones vencidas, §17), 29j-1 (web de la exportación para la autoridad, §18), 29j-2 (centro de descargas, §19) y 29k (web de la bitácora, §20) fusionadas; parte 29l (cierre, §21) en este PR. La parte 29h (XLSX y PDF) espera la revisión G2b de la licencia de QuestPDF.
+> **Estado (18-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15), 29i-2 (descarga del archivo, §16), 29i-3 (limpieza de las exportaciones vencidas, §17), 29j-1 (web de la exportación para la autoridad, §18), 29j-2 (centro de descargas, §19) y 29k (web de la bitácora, §20) y 29l (cierre, §21) fusionadas, con sus correcciones posteriores (§22 a §24). La parte 29h va en dos por D62, que separa el XLSX del PDF ("el XLSX **no** espera a QuestPDF"): la parte 29h-1 (XLSX en *streaming* con MiniExcel, §25) es este PR; la parte 29h-2 (PDF con QuestPDF) espera su licencia (D62: Community solo si Jornada cumple sus requisitos exactos; si no, la adquiere el dueño).
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -11,7 +11,7 @@
 > 5. **29e — API de solicitud** (29e-1: la solicitud; 29e-2: las lecturas y cancelar; 29e-3: la cuota `exports`): `POST /exports/authority` (reautenticación, `Idempotency-Key`, 202 con `Location`), `GET /exports`, `GET /exports/{id}`, `POST /exports/{id}/cancel` y la entrada `ExportRequested` de la bitácora con quién, alcance, motivo y, si aplica, la justificación (PRV-035).
 > 6. **29f — contratos de datos**, en tres partes: **29f-1** (§9) lo que Reporting lee de Organization (RFC y registros patronales de la razón social, código y nombre de los centros, y por páginas las relaciones laborales del periodo con su número y adscripciones, incluidas las que terminaron en él); **29f-2** (§10) los marcajes vigentes de TimeTracking con lo que registró cada uno y, solo si se piden y siguen guardadas, sus coordenadas; **29f-3** lo de Attendance e Integrity (inicio, fin y minutos de la jornada, cabezas de las cadenas para el corte por `seq`).
 > 7. **29g — generación**, en tres partes: **29g-1** (§12) el generador, que arma las filas y los archivos de la plantilla desde los contratos de 29f, con el SHA-256 de cada archivo y el corte por `seq`, probado con dobles; **29g-2** (§13) la infraestructura: el almacén Blob (prefijo `{tenantId}/` y nombre UUID sin datos personales, 05 §13.5) probado con Azurite, y la lectura con aislamiento `SNAPSHOT` sobre la conexión compartida; **29g-3** (§14) el job de la cola `exports` (`ExportFile` con SHA-256, `CutoffJson`, `ExportCompletedV1`), con RF-AUT-001 CA1 y RF-AUT-002 CA1/CA2 de punta a punta.
-> 8. **29h — XLSX y PDF:** MiniExcel en *streaming* y QuestPDF (licencia "con condición", 05 §3.4.1 A-07), con su vigilancia de licencias.
+> 8. **29h — XLSX y PDF**, en dos partes por D62: **29h-1** (§25) el XLSX en *streaming* con MiniExcel, con los tipos de cada columna (RF-REP-012) y la misma guarda de fórmulas que el CSV; **29h-2** el PDF con QuestPDF (licencia "con condición", 05 §3.4.1 A-07), que espera la decisión de su licencia (D62). Las dos con su vigilancia de licencias.
 > 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** (§16) `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** (§17) la limpieza diaria de las exportaciones vencidas y la política de ciclo de vida del contenedor.
 > 10. **29j — web de exportación**, en dos partes: **29j-1** (§18) UX-075, el asistente de 4 pasos sobre `POST /exports/authority` en la sección "Autoridad"; **29j-2** (§19) UX-113, el centro de descargas (la lista de `GET /exports`, su estado y los enlaces de 29i).
 > 11. **29k — web de bitácora** (§20): UX-076 (pestañas "Acciones" y "Exportaciones", con su CSV).
@@ -370,7 +370,7 @@ Las pruebas están en `tests/Jornada.IntegrationTests/RecalculateWorkdayTests.cs
 | Población | `AuthorityExportGenerator.Population` | Por páginas de 200 trabajadores (29f-1): los que la solicitud nombra (todos si no nombra) con una adscripción del periodo a uno de sus centros (cualquiera si no nombra centros), los dados de baja y los trasladados incluidos (RF-AUT-001 CA1). |
 | Filas | `Exports/AuthorityExportRows.cs` | `jornadas`: cada jornada calculada (29f-3) con su inicio y fin en la zona de referencia y en la zona donde se capturó el marcaje que los da, sus minutos y sus banderas (los nombres de sus estados). `marcajes`: cada marcaje (29f-2) con su fecha de jornada. `trabajadores`: una fila por relación y adscripción del periodo. Todas llevan razón social, RFC, el registro patronal de su centro, el centro y el trabajador (el número de la relación vigente ese día y el nombre). Un campo del vocabulario sin valor falla en lugar de escribirse vacío. |
 | Archivos | `AuthorityExportGenerator.GenerateAsync`, `Domain/Exports/ExportFileStream.cs` | Un pase por archivo de la plantilla, en su orden; dentro de la transacción `SNAPSHOT` de 29g-2, cada pase lee los mismos hechos. Cada archivo va a la subida que da un `ExportFileOpener` (el contenedor `exports`, §13) a través de `ExportFileStream`, que cuenta los bytes y calcula su SHA-256 mientras se escriben, sin volver a leerlos (06 ENT-ExportFile, RF-AUT-003), y la subida se confirma solo cuando el archivo está completo (§13). El resultado da cada archivo (nombre `{plantilla}.csv`, tipo, filas, SHA-256 y tamaño) y el corte por `seq` de los trabajadores de la exportación: las cabezas de sus cadenas (29f-3), leídas en el primer pase. |
-| Fallas | `ExportGenerationException`, `ExportGenerationErrors` | Un archivo en un formato que aún no se escribe (XLSX o PDF, que llegan con 29h) o una razón social que ya no es del tenant fallan antes de escribir nada, con el código que guardará `ErrorCode` (sin datos personales). Una lectura que falla a la mitad (o una cancelación) sale tal cual, y su archivo queda sin confirmar (§13). |
+| Fallas | `ExportGenerationException`, `ExportGenerationErrors` | Un archivo en un formato que aún no se escribe (el PDF, que llega con 29h-2; el XLSX se escribe desde 29h-1, §25) o una razón social que ya no es del tenant fallan antes de escribir nada, con el código que guardará `ErrorCode` (sin datos personales). Una lectura que falla a la mitad (o una cancelación) sale tal cual, y su archivo queda sin confirmar (§13). |
 | Privacidad | Todo lo anterior | Las coordenadas exactas se leen (y se descifran) solo si la solicitud las incluyó y la plantilla tiene columna para ellas; si no, la columna queda vacía (29a). Los nombres y las coordenadas solo van al archivo: nada se registra. |
 | 2 MINOR de [#304](https://github.com/Eduard0corona/ChecadorDigital/pull/304) | `tests/Jornada.IntegrationTests/RecalculateWorkdayTests.cs` | Los bordes de `GetWorkdaysForExportAsync`: un solo día (el anterior) trae su jornada, y un rango que empieza el día después de la fecha trae la jornada de su último día y no las de la fecha; un `<` en lugar de `<=` en la fecha final, o un `>` en la inicial, hace fallar la prueba. La jornada abierta es un festivo no designado y cada uno de sus minutos tiene un valor propio, distinto de los de la jornada calculada, así que dos campos cruzados en el constructor posicional de `WorkdayForExport` (festivo y designado, provisional y en disputa, descanso y festivo trabajados, pausas) también la hacen fallar. |
 
@@ -868,7 +868,7 @@ Las pruebas:
 - `SUPUESTO:` **PRV-035 y SEC-054 no entran al registro de SEC/PRV con este bloque.** El criterio de PRV-035 pide que la bitácora registre "quién la hizo, el alcance y el hash", y la de este bloque registra quién y el alcance al pedirla; el SHA-256 de cada archivo queda en `rep.ExportFile`. SEC-054 pide el manifiesto de hashes y su firma. Los dos llegan completos con el paquete de BLK-F1-030, que los registra.
 - `SUPUESTO:` **La plantilla "STPS-prueba" de la prueba rige desde hoy**, porque RN-242 elige la vigente en el día de la generación en la zona de referencia de la plataforma, y una exportación pedida hoy no puede probar una vigencia futura sin mover el reloj.
 - `SUPUESTO:` **La prueba de RF-AUT-006 corre el job junto a la API de prueba**, con el mismo contenedor de Azurite que lee la API, en lugar de un Worker aparte. Lo que pasa entre la cola y el Worker (Hangfire, el tenant del trabajo, los reintentos) ya lo prueba `ExportGenerationTests` (29g-3).
-- `SUPUESTO:` **NRM-057 queda parcial.** Nombra también el área, el XLSX, el PDF legible y el manifiesto. 07 (`POST /exports/authority`) y RF-AUT-001 acotan por razón social, centro y trabajador, así que no hay filtro por área. El XLSX y el PDF son 29h (espera la revisión de la licencia de QuestPDF, G2b), y el manifiesto es de BLK-F1-030.
+- `SUPUESTO:` **NRM-057 queda parcial.** Nombra también el área, el XLSX, el PDF legible y el manifiesto. 07 (`POST /exports/authority`) y RF-AUT-001 acotan por razón social, centro y trabajador, así que no hay filtro por área. El XLSX se escribe desde 29h-1 (§25); el PDF es 29h-2 (espera la licencia de QuestPDF, D62), y el manifiesto es de BLK-F1-030.
 
 ### Trazabilidad del bloque
 
@@ -890,14 +890,14 @@ Y lo que el bloque implementa (10, "Implementa"):
 |---|---|---|
 | RF-AUT-001, 002, 005, 006 | 29a–29g, 29j-1, 29l | CA del MVP probados; RF-AUT-001 CA2 en BLK-F3-002 (TST-104) |
 | RF-ADM-017 (UI) | 29k, 29l | `AuditLog.test.tsx` (`RF_ADM_017_CA1_…`, `RF_ADM_017_CA2_…`) |
-| NRM-057 | 29a–29g | Parcial: CSV por fechas, razón social, centro o trabajador; XLSX y PDF en 29h, manifiesto en BLK-F1-030 |
+| NRM-057 | 29a–29g, 29h-1 | Parcial: CSV y XLSX (desde 29h-1, §25) por fechas, razón social, centro o trabajador; PDF en 29h-2 (D62), manifiesto en BLK-F1-030 |
 | PRV-035 | 29a, 29b, 29e-1, 29f-2, 29g, 29k, 29l | Minimización por defecto, justificación y bitácora; el hash en el paquete de BLK-F1-030 |
 | SEC-054 (parte) | 29b, 29e-1, 29i-1, 29i-2 | Enlace ≤ 24 h con sesión y bitácora (`SEC_054_…` de la llave y el contenedor); manifiesto y firma en BLK-F1-030 |
 | D39 | 29b, 29d, 29i-1, 29i-2, 29i-3, 29j-2 | Archivo 7 días, enlaces ≤ 24 h regenerables y limpieza diaria |
 | UX-075, UX-113, UX-076 | 29j-1, 29j-2, 29k | Web con E2E y axe (`web-admin.spec.ts`, pasos 11 a 13) |
 | `ENT-ExportJob`, `ENT-AuditEntry`, API-Exports | 29d, 29e, 29i | `ExportSchemaTests`, `StructureEndpointsTests.*Export*` |
 
-Queda fuera del cierre: 29h (XLSX y PDF; espera la revisión G2b de la licencia de QuestPDF), el paquete probatorio (BLK-F1-030), el verificador (BLK-F1-031) y TST-104 (BLK-F3-002).
+Queda fuera del cierre: 29h (XLSX y PDF; el XLSX llegó después, con 29h-1 en §25, y el PDF es 29h-2, que espera la licencia de QuestPDF, D62), el paquete probatorio (BLK-F1-030), el verificador (BLK-F1-031) y TST-104 (BLK-F3-002).
 
 ## 22. MINOR de la revisión de [#314](https://github.com/Eduard0corona/ChecadorDigital/pull/314)
 
@@ -926,3 +926,204 @@ Prueba: `ExportGenerationTests.A_worker_whose_clock_is_behind_the_request_comple
 La revisión de #427 (MINOR) notó que la caducidad esperada coincidía con la que siembra la prueba (`RequestedAt` + 7 días), así que la aserción no probaba que la completación la escribiera. Desde BLK-F1-032 parte 32i-2, la prueba siembra otra caducidad (`RequestAsync(…, expires: RequestedAt.AddDays(1))`), y los 7 días desde la solicitud solo están si la completación los escribe.
 
 **Rollback:** revertir el commit. No hay migración ni contrato.
+
+## 24. RF-ADM-015 CA2: el traslado entre razones sociales en la exportación
+
+02 RF-ADM-015 CA2 dice: "Dado una transferencia de la razón social A a la B desde el 1-dic, entonces las jornadas de noviembre aparecen bajo A y las de diciembre bajo B en las exportaciones". BLK-F1-002 (parte 2d-2) probó el traslado y la relación vigente de cada día, y dejó para este bloque la prueba en la exportación (10 BLK-F1-002, "Terminado cuando"; 11 TST-080, "cada periodo bajo su patrón").
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| RF-ADM-015 CA2 de punta a punta | `tests/Jornada.IntegrationTests/StructureEndpointsTests.EmployerTransferExport.cs` | El tenant tiene dos razones sociales: A (`CPR990101AB1`, con el centro `CDMX-A`) y B (`XYZ010101AAA`, con el centro `CDMX-B`). RH contrata al trabajador en A el 5-oct-2026 con el número `A-001` y lo traslada a B desde el 1-dic con `POST /employees/{id}/transfer`, con el número `B-001`. El trabajador marca por la API, de 09:00 a 18:00 en la Ciudad de México, el 27 y el 30-nov y el 1 y el 2-dic. El worker entrega los cambios y recalcula las jornadas con los módulos reales, como en `WorkdayEndToEndTests` (BLK-F1-017, 17d-4). RH pide una exportación de A y otra de B por el mismo periodo, del 1-nov al 15-dic. El job de la cola `exports` (29g-3) las genera dentro del tenant, sobre SQL Server y Azurite. La prueba abre el paquete de cada exportación en el contenedor y lee `jornadas.csv`, `marcajes.csv` y `trabajadores.csv`. El de A tiene solo las jornadas de noviembre, el 30 incluido, con la razón social, el RFC, el centro y el número en A. El de B tiene solo las de diciembre, el 1 incluido, con los datos de B. Los marcajes van con sus jornadas. Cada paquete tiene una sola fila de trabajador: en el de A, la relación del 5-oct al 30-nov; en el de B, la que empieza el 1-dic y sigue abierta. |
+| El arnés del recálculo, sin copiarlo | `tests/Jornada.IntegrationTests/WorkdayEndToEndTests.cs` | `NineToSix`, `WorkerAsync`, `PunchAsync`, `DeliverAsync`, `RecalculateAsync` y `RecordingJobs` pasan de `private` a `internal` sin cambiar su lógica, para que la prueba nueva use el mismo camino del marcaje al recálculo. |
+
+No cambian el código de producción, el esquema, los contratos ni `docs/normative/**`. La prueba pasó desde la primera corrida y no encontró defectos.
+
+Las pruebas:
+
+- De integración (en el job `backend` de CI, con SQL Server y Azurite): `StructureEndpointsTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B`. En local pasó cuatro veces, tres de ellas seguidas (de 39 a 43 s cada una), filtrada por método; la suite completa de integración no se corrió.
+- Mutaciones: cada una se aplicó sola y se revirtió, y la prueba falló con las tres.
+  - `AuthorityExportGenerator` filtra las jornadas por la razón social del plan en lugar de la de cada jornada. El paquete de A recibe también las del 1 y el 2-dic.
+  - `WorkdayInputsReader` pone cada jornada bajo la última relación del trabajador en lugar de la vigente en su fecha. El paquete de A queda sin jornadas.
+  - `OrganizationQueries.ListEmployerEmploymentsAsync` deja de filtrar las relaciones por la razón social. El paquete de A recibe también la relación `B-001`.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las fechas son de 2026 y el periodo va del 1-nov al 15-dic.** El catálogo regulatorio sembrado (`LFT-2026-05`) rige desde el 1-ene-2026, así que el recálculo necesita jornadas de 2026. Los marcajes llevan el reloj de la prueba en noviembre y diciembre. Antes de pedir las exportaciones, el reloj vuelve a la hora real, por dos razones de 07: el periodo debe terminar hoy a más tardar, y la reautenticación reciente se compara, con el reloj de la API, contra el `auth_time` del token, que es real. El 15-dic-2026 ya había pasado cuando se escribió esta parte.
+- `SUPUESTO:` **La prueba vive con las de estructura**, como otro archivo parcial de `StructureEndpointsTests`. Ahí ya están el traslado, la solicitud de exportación y la lectura del contenedor, y el arnés del recálculo se toma de `WorkdayEndToEndTests`. Como la prueba de RF-AUT-006 CA1 (29l), corre el job junto a la API de prueba, con el mismo contenedor de Azurite.
+- `SUPUESTO:` **Se prueba que cada jornada está bajo su patrón, no que la exportación sea reproducible.** TST-080 pide también que dos exportaciones con el mismo corte de `seq` den el mismo contenido canónico. Esa parte es del paquete con manifiesto (BLK-F1-030).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-ADM-015 CA2 (traslado de A a B desde el 1-dic: noviembre bajo A y diciembre bajo B en las exportaciones), TST-080 ("cada periodo bajo su patrón"), O-1 | `WorkdayInputsReader` (cada jornada bajo la relación vigente en su fecha, `EmployeePlacements.EmploymentOn`), `AuthorityExportPlan.Holds` (solo las filas de la razón social pedida), `OrganizationQueries.ListEmployerEmploymentsAsync` (solo las relaciones con esa razón social), `AuthorityExportGenerator.ExportWorker.NumberOn` (el número de la relación de ese día) | `StructureEndpointsTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B` |
+
+### Por qué RF-ADM-015 sigue sin registrarse
+
+Con esta parte, los dos CA de RF-ADM-015 tienen prueba: `RF_ADM_015_CA1_…` (BLK-F1-002, 2e-4) y `RF_ADM_015_CA2_…`. El gate TST-090 ya lo aceptaría. Aun así, RF-ADM-015 no entra a `tools/gates/implemented-rf.txt`, porque su descripción en 02 pide más que sus CA y todavía falta esto:
+
+- **Revocar los accesos y desvincular los dispositivos desde el día siguiente a la baja.** Hoy la baja bloquea el marcaje (CA1), y un trabajador dado de baja no recibe código de activación (BLK-F1-009). Pero no revoca la sesión de la app ni las credenciales, y no desvincula el celular (`TerminateEmployeeHandler` lo deja a los bloques dueños). La vinculación del dispositivo y su revocación son de BLK-F1-011 (RF-VER-013). El kiosco es de BLK-F1-024 (RF-ADM-016) y BLK-F2-002. Los tres esperan la app (D60).
+- **Cancelar las solicitudes futuras:** es del módulo de solicitudes, BLK-F2-004.
+- **Calcular las vacaciones proporcionales:** es de BLK-F2-008 (RF-VAC-009; 10 lo nombra como "RF-ADM-015 (proporcionales en bajas)").
+- **Ofrecer la constancia de jornada:** es de BLK-F1-027. La constancia que RH genera para un trabajador dado de baja es la parte 27e-2, y el PDF es 27f, que depende de la licencia de QuestPDF (D62). La oferta en el diálogo de baja de UX-078 llega con la web de RH.
+- **Conservar los datos según la retención:** es de RF-ADM-018 (BLK-F1-033 y BLK-F2-001). Hoy la baja no borra nada, pero la retención todavía no existe.
+
+RF-ADM-015 entra al registro con el último de esos bloques, o antes si el dueño decide registrarlo solo por sus CA.
+
+**Rollback:** revertir el commit. No hay migración ni contrato.
+
+## 25. XLSX en *streaming* con MiniExcel (parte 29h-1)
+
+D62 separa el XLSX del PDF: "MiniExcel como primera opción (tras revisar licencia, *streaming* y rendimiento) […]; el XLSX **no** espera a QuestPDF". 05 §11.4 pide "XLSX en streaming (MiniExcel; tipos reales, RF-REP-012)", y RF-REP-012 pide un "XLSX con tipos de dato correctos (no texto)". Esta parte escribe los archivos `xlsx` de una plantilla en la generación de una exportación para la autoridad. El PDF sigue fallando con `ExportFormatNotSupported` hasta la parte 29h-2, que espera la licencia de QuestPDF (D62).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Paquete | `Directory.Packages.props`, `Jornada.Modules.Reporting.csproj` y los `packages.lock.json` de Reporting, de los tres hosts (Api, Worker, DbMigrator) y de cuatro proyectos de prueba (Reporting, Api, Architecture, Integration) | `MiniExcel.OpenXml` 2.0.1, con su única dependencia en net10.0: `MiniExcel.Core` 2.0.1. Solo el paquete de OpenXml; el CSV sigue siendo propio (29a). Ver "Licencia" abajo. |
+| Escritor | `Reporting/Domain/Exports/XlsxExportWriter.cs` | Escribe una hoja con el nombre del archivo de la plantilla. El catálogo ya limita ese nombre a 31 caracteres, el máximo de una hoja (`ExportTemplateParser.MaxNameLength`). La primera fila lleva los encabezados de la plantilla en su orden, igual que el CSV, y después va una fila por cada fila del conjunto. Las filas pasan de la lectura a MiniExcel en un `IAsyncEnumerable`, una por una, sin juntarse. MiniExcel escribe la hoja con un búfer de 64 KiB en el flujo que solo avanza (la subida a Blob, a través de `ExportFileStream`) y lo deja abierto. La hoja lleva filtro automático y la fila de encabezados fija. Antes de escribir, el escritor rechaza un archivo que no sea XLSX y una columna con un formato que su campo no admite (`ExportVocabulary.Admits`). El CSV revisa eso al formatear cada celda; una celda con tipo no pasa por ese texto, así que en el XLSX la revisión se hace una vez, al principio. |
+| Tipos por columna | `XlsxExportWriter.Cell`, `XlsxExportWriter.NumberFormat` | Ver la tabla de abajo. Un valor sin valor y una columna retenida (las coordenadas exactas sin justificación, PRV-035) dan una celda vacía. La columna retenida no se lee (29a). Un valor que no es del tipo de su campo falla como en el CSV (`ExportCellFormatter`). |
+| Guarda de fórmulas | `Reporting/Domain/Exports/FormulaGuard.cs`, `CsvExportWriter.Cell` | La regla del CSV (29a) pasa a una clase propia, y la usan los dos escritores: un texto que empieza con `=`, `+`, `-`, `@`, un tabulador o un retorno de carro lleva un apóstrofo antepuesto. Además, en el XLSX ninguna celda es fórmula: MiniExcel escribe todo texto como cadena en línea (`t="inlineStr"`). |
+| Límite de una hoja | `XlsxExportWriter.MaxRows`, `ExportFileTooLargeException`, `AuthorityExportGenerator.MaxSheetRows` | Una hoja admite 1,048,575 filas de datos (1,048,576 con el encabezado). Si llega una fila más, el escritor falla antes de leer sus celdas. El generador convierte esa falla en `ExportGenerationException` con el código nuevo `ExportFileTooLarge`, que no lleva datos personales y cabe en los 64 caracteres de `ErrorCode`, y el archivo queda sin confirmar (§13). MiniExcel no aplica ese límite al escribir (su lector sí), así que sin él saldría un archivo que Excel no abre completo. |
+| Generador | `Reporting/Exports/AuthorityExportGenerator.cs` | El formato de cada archivo de la plantilla elige el escritor: `{archivo}.csv` con `text/csv; charset=utf-8`, o `{archivo}.xlsx` con `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. El nombre es el mismo y solo cambia la extensión. Un PDF sigue fallando antes de escribir nada, con `ExportFormatNotSupported` ("this deployment writes CSV and XLSX files only"). |
+| Paquete probatorio | `Reporting/Exports/EvidencePackageContent.ManifestRows`, `EvidencePackageWriter.DataRows` | `jornada-manifest/v1` solo da filas a un `.csv` o a un `.jsonl` (`ManifestV1.Problem`). Por eso una hoja se declara por su SHA-256 y su tamaño, sin filas, y `jornada-verify` la comprueba por hash (paso 1). Las filas de la exportación (`rep.ExportJob.RowCount`) se sumaban desde las filas del manifiesto, y así se perdían las de una hoja. Ahora son las del generador más las de los archivos que agrega el paquete (`correcciones.csv` y `convenios.csv`). El defecto lo encontró la prueba de integración nueva. |
+
+Las celdas de cada tipo de campo:
+
+| Tipo del campo | Formato de la columna | Celda | Formato de número |
+|---|---|---|---|
+| `Text` | — | Texto, con la guarda de fórmulas | — |
+| `WholeNumber` | — | Número, entre −2⁵³ y 2⁵³; fuera de ese rango, el texto del CSV | General |
+| `DecimalNumber` (las coordenadas) | — | Número si cabe exacto en un `double` (15 cifras significativas); si no, el texto del CSV | General |
+| `Minutes` | Sin formato | Número de minutos (RN-034: enteros, sin redondear) | General |
+| `Minutes` | `HoursAndMinutes` | Duración (fracción de día); un valor negativo va como el texto del CSV | `[h]:mm` (sin tope de horas, como el `25:00` del CSV) |
+| `Date` | Sin formato | Fecha; antes del 1-mar-1900, el texto del CSV | `yyyy-mm-dd` |
+| `Date` | `DayMonthYear` | Fecha; antes del 1-mar-1900, el texto del CSV | `dd/mm/yyyy` (separadores escapados, para que una configuración regional no los cambie) |
+| `Instant` | — | Texto ISO 8601 con desplazamiento, como el CSV (RF-AUT-002 CA1) | — |
+| `Boolean` | Sin formato | Booleano (en Excel en español se ve `VERDADERO` o `FALSO`) | — |
+| `Boolean` | `YesNo` | Texto `Sí` o `No`, como el CSV | — |
+| `Flags` | — | Texto unido con `\|`, como el CSV | — |
+
+### Licencia (05 §3.4.1, gate G2b)
+
+| Paquete | Versión | Licencia (SPDX) | Origen | Por qué |
+|---|---|---|---|---|
+| `MiniExcel.OpenXml` (directa) | 2.0.1, publicada el 29-nov-2026 | Apache-2.0 (expresión en el `nuspec`) | nuget.org; fuente en `github.com/mini-software/MiniExcel` (commit `ffc3059e` del `nuspec`) | D62 la nombra como primera opción para el XLSX; 05 §11.4 la pide para el *streaming*; escribe desde un `IAsyncEnumerable` a un flujo que no busca y no carga la hoja en memoria (medido abajo). |
+| `MiniExcel.Core` (transitiva) | 2.0.1 | Apache-2.0 | La misma | Única dependencia de la anterior en net10.0. |
+
+Apache-2.0 está en la fila "Permitidas" de 05 §3.4.1, sin condiciones adicionales. La obligación de Apache-2.0 (conservar el aviso de licencia y el `NOTICE` si existe al redistribuir) se cumple con el paquete tal como lo publica NuGet, que sale sin modificar en la imagen del Worker y de la API. `python3 tools/check_banned_packages.py` pasa. `tools/license_watch.py` (BLK-F0-009) la recoge sin cambios como dependencia directa (`MiniExcel.OpenXml` 2.0.1) y clasifica `Apache-2.0` como permitida, así que la vigilancia semanal ya la cubre. Las alternativas de D62 (ClosedXML, Open XML SDK) no se evaluaron porque la primera opción cumplió. La aprobación de G2b es del dueño, en el PR.
+
+### Memoria
+
+`XlsxExportWriterMemoryTests` escribe 60,000 jornadas de 12 columnas (con fecha `dd/mm/yyyy`, instantes, minutos en número y en `[h]:mm`, booleano, `Sí`/`No` y banderas) en un flujo que solo avanza y solo cuenta sus bytes. La fuente crea cada fila cuando se le pide, así que ninguna copia de las filas vive fuera del escritor. Cada 10,000 filas, la fuente mide el montón administrado que sigue alcanzable (`GC.GetTotalMemory(true)`, contra una línea base tomada después de una primera escritura de calentamiento que deja en el *pool* los búferes de MiniExcel y del ZIP) y los bytes ya escritos. En local, en una corrida sobre un *build* limpio:
+
+| Filas | Montón retenido | Bytes escritos |
+|---|---|---|
+| 10,000 | 658,360 | 942,241 |
+| 20,000 | 658,448 | 1,899,610 |
+| 30,000 | 658,448 | 2,856,275 |
+| 40,000 | 658,448 | 3,812,360 |
+| 50,000 | 658,448 | 4,768,214 |
+| 60,000 | 658,512 | 5,724,309 (de 5,738,890) |
+
+Lo que el escritor retiene no crece con las filas (152 bytes entre la primera y la última medida), y los bytes salen a medida que llegan las filas. La prueba afirma estos límites con margen, para que no dependa de la máquina: menos de 8 MiB retenidos en cada medida, menos de 256 KiB de crecimiento, los bytes escritos en orden creciente, la primera medida con bytes ya escritos, más de tres cuartos del archivo escritos en la última medida y un archivo de más de 2 MiB. Corre sola, en una colección sin paralelismo (`MeasuresTheHeap`), porque mide el montón de todo el proceso.
+
+### Las pruebas
+
+- `XlsxExportWriterTests` (Reporting.Tests, 19 casos). Lee el archivo XML por XML (`Xlsx.cs`: tipo de cada celda, su formato de número y si es fórmula) y, de vuelta, con MiniExcel:
+  - los tipos y formatos de número de cada tipo de campo;
+  - la fecha del día de su fila, sea cual sea la zona, y un instante con el desplazamiento de su zona el día que Tijuana cambia la hora;
+  - el nombre de la hoja y los encabezados y el orden de la plantilla, como en el CSV;
+  - la guarda de fórmulas con `=1+1`, `+52 81 1234 5678`, `-5`, `@SUMA(A1:A2)`, un tabulador, un retorno de carro y `=HYPERLINK(…)`: cada uno igual que en el CSV y ninguna celda como fórmula (teoría de 7 casos);
+  - una celda sin valor y una coordenada retenida vacías, y un archivo sin filas que conserva sus encabezados;
+  - un texto fuera del plano básico (😀), un carácter de control y un texto con la forma de un escape (`_x0041_`) que vuelven como eran;
+  - lo que una hoja de cálculo cambiaría (1899-12-31, minutos negativos en `hh:mm`, un decimal de 17 cifras, 2⁵³ + 1) va como el texto del CSV;
+  - el límite de filas;
+  - un flujo que no busca y queda abierto;
+  - CSV y PDF rechazados (teoría de 2 casos);
+  - un valor o un formato que no corresponde a su campo;
+  - la cancelación.
+- `XlsxExportWriterMemoryTests` (1 prueba, arriba).
+- `AuthorityExportGeneratorTests`:
+  - `An_xlsx_file_of_the_template_is_written_with_its_extension_and_type_and_says_cell_by_cell_what_its_csv_says`: la misma plantilla en CSV y en XLSX, comparada celda por celda con el texto del CSV según el formato de número de cada celda, con el SHA-256, el tamaño y las filas de cada archivo.
+  - `An_xlsx_file_with_more_rows_than_a_sheet_holds_fails_with_its_code_and_is_not_committed`, con un límite de 5 filas.
+  - La prueba del PDF ahora lleva también un XLSX en la plantilla y afirma el mensaje nuevo.
+- `EvidencePackageContentTests.The_manifest_declares_the_rows_of_a_csv_of_the_template_and_none_of_an_xlsx_as_jornada_manifest_v1_asks`.
+- Integración (SQL Server y Azurite), filtrada por clase:
+  - `ExportGenerationTests.A_template_with_xlsx_files_is_generated_by_the_job_into_the_package_with_typed_cells_and_their_hashes_without_rows`: el job de la cola `exports` genera una plantilla con `jornadas` y `trabajadores` en XLSX y `marcajes` en CSV. El paquete firmado declara cada hoja por su hash y su tamaño, sin filas. Las horas de inicio y fin de RF-AUT-002 CA1 van como texto con su desplazamiento, la fecha como fecha (también leída de vuelta con MiniExcel) y los minutos como número. Beto aparece con su baja (RF-AUT-001 CA1), y `RowCount` cuenta las filas de las hojas. Esta prueba encontró el defecto de `DataRows`.
+  - `EvidencePackageTests.A_package_with_xlsx_files_verifies_with_the_verifier_alone_and_declares_each_sheet_by_its_hash_and_size_without_rows`: el verificador solo (pasos 1 a 5) no encuentra nada. La misma exportación escrita otra vez, con el mismo corte y por un flujo que solo avanza, da el mismo contenido en cada entrada de cada hoja, y los mismos bytes en el resto del paquete salvo el manifiesto y su firma.
+- Resultados en local: `Jornada.Modules.Reporting.Tests` 599 de 599; `Jornada.ArchitectureTests` 241; `Jornada.Api.Tests` 312; `Jornada.Repo.Tests` 42; `ExportGenerationTests` 20 de 20 y `EvidencePackageTests` 29 de 29, con las pruebas doradas del paquete. La suite completa de integración no se corrió.
+
+### Mutaciones
+
+Cada mutación se aplicó sola, a mano, y se revirtió; todas fallaron.
+
+| # | Mutación | Pruebas que fallan |
+|---|---|---|
+| 1 | La fecha se escribe como texto (`LocalDatePattern.Iso`) | 4: tres de `XlsxExportWriterTests` y la del XLSX del generador |
+| 2 | Se quita la guarda de fórmulas en el XLSX | 7: todos los casos de la teoría |
+| 2b | Las columnas de texto se escriben como fórmula (`ColumnType.Formula`) | 13 |
+| 3 | Se quita la duración de `HoursAndMinutes` (los minutos salen como texto) | 1: `Each_cell_has_the_type_of_its_field_…` |
+| 4 | El límite de la hoja con `>` en lugar de `==` | 2: la del escritor y `FileTooLarge` del generador |
+| 5 | El generador deja pasar el PDF | 1: la del PDF |
+| 6 | `ManifestRows` da siempre `RowCount` (también a una hoja) | 1: `EvidencePackageContentTests` |
+| 7 | Las filas se juntan con `ToListAsync` antes de escribir | La de memoria |
+| 8 | La salida se junta en un `MemoryStream` y se copia al final | Solo la de memoria (las 19 funcionales pasan) |
+| 9 | `DataRows` vuelve a sumar solo las filas del manifiesto | La de integración de `ExportGenerationTests` (`RowCount`) |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Un instante va como texto ISO 8601 con desplazamiento, igual que en el CSV.** Una fecha de hoja de cálculo no tiene desplazamiento, RF-AUT-002 CA1 lo pide, y la zona cambia de una fila a otra (la hora local de cada jornada está en la zona donde se capturó, Z6). Las otras opciones serían escribir la hora local sin desplazamiento o crear un formato de columna nuevo, que exigiría `jornada-export-template/v2` (PREGUNTA ABIERTA 1).
+- `SUPUESTO:` **`YesNo` va como el texto `Sí`/`No`, y un booleano sin formato va como booleano.** Una hoja de cálculo no tiene un tipo "Sí/No"; la plantilla que pide `YesNo` pide ese texto.
+- `SUPUESTO:` **La guarda de fórmulas es la del CSV (29a): solo se guarda un texto escrito por una persona.** Un número, una fecha o una coordenada negativa se escriben tal cual. En el XLSX el apóstrofo se ve en la celda (por ejemplo, `'=1+1`), igual que al abrir el CSV. Así, un CSV y un XLSX de la misma plantilla dicen lo mismo, y un texto copiado fuera de la hoja sigue inerte. Los encabezados no se guardan: el catálogo rechaza uno que empiece como fórmula o que tenga caracteres de control (`ExportTemplateParser`).
+- `SUPUESTO:` **Un retorno de carro dentro de un texto se lee de vuelta como salto de línea.** MiniExcel escribe el CR tal cual, y todo lector de XML lo normaliza a LF (XML 1.0 §2.11). La guarda sí se aplica a un texto que empieza con CR. Los nombres no admiten caracteres de control (`EmployeeRules.Name`), así que el caso solo puede venir de un texto libre.
+- `SUPUESTO:` **Un carácter fuera del plano básico o de control se guarda con el escape `_xHHHH_` de OOXML**, y un texto con la forma de un escape se escapa a su vez (`_x005F_`). Es el escape que OOXML define para el texto de una celda, y MiniExcel lo lee de vuelta como era (probado con 😀, U+0001 y `_x0041_`).
+- `SUPUESTO:` **Lo que una hoja de cálculo cambiaría va como el texto del CSV, no como número ni fecha:** una fecha antes del 1-mar-1900 (Excel cuenta el 29-feb-1900, que no existió), un decimal de más de 15 cifras significativas, un entero mayor que 2⁵³ y minutos negativos en `hh:mm`. Ninguno ocurre con los datos de hoy; así el dato no cambia sin avisar.
+- `SUPUESTO:` **Más de 1,048,575 filas en una hoja hacen fallar la exportación con `ExportFileTooLarge`**, en lugar de partir el archivo en varias hojas. Ni la plantilla v1 ni `GeneratedExportFile` tienen hojas, y una hoja partida no es lo que pidió la plantilla. Con el tamaño del MVP no se llega al límite: 5,000 trabajadores × 1 mes (TST-104) son unas 110,000 jornadas y, con 2 a 4 marcajes por jornada, hasta unos 440,000 marcajes. El código no necesita migración: el `CHECK` de `ErrorCode` solo pide un texto no vacío de 64 caracteres o menos.
+- `SUPUESTO:` **Los bytes de un XLSX no son deterministas, pero su contenido sí.** MiniExcel toma del reloj la hora de las entradas del ZIP del XLSX. Por eso dos generaciones con el mismo corte dan las mismas entradas con los mismos bytes, pero no el mismo SHA-256 del archivo. TST-080 pide "el mismo contenido canónico", y `EvidencePackageTests` lo comprueba entrada por entrada. La identidad byte a byte del paquete que dice la nota de BLK-F1-030 (§"El ZIP determinista") vale solo cuando la plantilla tiene únicamente CSV (PREGUNTA ABIERTA 2).
+- `SUPUESTO:` **El manifiesto declara una hoja sin filas**, porque `jornada-manifest/v1` no las admite fuera de `.csv` y `.jsonl`, y cambiarlo sería `v2`. `jornada-verify` comprueba la hoja por su hash (paso 1). El paso 6, que BLK-F1-031 (31c-2) aún no implementa, leerá solo los CSV.
+- `SUPUESTO:` **`LEEME.txt` sigue diciendo "En los CSV, …" en la frase del apóstrofo.** Cambiarla cambia los bytes de todo paquete, y con ellos los vectores dorados de `tests/Jornada.Verifier.Tests/vectors/verify-v1/packages/*.zip`, que tendrían que regenerarse (`JORNADA_WRITE_VECTORS=1`) en un PR propio. Mientras tanto, la frase sigue siendo cierta y no promete nada del XLSX (PREGUNTA ABIERTA 3).
+- `SUPUESTO:` **La fila de encabezados es la primera fila de la hoja, no el encabezado propio de MiniExcel.** Así no depende de la primera fila de datos: un archivo sin filas conserva sus encabezados, y cada uno va en la columna de su clave. Por eso no lleva el estilo del encabezado de MiniExcel (`HeaderStyle`) y se ve sin negritas. Lleva filtro automático y queda fija al desplazarse. Darle estilo es un cambio menor y reversible.
+- `SUPUESTO:` **El XLSX de los reportes (BLK-F1-032) no entra en esta parte.** `ReportExportGenerator` arma texto para el CSV, y `ExportReport` y `RequestReportExport` responden 422 `ReportOptionNotAvailable` a `xlsx` y `pdf`. El XLSX de un reporte necesita código propio: filas con tipo en el generador del reporte, el escritor de esta parte y el formato en los dos handlers. Queda para una parte posterior de 32, con su prueba (PREGUNTA ABIERTA 4). `openapi/v1.json` no cambia: el contrato de las exportaciones para la autoridad no tiene formato (lo da la plantilla), y el de los reportes ya admite `xlsx` con su 422.
+- `SUPUESTO:` **El lector de XLSX de las pruebas es propio** (`tests/Jornada.Modules.Reporting.Tests/Exports/Xlsx.cs`, enlazado también en `Jornada.IntegrationTests`). Lee el XML de la hoja (tipo, formato de número y fórmula de cada celda), que MiniExcel no expone al leer. Para leer de vuelta usa MiniExcel.
+
+### `PREGUNTA ABIERTA`
+
+1. **¿Un instante en una hoja debe ser texto con desplazamiento (hoy) o la hora local como fecha y hora de Excel?** La segunda opción se ordena y se filtra como fecha, pero pierde el desplazamiento que pide RF-AUT-002 CA1. Una tercera opción es tener las dos columnas con un formato de columna nuevo en `jornada-export-template/v2`.
+2. **¿TST-080 debe exigir bytes idénticos también para el XLSX?** Para eso habría que fijar la hora de las entradas del ZIP del XLSX, lo que hoy MiniExcel no permite, o reescribir el ZIP del XLSX al subirlo. Hoy se exige el mismo contenido canónico, entrada por entrada.
+3. **¿`LEEME.txt` debe decir que el apóstrofo aplica también a los XLSX?** Es una frase y la regeneración de los vectores dorados, en un PR propio.
+4. **¿El XLSX de los reportes (RF-REP-012) va en una parte de BLK-F1-032 o en otra de este bloque?** Es la misma biblioteca y la misma regla de tipos, pero el generador de reportes es de 32.
+
+### Cambios a docs propuestos
+
+Solo son propuestas; ninguna se hace en este PR, y ningún cambio toca `docs/normative/v0.4/**`.
+
+- **Nota de BLK-F1-032** (`blk-f1-032-reportes.md`: el Estado, los `SUPUESTO:` de 32e-1, la tabla de RF-REP-012, "Queda pendiente" y la fila "XLSX y PDF de los reportes"): separar el XLSX del PDF. El XLSX ya no espera a 29h (D62): la biblioteca y el escritor existen desde 29h-1, y el de los reportes es una parte de 32 (PREGUNTA ABIERTA 4). El PDF sí espera a 29h-2.
+- **Nota de BLK-F1-030** (§"El ZIP determinista" y el orden de las entradas): decir que la identidad byte a byte vale para un paquete cuyos archivos de la plantilla son CSV, y que un XLSX se compara por el contenido de sus entradas (PREGUNTA ABIERTA 2).
+- **Las notas de BLK-F1-030, 031 y 033 y la línea 150 de `ArcoAccessExports.cs`** ya hablan solo del PDF de 29h; con esta parte, "29h" en ellas es 29h-2.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| D62 (MiniExcel primero; el XLSX no espera a QuestPDF), 05 §11.4 (XLSX en *streaming*), 05 §3.4.1 (licencia) | `XlsxExportWriter`, `Directory.Packages.props` | `XlsxExportWriterMemoryTests.The_heap_the_writer_holds_does_not_grow_with_the_rows_and_the_bytes_leave_as_the_rows_arrive`, `XlsxExportWriterTests.It_writes_to_a_stream_that_cannot_seek_and_leaves_it_open` |
+| RF-REP-012 ("XLSX con tipos de dato correctos (no texto)"; parcial: el XLSX de los reportes va en una parte posterior, y RF-REP-012 no se registra) | `XlsxExportWriter.Cell`, `NumberFormat` | `XlsxExportWriterTests.Each_cell_has_the_type_of_its_field_and_the_number_format_of_its_column`, `What_a_spreadsheet_would_change_goes_as_the_text_of_the_csv` |
+| NRM-057 (parcial: el XLSX ya se escribe; el PDF es 29h-2, el área no existe en 07) | `AuthorityExportGenerator` | `AuthorityExportGeneratorTests.An_xlsx_file_of_the_template_is_written_…`, `ExportGenerationTests.A_template_with_xlsx_files_is_generated_by_the_job_…` |
+| RN-242 (encabezados, orden y nombre de la plantilla, sin código por formato) | `XlsxExportWriter.Sheet` | `XlsxExportWriterTests.The_sheet_is_named_after_the_file_and_has_the_headers_and_the_order_of_the_template_as_the_csv` |
+| RF-AUT-002 CA1 en una hoja (inicio y fin con desplazamiento; sin acreditar de nuevo) | `XlsxExportWriter.Cell` (`Instant` como texto) | `XlsxExportWriterTests.A_date_is_the_day_of_its_row_whatever_the_zone_and_an_instant_keeps_the_offset_…` |
+| PRV-035 (coordenadas retenidas vacías) | `XlsxExportWriter.Cell` (`Withheld`) | `XlsxExportWriterTests.A_cell_without_value_and_a_withheld_coordinate_are_empty_…` |
+| Inyección de fórmulas (la guarda de 29a) | `FormulaGuard` | `XlsxExportWriterTests.A_text_that_starts_like_a_formula_gets_the_apostrophe_of_the_csv_and_no_cell_is_ever_a_formula` |
+| RF-AUT-003 y `jornada-manifest/v1` (SHA-256 y tamaño de cada hoja, sin filas) | `EvidencePackageContent.ManifestRows`, `EvidencePackageWriter.DataRows` | `EvidencePackageContentTests.The_manifest_declares_the_rows_…`, `EvidencePackageTests.A_package_with_xlsx_files_verifies_with_the_verifier_alone_…` |
+
+No se acredita nada: NRM-057 y RF-REP-012 siguen parciales, y `tools/gates/implemented-rf.txt` y `implemented-sec.txt` no cambian. No hay migración, ni cambio de contrato (`openapi/v1.json`), ni cambio en `docs/normative/**`.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10:
+
+- `dotnet restore Jornada.slnx --locked-mode`: sin errores, con los *lockfiles* regenerados (los 8 de los proyectos que usan Reporting).
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias, 0 errores.
+- `dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release`: 599 correctas. Lo mismo para `Jornada.ArchitectureTests` (241), `Jornada.Api.Tests` (312) y `Jornada.Repo.Tests` (42).
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.ExportGenerationTests"` (20) y `--filter-class "*.EvidencePackageTests"` (29).
+- `dotnet format whitespace --verify-no-changes` sobre los `.cs` tocados: sin cambios.
+- `python3 tools/check_banned_packages.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_expand_contract.py --base origin/main --head HEAD` y `check_conventional_commits.py`: ver el cuerpo del PR.
+
+**Rollback:** revertir los commits. No hay migración ni cambio de contrato. Una exportación ya generada con XLSX conserva sus archivos hasta que vence (7 días, D39). Una plantilla con XLSX vuelve a fallar con `ExportFormatNotSupported`, como antes de esta parte. Al revertir, `MiniExcel.OpenXml` sale de `Directory.Packages.props` y de los *lockfiles*.

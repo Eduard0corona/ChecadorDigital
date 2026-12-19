@@ -27,8 +27,15 @@ import type {
 import type {
   ApprovalApproveRequest,
   ApprovalDecisionView,
+  ApprovalDelegationDraft,
+  ApprovalDelegationPage,
+  ApprovalDelegationView,
+  ApprovalDelegationsListParams,
   ApprovalInboxPage,
+  ApprovalReassignRequest,
+  ApprovalReassignmentView,
   ApprovalRejectRequest,
+  ApprovalStepDetail,
   ApprovalsInboxParams,
   ProblemDetails
 } from '../../model';
@@ -76,7 +83,277 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getApprovalsInboxUrl = (params?: ApprovalsInboxParams,) => {
+export const getApprovalDelegationsListUrl = (params?: ApprovalDelegationsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/approval-delegations?${stringifiedParams}` : `/api/v1/approval-delegations`
+}
+
+/**
+ * Las delegaciones que das o recibes y, como RH, las de los jefes de tu alcance (el administrador, las de toda la organización): activas, programadas, pasadas y terminadas, la de primer día más reciente primero, en páginas con cursor. Cada una con su jefe y su delegado (id y nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los pendientes, su estado (Active o Ended) y su etag para terminarla.
+ * @summary Delegaciones de aprobación que ves
+ */
+export const approvalDelegationsList = async (params?: ApprovalDelegationsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalDelegationPage> => {
+
+  return apiFetch<ApprovalDelegationPage>(getApprovalDelegationsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getApprovalDelegationsListQueryKey = (params?: ApprovalDelegationsListParams,) => {
+    return [
+    `/api/v1/approval-delegations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getApprovalDelegationsListQueryOptions = <TData = Awaited<ReturnType<typeof approvalDelegationsList>>, TError = ErrorType<ProblemDetails>>(params?: ApprovalDelegationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalDelegationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getApprovalDelegationsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof approvalDelegationsList>>> = ({ signal }) => approvalDelegationsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof approvalDelegationsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ApprovalDelegationsListQueryResult = NonNullable<Awaited<ReturnType<typeof approvalDelegationsList>>>
+export type ApprovalDelegationsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las delegaciones que das o recibes y, como RH, las de los jefes de tu alcance (el administrador, las de toda la organización): activas, programadas, pasadas y terminadas, la de primer día más reciente primero, en páginas con cursor. Cada una con su jefe y su delegado (id y nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los pendientes, su estado (Active o Ended) y su etag para terminarla.
+ * @summary Delegaciones de aprobación que ves
+ */
+export function useApprovalDelegationsList<TData = Awaited<ReturnType<typeof approvalDelegationsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  ApprovalDelegationsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalDelegationsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalDelegationsList>>,
+          TError,
+          Awaited<ReturnType<typeof approvalDelegationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las delegaciones que das o recibes y, como RH, las de los jefes de tu alcance (el administrador, las de toda la organización): activas, programadas, pasadas y terminadas, la de primer día más reciente primero, en páginas con cursor. Cada una con su jefe y su delegado (id y nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los pendientes, su estado (Active o Ended) y su etag para terminarla.
+ * @summary Delegaciones de aprobación que ves
+ */
+export function useApprovalDelegationsList<TData = Awaited<ReturnType<typeof approvalDelegationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ApprovalDelegationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalDelegationsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalDelegationsList>>,
+          TError,
+          Awaited<ReturnType<typeof approvalDelegationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las delegaciones que das o recibes y, como RH, las de los jefes de tu alcance (el administrador, las de toda la organización): activas, programadas, pasadas y terminadas, la de primer día más reciente primero, en páginas con cursor. Cada una con su jefe y su delegado (id y nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los pendientes, su estado (Active o Ended) y su etag para terminarla.
+ * @summary Delegaciones de aprobación que ves
+ */
+export function useApprovalDelegationsList<TData = Awaited<ReturnType<typeof approvalDelegationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ApprovalDelegationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalDelegationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las delegaciones que das o recibes y, como RH, las de los jefes de tu alcance (el administrador, las de toda la organización): activas, programadas, pasadas y terminadas, la de primer día más reciente primero, en páginas con cursor. Cada una con su jefe y su delegado (id y nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los pendientes, su estado (Active o Ended) y su etag para terminarla.
+ * @summary Delegaciones de aprobación que ves
+ */
+export function useApprovalDelegationsList<TData = Awaited<ReturnType<typeof approvalDelegationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ApprovalDelegationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalDelegationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getApprovalDelegationsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getApprovalDelegationsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/approval-delegations`
+}
+
+/**
+ * Un jefe delega sus aprobaciones (delegatorEmployeeId vacío: las propias) o RH lo hace por un jefe de su alcance: a quién (delegateEmployeeId), del primer al último día, ambos incluidos, en la zona del centro de trabajo del jefe (el primero es hoy o después), qué tipos de solicitud (subjectKinds, al menos uno, por su nombre) y si reasigna los pendientes (reassignPending). Un jefe fuera de tu alcance o un trabajador que no existe da 404; un jefe o un delegado sin relación laboral vigente, 409 InvalidStateTransition; una delegación que comparte un tipo y un día con otra activa del mismo jefe, 409 ApprovalDelegationOverlap. Nunca es una delegación por defecto. Pide Idempotency-Key: reenviar la misma llave devuelve la misma delegación.
+ * @summary Delegar aprobaciones en otra persona por unos días
+ */
+export const approvalDelegationsCreate = async (approvalDelegationDraft: ApprovalDelegationDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalDelegationView> => {
+
+  return apiFetch<ApprovalDelegationView>(getApprovalDelegationsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalDelegationDraft)
+  }
+);}
+
+
+
+
+
+export const getApprovalDelegationsCreateMutationKey = () => ['approvalDelegationsCreate'] as const;
+
+export const getApprovalDelegationsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalDelegationsCreate>>, TError,ApprovalDelegationsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalDelegationsCreate>>, TError,ApprovalDelegationsCreateMutationVariables, TContext> => {
+
+const mutationKey = getApprovalDelegationsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalDelegationsCreate>>, ApprovalDelegationsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  approvalDelegationsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalDelegationsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof approvalDelegationsCreate>>>
+    export type ApprovalDelegationsCreateMutationBody = BodyType<ApprovalDelegationDraft>
+    export type ApprovalDelegationsCreateMutationError = ErrorType<ProblemDetails>
+    export type ApprovalDelegationsCreateMutationVariables = {data: BodyType<ApprovalDelegationDraft>}
+
+    /**
+ * Un jefe delega sus aprobaciones (delegatorEmployeeId vacío: las propias) o RH lo hace por un jefe de su alcance: a quién (delegateEmployeeId), del primer al último día, ambos incluidos, en la zona del centro de trabajo del jefe (el primero es hoy o después), qué tipos de solicitud (subjectKinds, al menos uno, por su nombre) y si reasigna los pendientes (reassignPending). Un jefe fuera de tu alcance o un trabajador que no existe da 404; un jefe o un delegado sin relación laboral vigente, 409 InvalidStateTransition; una delegación que comparte un tipo y un día con otra activa del mismo jefe, 409 ApprovalDelegationOverlap. Nunca es una delegación por defecto. Pide Idempotency-Key: reenviar la misma llave devuelve la misma delegación.
+ * @summary Delegar aprobaciones en otra persona por unos días
+ */
+export const useApprovalDelegationsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalDelegationsCreate>>, TError,ApprovalDelegationsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalDelegationsCreate>>,
+        TError,
+        ApprovalDelegationsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalDelegationsCreateMutationOptions(options), queryClient);
+    }
+    export const getApprovalDelegationsEndUrl = (delegationId: string,) => {
+
+
+
+
+  return `/api/v1/approval-delegations/${delegationId}/end`
+}
+
+/**
+ * La termina su jefe, o RH de su alcance: queda Ended con sus días como estaban. Una que no existe o fuera de tu alcance da 404 (el delegado no la termina); una ya terminada o cuyo último día ya pasó, 409 InvalidStateTransition. Pide If-Match con su etag (412 si cambió) e Idempotency-Key, como las decisiones de la bandeja: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Terminar una delegación antes de su último día
+ */
+export const approvalDelegationsEnd = async (delegationId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalDelegationView> => {
+
+  return apiFetch<ApprovalDelegationView>(getApprovalDelegationsEndUrl(delegationId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getApprovalDelegationsEndMutationKey = () => ['approvalDelegationsEnd'] as const;
+
+export const getApprovalDelegationsEndMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalDelegationsEnd>>, TError,ApprovalDelegationsEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalDelegationsEnd>>, TError,ApprovalDelegationsEndMutationVariables, TContext> => {
+
+const mutationKey = getApprovalDelegationsEndMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalDelegationsEnd>>, ApprovalDelegationsEndMutationVariables> = (props) => {
+          const {delegationId} = props ?? {};
+
+          return  approvalDelegationsEnd(delegationId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalDelegationsEndMutationResult = NonNullable<Awaited<ReturnType<typeof approvalDelegationsEnd>>>
+
+    export type ApprovalDelegationsEndMutationError = ErrorType<ProblemDetails>
+    export type ApprovalDelegationsEndMutationVariables = {delegationId: string}
+
+    /**
+ * La termina su jefe, o RH de su alcance: queda Ended con sus días como estaban. Una que no existe o fuera de tu alcance da 404 (el delegado no la termina); una ya terminada o cuyo último día ya pasó, 409 InvalidStateTransition. Pide If-Match con su etag (412 si cambió) e Idempotency-Key, como las decisiones de la bandeja: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Terminar una delegación antes de su último día
+ */
+export const useApprovalDelegationsEnd = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalDelegationsEnd>>, TError,ApprovalDelegationsEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalDelegationsEnd>>,
+        TError,
+        ApprovalDelegationsEndMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalDelegationsEndMutationOptions(options), queryClient);
+    }
+    export const getApprovalsInboxUrl = (params?: ApprovalsInboxParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -196,6 +473,119 @@ export function useApprovalsInbox<TData = Awaited<ReturnType<typeof approvalsInb
 
 
 
+export const getApprovalsGetUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/approvals/${stepId}`
+}
+
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export const approvalsGet = async (stepId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalStepDetail> => {
+
+  return apiFetch<ApprovalStepDetail>(getApprovalsGetUrl(stepId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getApprovalsGetQueryKey = (stepId: string,) => {
+    return [
+    `/api/v1/approvals/${stepId}`
+    ] as const;
+    }
+
+
+export const getApprovalsGetQueryOptions = <TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getApprovalsGetQueryKey(stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof approvalsGet>>> = ({ signal }) => approvalsGet(stepId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ApprovalsGetQueryResult = NonNullable<Awaited<ReturnType<typeof approvalsGet>>>
+export type ApprovalsGetQueryError = ErrorType<void | ProblemDetails>
+
+
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalsGet>>,
+          TError,
+          Awaited<ReturnType<typeof approvalsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalsGet>>,
+          TError,
+          Awaited<ReturnType<typeof approvalsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export function useApprovalsGet<TData = Awaited<ReturnType<typeof approvalsGet>>, TError = ErrorType<void | ProblemDetails>>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getApprovalsGetQueryOptions(stepId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getApprovalsApproveUrl = (stepId: string,) => {
 
 
@@ -271,6 +661,82 @@ export const useApprovalsApprove = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getApprovalsApproveMutationOptions(options), queryClient);
+    }
+    export const getApprovalsReassignUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/approvals/${stepId}/reassign`
+}
+
+/**
+ * Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones de ese trabajador (su alcance lo incluye). reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest (RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones de ese trabajador, 409 InvalidStateTransition. Con If-Match y el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Reasignar un paso de aprobación
+ */
+export const approvalsReassign = async (stepId: string,
+    approvalReassignRequest: ApprovalReassignRequest, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalReassignmentView> => {
+
+  return apiFetch<ApprovalReassignmentView>(getApprovalsReassignUrl(stepId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalReassignRequest)
+  }
+);}
+
+
+
+
+
+export const getApprovalsReassignMutationKey = () => ['approvalsReassign'] as const;
+
+export const getApprovalsReassignMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsReassign>>, TError,ApprovalsReassignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalsReassign>>, TError,ApprovalsReassignMutationVariables, TContext> => {
+
+const mutationKey = getApprovalsReassignMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalsReassign>>, ApprovalsReassignMutationVariables> = (props) => {
+          const {stepId,data} = props ?? {};
+
+          return  approvalsReassign(stepId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalsReassignMutationResult = NonNullable<Awaited<ReturnType<typeof approvalsReassign>>>
+    export type ApprovalsReassignMutationBody = BodyType<ApprovalReassignRequest>
+    export type ApprovalsReassignMutationError = ErrorType<ProblemDetails>
+    export type ApprovalsReassignMutationVariables = {stepId: string;data: BodyType<ApprovalReassignRequest>}
+
+    /**
+ * Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones de ese trabajador (su alcance lo incluye). reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest (RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones de ese trabajador, 409 InvalidStateTransition. Con If-Match y el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Reasignar un paso de aprobación
+ */
+export const useApprovalsReassign = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsReassign>>, TError,ApprovalsReassignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalsReassign>>,
+        TError,
+        ApprovalsReassignMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalsReassignMutationOptions(options), queryClient);
     }
     export const getApprovalsRejectUrl = (stepId: string,) => {
 

@@ -453,6 +453,37 @@ describe('the inbox of UX-040 (RF-NOT-002)', () => {
     expect(router.state.location.pathname).toBe(INBOX);
   });
 
+  it('opens N-14 escalated on the day of the worker in UX-055 (PA-021-27): its neutral link goes to the page that checks the permission', async () => {
+    const user = userEvent.setup();
+    const employee = '0190a000-0000-7000-8000-000000000201';
+    const { sent, router } = renderApp(
+      sessionOf(['Manager'], ['Notification.ManageOwn'], ['Team.View', 'Punch.View']),
+      [
+        notification(1, {
+          eventCode: 'MissingPunchEscalated',
+          title: 'Registro faltante sin resolver',
+          body: 'Un registro faltante del mié 09/12 sigue sin resolverse.',
+          deepLink: `/employees/${employee}/workdays/2026-12-09`,
+        }),
+      ],
+    );
+    await inbox();
+
+    await user.click(item('Registro faltante sin resolver'));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/personas/${employee}/jornada/2026-12-09`);
+    });
+    expect(markRequests(sent)).toHaveLength(1);
+    // The fake API has no such day: UX-055 asked for it and says so without telling why.
+    expect(
+      await screen.findByRole('heading', { name: 'No encontrada o fuera de tu alcance.' }),
+    ).toBeInTheDocument();
+    expect(
+      sent.some((request) => request.path === `/api/v1/employees/${employee}/workdays/2026-12-09`),
+    ).toBe(true);
+  });
+
   it.each([
     ['an absolute URL', 'https://evil.example/mi'],
     ['a URL without scheme', '//evil.example/mi'],

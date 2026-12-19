@@ -137,6 +137,33 @@
     "integ.LedgerEntry": {
       "class": "AppendOnly"
     },
+    "notif.MissingPunchEscalationNotice": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "Status",
+        "Attempts",
+        "LastAttemptAtUtc",
+        "DeliveredAtUtc",
+        "ClosedReason",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "notif.MissingPunchReconciliation": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "InitialCheckpointJson",
+        "InitialCompletedAtUtc",
+        "PeriodicCheckpointJson",
+        "BackupCheckpointJson",
+        "BackupPassCompletedAtUtc",
+        "LastRunAtUtc",
+        "Attempts",
+        "LastErrorCode",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "notif.Notification": {
       "class": "Suppressible",
       "appUpdateColumns": [
@@ -268,8 +295,20 @@
         "UpdatedByUserId"
       ]
     },
+    "req.ApprovalDelegation": {
+      "class": "Mutable"
+    },
+    "req.ApprovalEscalation": {
+      "class": "AppendOnly"
+    },
     "req.ApprovalStep": {
       "class": "Mutable"
+    },
+    "req.Request": {
+      "class": "Mutable"
+    },
+    "req.RequestEvent": {
+      "class": "AppendOnly"
     },
     "req.RequestNote": {
       "class": "Suppressible"

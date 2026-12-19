@@ -117,6 +117,27 @@ public sealed class AttendanceSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_025_the_occurrence_of_a_missing_punch_stays_nullable_until_its_contract_and_the_open_and_escalated_rows_have_their_indexes()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        // Expand only (06 §9): the code of the previous version leaves it NULL while both run, so the NOT NULL comes in a later contract.
+        (await TextAsync(connection, """
+            SELECT CONCAT(TYPE_NAME(system_type_id), ',', is_nullable) FROM sys.columns
+            WHERE object_id = OBJECT_ID('att.MissingPunch') AND name = 'OccurrenceId';
+            """, "")).ShouldBe("uniqueidentifier,1");
+
+        // 06 ENT-MissingPunch: the open rows by their detection, and the pages of the reconciliation of RN-025 over (EscalatedAtUtc, OccurrenceId).
+        (await IndexAsync(connection, "IX_MissingPunch_Open")).ShouldBe("TenantId,Status,DetectedAtUtc WHERE ([Status]='Open')");
+        (await IndexAsync(connection, "IX_MissingPunch_Escalated"))
+            .ShouldBe("TenantId,EscalatedAtUtc,OccurrenceId WHERE ([Status]='Open' AND [EscalatedAtUtc] IS NOT NULL)");
+
+        // Transitional (SUPUESTO of part 17d-3a): the rows the backfill of the migrator still has to fill; it goes with the NOT NULL.
+        (await IndexAsync(connection, "IX_MissingPunch_WithoutOccurrence")).ShouldBe("TenantId WHERE ([OccurrenceId] IS NULL)");
+    }
+
+    [Fact]
     public async Task SEC_002_the_workdays_the_queue_and_the_missing_punches_of_a_tenant_are_invisible_and_closed_to_another()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
@@ -245,5 +266,23 @@ public sealed class AttendanceSchemaTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    // The key columns of an index of att.MissingPunch in order, and its filter as SQL Server keeps it.
+    private static Task<string> IndexAsync(SqlConnection connection, string index) => TextAsync(connection, """
+        SELECT STRING_AGG(c.name COLLATE DATABASE_DEFAULT, ',') WITHIN GROUP (ORDER BY ic.key_ordinal)
+            + ' WHERE ' + MAX(i.filter_definition COLLATE DATABASE_DEFAULT)
+        FROM sys.indexes i
+        JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
+        JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        WHERE i.object_id = OBJECT_ID('att.MissingPunch') AND i.name = @index;
+        """, index);
+
+    private static async Task<string> TextAsync(SqlConnection connection, string sql, string index)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("@index", index);
+        return (string)(await command.ExecuteScalarAsync(Token))!;
     }
 }

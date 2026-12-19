@@ -15,8 +15,8 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> only ids, codes of the catalogue, dates and times, never the text of its reason (05 §3.4: what crosses the port carries no free text);
-/// the text is in the detail of the correction (<c>GET /corrections/{correctionId}</c>) and in the one of the step (<c>GET /approvals/{stepId}</c>, part
-/// 19h-3).
+/// the text is in the detail of the correction (<c>GET /corrections/{correctionId}</c>). The detail of the step (<c>GET /approvals/{stepId}</c>, BLK-F2-004
+/// part 4f-2) gives this same card, without the text either.
 /// </remarks>
 /// <param name="CorrectionId">The correction.</param>
 /// <param name="WorkdayDate">The workday it corrects (<c>2027-01-14</c>).</param>

@@ -76,12 +76,15 @@ public sealed class NotificationHandlersTests
         var worker = PersonalDataSubject.Of(employee);
         var holds = new NoHolds();
 
+        var delivery = new Delivery();
         (await handler.AccessAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), Token)).Outcomes.ShouldBeEmpty();
+        (await handler.DeliverAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), delivery, Token)).Outcomes.ShouldBeEmpty();
         (await handler.SuppressAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), Token)).Outcomes.ShouldBeEmpty();
         (await handler.ExpireAsync(
             new(Tenant, Guid.CreateVersion7(), RetentionMeasure.Delete, new RetentionSelection.OfSubjects(worker), false, holds), Token)).Outcomes.ShouldBeEmpty();
         holds.Asked.ShouldBe(0, "nothing to erase, nothing to ask about");
-        accounts.Asked.ShouldBe([employee, employee, employee]);
+        delivery.Written.ShouldBeEmpty("nothing of theirs to deliver (part 33i-1a)");
+        accounts.Asked.ShouldBe([employee, employee, employee, employee]);
     }
 
     [Theory]
@@ -104,6 +107,8 @@ public sealed class NotificationHandlersTests
             (await Should.ThrowAsync<InvalidOperationException>(() => handler.AccessAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), Token)))
                 .Message.ShouldContain("another tenant");
             (await Should.ThrowAsync<InvalidOperationException>(() => handler.SuppressAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), Token)))
+                .Message.ShouldContain("another tenant");
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.DeliverAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), new Delivery(), Token)))
                 .Message.ShouldContain("another tenant");
         }
 
@@ -172,6 +177,21 @@ public sealed class NotificationHandlersTests
         public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
             Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+
+        public ValueTask<UserId?> FindEscalationManagerAsync(EmployeeId employee, LocalDate workdayDate, Instant at, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+
+        public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
+            EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+    }
+
+    /// <summary>The package of an access: what a handler wrote to it.</summary>
+    private sealed class Delivery : IPersonalDataDelivery
+    {
+        public List<PersonalDataRecord> Written { get; } = [];
+
+        public void Write(PersonalDataRecord record) => Written.Add(record);
     }
 
     private sealed class NoHolds : ILegalHoldFilter

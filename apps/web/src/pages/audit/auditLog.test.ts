@@ -333,6 +333,8 @@ describe('an entry in words', () => {
   it('names an action and a kind of entity in words, and one this web does not know yet as the API names it', () => {
     expect(actionLabel(t, 'ExportRequested')).toBe('Exportación pedida');
     expect(actionLabel(t, 'SensitiveDataAccessed')).toBe('Acceso a datos sensibles');
+    // BLK-F1-009 part 9e-2: an invitation by e-mail asked for (also when sent again), before the worker host sends it (`InvitationSent`).
+    expect(actionLabel(t, 'InvitationRequested')).toBe('Invitación por correo pedida');
     expect(actionLabel(t, 'SomethingNew')).toBe('SomethingNew');
     expect(entityLabel(t, 'ExportJob')).toBe('Exportación');
     expect(entityLabel(t, 'SomethingNew')).toBe('SomethingNew');

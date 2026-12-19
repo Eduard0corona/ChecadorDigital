@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Outbox;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -107,6 +109,37 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(hr, HttpMethod.Get, ManagerOf(Guid.CreateVersion7().ToString()))).Status.ShouldBe(HttpStatusCode.NotFound);
         using var auditor = await PersonAsync(identity, api, Roles.Auditor);
         (await SendAsync(auditor, HttpMethod.Get, ManagerOf(ana))).Status.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task RN_205_a_change_of_manager_publishes_the_worker_and_its_first_day_and_a_refused_one_publishes_nothing()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartWithManagersTodayAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, kioskOnly: true), "Ana", "Zamora"));
+        var bruno = await WorkerIdAsync(hr, Named(Worker("E-002", alfa, centro, kioskOnly: true), "Bruno", "Arias"));
+        var carla = await WorkerIdAsync(hr, Named(Worker("E-003", alfa, centro, kioskOnly: true), "Carla", "Mena"));
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(bruno, "2026-03-01"))).Status.ShouldBe(HttpStatusCode.Created);
+
+        // The same manager, a day before the one in force and a later day are refused, and publish nothing.
+        await ShouldConflictAsync(hr, ana, bruno, "2026-06-01", "InvalidStateTransition");
+        await ShouldConflictAsync(hr, ana, carla, "2026-02-15", "EffectiveDateConflict");
+        await ShouldConflictAsync(hr, ana, carla, "2026-12-04", "EffectiveDateConflict");
+        await ShouldBeCycleAsync(hr, ana, ana, "2026-12-01");
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(carla, "2026-12-03"))).Status.ShouldBe(HttpStatusCode.Created);
+
+        // Each change, in its transaction: the worker, the first day and the name of the field, never the manager or a name (07 §5.2, 05 §3.5).
+        var events = await ManagerEventsAsync(identity.Database);
+        events.Select(static message => message.TenantId).ShouldBe([TenantA, TenantA]);
+        var payloads = events.Select(static message => JsonNode.Parse(message.PayloadJson)!.AsObject()).ToList();
+        payloads.Select(static payload => ((string?)payload["employeeId"], (string?)payload["effectiveDate"])).ShouldBe([(ana, "2026-03-01"), (ana, "2026-12-03")]);
+        payloads.Select(static payload => string.Join(",", payload.Select(static field => field.Key))).ShouldAllBe(static keys => keys == "employeeId,effectiveDate,changedFields");
+        payloads.Select(static payload => payload["changedFields"]!.ToJsonString()).ShouldAllBe(static fields => fields == "[0]", "ManagerEmployeeId");
+        string.Concat(events.Select(static message => message.PayloadJson)).ShouldNotContain(bruno);
+        string.Concat(events.Select(static message => message.PayloadJson)).ShouldNotContain(carla);
     }
 
     [Fact]
@@ -292,6 +325,14 @@ public sealed partial class StructureEndpointsTests
 
         (await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(bruno, "2026-03-01"))).Status
             .ShouldBe(HttpStatusCode.Created, "the same command, once the other change ends");
+    }
+
+    private static async Task<List<OutboxMessageRow>> ManagerEventsAsync(TestDatabase database)
+    {
+        var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
+        await using var context = new OutboxDbContext(options);
+        return await context.Messages.AsNoTracking().Where(static message => message.Type == "ManagerChangedV1").OrderBy(static message => message.Id)
+            .ToListAsync(TestContext.Current.CancellationToken);
     }
 
     private static string ManagerOf(string employeeId) => $"{Employees}/{employeeId}/manager";
