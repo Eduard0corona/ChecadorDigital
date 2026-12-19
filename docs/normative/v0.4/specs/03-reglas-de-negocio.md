@@ -1025,7 +1025,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
   | Excepción de modalidad / viaje | 24 h | laborable | jefe del jefe |
 
   "Laborable" (resolución del dueño del 19-dic-2026, PA-F2-004-3, opción (a)): el plazo acumula **horas efectivas del horario del aprobador**, en su zona IANA, sin los festivos que le aplican (RN-048); un fin de semana o un día sin horario no cuentan, y en una jornada parcial solo cuentan sus horas. Si el aprobador no tiene horario, se usa el horario de respaldo de la política `Approval.fallback_business_hours` (L–V 09:00–18:00, S-18, §12.3), en la misma zona y sin festivos aplicables. "48 h laborables" son 48 horas así acumuladas, no dos días hábiles. El reloj natural se conserva donde la tabla lo dice (permisos para llegar tarde, salida anticipada y por horas).
-- **Ejemplo:** permiso para llegar a las 11:00 enviado a las 07:00 → escala a las 09:00 (RF-NOT-006 CA1). Corrección pedida por el trabajador el viernes 8-ene-2027 a las 17:00 a un jefe sin horario (respaldo L–V 09:00–18:00, sin festivos esos días) → 1 h el viernes y 45 h de lunes a viernes; escala a RH el lunes 18-ene-2027 a las 11:00.
+- **Ejemplo:** permiso para llegar a las 11:00 enviado a las 07:00 → escala a las 09:00 (RF-NOT-006 CA1). Corrección pedida por el trabajador el viernes 8-ene-2027 a las 17:00 a un jefe sin horario (respaldo L–V 09:00–18:00, sin festivos esos días) → 1 h el viernes, 45 h de lunes 11 a viernes 15 y 2 h el lunes 18; escala a RH el lunes 18-ene-2027 a las 11:00.
 
 #### RN-204 · Aprobación en cadena
 `MVP` · Traza: RF-ADM-009 CA2
