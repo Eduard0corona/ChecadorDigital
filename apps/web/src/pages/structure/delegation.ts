@@ -11,8 +11,36 @@ import { STRUCTURE } from './department';
 /** Where the delegations of approvals are listed (UX-094, "Delegaciones"). */
 export const DELEGATIONS = `${STRUCTURE}/delegaciones`;
 
+/** Where a delegation is registered (UX-094, "Delegaciones"; BLK-F2-004 part 4g-2). */
+export const NEW_DELEGATION = `${DELEGATIONS}/nueva`;
+
 /** The permission of the three operations of the delegations (07 API-Approvals: `GET`, `POST /approval-delegations`, `POST /{id}/end`). */
 export const DELEGATION_PERMISSION = 'Approval.Decide';
+
+/**
+ * What the form of a new delegation leaves to the list when the API registered it: the names of who delegates and who decides in their place, or that
+ * it had been registered already and its answer was lost (07 §1.4: the 409 `Conflict` of its key without `Retry-After`).
+ */
+export type DelegationCreated = { delegator: string; delegate: string } | { before: true };
+
+export function delegationCreatedOf(state: unknown): DelegationCreated | null {
+  const created =
+    typeof state === 'object' && state !== null
+      ? (state as { delegationCreated?: unknown }).delegationCreated
+      : undefined;
+  if (typeof created !== 'object' || created === null) {
+    return null;
+  }
+
+  const { delegator, delegate, before } = created as Record<string, unknown>;
+  if (before === true) {
+    return { before };
+  }
+
+  return typeof delegator === 'string' && typeof delegate === 'string'
+    ? { delegator, delegate }
+    : null;
+}
 
 /**
  * The kinds a delegation covers, in the order of `RouteSubjectKind` (06 ENT-ApprovalRoute `SubjectKind`), which the API accepts by their exact names.
@@ -38,6 +66,10 @@ export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 
 export const isSubjectKind = (name: string): name is SubjectKind =>
   (SUBJECT_KINDS as readonly string[]).includes(name);
+
+/** The kinds chosen in the order of `SUBJECT_KINDS`, whatever the order they were checked in: the same choice is the same body, and the same key. */
+export const orderedKinds = (chosen: readonly string[]): SubjectKind[] =>
+  SUBJECT_KINDS.filter((kind) => chosen.includes(kind));
 
 /**
  * Where a delegation is in its days, by today: programmed (its first day is after today), current, past (its last day is before today) or ended before

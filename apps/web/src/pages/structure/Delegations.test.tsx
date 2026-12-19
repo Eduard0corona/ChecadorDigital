@@ -198,7 +198,7 @@ const cells = (row: HTMLElement) =>
 const range = (from: string, to: string) =>
   `Del ${formatLocalDate(from)} al ${formatLocalDate(to)}`;
 
-const result = () => screen.getByRole('status', { name: 'Resultado de terminar la delegación' });
+const result = () => screen.getByRole('status', { name: 'Resultado del último cambio' });
 
 /** Asks to end the delegation of the delegator and the delegate named, and confirms it. */
 async function endDelegation(
