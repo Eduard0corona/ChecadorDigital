@@ -361,12 +361,13 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_006_each_week_of_the_sweep_starts_by_the_week_start_day_in_force_on_its_own_date()
+    public async Task RN_006_each_week_of_the_sweep_starts_by_the_week_start_day_in_force_on_its_own_date_and_a_date_that_is_not_one_is_skipped()
     {
-        // Weeks start on Monday until 31 March and on Sunday from 1 April. On Tuesday 6 April the current week starts on Sunday 4, and the week of Monday 8
-        // March, by the value in force then, is still issued with the three after it: a sweep with today's value would ask for Sunday 7 March, never a first day then (review of #500).
+        // Weeks start on Monday until Sunday 28 March and on Sunday from Monday 29. On Tuesday 6 April the current week starts on Sunday 4. The weeks of
+        // March, by the value in force then, are still issued: a sweep with today's value would ask for Sunday 7 March, never a first day then (review of
+        // #500). Tuesday 30 March gives Sunday 28 by the new value, a Monday-week date by the old one: skipped and counted, never thrown (PA-028-25).
         var (world, ledger, _, logs) = World();
-        world.WeekStartDayOn = static day => day < new LocalDate(2027, 4, 1) ? "Monday" : "Sunday";
+        world.WeekStartDayOn = static day => day < new LocalDate(2027, 3, 29) ? "Monday" : "Sunday";
         await using var database = await CreateAsync(world, ledger, new Registration(), logs);
         await RecalculateAsync(database, world, TestDatabase.TenantA);
 
@@ -374,8 +375,8 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
         await RunAsync(database, TestDatabase.TenantA);
 
         (await VersionsAsync(database, TestDatabase.TenantA)).Select(static version => version.WeekStart)
-            .ShouldBe([new DateOnly(2027, 3, 8), new DateOnly(2027, 3, 15), new DateOnly(2027, 3, 22), new DateOnly(2027, 3, 29)]);
-        JobLogs(logs).ShouldBe([(LogLevel.Information, Run(issued: 4, late: 4, raced: 0, failed: 0))]);
+            .ShouldBe([new DateOnly(2027, 3, 8), new DateOnly(2027, 3, 15), new DateOnly(2027, 3, 22)]);
+        JobLogs(logs).ShouldBe([(LogLevel.Information, Run(issued: 3, late: 3, raced: 0, failed: 0, skipped: 1))]);
     }
 
     [Fact]
