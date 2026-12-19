@@ -393,7 +393,7 @@ Revertir el PR. No hay migración ni datos: las tablas están vacías. Al revert
 
 `IssueTimesheetsJob` escribe en `att.Timesheet`. Para cada trabajador vigente emite la versión 1 de una semana cerrada cuando pasa la espera, y una versión nueva solo cuando cambia el contenido de la semana. La versión, el reemplazo de la anterior y `TimesheetIssuedV1` entran en una sola transacción, con el _outbox_. Emitir no escribe en la cadena. No hay migración, endpoints, permisos ni tablas nuevas, así que no hace falta otro handler ARCO (28c ya cubre `att.Timesheet`).
 
-**Tamaño:** contra `main` con 28c (`29f45fe5`), 1 666 líneas agregadas, sin migración: 731 de código, 815 de pruebas y 120 de esta nota (13 borradas: 2 de código, 8 de pruebas y 3 de esta nota). Rebasa un poco la guía de ~1 500. Si la revisión prefiere partirla, el corte natural es **28d-1a** (el contrato `TimesheetPolicies`, `ICanonicalJson.Canonicalize` y `TimesheetSources`, con sus pruebas unitarias y la de Organization) y **28d-1b** (el comando, el job, el evento y `TimesheetIssuingTests`).
+**Tamaño:** contra `main` con 28c (`29f45fe5`), 1 675 líneas agregadas, sin migración: 732 de código, 821 de pruebas y 122 de esta nota (13 borradas: 2 de código, 8 de pruebas y 3 de esta nota). Rebasa un poco la guía de ~1 500. Si la revisión prefiere partirla, el corte natural es **28d-1a** (el contrato `TimesheetPolicies`, `ICanonicalJson.Canonicalize` y `TimesheetSources`, con sus pruebas unitarias y la de Organization) y **28d-1b** (el comando, el job, el evento y `TimesheetIssuingTests`).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
