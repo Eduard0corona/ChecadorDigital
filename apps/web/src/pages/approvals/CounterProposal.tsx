@@ -182,7 +182,7 @@ function CounterForm({
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit((values) => {
-            onSubmit(counterChanges(kind, values, zone));
+            onSubmit(counterChanges(kind, values, zone, card.proposed.occurredAt));
           })(event)
         }
       >

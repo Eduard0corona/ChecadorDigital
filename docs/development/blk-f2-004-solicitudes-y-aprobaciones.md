@@ -1189,7 +1189,7 @@ Ninguna de estas sobrevivió. Una primera versión marcaba la bandeja como vieja
 
 **Contra 07 y 09.** 07 manda la contrapropuesta de una corrección como `changes: {"proposed": {…}}` (API-Approvals) y dice que la corrección pedida por el trabajador se aprueba desde la bandeja (API-Corrections); el `stepId` es el del paso, y el cuerpo es el que la API ya lee. UX-052 pide la acción "para correcciones" y la validación "distinta de la pedida": están. "Dentro del turno" no se revisa en una corrección (`SUPUESTO` 135). 07 dice que la respuesta trae el estado del sujeto y `deliveryDeferredUntil`; la de la API no los trae, así que la web no los dice (`PA-F2-004-48`).
 
-**Pruebas:** `ApprovalStep.test.tsx` pasa de 33 a 48; `approvals.test.ts`, de 44 a 47; `counterProposal.test.ts` es nueva, con 13. Las 27 de `Approvals.test.tsx` siguen en verde, sin cambios. El `fetch` falso del detalle ahora contesta el día del trabajador y marca `withChanges` cuando la decisión trae `changes`.
+**Pruebas:** `ApprovalStep.test.tsx` pasa de 33 a 48; `approvals.test.ts`, de 44 a 47; `counterProposal.test.ts` es nueva, con 14. Las 27 de `Approvals.test.tsx` siguen en verde, sin cambios. El `fetch` falso del detalle ahora contesta el día del trabajador y marca `withChanges` cuando la decisión trae `changes`.
 
 - aprobar con otra hora abre el formulario con el foco en su título, lee el día, empieza con la hora pedida en la zona de la jornada, manda `If-Match`, una llave UUID y `{"comment": null, "changes": {"proposed": {"punchType": null, "occurredAt": "…", "workdayDate": null}}}`, dice "Aprobada con otro valor: …" con el foco en el resultado, y el detalle leído otra vez dice "Se aprobó con cambios." sin formulario ni botones;
 - la hora se escribe en la zona de la jornada (Tijuana), no en la del navegador ni en la de la Ciudad de México;
@@ -1201,7 +1201,7 @@ Ninguna de estas sobrevivió. Una primera versión marcaba la bandeja como vieja
 - un 400 dice el mensaje del campo que da la API, y un 422 `CorrectionInvalidSequence` su texto; el formulario se queda con su valor;
 - un 409 `RequestAlreadyResolved` cierra el formulario aunque la nueva lectura todavía diga pendiente;
 - si el día no se lee, no se ofrece ninguna hora; "Leer otra vez" lo lee otra vez;
-- en `counterProposal.test.ts`: los campos de cada tipo, los valores de inicio, los `changes` (la hora como instante de la zona) y cada revisión, también una hora que no existe en Tijuana el 14 de marzo de 2027, por el cambio de horario;
+- en `counterProposal.test.ts`: los campos de cada tipo, los valores de inicio, los `changes` (la hora como instante de la zona) y cada revisión, también una hora que no existe en Tijuana el 14 de marzo de 2027, por el cambio de horario, y la hora pedida que se repite el 7 de noviembre de 2027, que se manda igual mientras no se cambie (revisión de #498);
 - en `approvals.test.ts`: el 400 es `invalid`, el 422 `CorrectionInvalidSequence` es `sequence`, y `problemText` da los mensajes de los campos o el `detail`.
 
 **Mutaciones manuales de 4f-3b-1**, con las mismas reglas:
@@ -1610,6 +1610,7 @@ Los `SUPUESTO` 91 a 95 y la pregunta `PA-F2-004-30` son de 4d-2; el `SUPUESTO` 4
      - mientras lee, dice "Leyendo la zona horaria de la jornada…" y no muestra ninguna hora;
      - si no puede leerlo (por ejemplo, quien decide no tiene `Punch.View`, o hay un error), dice que desde aquí no se puede proponer otra hora, con el código de soporte, "Leer otra vez" y "Cancelar". "Aprobar" y "Rechazar" siguen. Un 401 pide volver a entrar;
      - cambiar el tipo o la jornada no lee el día.
+     - mientras el formulario dice la hora pedida, se manda ese mismo instante. En la hora que se repite al terminar el horario de verano, la hora del reloj nombra solo la primera de las dos, y la pedida puede ser la segunda: convertirla otra vez la movería una hora sin que nadie la tocara (D50; revisión de #498). Una hora que escribe quien aprueba es el instante que su reloj nombra en la zona (`counterInstant`).
 137. `SUPUESTO:` (4f-3b-1) **Qué hace con cada respuesta.** Lo mismo que "Aprobar" desde el detalle (`SUPUESTO` 111 y 131), con estos cambios:
      - la llave lleva también los `changes`: la misma contrapropuesta, tras una respuesta perdida, va con la misma llave, y otro valor lleva otra;
      - 200: "Aprobada con otro valor: la corrección de … del …. Ahora la persona decide si acepta tu valor.", con el foco en el resultado (`SUPUESTO` 132). El detalle, leído otra vez, dice "Se aprobó con cambios." (`SUPUESTO` 127);

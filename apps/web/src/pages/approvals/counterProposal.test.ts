@@ -141,6 +141,44 @@ describe('the changes of a counterproposal', () => {
       ),
     ).toEqual({ proposed: { punchType: null, occurredAt: null, workdayDate: '2027-01-13' } });
   });
+  it('keep the time asked for in the hour repeated at the end of daylight saving time while it is not changed (review of #498)', () => {
+    // 01:30 on 7 November 2027 happens twice in Tijuana; the person asked for the second one (PST, 09:30Z).
+    const fallBack: CorrectionCard = {
+      ...addPunch,
+      workdayDate: '2027-11-07',
+      proposed: { punchType: 'ClockIn', occurredAt: '2027-11-07T09:30:00Z', workdayDate: null },
+    };
+    const start = counterStart(fallBack, TIJUANA);
+    expect(start).toMatchObject({ date: '2027-11-07', time: '01:30' });
+    const otherType = { ...start, punchType: 'BreakEnd' };
+    expect(
+      counterChanges('AddPunch', otherType, TIJUANA, fallBack.proposed.occurredAt).proposed
+        .occurredAt,
+    ).toBe('2027-11-07T09:30:00.000Z');
+    expect(
+      counterErrors(
+        t,
+        fallBack,
+        'AddPunch',
+        otherType,
+        TIJUANA,
+        Date.parse('2027-11-20T00:00:00Z'),
+      ),
+    ).toEqual({});
+    // The same time unchanged, with the same type, is what the person asked for.
+    expect(
+      counterErrors(t, fallBack, 'AddPunch', start, TIJUANA, Date.parse('2027-11-20T00:00:00Z')),
+    ).toEqual({ time: expect.any(String) as string });
+    // A time typed by the approver is the instant its wall clock names.
+    expect(
+      counterChanges(
+        'AddPunch',
+        { ...otherType, time: '01:45' },
+        TIJUANA,
+        fallBack.proposed.occurredAt,
+      ).proposed.occurredAt,
+    ).toBe('2027-11-07T08:45:00.000Z');
+  });
 });
 
 describe('the checks of a counterproposal', () => {
