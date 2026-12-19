@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 233248,
-      "sha256": "b384ba480765161baba984a3fd0f1843ebd69ab02ba7cbf35661e9c8a13c6a40"
+      "bytes": 233764,
+      "sha256": "322a965f6145a71b385d81e12c9d4222873b8c72db094078b1a92172330094df"
     },
     {
       "path": "decision-log.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 24984,
-      "sha256": "6815ebe786cd3f72cbe78d56ee4cab7bc6188d6066a55be8d553ff3438e13fe3"
+      "bytes": 25078,
+      "sha256": "8397755329561edc8e88a287e148f1c64bfada7d4385d821acbf942e184826f2"
     },
     {
       "path": "specs/01-marco-normativo.md",

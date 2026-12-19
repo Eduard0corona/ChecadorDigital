@@ -89,7 +89,7 @@
 > - **Pruebas de BLK-F1-009:** dos solicitudes concurrentes, también con empate temporal; conflicto aún presente tras reanudar; desaparición del conflicto; cambio de datos entre la validación y la confirmación; igualdad de claves entre tenants distintos, y caída durante la aplicación (también en TST-090, RF-ADM-007 CA2).
 > - **Alineación:** 05 §9.2, 06 ENT-ImportJob y §11 (P-04), 07 §1.7 y la ruta `commit`, 10 BLK-F1-009, 11 TST-090, este registro, `decision-log.md` y la descripción del PR (§4). El dueño pidió integrar `main` y repetir el CI.
 >
-> La evidencia WAF de ADR-009 punto 6 y la revisión de capacidad de la política `imports` siguen pendientes en staging; esta aprobación documental no las acredita. El detalle de redacción con que se aplicaron las precisiones en 06 (los campos por `Kind`, el prefijo `import-key/v1` de la representación, la toma del bloqueo `imports:{TenantId}` en la admisión) lo verifica el dueño al revisar y fusionar el PR.
+> La evidencia WAF de ADR-009 punto 6 y la revisión de capacidad de la política `imports` siguen pendientes en staging; esta aprobación documental no las acredita. El detalle de redacción con que se aplicaron las precisiones en 06 (los campos por `Kind`, el prefijo `import-key/v1` de la representación, la toma del bloqueo `imports:{TenantId}` en la admisión, y `CommitRequestedAtUtc` fijado después del bloqueo como estrictamente creciente por tenant) lo verifica el dueño al revisar y fusionar el PR.
 
 ## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
 
