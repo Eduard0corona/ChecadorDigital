@@ -1620,6 +1620,89 @@ describe('"Generar en segundo plano" (07 POST /exports/reports, RF-REP-012, D54;
     expect(backgroundRequests(sent)[2]?.headers.get('idempotency-key')).not.toBe(keys[0]);
   });
 
+  it('offers CSV, as before, or XLSX, and asks for the same report in XLSX when it is chosen (32j-2)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReports(
+      manager,
+      { export: tooLarge },
+      `/reportes?desglose=semana&agrupar=equipo&centro=${SITE_NORTE}&modalidad=campo`,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Exportar CSV' }));
+    const formats = await screen.findByRole('group', { name: 'Formato del archivo' });
+    expect(
+      within(formats)
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('value')),
+    ).toEqual(['csv', 'xlsx']);
+    expect(within(formats).getByRole('radio', { name: 'CSV' })).toBeChecked();
+    expect(within(formats).getByRole('radio', { name: 'XLSX (Excel)' })).not.toBeChecked();
+    // The PDF waits for QuestPDF (D62): the API answers it with 422, so it is not offered.
+    expect(within(formats).queryByRole('radio', { name: /PDF/ })).not.toBeInTheDocument();
+
+    await user.click(within(formats).getByRole('radio', { name: 'XLSX (Excel)' }));
+    await user.click(screen.getByRole('button', { name: 'Generar en segundo plano' }));
+    expect(await screen.findByRole('heading', { name: 'Pedimos tu reporte' })).toBeInTheDocument();
+
+    const [request, ...others] = backgroundRequests(sent);
+    expect(others).toEqual([]);
+    expect(request?.headers.get('idempotency-key')).toMatch(UUID);
+    expect(request?.body).toEqual({
+      reportCode: 'attendance',
+      from: '2026-12-01',
+      to: '2026-12-10',
+      granularity: 'week',
+      groupBy: 'team',
+      mode: null,
+      view: null,
+      employerId: null,
+      workSiteId: SITE_NORTE,
+      departmentId: null,
+      teamId: null,
+      managerId: null,
+      managerReach: null,
+      employeeId: null,
+      workMode: 'field',
+      format: 'xlsx',
+      separator: 'comma',
+    });
+  });
+
+  it('asks for another format with its own key, and for a format whose answer was lost again with its first key, so it is never queued twice (32j-2)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReports(hr, {
+      export: tooLarge,
+      background: (attempt) =>
+        attempt < 3
+          ? { status: 502, body: { status: 502, code: 'BadGateway', traceId: TRACE } }
+          : { status: 202, body: { exportId: EXPORT_ID, status: 'Queued' } },
+    });
+
+    await askInBackground(user);
+    await screen.findByRole('heading', { level: 3, name: 'No pudimos pedir el reporte' });
+    await user.click(screen.getByRole('radio', { name: 'XLSX (Excel)' }));
+    await user.click(screen.getByRole('button', { name: 'Generar en segundo plano' }));
+    await waitFor(() => {
+      expect(backgroundRequests(sent)).toHaveLength(2);
+    });
+    await screen.findByRole('heading', { level: 3, name: 'No pudimos pedir el reporte' });
+    await user.click(screen.getByRole('radio', { name: 'CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Generar en segundo plano' }));
+    expect(await screen.findByRole('heading', { name: 'Pedimos tu reporte' })).toBeInTheDocument();
+
+    const requests = backgroundRequests(sent);
+    expect(requests.map((request) => (request.body as { format: string }).format)).toEqual([
+      'csv',
+      'xlsx',
+      'csv',
+    ]);
+    const keys = requests.map((request) => request.headers.get('idempotency-key'));
+    expect(keys[0]).toMatch(UUID);
+    expect(keys[1]).toMatch(UUID);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+  });
+
   it('keeps "Exportar CSV" disabled while the request in the background has no answer, so the same report is not asked for again with another key (review of #430)', async () => {
     const user = userEvent.setup();
     const { sent } = renderReports(hr, { export: tooLarge });
@@ -1642,6 +1725,8 @@ describe('"Generar en segundo plano" (07 POST /exports/reports, RF-REP-012, D54;
 
     await askInBackground(user);
     expect(await screen.findByRole('button', { name: 'Pidiendo el reporte…' })).toBeDisabled();
+    // Nor does the format change while the request has no answer (32j-2).
+    expect(screen.getByRole('radio', { name: 'XLSX (Excel)' })).toBeDisabled();
     const exportButton = screen.getByRole('button', { name: 'Exportar CSV' });
     expect(exportButton).toBeDisabled();
     await user.click(exportButton);

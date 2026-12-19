@@ -2,19 +2,22 @@ import {
   exportsRequestReports,
   useExportsRequestReports,
   type ExportAccepted,
+  type ReportExportDraft,
 } from '@jornada/api-client';
 import { Button } from '@jornada/ui-web';
 import { CircleAlert } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { withIdempotencyKey, type IdempotencyKeys } from '../../app/idempotency';
 import { DOWNLOADS_PATH, exportPath, statusLabel } from '../downloads/exports';
 import { ReauthNotice } from '../network/ReauthNotice';
 import {
+  BACKGROUND_FORMATS,
   backgroundDraft,
   backgroundFailure,
   type BackgroundFailure,
+  type BackgroundFormat,
   type ReportChoice,
   type ReportRange,
 } from './reports';
@@ -33,6 +36,9 @@ import {
  * "Exportar CSV" and its 422) keeps its `Idempotency-Key`, so it is never queued twice (07 §1.4). While the request has no answer, the export block
  * keeps "Exportar CSV" disabled (`onPending`): its click would replace this block, and the answer, which still forgets the key, would leave a new 422
  * offering the same report with another key (review of #430).
+ *
+ * The person chooses the format of the file (BLK-F1-032 part 32j-2): CSV, as before, or XLSX with real types (09 §6.6), which only the background
+ * gives, since the export on screen is CSV only (07). The choice is part of the body, so another format is another export with its own key.
  */
 export function BackgroundExport({
   choice,
@@ -49,10 +55,21 @@ export function BackgroundExport({
   const { t } = useTranslation();
   const [accepted, setAccepted] = useState<ExportAccepted | null>(null);
   const [failure, setFailure] = useState<BackgroundFailure | null>(null);
+  const [format, setFormat] = useState<BackgroundFormat>('csv');
+  const formatName = useId();
+  // The key of each body asked for from this block. The key of the export block keeps only the last body, so a person who goes back to a format whose
+  // answer was lost (CSV, a 502, XLSX, CSV again) would ask for it with a new key and might queue it twice; here it goes again with its first key.
+  const keys = useRef(new Map<string, string>());
+  const keyOf = (data: ReportExportDraft) => {
+    const body = JSON.stringify(data);
+    const key = keys.current.get(body) ?? keyFor(data);
+    keys.current.set(body, key);
+    return key;
+  };
   const doneHeading = useRef<HTMLHeadingElement>(null);
   const request = useExportsRequestReports({
     mutation: {
-      mutationFn: ({ data }) => exportsRequestReports(data, withIdempotencyKey(keyFor(data))),
+      mutationFn: ({ data }) => exportsRequestReports(data, withIdempotencyKey(keyOf(data))),
       onMutate: () => {
         setFailure(null);
         onPending(true);
@@ -60,6 +77,7 @@ export function BackgroundExport({
       onSuccess: (result) => {
         // Another request of the same report is another export, with its own key.
         keyFor.reset();
+        keys.current.clear();
         setAccepted(result);
         // 09 §8.2: the block that asked is gone; the focus goes to what replaced it.
         requestAnimationFrame(() => {
@@ -109,11 +127,31 @@ export function BackgroundExport({
         </h2>
         <p className="max-w-prose">{t(($) => $.page.reports.export.background.body)}</p>
       </div>
+      <fieldset className="flex flex-col gap-1" disabled={request.isPending}>
+        <legend className="font-medium">
+          {t(($) => $.page.reports.export.background.format.legend)}
+        </legend>
+        {BACKGROUND_FORMATS.map((option) => (
+          <label className="flex min-h-touch items-center gap-2" key={option}>
+            <input
+              checked={format === option}
+              className="size-5"
+              name={formatName}
+              onChange={() => {
+                setFormat(option);
+              }}
+              type="radio"
+              value={option}
+            />
+            {t(($) => $.page.reports.export.background.format[option])}
+          </label>
+        ))}
+      </fieldset>
       <Button
         aria-busy={request.isPending}
         disabled={request.isPending}
         onClick={() => {
-          request.mutate({ data: backgroundDraft(choice, range) });
+          request.mutate({ data: backgroundDraft(choice, range, format) });
         }}
         type="button"
       >
