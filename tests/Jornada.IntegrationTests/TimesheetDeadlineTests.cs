@@ -102,6 +102,33 @@ public sealed class TimesheetDeadlineTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task PA_028_26_a_termination_recorded_later_with_a_last_day_before_the_week_still_ends_its_term_chained_with_the_relation_that_covered_it()
+    {
+        // Hired on 1 March: the weeks of 1 and 8 March are issued. HR then records her last day on Friday 5 March (RF-ADM-015 accepts a past one): no date
+        // of the week of 8 March is placed any more, yet its version still becomes NoResponse, chained with the employer of the relation that covered it.
+        var (world, logs) = World();
+        world.Employment = (new LocalDate(2027, 3, 1), null);
+        await using var database = await CreateAsync(world, logs);
+        world.Now = Issued;
+        await RunIssuingAsync(database, TestDatabase.TenantA);
+        var versions = await VersionsAsync(database, TestDatabase.TenantA);
+        versions.Count.ShouldBe(2);
+
+        world.Employment = (new LocalDate(2027, 3, 1), new LocalDate(2027, 3, 5));
+        world.Now = Expired;
+        await ExpireAsync(database, TestDatabase.TenantA);
+
+        (await VersionsAsync(database, TestDatabase.TenantA)).ShouldAllBe(static version => version.Status == "NoResponse");
+        var answers = await AnswersAsync(database, TestDatabase.TenantA);
+        answers.Select(static answer => answer.TimesheetId).Order().ShouldBe(versions.Select(static version => version.Id).Order());
+        var chain = await LedgerTests.ReadChainAsync(database, Ana.Value);
+        chain.Columns.Select(static column => (column.Type, column.Employer)).ShouldBe([("TimesheetAcknowledged", Employer), ("TimesheetAcknowledged", Employer)]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, Ana.Value, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+        JobLogs(logs).ShouldBe([(LogLevel.Information, Run(expired: 2, raced: 0, failed: 0))]);
+        logs.Snapshot().ShouldAllBe(static log => log.Level < LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task RN_188_a_version_superseded_before_its_term_ends_never_becomes_NoResponse_and_its_successor_does()
     {
         var (world, logs) = World();

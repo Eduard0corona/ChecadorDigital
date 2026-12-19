@@ -44,7 +44,8 @@ internal sealed record ExpireTimesheetCommand(Guid TimesheetId) : ICommand<Times
 /// <para>
 /// <c>SUPUESTO:</c> the row and the entry of the system carry the hash of the version (06: what was shown) and no user, device, address nor note: no person
 /// acted (as <c>CorrectionDeadlineJob</c>). The entry is chained with the employer of the labour relation in force on the last date of the week the worker
-/// is placed, the same date that gave the zone and the keys of the week when it was issued (PA-028-26).
+/// is placed, the same date that gave the zone and the keys of the week when it was issued, or, after a termination recorded later with a last
+/// day before the week, the last relation hired by the end of the week (PA-028-26).
 /// </para>
 /// </remarks>
 internal sealed class ExpireTimesheetHandler(
@@ -107,12 +108,25 @@ internal sealed class ExpireTimesheetHandler(
         return TimesheetExpiryResult.Expired;
     }
 
-    // The employer of the labour relation in force on the last date of the week the worker is placed (05 §5.4: the daily root that holds the leaf).
+    // The employer of the chain of the answer (05 §5.4: the daily root that holds the leaf). SUPUESTO (PA-028-26): the employer of the labour relation in
+    // force on the last date of the week the worker is placed, the date that gave the zone and the keys when it was issued. A termination recorded later
+    // with a last day before the week (RF-ADM-015 accepts a past one) leaves no such date: then the last relation hired by the end of the week, the one
+    // that covered it when the version was issued, so the term still ends (RN-188, D14). A version always has one (it was issued for a week with a
+    // labour relation); without any, the command fails and the job counts it.
     private async Task<Guid> EmployerAsync(EmployeeId employee, TimesheetWeek week, CancellationToken cancellationToken)
     {
         var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false);
-        return placements is not null && TimesheetSources.LastPlacedDate(week, placements) is { } last && placements.EmploymentOn(last) is { } employment
-            ? employment.EmployerId
-            : throw new InvalidOperationException("A version of the weekly summary was issued for a week the worker is no longer placed in: the next run tries again.");
+        if (placements is null)
+        {
+            throw new InvalidOperationException("A version of the weekly summary is of a worker Organization no longer knows: the next run tries again.");
+        }
+
+        if (TimesheetSources.LastPlacedDate(week, placements) is { } last && placements.EmploymentOn(last) is { } employment)
+        {
+            return employment.EmployerId;
+        }
+
+        return placements.Employments.Where(period => period.HireDate <= week.End).OrderBy(static period => period.HireDate).LastOrDefault()?.EmployerId
+            ?? throw new InvalidOperationException("A version of the weekly summary is of a week before every labour relation of the worker: the next run tries again.");
     }
 }
