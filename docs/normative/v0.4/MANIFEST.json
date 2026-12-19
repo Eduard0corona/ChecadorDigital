@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 187680,
-      "sha256": "a4a3e0f7914420ab101dd12e02faf9958721e6e1affb97bba3bf8acdefda009e"
+      "bytes": 187844,
+      "sha256": "8b0024d16051fafafa2eca327a31c1dd2aad2e8344faa4448cdb95a16e159a0e"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
@@ -213,8 +213,8 @@
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 85430,
-      "sha256": "261a8d73e5c6ffd190a3f1bc277efcc84d84207939f40d570f824a7af1921678"
+      "bytes": 85591,
+      "sha256": "ac943aa50400432fb0523b32fcef2fb6af9680cba499d5b168311edc5fb0d929"
     },
     {
       "path": "tools/build_matrix.py",
