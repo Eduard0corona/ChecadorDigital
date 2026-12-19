@@ -1864,6 +1864,12 @@ export const esMX = {
           body: 'Pasa de 10,000 filas. Podemos generarlo en segundo plano, con todas sus filas, y dejarlo en el centro de descargas. También puedes acotar el periodo, los filtros o la agrupación y volver a exportar.',
           button: 'Generar en segundo plano',
           busy: 'Pidiendo el reporte…',
+          // BLK-F1-032 part 32j-2: the XLSX keeps numbers and dates as such (09 §6.6), and only the background gives it (07).
+          format: {
+            legend: 'Formato del archivo',
+            csv: 'CSV',
+            xlsx: 'XLSX (Excel)',
+          },
           done: {
             title: 'Pedimos tu reporte',
             body: 'Se genera en segundo plano con el periodo y los filtros elegidos. Búscalo en el centro de descargas: ahí verás cuándo está listo y lo descargarás. El archivo se conserva 7 días.',

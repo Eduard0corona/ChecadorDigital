@@ -282,6 +282,11 @@ describe('the parameters of 07 and the name of the CSV', () => {
       format: 'csv',
       separator: 'comma',
     });
+    // 32j-2: the format chosen, with the same separator, which the XLSX keeps but does not use.
+    expect(backgroundDraft(DEFAULT_CHOICE, range, 'xlsx')).toEqual({
+      ...backgroundDraft(DEFAULT_CHOICE, range),
+      format: 'xlsx',
+    });
     expect(
       backgroundDraft(
         choice({
