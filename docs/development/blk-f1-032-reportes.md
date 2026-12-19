@@ -1,6 +1,6 @@
 # BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
 
-> **Estado (19-dic-2026):** cerrado parcialmente por D54 (resolución del dueño del 10-dic-2026, ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)); parte 32h (el cierre, §15) fusionada en [#372](https://github.com/Eduard0corona/ChecadorDigital/pull/372), sus tres MINOR en [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374), el MINOR 4901429229 de #374 en [#380](https://github.com/Eduard0corona/ChecadorDigital/pull/380) y el MINOR 4901677040 de #380 (un `<summary>` repetido sobre `MatrixCsvLine`) en [#389](https://github.com/Eduard0corona/ChecadorDigital/pull/389). La exportación asíncrona, la parte pendiente del bloque (D54), va en dos: la parte 32i-1 (§16) en el PR [#426](https://github.com/Eduard0corona/ChecadorDigital/pull/426), con `POST /exports/reports`, su generación en la cola `exports` y su descarga con el alcance revalidado, y la parte 32i-2 (§17) fusionada en [#430](https://github.com/Eduard0corona/ChecadorDigital/pull/430), con el botón en el reporte, los reportes en UX-113 y N-29 en el catálogo de notificaciones, sin consumidor; sus dos MINOR van en la parte 32i-3 (§18), fusionada en [#432](https://github.com/Eduard0corona/ChecadorDigital/pull/432). En este PR: la parte 32j-1 (§19), el XLSX de los reportes en segundo plano (`POST /exports/reports` con `format=xlsx`), con cada celda de su tipo y las mismas líneas, columnas y totales que el CSV; la exportación síncrona sigue solo en CSV, como pide 07. Quedan pendientes, y adónde van: RF-REP-001 CA1 (retardo avisado, BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas, BLK-F2-011) y RF-REP-012 CA1 (el aviso web N-29, que espera la PREGUNTA ABIERTA 9, §17), sin acreditar ni registrar; RNF-011, pendiente (TST-103 con k6, BLK-F3-003); el PDF de los reportes (29h-2, D62); la elección del formato en la web, el `.xlsx` en UX-113 y el encabezado de 04 §4.0 en el XLSX (32j-2, preguntas 12 a 15, §19); `ExecutiveViewer` y la parte 32f (BLK-F3-003, D55); API-Timesheets (BLK-F1-028, DD-4). Historia: parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) fusionado en [#331](https://github.com/Eduard0corona/ChecadorDigital/pull/331).
+> **Estado (19-dic-2026):** cerrado parcialmente por D54 (resolución del dueño del 10-dic-2026, ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)); parte 32h (el cierre, §15) fusionada en [#372](https://github.com/Eduard0corona/ChecadorDigital/pull/372), sus tres MINOR en [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374), el MINOR 4901429229 de #374 en [#380](https://github.com/Eduard0corona/ChecadorDigital/pull/380) y el MINOR 4901677040 de #380 (un `<summary>` repetido sobre `MatrixCsvLine`) en [#389](https://github.com/Eduard0corona/ChecadorDigital/pull/389). La exportación asíncrona, la parte pendiente del bloque (D54), va en dos: la parte 32i-1 (§16) en el PR [#426](https://github.com/Eduard0corona/ChecadorDigital/pull/426), con `POST /exports/reports`, su generación en la cola `exports` y su descarga con el alcance revalidado, y la parte 32i-2 (§17) fusionada en [#430](https://github.com/Eduard0corona/ChecadorDigital/pull/430), con el botón en el reporte, los reportes en UX-113 y N-29 en el catálogo de notificaciones, sin consumidor; sus dos MINOR van en la parte 32i-3 (§18), fusionada en [#432](https://github.com/Eduard0corona/ChecadorDigital/pull/432). La parte 32j-1 (§19), el XLSX de los reportes en segundo plano (`POST /exports/reports` con `format=xlsx`), con cada celda de su tipo y las mismas líneas, columnas y totales que el CSV, fusionada en [#494](https://github.com/Eduard0corona/ChecadorDigital/pull/494) (`66bed52`); la exportación síncrona sigue solo en CSV, como pide 07. En este PR: la parte 32j-2 (§20), "Generar en segundo plano" ofrece CSV o XLSX. Quedan pendientes, y adónde van: RF-REP-001 CA1 (retardo avisado, BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas, BLK-F2-011) y RF-REP-012 CA1 (el aviso web N-29, que espera la PREGUNTA ABIERTA 9, §17), sin acreditar ni registrar; RNF-011, pendiente (TST-103 con k6, BLK-F3-003); el PDF de los reportes (29h-2, D62); el encabezado de 04 §4.0 en el XLSX (preguntas 12 a 15, §19) y el XLSX de un reporte pequeño (pregunta 16, §20); `ExecutiveViewer` y la parte 32f (BLK-F3-003, D55); API-Timesheets (BLK-F1-028, DD-4). Historia: parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) fusionado en [#331](https://github.com/Eduard0corona/ChecadorDigital/pull/331).
 >
 > **Corrección posterior al cierre (14-dic-2026):** `GET /team/today?date=` de ayer y su CSV `GET /team/today/export?date=` mostraban las filas de ayer con el alcance de hoy solo; ahora cruzan el alcance de hoy con la estructura de la fecha de cada fila (D54 DD-1, reglas en D63), con el mismo `ReportReach` de los reportes (§6, "Alcance de un día pasado"). No acredita ni registra ningún RF nuevo.
 >
@@ -991,7 +991,7 @@ TST-091 (11, niveles U e I; BLK-F1-032 · BLK-F3-003 · BLK-F3-004): "Dado el co
 |---|---|---|---|
 | Cada MET de `met/v1` que el bloque calcula coincide con su valor, con `n_prov` y `n_disp` | `LeonMarch2027Tests` (MET-002, 004, 017, 018, 020, 041, 043, 044, 045, 058 y 059); `RecordQualityReportTests.The_record_quality_of_Leon_March_2027_…`; `AttendanceMatrixTests` (los totales por fecha del conjunto dorado) | `TST_091_…` (REP-005, REP-010, REP-019 y REP-004 por la API, con las mismas cifras) | `reports.test.ts` (cifras: la web muestra lo que da la API) |
 | Los reportes en pantalla y su CSV muestran los mismos totales | `ReportExportTests.TST_091_the_line_Total_carries_the_totals_of_the_screen_…`, `ReportExportTests.RF_REP_012_CA2_…` | `TST_091_…` (la línea del centro y `Total`, celda por celda, de REP-005, REP-010 y REP-019; la matriz en formato largo, cada una de sus 2,635 líneas comparada en sus diez columnas con su celda de la pantalla: el id y el nombre del trabajador de su fila, la fecha, el estado, la abreviatura y las cinco banderas; MINOR 4901429229 de [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374)); `RF_REP_012_the_csv_of_a_report_…` | `Reports.test.tsx` (exportar: los mismos bytes con su BOM) |
-| … y en XLSX | `ReportExportTests.The_xlsx_of_a_summary_has_the_cells_of_its_csv_…`, `…_of_hours_and_of_record_quality_…`, `…_of_the_matrix_…` (32j-1, §19: cada línea del XLSX igual a la del CSV, celda por celda) | `A_report_exported_in_the_background_as_xlsx_has_the_cells_of_its_csv_…` (REP-010 por centro y REP-004 en segundo plano: cada línea igual a la del CSV síncrono y la línea `Total` igual a la pantalla). La exportación síncrona sigue en 422 para `xlsx` (07) | Pendiente: la elección del formato en la web (32j-2, §19) |
+| … y en XLSX | `ReportExportTests.The_xlsx_of_a_summary_has_the_cells_of_its_csv_…`, `…_of_hours_and_of_record_quality_…`, `…_of_the_matrix_…` (32j-1, §19: cada línea del XLSX igual a la del CSV, celda por celda) | `A_report_exported_in_the_background_as_xlsx_has_the_cells_of_its_csv_…` (REP-010 por centro y REP-004 en segundo plano: cada línea igual a la del CSV síncrono y la línea `Total` igual a la pantalla). La exportación síncrona sigue en 422 para `xlsx` (07) | La web lo pide en segundo plano (32j-2, §20): `Reports.test.tsx`, "offers CSV, as before, or XLSX…" |
 | … y en PDF | — | `format=pdf` da 422 `ReportOptionNotAvailable`, en la síncrona y en segundo plano | Pendiente: 29h-2, condicionado a la licencia de QuestPDF (D62) |
 | Un periodo cerrado "como se cerró" da siempre lo mismo | — | `The_options_without_a_source_…` (`mode=asClosed` da 422, S13) | Pendiente: BLK-F3-003 (snapshots de cierre y `rep.PeriodUnitFact`) |
 | El alcance por rol se aplica en el servidor | `ReportTests.RF_REP_011_CA1_…`, `ReportTests.A_unit_of_the_scope_is_matched_on_the_date_of_the_row` | `TST_091_…` (RH de otra razón social, `ExecutiveViewer`, otro tenant y un filtro: 0 trabajadores, sin filas ni destacados en REP-005, REP-010, REP-019 y REP-004, y sus CSV solo con el encabezado y un `Total` vacío; `ExecutiveViewer` no tiene `Report.Export` y recibe 403 en cada CSV); `RF_REP_011_CA1_…` (reporte y tablero); `RF_REP_001_CA2_…` (2); `SEC_002_…` (3); `RF_REP_011_human_resources_and_the_auditor_…` | `Reports.test.tsx` (`RF_REP_011 …`: la API decide, la página solo la sigue) |
@@ -1046,7 +1046,7 @@ Sí demuestra que una lectura no crece con el número de trabajadores (sin N+1, 
 | RF-REP-006 CA1 (horas extra autorizadas) | BLK-F2-011 (adelantado con P0, H-002) |
 | Las ausencias autorizadas (`UNJ`, `PND`, `AUT`, `EXP ≠ PROG`), el fin de la leyenda de DD-2, G3 y G5 | BLK-F2-010 |
 | RF-REP-012 CA1: el consumidor N-29 de `ExportCompletedV1` (el aviso web) y el crédito del CA. `POST /exports/reports`, su generación y su descarga con el alcance revalidado, con el caso de 50,000 filas (32i-1, §16), el botón en el reporte, los reportes en UX-113 y la plantilla N-29 (32i-2, §17) ya están | Este bloque (D54), cuando el dueño responda la PREGUNTA ABIERTA 9 (§17), junto con `PA-021-3` |
-| XLSX de los reportes: en segundo plano está hecho (32j-1, §19); la exportación síncrona sigue en 422, como pide 07. Faltan la elección del formato en la web, el `.xlsx` en UX-113 y el encabezado de 04 §4.0 | 32j-2 (§19, preguntas 12 a 15) |
+| XLSX de los reportes: en segundo plano está hecho (32j-1, §19) y la web lo pide (32j-2, §20); la exportación síncrona sigue en 422, como pide 07. Faltan el encabezado de 04 §4.0 y el XLSX de un reporte de hasta 10,000 filas | Preguntas 12 a 16 (§19 y §20) |
 | PDF de los reportes | 29h-2, condicionado a la licencia de QuestPDF (D62) |
 | `ExecutiveViewer` (la parte 32f), UX-110 y TST-081 de punta a punta; `mode=asClosed`, snapshots y `rep.PeriodUnitFact`; TST-103 con k6 | BLK-F3-003 (D55) |
 | API-Timesheets (`GET /timesheets`) y el porcentaje de resúmenes confirmados de REP-019 | BLK-F1-028 (D54 DD-4) |
@@ -1527,7 +1527,7 @@ python3 tools/check_expand_contract.py --base origin/main --head HEAD           
 
 ### Lo que sigue: 32j-2
 
-- En la web, "Generar en segundo plano" ofrece CSV o XLSX (hoy no manda `format`, y la API entiende `csv`), y UX-113 muestra el `.xlsx` con su nombre y su tamaño, como cualquier archivo.
+- En la web, "Generar en segundo plano" ofrece CSV o XLSX (hoy no manda `format`, y la API entiende `csv`), y UX-113 muestra el `.xlsx` con su nombre y su tamaño, como cualquier archivo. Hecho en 32j-2 (§20).
 - El encabezado de 04 §4.0 en el XLSX, según la respuesta a la pregunta 12.
 
 ### Tamaño
@@ -1542,3 +1542,77 @@ Revertir el _squash_ del PR. Sin migraciones ni datos nuevos. Al revertir:
 - un XLSX que esté en cola o en curso se genera como CSV (`rep-###_….csv`), porque el código anterior no lee el formato al generar;
 - los XLSX ya completos se siguen descargando hasta su expiración (7 días), con su tipo guardado en `ExportFile`;
 - el cliente regenerado vuelve a las descripciones anteriores.
+
+## 20. El formato de un reporte en segundo plano, en la web (parte 32j-2)
+
+Cuando "Exportar CSV" responde 422 `ReportTooLarge`, el bloque "Generar en segundo plano" de 32i-2 (§17) deja elegir el formato del archivo: CSV, como antes, o XLSX (Excel). Manda el `format` elegido en el cuerpo de `POST /exports/reports`, que 32j-1 (§19) ya genera. El PDF no se ofrece, porque la API lo responde con 422 hasta 29h-2 (D62). UX-113 no cambia: muestra el nombre y el tamaño que da la API (`rep-010_….xlsx`), como cualquier archivo. Sin cambios en la API, el cliente, el esquema ni `docs/normative/`. Sale de la rama de 32j-1 (#494).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Los formatos | `pages/reports/reports.ts` (`BACKGROUND_FORMATS`, `BackgroundFormat`, `backgroundDraft`) | `csv` y `xlsx`, en ese orden. `backgroundDraft` recibe el formato (`csv` si no se dice) y lo escribe en el cuerpo, con el mismo separador (`comma`), que el XLSX guarda pero no usa (S27) |
+| La elección | `pages/reports/BackgroundExport.tsx` | Un `fieldset` con la leyenda "Formato del archivo" y dos radios, "CSV" (marcado) y "XLSX (Excel)", antes del botón. Se deshabilita mientras la solicitud espera su respuesta, como "Exportar CSV" (revisión de #430) |
+| Las llaves | `pages/reports/BackgroundExport.tsx` (`keyOf`) | Otro formato es otro cuerpo, y por eso otra llave: otro archivo. La llave del bloque de exportación (`keyFor`) solo recuerda el último cuerpo. Por eso el bloque guarda la llave de cada cuerpo que pidió: si se vuelve a un formato cuya respuesta se perdió (CSV, un 502, XLSX, CSV otra vez), sale con su primera llave y no se pide dos veces (07 §1.4). Al aceptarse una, solo se olvida la llave de ese cuerpo: otro formato cuya respuesta se perdió pudo encolarse, y pedido otra vez sale con su primera llave (revisión de #495) |
+| Textos | `packages/i18n/src/es-MX.ts` (`page.reports.export.background.format`) | `legend`, `csv` y `xlsx` |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` (S30) **El XLSX se elige solo en "Generar en segundo plano"**, como dice el plan de §19, porque la exportación síncrona es solo CSV (07, pregunta 14). Un reporte de hasta 10,000 filas no tiene XLSX en la web (pregunta 16).
+- `SUPUESTO:` (S31) **CSV queda marcado.** Es lo que la página pedía antes de esta parte, y lo que pide "Exportar CSV".
+- `SUPUESTO:` (S32) **El formato no cambia mientras la solicitud espera.** Si cambiara, el clic siguiente pediría otro archivo con otra llave antes de saber si el primero llegó.
+- `SUPUESTO:` (S33) **La llave de cada cuerpo vive en el bloque de exportación** (`ExportReport`), junto a `keyFor`, y se reconstruye con la elección. Si el bloque del segundo plano se rehace ("Exportar CSV" y otro 422), cada formato cuya respuesta se perdió vuelve con su primera llave. `useIdempotencyKey` no cambia, así que los demás formularios de la web no se tocan (revisión de #495; prueba `keeps the first key of a format whose answer was lost when the block is rebuilt…`).
+- `SUPUESTO:` (S34) **La confirmación no repite el formato.** "Pedimos tu reporte" y el centro de descargas muestran el archivo con su nombre, que lleva la extensión.
+
+### Preguntas abiertas de la parte
+
+16. **El XLSX de un reporte pequeño.** 09 §6.6 y UX-111 ofrecen "Exportar → XLSX, CSV o PDF" desde cualquier reporte. 07 da 422 al XLSX síncrono, así que un reporte de hasta 10,000 filas no tiene XLSX en la web. ¿Se ofrece "Exportar XLSX" que siempre vaya a segundo plano (usa la cuota de 20 exportaciones por hora y pide reautenticación), o se espera a que se abra el XLSX síncrono (pregunta 14)? `SUPUESTO:` ninguna de las dos en 32j-2 **[docs]**.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 09 §6.6, UX-111 ("Exportar" → XLSX con tipos de dato reales), 07 `POST /exports/reports` ("CSV…, XLSX o PDF") | `BackgroundExport`, `BACKGROUND_FORMATS`, `backgroundDraft` | `Reports.test.tsx`: "offers CSV, as before, or XLSX, and asks for the same report in XLSX when it is chosen (32j-2)"; `reports.test.ts`: el cuerpo con `format: 'xlsx'` |
+| 07 §1.4 (`Idempotency-Key`: el mismo cuerpo, la misma llave) | `keyOf` | "asks for another format with its own key, and for a format whose answer was lost again with its first key, so it is never queued twice (32j-2)" |
+| Revisión de #430 (nada se pide dos veces mientras espera) | El `fieldset` deshabilitado | "keeps "Exportar CSV" disabled while…" (ahora también el radio de XLSX) |
+
+No se acredita nada: RF-REP-012 sigue esperando N-29 (pregunta 9), y la parte no tiene prueba con id de CA.
+
+### Pruebas
+
+- `apps/web/src/pages/reports/Reports.test.tsx`, cuatro pruebas nuevas en "Generar en segundo plano":
+  - los radios son `csv` y `xlsx`, en ese orden, sin PDF, y CSV está marcado; con XLSX, el cuerpo es el de la prueba de 32i-2 con `format: 'xlsx'`;
+  - CSV con 502, XLSX con 502 y CSV otra vez: los formatos son `csv`, `xlsx`, `csv`; la llave de XLSX es otra, y la del tercer intento es la del primero.
+  - lo mismo, pero el tercer intento sale de otro "Exportar CSV" y su 422, que rehacen el bloque: la llave del tercer intento sigue siendo la del primero (revisión de #495).
+  - CSV con 502, XLSX con 202 y, tras otro "Exportar CSV" y su 422, CSV otra vez: sale con la llave del primer CSV, porque al aceptarse XLSX solo se olvidó la suya (revisión de #495).
+- En la de "keeps "Exportar CSV" disabled…", el radio de XLSX también está deshabilitado mientras espera.
+- `apps/web/src/pages/reports/reports.test.ts`: `backgroundDraft(…, 'xlsx')` es el cuerpo de CSV con `format: 'xlsx'`.
+- `src/pages/reports/`: 79 de 79.
+
+### Mutaciones manuales
+
+Siguen la numeración de §19.
+
+| # | Mutación | Resultado |
+|---|---|---|
+| 16 | `backgroundDraft` escribe siempre `format: 'csv'` | Fallan 3 (la unitaria y las dos nuevas) |
+| 17 | Sin la llave de cada cuerpo (`keyOf` usa solo `keyFor`) | Falla la de las llaves: el tercer intento sale con otra |
+| 18 | El `fieldset` no se deshabilita mientras espera | Falla la de "Exportar CSV" deshabilitado |
+| 19 | `BACKGROUND_FORMATS` ofrece también `pdf` | Falla la de los radios |
+
+### Comandos y evidencia
+
+- `npx vitest run src/pages/reports/` en `apps/web`: 79 de 79.
+- `npx tsc --noEmit -p .` y `npx eslint src/pages/reports/` en `apps/web`: sin errores.
+- `npx prettier --check` sobre los archivos tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py` y `check_banned_packages.py`: OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **09 UX-111:** "Exportar (XLSX, CSV, PDF)" dice qué formato es síncrono y cuál va siempre en segundo plano, según la respuesta a las preguntas 14 y 16.
+
+### Tamaño
+
+Contra `main` después de 32j-1 (`66bed52d`): 229 líneas agregadas (63 de código, 90 de pruebas y 76 de esta nota) y 11 borradas (7 de código y 4 de esta nota).
+
+### Rollback
+
+Revertir el _squash_ del PR. Sin migraciones ni datos. Al revertir, "Generar en segundo plano" vuelve a pedir solo CSV, y los XLSX ya pedidos se siguen generando y descargando.

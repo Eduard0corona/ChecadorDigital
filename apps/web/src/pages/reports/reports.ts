@@ -851,11 +851,23 @@ export function exportFailure(error: ApiProblem): ExportFailure {
 }
 
 /**
- * The body of `POST /exports/reports` for a choice and its dates (07 API-Exports, BLK-F1-032 part 32i-1): the same report as "Exportar CSV", by its
- * alias, with the same parameters and every row, in CSV with the separator of the API (comma). Ids and codes only, never a name (SEC-047). Every field
- * is written, null when not chosen, so the same choice is the same body and keeps its `Idempotency-Key`.
+ * The formats of a report in the background (07 `POST /exports/reports`: "CSV (UTF-8 con BOM), XLSX o PDF"; BLK-F1-032 part 32j-2). The PDF waits for
+ * QuestPDF (D62) and the API answers it with 422, so it is not offered. CSV comes first: it is what the page exported before this part.
  */
-export function backgroundDraft(choice: ReportChoice, range: ReportRange): ReportExportDraft {
+export const BACKGROUND_FORMATS = ['csv', 'xlsx'] as const;
+export type BackgroundFormat = (typeof BACKGROUND_FORMATS)[number];
+
+/**
+ * The body of `POST /exports/reports` for a choice and its dates (07 API-Exports, BLK-F1-032 part 32i-1): the same report as "Exportar CSV", by its
+ * alias, with the same parameters and every row, in the format chosen (part 32j-2; CSV unless said) and the separator of the API (comma), which the
+ * XLSX keeps but does not use. Ids and codes only, never a name (SEC-047). Every field is written, null when not chosen, so the same choice in the same
+ * format is the same body and keeps its `Idempotency-Key`, and another format is another body with its own key: another file.
+ */
+export function backgroundDraft(
+  choice: ReportChoice,
+  range: ReportRange,
+  format: BackgroundFormat = 'csv',
+): ReportExportDraft {
   const params = reportParams(choice, range);
   return {
     reportCode: choice.report,
@@ -873,7 +885,7 @@ export function backgroundDraft(choice: ReportChoice, range: ReportRange): Repor
     managerReach: null,
     employeeId: null,
     workMode: params.workMode ?? null,
-    format: 'csv',
+    format,
     separator: 'comma',
   };
 }
