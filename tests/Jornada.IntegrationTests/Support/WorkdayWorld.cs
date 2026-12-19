@@ -78,6 +78,21 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     /// <summary>The punches of <see cref="Punches"/> that an accepted correction added (none, by default).</summary>
     public IReadOnlySet<Guid> AddedByCorrection { get; set; } = new HashSet<Guid>();
 
+    /// <summary>Her three keys of the weekly summary (BLK-F1-028 part 28d-1): the defaults of 03 §12.3 and the window of D37, unless the test says otherwise.</summary>
+    public TimesheetPolicies Timesheets { get; set; } = new(true, 24, 5, 24);
+
+    /// <summary>The zone of her adscription (Mexico City, by default); the schedule of the days stays in Mexico City.</summary>
+    public string Zone { get; set; } = "America/Mexico_City";
+
+    /// <summary>Her hire and her termination (2020 and none, by default).</summary>
+    public (LocalDate Hired, LocalDate? Terminated) Employment { get; set; } = (new LocalDate(2020, 1, 1), null);
+
+    /// <summary>The corrections of her workdays that TimeTracking answers for a date (none, by default).</summary>
+    public IReadOnlyList<CorrectionOfDay> Corrections { get; set; } = [];
+
+    /// <summary>Runs each time the record of a date is read (<see cref="GetDayRecordAsync"/>), before it is returned.</summary>
+    public Func<Task>? WhileReadingDay { get; set; }
+
     /// <summary>Runs each time the punches of a date are read, before they are returned: a test makes the reading fail or changes the queue meanwhile.</summary>
     public Func<Task>? WhileReading { get; set; }
 
@@ -89,7 +104,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     /// <summary>
     /// Gives the services the world as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the
-    /// six contracts the recalculation reads.
+    /// six contracts the recalculation reads, and refuses what the issuing of the weekly summary takes from Platform and Integrity unless the test gave it.
     /// </summary>
     public void Register(IServiceCollection services)
     {
@@ -101,6 +116,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         services.AddSingleton<IMinorWorkers>(new Adults());
         services.AddSingleton<ILegalParameters>(new Catalogue());
         services.AddSingleton<IComplianceQueries>(this);
+        services.AddUnusedTimesheetIssuingServices();
     }
 
     public Instant GetCurrentInstant() => Now;
@@ -203,9 +219,25 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
         EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-    public ValueTask<DayRecord> GetDayRecordAsync(
-        EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    /// <summary>Her punches of <see cref="Punches"/> among the ids, observed by the server, and her corrections of the date (BLK-F1-028 part 28d-1).</summary>
+    public async ValueTask<DayRecord> GetDayRecordAsync(
+        EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken)
+    {
+        if (WhileReadingDay is { } whileReading)
+        {
+            await whileReading();
+        }
+
+        return employee != Ana
+            ? new DayRecord([], [], [])
+            : new DayRecord(
+                [
+                    .. Punches.Where(punch => punchIds.Contains(punch.PunchId)).Select(punch => new PunchOfDay(
+                        punch, punch.Type, punch.BreakType, punch.At, "ServerObserved", "Server", punch.ReceivedAt, "J-00000-00000", "Web", Zone, Zone)),
+                ],
+                [.. Corrections.Where(correction => correction.WorkdayDate == workdayDate)],
+                []);
+    }
 
     private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();
 
@@ -222,9 +254,10 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         [
             LegalParameterKeys.ShiftWindowNight, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.DailyMaxHoursDay,
             LegalParameterKeys.DailyMaxHoursNight, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.MinorsUnder16DailyMaxHours,
+            LegalParameterKeys.WeekStartDay,
         ];
 
-        private static readonly string[] Values = ["""{"from":"20:00","to":"06:00"}""", "3.5", "8", "7", "7.5", "6"];
+        private static readonly string[] Values = ["""{"from":"20:00","to":"06:00"}""", "3.5", "8", "7", "7.5", "6", "\"Monday\""];
 
         public Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
         {
@@ -262,6 +295,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public async ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken) =>
+            (await GetEmployeePlacementsAsync(employee, cancellationToken))?.EmploymentOn(day) is null ? null : world.Timesheets;
+
         /// <summary>Her direct manager of <see cref="Managers"/> on the date of <paramref name="instant"/> in Mexico City, as Organization reads it.</summary>
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
             ValueTask.FromResult(employee == Ana && world.Placed
@@ -281,8 +317,8 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                 : world.Placed
                     ? new EmployeePlacements(
                         employee,
-                        [new EmploymentPeriod(ScheduleVersion, Employer, new LocalDate(2020, 1, 1), null)],
-                        [new AdscriptionPeriod(Site, "America/Mexico_City", new LocalDate(2020, 1, 1), null, Department)],
+                        [new EmploymentPeriod(ScheduleVersion, Employer, world.Employment.Hired, world.Employment.Terminated)],
+                        [new AdscriptionPeriod(Site, world.Zone, new LocalDate(2020, 1, 1), null, Department)],
                         [],
                         [],
                         world.Managers)
