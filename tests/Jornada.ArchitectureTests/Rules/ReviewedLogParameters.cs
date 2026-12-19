@@ -150,6 +150,16 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Timesheets.TimesheetDeadlineJob.LogFailed",
+            "failure",
+            "The CLR type name of the exception (a class name of .NET, EF Core, SqlClient or Integrity) or a code of the closed catalog ErrorCodes; never the worker, the week or the version."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Timesheets.TimesheetDeadlineSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
             "Jornada.Modules.Reporting",
             "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogCannotGenerate",
             "errorCode",
