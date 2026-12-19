@@ -358,6 +358,27 @@ describe('UX-094, registering a delegation', () => {
     });
   });
 
+  it('forgets the manager chosen before "Las mías", so coming back asks for one again and sends nothing unseen', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderNew(hr);
+
+    await user.click(await screen.findByRole('radio', { name: 'Las de un jefe de mi alcance' }));
+    await pick(user, 'Buscar al jefe', 'Jefe que delega', 'Carla Díaz');
+    await user.click(screen.getByRole('radio', { name: 'Las mías' }));
+    await user.click(screen.getByRole('radio', { name: 'Las de un jefe de mi alcance' }));
+    await pickDelegate(user, 'Beto Ruiz');
+    lastDay(addDays(today, 2));
+    await user.click(screen.getByRole('checkbox', { name: 'Viaje o comisión' }));
+    await submit(user);
+
+    expect(await screen.findByText('Revisa 1 campo:')).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: 'Buscar al jefe' })).toHaveValue('');
+    expect(screen.getByRole('group', { name: 'Jefe que delega' })).toHaveAccessibleDescription(
+      'Elige al jefe en la búsqueda.',
+    );
+    expect(posts(sent)).toHaveLength(0);
+  });
+
   it('places each error of a 400 under its field, with the focus on the first of the page, and the next attempt takes a new key', async () => {
     const user = userEvent.setup();
     const { sent } = renderNew(hr, (attempt) =>
