@@ -9,6 +9,7 @@ import { AgreementProgressPage } from '../pages/agreements/AgreementProgressPage
 import { AgreementsPage } from '../pages/agreements/AgreementsPage';
 import { AgreementVersionPage } from '../pages/agreements/AgreementVersionPage';
 import { ApprovalsPage } from '../pages/approvals/ApprovalsPage';
+import { ApprovalStepPage } from '../pages/approvals/ApprovalStepPage';
 import { DpaPage } from '../pages/agreements/DpaPage';
 import { NewAgreementPage } from '../pages/agreements/NewAgreementPage';
 import { NewPrivacyNoticePage } from '../pages/agreements/NewPrivacyNoticePage';
@@ -234,6 +235,16 @@ export const routes: RouteObject[] = [
           <RequireAll permissions={NEW_CORRECTION_PERMISSIONS}>
             <NewCorrectionPage />
           </RequireAll>
+        ),
+      },
+      // UX-052, a step of the approvals inbox (BLK-F2-004 part 4f-3a-1; 07 GET /approvals/{stepId}): with the permission of the inbox; its id only in the
+      // address, and the API answers 404 out of the scope of the person.
+      {
+        path: `${APPROVALS_PATH.slice(1)}/:stepId`,
+        element: (
+          <RequirePermission permission="Approval.Decide">
+            <ApprovalStepPage />
+          </RequirePermission>
         ),
       },
       // A correction of UX-072 (BLK-F1-022 part 22c; 07 GET /corrections/{correctionId}): its id only in the address; the API answers 404 out of the

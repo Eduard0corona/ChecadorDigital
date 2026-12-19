@@ -15,7 +15,7 @@ import { identityUrl } from '../support/urls';
  * three unread notifications of web-notifications.spec.ts stay unread.
  * The second is TST-026 in the web (11 §3, CP-26; 22e-2), with the second worker of the seed and its HR, each in its own browser: the worker records its
  * entry, Jornada.Worker calculates its workday, HR proposes an earlier time (F-10), the worker does not accept it and says its own time (UX-023, the
- * counterproposal), HR rejects the counterproposal (through API-Approvals: the web has no UX-051 yet), applies its proposal without agreement (UX-072,
+ * counterproposal), HR rejects the counterproposal (from the page of its step, UX-052), applies its proposal without agreement (UX-072,
  * confirming its identity) and both see it "en disputa" (UX-021, UX-055, UX-072). On the way, both sessions end before an answer goes, to see "Tu sesión
  * terminó" and the texts kept and brought back (22e-1). Every fact goes by the API, as the browser sends it. The variant NoResponse is not here: the
  * deadline ends, at the soonest, with the day after the proposal, and the test does not move the clock.
@@ -352,8 +352,9 @@ test('TST-026 en la web: el trabajador marca, RH propone una corrección, el tra
   });
 
   // 13. While the counterproposal waits, the proposal it answers is not resolved (RN-187): HR rejects it first, with its comment. Its step is in the inbox of
-  // approvals of HR of the scope (RN-200: the worker has no direct manager), which Jornada.Worker opens; the web has no page for it yet (UX-051,
-  // BLK-F2-004), so HR decides through API-Approvals from its own browser, as that page will, and Jornada.Worker applies the decision to the correction.
+  // approvals of HR of the scope (RN-200: the worker has no direct manager), which Jornada.Worker opens. HR rejects it from its page (UX-052, BLK-F2-004
+  // parts 4f-3a-1 and 4f-3a-2): the step waiting with its buttons, the dialog with the comment, the result and the step resolved by HR, with nothing
+  // left to decide; then Jornada.Worker applies the decision to the correction.
   let step = '';
   await expect
     .poll(async () => (step = await approvalStep(hr, counterId)), {
@@ -362,14 +363,45 @@ test('TST-026 en la web: el trabajador marca, RH propone una corrección, el tra
       intervals: [500, 1_000, 2_000],
     })
     .not.toBe('');
-  const decided = await call(
-    hr,
-    'POST',
-    `/api/v1/approvals/${step}/reject`,
-    { 'X-CSRF': '1', 'Idempotency-Key': randomUUID(), 'Content-Type': 'application/json' },
-    JSON.stringify({ comment: decision }),
+  await hr.goto(`/aprobaciones/${encodeURIComponent(step)}`);
+  const approve = hr.getByRole('button', {
+    name: /^Aprobar la corrección de Persona Disputa E2E del /,
+  });
+  const reject = hr.getByRole('button', {
+    name: /^Rechazar la corrección de Persona Disputa E2E del /,
+  });
+  await everyWidth(hr, 'aprobacion-pendiente', async () => {
+    await expect(
+      hr.getByRole('heading', { level: 1, name: /^Persona Disputa E2E · / }),
+    ).toBeVisible();
+    await expect(hr.getByRole('main').getByText('Pendiente', { exact: true })).toBeVisible();
+    await expect(approve).toBeVisible();
+    await expect(reject).toBeVisible();
+  });
+  await reject.click();
+  const rejecting = hr.getByRole('dialog', {
+    name: /^Rechazar la corrección de Persona Disputa E2E del /,
+  });
+  await rejecting.getByLabel(/^Comentario/).fill(decision);
+  await bothWidths(hr, 'aprobacion-rechazo');
+  const decided = hr.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/v1/approvals/${step}/reject` &&
+      response.request().method() === 'POST',
   );
-  expect(decided.status, decided.body).toBe(200);
+  await rejecting.getByRole('button', { name: 'Rechazar', exact: true }).click();
+  const answer = await decided;
+  expect(answer.status(), await answer.text()).toBe(200);
+  await expect(rejecting).toBeHidden();
+  await expect(hr.getByRole('status', { name: 'Resultado de tu decisión' })).toHaveText(
+    /^Rechazada: la corrección de Persona Disputa E2E del .+\.$/,
+  );
+  // The page reads the step again: HR resolved it, and there is nothing left to decide (SUPUESTO 127 and 131).
+  await expect(hr.getByText(/^Ya la resolviste tú el /)).toBeVisible();
+  await expect(hr.getByRole('main').getByText('Rechazada', { exact: true })).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  await expect(reject).toHaveCount(0);
+  await bothWidths(hr, 'aprobacion-resuelta');
   await expect
     .poll(
       async () =>

@@ -634,7 +634,7 @@ export const esMX = {
       },
     },
     // UX-051 "Bandeja de aprobaciones" in the web (09 UX-051; BLK-F2-004 part 4f-1): the steps that wait for the decision of the person (07 GET
-    // /approvals/inbox), with "Aprobar" and "Rechazar" on each card. The detail (UX-052) and the batch mode come in later parts.
+    // /approvals/inbox), with "Aprobar", "Rechazar" and "Ver más" on each card; the page of a step (UX-052) is `detail`. The batch mode comes later.
     approvals: {
       title: 'Aprobaciones',
       intro:
@@ -685,6 +685,54 @@ export const esMX = {
         reject: 'Rechazar',
         approveLabel: 'Aprobar la corrección de {{name}} del {{day}}',
         rejectLabel: 'Rechazar la corrección de {{name}} del {{day}}',
+        more: 'Ver más',
+        moreLabel: 'Ver más de la corrección de {{name}} del {{day}}',
+        moreOther: 'Ver más de la solicitud de {{name}}',
+      },
+      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1 and 4f-3a-2; 07 GET /approvals/{stepId}): its person, type and status, its data and,
+      // while it waits, "Aprobar" and "Rechazar". The context panel by type, the timeline and "Aprobar con otro valor" come in part 4f-3b.
+      detail: {
+        back: 'Volver a la bandeja',
+        dataTitle: 'Datos de la solicitud',
+        opened: 'Empezó a esperar una decisión{{when}}.',
+        status: {
+          Superseded: 'Reasignada',
+          Skipped: 'Omitida',
+          other: 'Ya no está pendiente',
+        },
+        resolution: {
+          at: ' el {{date}} a las {{time}}',
+          decided: {
+            someone: 'Esta solicitud ya la resolvió {{name}}{{when}}.',
+            you: 'Ya la resolviste tú{{when}}.',
+            nobody: 'Esta solicitud ya se resolvió{{when}}.',
+          },
+          withChanges: 'Se aprobó con cambios.',
+          superseded: {
+            someone:
+              '{{name}} pasó esta solicitud a otra persona{{when}}. Solo puedes consultarla.',
+            you: 'Pasaste tú esta solicitud a otra persona{{when}}. Solo puedes consultarla.',
+            nobody: 'Esta solicitud pasó a otra persona{{when}}. Solo puedes consultarla.',
+          },
+          cancelled:
+            'Esta solicitud se canceló{{when}} y ya no espera una decisión. Solo puedes consultarla.',
+          skipped: 'Este paso de la solicitud se omitió{{when}}. Solo puedes consultarla.',
+          other: 'Esta solicitud ya no espera una decisión{{when}}. Solo puedes consultarla.',
+        },
+        sending: 'Registrando tu decisión…',
+        applied: 'Tu decisión ya se había registrado. La solicitud está actualizada.',
+        refused: {
+          resolved: 'No se registró tu decisión: esta solicitud ya se resolvió o se canceló.',
+          resolvedBy: 'No se registró tu decisión. {{resolution}}',
+          changed:
+            'La solicitud cambió mientras la veías. Ya está actualizada: revísala y vuelve a decidir.',
+          gone: 'No se registró tu decisión: esta solicitud ya no está a tu alcance o se canceló.',
+        },
+        notFound: {
+          title: 'No encontramos esta solicitud o ya no está a tu alcance',
+          body: 'En la bandeja están las que esperan tu decisión.',
+        },
+        zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; las demás, en la de la Ciudad de México.',
       },
       reject: {
         title: 'Rechazar la corrección de {{name}} del {{day}}',
