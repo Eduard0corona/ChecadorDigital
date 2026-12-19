@@ -457,7 +457,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Objetivo:** corregir sin borrar, con acuerdo del trabajador o disputa visible (D14).
 - **Alcance:** agregado `PunchCorrection` con eventos `PunchCorrectionEvent`; tipos y validaciones RN-160 (secuencia simulada, una abierta por marcaje, `ReassignWorkdayDate` ±1); orígenes RN-161 (trabajador → `PendingApproval` con aprobador simple jefe o RH; jefe/RH → `PendingEmployee`; contrapropuesta); evidencia de aceptación (usuario, hora confiable, dispositivo, IP, hash del contenido) y reautenticación configurable; `CorrectionDeadlineJob` (recordatorios −3/−1, `NoResponse`); `EmployerResolved` solo RH con justificación y evidencia; `Withdrawn`; valor vigente RN-162 y banderas `Corrected`/`Disputed`; entradas de ledger; `WorkdayInputsChangedV1`; invalidación desde revisión (RN-170).
 - **No incluye:** correcciones masivas (BLK-F2-012), periodos cerrados (BLK-F3-001), rutas multinivel (BLK-F2-004).
-- **Implementa:** RF-COR-001…005, 007; RN-160…165, 170, 187; NRM-010; PRV-019; D14; `ENT-PunchCorrection`, `ENT-PunchCorrectionEvent`; API-Corrections (con `objectionCaseId`, D29).
+- **Implementa:** RF-COR-001…005, 007; RN-160…165, 170, 187; NRM-010; PRV-019; D14; `ENT-PunchCorrection`, `ENT-PunchCorrectionEvent`; API-Corrections (`POST /corrections` no acepta `objectionCaseId`: las correcciones de un caso de objeción entran por `POST /timesheet-objection-cases/{caseId}/corrections`, de BLK-F1-028; D29, ADR-IMP-014, `PA-028-10` opción a).
 - **Depende de:** BLK-F1-017, BLK-F1-018.
 - **Terminado cuando:** TST-026 (sin la parte de exportación), TST-027, TST-067, TST-068.
 
