@@ -94,6 +94,30 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-084")]
+    public async Task RN_222_D37_each_key_drives_its_own_step_the_wait_the_issue_the_window_its_timeliness_and_the_days_its_term()
+    {
+        // A wait of 6 h, 7 days to answer and the window of D37 of 24 h: no two keys are equal, so swapping one for another turns a step red (review of #500).
+        var (world, ledger, _, logs) = World();
+        world.Timesheets = world.Timesheets with { SummaryDelayHours = 6, SummaryResponseDays = 7, GenerationWindowHours = 24 };
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs);
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+        var close = Due - Duration.FromHours(24);
+
+        world.Now = close + Duration.FromHours(5);
+        await RunAsync(database, TestDatabase.TenantA);
+        (await VersionsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+
+        // 20 h after the close: due by the wait (6 h) and still within the window (24 h), so in time; its term ends with the 7th day after the delivery.
+        world.Now = close + Duration.FromHours(20);
+        await RunAsync(database, TestDatabase.TenantA);
+        var v1 = (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (v1.Version, v1.GeneratedAtUtc).ShouldBe((1, world.Now.ToDateTimeUtc()));
+        v1.ResponseDueAtUtc.ShouldBe(Instant.FromUtc(2027, 3, 23, 5, 59, 59).PlusNanoseconds(999_000_000).ToDateTimeUtc());
+        JobLogs(logs).ShouldBe([(LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0))]);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-084")]
     public async Task PA_028_1_a_summary_due_before_a_run_that_did_not_happen_is_issued_late_and_counted_as_late()
     {
         var (world, ledger, _, logs) = World();
