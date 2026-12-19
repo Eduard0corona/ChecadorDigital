@@ -570,6 +570,9 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Resolución del 10-dic-2026 (D56):** se inicia ya, con entrega parcial para los almacenes que existen (los criterios de selfies, dispositivos y ausencias quedan pendientes en sus bloques); la herramienta `jornada-admin` corre en un contenedor privado con identidad administrada sobre los procedimientos firmados del PR #48, que debe resolverse antes de la ejecución definitiva; contrato por categoría de datos (nombre propuesto `IPersonalDataHandler`) con un gate de CI que lo contrasta con el inventario; los simulacros de TST-098 corren primero en CI con datos sintéticos y se repiten en staging real antes del piloto. Plazos operativos de D56 sujetos a dictamen.
 - **Depende de:** BLK-F1-002, BLK-F1-020.
 - **Terminado cuando:** TST-073 (con un job de supresión de prueba) y TST-098 (simulacros ARCO de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); se ejecuta **antes** de BLK-F1-034 y el gate F1 lo exige.
+- **Procedimientos de `retention` (mecanismo ratificado por el dueño el 12-dic-2026 en el PR #48, dueño del esquema resuelto el 17-dic-2026 y alcance resuelto el 19-dic-2026; 06 §8, `registro-de-aprobaciones.md` §3):** los que este bloque use son de `jornada_retention_owner` (`WITHOUT LOGIN`), `jornada_retention_role` recibe solo `EXECUTE` procedimiento por procedimiento, se firman con las condiciones de 06 §8 (tenant y alcance, legal hold, autorización y folio, auditoría; `Jornada.PurgeMode` no es autorización; cada firma aporta solo los permisos de su procedimiento) y se acreditan también con TST-119 (pruebas negativas con el rol real, antes de habilitar la ejecución definitiva). Por D56, toda supresión, también la de las tablas Suppressible, y todo el acceso de la tubería de datos personales (`PA-021-19`: `identity.TenantMembership`, `compl.RetentionRun`, `compl.ArcoRequest`, `compl.ArcoResolution`, `compl.ArcoCommandRun`, `compl.LegalHold`, `compl.LegalHoldCategory` y `compl.PurgeLogEntry`) pasan por procedimientos firmados, sin concesiones directas. `TenantMembership`, sin RLS, se lee con un procedimiento que exige el contexto del tenant, lo coteja con el de la operación y filtra en SQL; las escrituras en `ArcoCommandRun` y `PurgeLogEntry` van en procedimientos firmados dentro de la transacción de la operación. La concesión directa que `PermissionScriptBuilder` aún da sobre las Suppressible es la diferencia transitoria de 06 §8: se migra con sus consumidores de forma coordinada. El DbMigrator verifica las firmas en su paso propio (06 §9.1). La ratificación del mecanismo no acredita los requisitos de ARCO y legal hold de D56 ni la prueba en staging real, no habilita purgas reales ni acredita el piloto.
+- **ADR de implementación (entregable de este bloque, antes del primer *host* operativo de la tubería de datos personales):** ADR-IMP-015 (serie `ADR-IMP-###` de `docs/adr/`), vinculado a D56 y ADR-004. Documenta el mecanismo (los procedimientos firmados, sus certificados y los permisos de cada uno, el procedimiento de `TenantMembership`, las escrituras de `ArcoCommandRun` y `PurgeLogEntry` y el paso de verificación de firmas del DbMigrator) y la transición (la migración coordinada de los consumidores y los permisos de las Suppressible). El trabajo puede dividirse en PR de código pequeños y verificables; el *host* queda deshabilitado hasta completar los permisos y las pruebas, en coordinación con `PA-021-19`.
+- **Especificación, migración y evidencia:** el PR #48, de documentación, solo lleva la especificación. La migración (DDL, permisos, el paso del DbMigrator y la ayuda de prueba `CreateSignedPurgeProceduresAsync` de `tests/Jornada.IntegrationTests/AppendOnlyTests.cs`, que hoy crea `retention` con `AUTHORIZATION jornada_retention_role` y debe usar el dueño y los permisos de 06 §8) y la evidencia de ejecución van en los PR de código de este bloque.
 
 #### BLK-F1-034 · Producción, rendimiento y endurecimiento pre-piloto · `L` · infra (dueño + proveedor de pentest)
 - **Objetivo:** pasar el gate F1 (§5.3) y operar el piloto con seguridad.
@@ -585,7 +588,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Alcance:** `RetentionJob` diario por tenant con `IRetentionHandler` por almacén (tablas suprimibles, Blob de selfies/adjuntos/exportaciones, cachés, dispositivo en el siguiente *sync*); coordenadas precisas **borradas** a 90 días con **destrucción de la sal**, conservando resultado, centro, distancia a 100 m y municipio (D34, PRV-015); selfies a 90 días configurable 30–180 salvo revisión abierta, disputa o legal hold (D27); IP a 1 año; estado `Blocked` (PRV-024); disociación al vencer la retención (5 años tras la baja por defecto, D17; mínimo legal no reducible, RF-ADM-018 CA1); **legal hold** por trabajador o periodo con referencia de expediente (D28, PRV-025, RF-AUT-008); reporte del job; UX-099 (retención y legal hold).
 - **Implementa:** RF-ADM-018, RF-AUT-008; NRM-055; PRV-015, 023, 024, 025; D17, D27, D28, D34; 05 §5.8; `ENT-RetentionPolicy`, `ENT-LegalHold`, `ENT-RetentionRun`, `ENT-PurgeLogEntry`; API-Privacy-Admin (legal hold), API-Admin-Policies (retención).
 - **Depende de:** BLK-F1-034, BLK-F1-033 (legal hold mínimo e `IsHeld()` ya existen; aquí se agregan la UI completa UX-099 y la integración con `RetentionJob`).
-- **Terminado cuando:** TST-071, TST-072 (disociación por retención), TST-073 (regresión con `RetentionJob` real), TST-083; RF-ADM-018 CA1/CA2; RF-AUT-008 CA1; `jornada-verify` sigue verificando después de suprimir.
+- **Terminado cuando:** TST-071, TST-072 (disociación por retención), TST-073 (regresión con `RetentionJob` real), TST-083; TST-119 si agrega o cambia un procedimiento de `retention` (p. ej. `usp_DissociateEmployee`; 06 §8); RF-ADM-018 CA1/CA2; RF-AUT-008 CA1; `jornada-verify` sigue verificando después de suprimir.
 
 #### BLK-F2-002 · Kiosco: estación de marcaje compartida · `L` · mixto
 - **Objetivo:** que personal sin smartphone marque en una tablet (persona P4).
@@ -702,7 +705,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Alcance:** bandeja ARCO con verificación de identidad y temporizadores de 20 y 15 días (PRV-018); excepciones del art. 25 y bloqueo (PRV-020); reenvío de solicitudes recibidas por el encargado (PRV-021); supresión verificable con búsqueda en todos los almacenes y constancia (PRV-026); solicitud desde la app (UX-043, también ruta de "eliminar mi cuenta" exigida por las tiendas); `TenantOffboardingJob` con exportación completa disponible 30 días y supresión a más tardar a los 90 días de la terminación (salvo instrucción escrita del cliente), `usp_PurgeTenant` y **crypto-shredding** de la KEK (PRV-027, RF-PLT-005); runbook de vulneraciones (PRV-033).
 - **Implementa:** PRV-018…021, 026, 027, 033; RF-PLT-005; NRM-056; UX-043, UX-099 (ARCO); `ENT-ArcoRequest`, `ENT-RetentionRun`, `ENT-PurgeLogEntry`, `ENT-Tenant`; API-Privacy-Admin, API-Platform.
 - **Depende de:** BLK-F2-001.
-- **Terminado cuando:** TST-072 (búsqueda en todos los almacenes), TST-074; RF-PLT-005 CA1/CA2.
+- **Terminado cuando:** TST-072 (búsqueda en todos los almacenes), TST-074; TST-119 si agrega o cambia un procedimiento de `retention` (p. ej. `usp_PurgeTenant`; 06 §8); RF-PLT-005 CA1/CA2.
 
 #### BLK-F3-007 · Consola de plataforma, acceso asistido y planes · `L` · mixto
 - **Alcance:** UX-120 completo (tenants, uso, salud agregada, suspender, reactivar, extender prueba, avisos y banner); `SupportAccessGrant` aprobado por el `TenantAdmin` (≤ 72 h, solo lectura por defecto, acciones marcadas en la bitácora del tenant); planes y funciones con *feature flags* por plan (RF-PLT-002); dashboard de Hangfire en `/ops/jobs` con elevación.
@@ -839,7 +842,7 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026; regenerad
 | BLK-F1-030 | ENT-DailyAnchor, ENT-DailyMerkleRoot, ENT-ExportFile, ENT-ExportJob, ENT-LedgerEntry | API-Exports, API-Integrity |
 | BLK-F1-031 | ENT-PublicVerificationRecord | API-Exports, API-Integrity, API-Me, API-PublicVerify |
 | BLK-F1-032 | ENT-DailyEmployeeFact, ENT-ExportFile, ENT-ExportJob, ENT-WorkdayRecord | API-Exports, API-Reports, API-Team |
-| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold, ENT-PurgeLogEntry | API-Privacy-Admin |
+| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold, ENT-PurgeLogEntry, ENT-RetentionRun, ENT-TenantMembership | API-Privacy-Admin |
 | BLK-F1-034 | — | — |
 | BLK-F2-001 | ENT-LegalHold, ENT-PurgeLogEntry, ENT-RetentionPolicy, ENT-RetentionRun | API-Admin-Policies, API-Privacy-Admin |
 | BLK-F2-002 | ENT-Kiosk, ENT-KioskCredential | API-Kiosks, API-Punches, API-Sync |
@@ -1146,7 +1149,7 @@ aplicable, márcala `SUPUESTO:` y súbela como `PREGUNTA ABIERTA` en el PR.
 - [ ] Superficie nueva reflejada en `docs/security/threat-model.md` cuando aplica.
 
 **Aislamiento multi-tenant**
-- [ ] Tablas nuevas con `TenantId` y cobertura RLS (filtro + 3 bloqueos) verificada por DbMigrator.
+- [ ] Tablas nuevas con `TenantId` y cobertura RLS (filtro + 3 bloqueos; una tabla de historia, solo el filtro: 06 §4.2) verificada por DbMigrator.
 - [ ] Endpoints con IDs incluidos en la suite de aislamiento; acceso cruzado → 404.
 - [ ] Jobs y mensajes de outbox con `TenantId` explícito y `TenantScope`.
 - [ ] Blobs con prefijo `{tenantId}/` verificado antes de leer; llaves de caché con `TenantId`.
@@ -1158,6 +1161,7 @@ aplicable, márcala `SUPUESTO:` y súbela como `PREGUNTA ABIERTA` en el PR.
 - [ ] Lo derivado (jornada, métricas) no entra a la cadena y es reconstruible.
 - [ ] Ningún cambio a la forma canónica sin `v:2`, vectores dorados nuevos y ADR.
 - [ ] Datos suprimibles fuera de la cadena, con compromiso con sal.
+- [ ] Procedimiento de `retention` nuevo o cambiado: firmado con las condiciones de 06 §8 y con TST-119 (pruebas negativas del rol de retención) en verde.
 
 **Migraciones**
 - [ ] Solo aditivas (expand/contract); compatibles con el código N-1 (corren antes del *swap*).
