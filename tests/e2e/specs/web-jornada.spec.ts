@@ -352,8 +352,9 @@ test('TST-026 en la web: el trabajador marca, RH propone una corrección, el tra
   });
 
   // 13. While the counterproposal waits, the proposal it answers is not resolved (RN-187): HR rejects it first, with its comment. Its step is in the inbox of
-  // approvals of HR of the scope (RN-200: the worker has no direct manager), which Jornada.Worker opens; the web has no page for it yet (UX-051,
-  // BLK-F2-004), so HR decides through API-Approvals from its own browser, as that page will, and Jornada.Worker applies the decision to the correction.
+  // approvals of HR of the scope (RN-200: the worker has no direct manager), which Jornada.Worker opens. HR reads its page (UX-052, BLK-F2-004 part
+  // 4f-3a-1), which does not decide yet, so HR decides through API-Approvals from its own browser, and Jornada.Worker applies the decision to the
+  // correction.
   let step = '';
   await expect
     .poll(async () => (step = await approvalStep(hr, counterId)), {
@@ -362,6 +363,14 @@ test('TST-026 en la web: el trabajador marca, RH propone una corrección, el tra
       intervals: [500, 1_000, 2_000],
     })
     .not.toBe('');
+  await hr.goto(`/aprobaciones/${encodeURIComponent(step)}`);
+  await everyWidth(hr, 'aprobacion-pendiente', async () => {
+    await expect(
+      hr.getByRole('heading', { level: 1, name: /^Persona Disputa E2E · / }),
+    ).toBeVisible();
+    await expect(hr.getByRole('main').getByText('Pendiente', { exact: true })).toBeVisible();
+    await expect(hr.getByRole('link', { name: 'Ir a su tarjeta' })).toBeVisible();
+  });
   const decided = await call(
     hr,
     'POST',
@@ -370,6 +379,13 @@ test('TST-026 en la web: el trabajador marca, RH propone una corrección, el tra
     JSON.stringify({ comment: decision }),
   );
   expect(decided.status, decided.body).toBe(200);
+  // The same page says now that HR resolved it, without anything to decide (SUPUESTO 127).
+  await hr.goto(`/aprobaciones/${encodeURIComponent(step)}`);
+  await everyWidth(hr, 'aprobacion-resuelta', async () => {
+    await expect(hr.getByRole('main').getByText('Rechazada', { exact: true })).toBeVisible();
+    await expect(hr.getByText(/^Ya la resolviste tú el /)).toBeVisible();
+    await expect(hr.getByRole('link', { name: 'Ir a su tarjeta' })).toHaveCount(0);
+  });
   await expect
     .poll(
       async () =>

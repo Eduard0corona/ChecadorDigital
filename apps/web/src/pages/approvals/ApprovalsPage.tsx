@@ -3,6 +3,7 @@ import {
   approvalsReject,
   serverNow,
   type ApiProblem,
+  type ApprovalContextEntry,
   type ApprovalDecisionView,
   type ApprovalInboxItem,
 } from '@jornada/api-client';
@@ -11,6 +12,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, ListFilter, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router';
 import { DRAFT_TTL_MINUTES, discardDraft, readDraft, saveDraft } from '../../app/drafts';
 import { useIdempotencyKey } from '../../app/idempotency';
 import { useSession } from '../../app/session';
@@ -23,6 +25,7 @@ import {
   INBOX_ROOT,
   KNOWN_TYPES,
   REJECT_DRAFT,
+  approvalFromOf,
   contextTexts,
   correctionCardOf,
   dayInSentence,
@@ -32,11 +35,14 @@ import {
   keptRejectionOf,
   leaves,
   readsAgain,
+  sessionTexts,
+  stepPath,
   typeOf,
   urgencyOf,
   useInbox,
   type DecisionFailure,
   type KeptRejection,
+  type CorrectionCard,
   type TypeFilter,
 } from './approvals';
 
@@ -75,7 +81,8 @@ function subjectOf(t: Translate, item: ApprovalInboxItem) {
  * UX-051 "Bandeja de aprobaciones" (RN-200, RN-203; BLK-F2-004 part 4f-1): every step that waits for the decision of the person (07 GET
  * /approvals/inbox, all its pages), in the order of the API (the one that escalates first at the top), with the filters by type and "Vencen hoy" and
  * their counters over what was read (SUPUESTO 103). Each card is a region with its heading (name and type), the key datum of its subject, its context,
- * its urgency and "Aprobar" / "Rechazar" when the API allows them; a step this web cannot read shows a generic card without actions (SUPUESTO 105).
+ * its urgency, "Aprobar" / "Rechazar" when the API allows them and "Ver más" to its page (UX-052); a step this web cannot read shows a generic card
+ * without actions (SUPUESTO 105). Back from the page of a step, the focus goes to its card, or to the title of the list once it left (SUPUESTO 128).
  *
  * A decision goes with the etag of the inbox (07 §1.6: If-Match) and its Idempotency-Key (07 §1.4): an answer that was lost or a first request still
  * running keeps the key, and "Intentar de nuevo" sends it again; any other answer is final and the next decision takes a new key. "Rechazar" asks for
@@ -102,6 +109,9 @@ export function ApprovalsPage() {
   const headings = useRef(new Map<string, HTMLHeadingElement>());
   // The card a decision was about, and where it was: once it leaves, the focus goes to the card in its place (or to the title of the list).
   const refocus = useRef<{ stepId: string; index: number } | null>(null);
+  // The card whose page the person comes back from ("Volver a la bandeja"): its heading takes the focus once, when the inbox is read again (SUPUESTO 128).
+  const from = approvalFromOf(useLocation().state);
+  const returned = useRef(false);
   const keys = useIdempotencyKey();
   const { tenantId, userId } = useSession();
   // What the person wrote to reject a step before signing in again: read once, then out of the browser at once.
@@ -184,6 +194,18 @@ export function ApprovalsPage() {
       ? listRef.current
       : (headings.current.get(next.stepId) ?? listRef.current)
     )?.focus();
+  });
+
+  // Back from the page of a step, whose link is gone: once the inbox was read again (all its pages, or its error), the focus goes to that card if it is
+  // still there, and to the title of the list if not (decided, cancelled or out of reach meanwhile).
+  useEffect(() => {
+    const settled = query.isError || (query.isSuccess && !query.hasNextPage && !query.isFetching);
+    if (from === null || returned.current || rejecting !== null || !settled) {
+      return;
+    }
+
+    returned.current = true;
+    (headings.current.get(from) ?? listRef.current)?.focus();
   });
 
   const decide = useMutation<ApprovalDecisionView, ApiProblem, Attempt>({
@@ -276,12 +298,7 @@ export function ApprovalsPage() {
     failure === undefined || failure === 'session'
       ? ''
       : (refused?.detail ?? t(($) => $.page.approvals.refused[failure]));
-  const session = {
-    title: t(($) => $.page.approvals.session.title),
-    body: t(($) => $.page.approvals.session.body),
-    expired: t(($) => $.page.approvals.session.body),
-    action: t(($) => $.page.approvals.session.action),
-  };
+  const session = sessionTexts(t);
   // The comment kept for the step "Rechazar" shows, if any.
   const restored = restoring !== null && restoring.stepId === rejecting?.stepId ? restoring : null;
   const start = (attempt: Attempt) => {
@@ -506,8 +523,8 @@ interface ApprovalCardProps {
 /**
  * One card of UX-051 (09 §2.4 `ApprovalCard`): its initials, the name and the type as the heading of its region, the key datum of a correction (its
  * day, what it changes, the value in force and the proposed one in the zone of the workday, never moved by the browser), its reason, the context chips
- * 07 defines, the urgency and "Escalada a ti", and the actions the API allows. Another type, or a card of a shape this web does not know, shows a
- * generic text and no actions (SUPUESTO 105). Who delegated the step is not shown (SUPUESTO 108).
+ * 07 defines, the urgency and "Escalada a ti", the actions the API allows and "Ver más" (UX-052, part 4f-3a-1). Another type, or a card of a shape
+ * this web does not know, shows a generic text and no actions (SUPUESTO 105), and its page. Who delegated the step is not shown (SUPUESTO 108).
  */
 function ApprovalCard({ item, now, busy, headingRef, onApprove, onReject }: ApprovalCardProps) {
   const { t } = useTranslation();
@@ -516,7 +533,6 @@ function ApprovalCard({ item, now, busy, headingRef, onApprove, onReject }: Appr
   const type = typeOf(item);
   const name = item.employee.displayName ?? t(($) => $.page.approvals.card.unnamed);
   const urgency = urgencyOf(t, item.dueAt, now);
-  const context = contextTexts(t, item.context);
   const subject = subjectOf(t, item);
   const can = (action: Action) => card !== null && item.allowedActions.includes(action);
 
@@ -539,6 +555,73 @@ function ApprovalCard({ item, now, busy, headingRef, onApprove, onReject }: Appr
           })}
         </h3>
       </div>
+      <StepDatum card={card} context={item.context} />
+      {(urgency !== null || item.escalated) && (
+        <p className="flex flex-wrap gap-x-4 text-note">
+          {urgency !== null && (
+            <span className={urgency.overdue ? 'font-semibold text-status-danger' : undefined}>
+              {urgency.text}
+            </span>
+          )}
+          {item.escalated && (
+            <span className="font-semibold">{t(($) => $.page.approvals.card.escalated)}</span>
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {can('Approve') && (
+          <Button
+            aria-disabled={busy}
+            aria-label={t(($) => $.page.approvals.card.approveLabel, subject)}
+            onClick={onApprove}
+            type="button"
+          >
+            {t(($) => $.page.approvals.card.approve)}
+          </Button>
+        )}
+        {can('Reject') && (
+          <Button
+            aria-disabled={busy}
+            aria-label={t(($) => $.page.approvals.card.rejectLabel, subject)}
+            onClick={onReject}
+            type="button"
+            variant="outline"
+          >
+            {t(($) => $.page.approvals.card.reject)}
+          </Button>
+        )}
+        <Link
+          aria-label={
+            card === null
+              ? t(($) => $.page.approvals.card.moreOther, subject)
+              : t(($) => $.page.approvals.card.moreLabel, subject)
+          }
+          className="inline-flex min-h-touch items-center px-2 text-primary underline underline-offset-4"
+          to={stepPath(item.stepId)}
+        >
+          {t(($) => $.page.approvals.card.more)}
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The key datum of a step, as its card and its page show it: for a correction, its day, what it changes, the value in force and the proposed one in
+ * the zone of the workday (never moved by the browser), its reason and whether it is late; for anything else, a generic text (SUPUESTO 105). Then the
+ * context chips 07 defines.
+ */
+export function StepDatum({
+  card,
+  context,
+}: {
+  card: CorrectionCard | null;
+  context: readonly ApprovalContextEntry[];
+}) {
+  const { t } = useTranslation();
+  const chips = contextTexts(t, context);
+  return (
+    <>
       {card === null ? (
         <p className="text-muted-foreground">{t(($) => $.page.approvals.card.unknown)}</p>
       ) : (
@@ -560,55 +643,18 @@ function ApprovalCard({ item, now, busy, headingRef, onApprove, onReject }: Appr
           {card.isExtemporaneous && <p>{t(($) => $.page.corrections.detail.extemporaneous)}</p>}
         </div>
       )}
-      {context.length > 0 && (
+      {chips.length > 0 && (
         <ul
           aria-label={t(($) => $.page.approvals.card.context.label)}
           className="flex flex-wrap gap-2"
         >
-          {context.map((text) => (
+          {chips.map((text) => (
             <li className="rounded-full bg-muted px-3 py-1 text-note" key={text}>
               {text}
             </li>
           ))}
         </ul>
       )}
-      {(urgency !== null || item.escalated) && (
-        <p className="flex flex-wrap gap-x-4 text-note">
-          {urgency !== null && (
-            <span className={urgency.overdue ? 'font-semibold text-status-danger' : undefined}>
-              {urgency.text}
-            </span>
-          )}
-          {item.escalated && (
-            <span className="font-semibold">{t(($) => $.page.approvals.card.escalated)}</span>
-          )}
-        </p>
-      )}
-      {(can('Approve') || can('Reject')) && (
-        <div className="flex flex-wrap gap-2">
-          {can('Approve') && (
-            <Button
-              aria-disabled={busy}
-              aria-label={t(($) => $.page.approvals.card.approveLabel, subject)}
-              onClick={onApprove}
-              type="button"
-            >
-              {t(($) => $.page.approvals.card.approve)}
-            </Button>
-          )}
-          {can('Reject') && (
-            <Button
-              aria-disabled={busy}
-              aria-label={t(($) => $.page.approvals.card.rejectLabel, subject)}
-              onClick={onReject}
-              type="button"
-              variant="outline"
-            >
-              {t(($) => $.page.approvals.card.reject)}
-            </Button>
-          )}
-        </div>
-      )}
-    </section>
+    </>
   );
 }

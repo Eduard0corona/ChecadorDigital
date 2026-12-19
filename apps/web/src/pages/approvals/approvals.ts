@@ -4,13 +4,21 @@ import {
   type ApiProblem,
   type ApprovalContextEntry,
   type ApprovalInboxItem,
+  type ApprovalStepDetail,
 } from '@jornada/api-client';
 import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
-import { formatLocalDate, isoWeekday } from '@jornada/ui-web';
+import {
+  formatLocalDate,
+  isoWeekday,
+  type StatusBadgeProps,
+  type StatusLabelKey,
+} from '@jornada/ui-web';
+import { keyFromSelector } from 'i18next';
 import type { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import type { DraftFields } from '../../app/drafts';
 import { mayHaveArrived, sameKeyConflict } from '../../app/idempotency';
+import { APPROVALS_PATH } from '../../app/menu';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { validDate } from '../reports/reports';
 import { isOneOf } from '../reviews/punchReviews';
@@ -112,6 +120,111 @@ export function dayInSentence(t: Translate, date: string): string {
     weekday: t(($) => $.page.schedules.dayNames[DAYS[isoWeekday(date) - 1] ?? 'Mon']),
     date: formatLocalDate(date),
   });
+}
+
+/** "Tu sesión terminó" of the inbox and of the page of a step (09 §2 "Sesión vencida"). */
+export function sessionTexts(t: Translate) {
+  return {
+    title: t(($) => $.page.approvals.session.title),
+    body: t(($) => $.page.approvals.session.body),
+    expired: t(($) => $.page.approvals.session.body),
+    action: t(($) => $.page.approvals.session.action),
+  };
+}
+
+/** The page of a step (UX-052; BLK-F2-004 part 4f-3a-1), below the inbox: its id only in the address. */
+export const stepPath = (stepId: string) => `${APPROVALS_PATH}/${encodeURIComponent(stepId)}`;
+
+/**
+ * The step whose page the person comes back from to the inbox ("Volver a la bandeja" leaves it in the state of the navigation), so the inbox gives the
+ * focus back to its card (SUPUESTO 128); null for any other state.
+ */
+export function approvalFromOf(state: unknown): string | null {
+  const from =
+    typeof state === 'object' && state !== null
+      ? (state as { approvalFrom?: unknown }).approvalFrom
+      : undefined;
+  return typeof from === 'string' && from !== '' ? from : null;
+}
+
+/** The status of a step (06 ENT-ApprovalStep) as a badge of 09 §2.2, always with its word (SUPUESTO 126); one this web does not know says it no longer waits. */
+export function stepBadge(status: string): {
+  status: StatusBadgeProps['status'];
+  label: StatusLabelKey;
+} {
+  switch (status) {
+    case 'Pending':
+      return { status: 'pending', label: keyFromSelector(($) => $.request.status.pending) };
+    case 'Approved':
+      return { status: 'valid', label: keyFromSelector(($) => $.request.status.approved) };
+    case 'Rejected':
+      return { status: 'invalid', label: keyFromSelector(($) => $.request.status.rejected) };
+    case 'Cancelled':
+      return { status: 'invalid', label: keyFromSelector(($) => $.request.status.cancelled) };
+    case 'Superseded':
+      return {
+        status: 'invalid',
+        label: keyFromSelector(($) => $.page.approvals.detail.status.Superseded),
+      };
+    case 'Skipped':
+      return {
+        status: 'invalid',
+        label: keyFromSelector(($) => $.page.approvals.detail.status.Skipped),
+      };
+    default:
+      return {
+        status: 'invalid',
+        label: keyFromSelector(($) => $.page.approvals.detail.status.other),
+      };
+  }
+}
+
+/** " el 15/01/2027 a las 21:30" in the zone of reference of the page, or nothing for a time that is not one (the row keeps none). */
+function whenText(t: Translate, instant: string | null): string {
+  return instant === null || Number.isNaN(Date.parse(instant))
+    ? ''
+    : t(($) => $.page.approvals.detail.resolution.at, {
+        date: formatDate(instant, REFERENCE_ZONE),
+        time: formatTime(instant, REFERENCE_ZONE),
+      });
+}
+
+/** When the step began to wait, in a sentence; null for a time that is not one. */
+export function openedText(t: Translate, openedAt: string): string | null {
+  const when = whenText(t, openedAt);
+  return when === '' ? null : t(($) => $.page.approvals.detail.opened, { when });
+}
+
+/**
+ * What a step that no longer waits says (UX-052: "Esta solicitud ya la resolvió Roberto a las 10:12"), or null while it waits. SUPUESTO 127: the name
+ * comes only from `resolution.by`, so a step resolved by the system (D14) or by someone who is no longer a member names nobody; `byYou` has its own words;
+ * a cancelled step names nobody, since the API does not say who cancelled its subject (PA-F2-004-42).
+ */
+export function resolutionText(
+  t: Translate,
+  detail: Pick<ApprovalStepDetail, 'status' | 'resolution'>,
+): string | null {
+  if (detail.status === 'Pending') {
+    return null;
+  }
+
+  const { at, by, byYou } = detail.resolution ?? { at: null, by: null, byYou: false };
+  const when = whenText(t, at);
+  const who = byYou ? 'you' : by === null ? 'nobody' : 'someone';
+  const name = by ?? '';
+  switch (detail.status) {
+    case 'Approved':
+    case 'Rejected':
+      return t(($) => $.page.approvals.detail.resolution.decided[who], { name, when });
+    case 'Superseded':
+      return t(($) => $.page.approvals.detail.resolution.superseded[who], { name, when });
+    case 'Cancelled':
+      return t(($) => $.page.approvals.detail.resolution.cancelled, { when });
+    case 'Skipped':
+      return t(($) => $.page.approvals.detail.resolution.skipped, { when });
+    default:
+      return t(($) => $.page.approvals.detail.resolution.other, { when });
+  }
 }
 
 const MINUTE = 60_000;
