@@ -5,6 +5,7 @@ using MiniExcelLib;
 using MiniExcelLib.Core.Attributes;
 using MiniExcelLib.OpenXml;
 using NodaTime;
+using NodaTime.Text;
 
 namespace Jornada.Modules.Reporting.Domain.Exports;
 
@@ -26,6 +27,10 @@ namespace Jornada.Modules.Reporting.Domain.Exports;
 /// <para>
 /// A text a person wrote carries the guard of <see cref="FormulaGuard"/>, as in the CSV. No cell is ever written as a formula: MiniExcel writes every text
 /// as an inline string. The headers are not guarded: the catalogue refuses a header that starts like a formula (<c>ExportTemplateParser</c>).
+/// </para>
+/// <para>
+/// A table that is not of a template (the file of a report, BLK-F1-032 part 32j-1) goes the same way, its columns of a <see cref="TableCellKind"/>: a
+/// number as a number in the general format, a date as a date in <c>yyyy-mm-dd</c>, and a text as a text, guarded when a person wrote it.
 /// </para>
 /// </remarks>
 internal static class XlsxExportWriter
@@ -75,7 +80,7 @@ internal static class XlsxExportWriter
     /// <param name="maxRows">The rows of data the sheet takes.</param>
     /// <param name="cancellationToken">Cancels the writing.</param>
     /// <returns>How many rows it wrote, the header not counted.</returns>
-    internal static async Task<long> WriteAsync(
+    internal static Task<long> WriteAsync(
         Stream output,
         ExportLayout layout,
         IAsyncEnumerable<IExportRow> rows,
@@ -98,31 +103,77 @@ internal static class XlsxExportWriter
                 $"The export field {misfit.Field.Key} of kind {misfit.Field.Type} does not admit the format {misfit.Definition.Format}.");
         }
 
-        // A key per column, so two headers or fields alike never share one; the order and the number format of each column go with its key.
-        var keys = layout.Columns.Select(static (_, index) => string.Create(CultureInfo.InvariantCulture, $"c{index}")).ToArray();
-        var configuration = new OpenXmlConfiguration
-        {
-            DynamicColumns =
-            [
-                .. layout.Columns.Select((column, index) => new DynamicExcelColumn(keys[index]) { Index = index, Format = NumberFormat(column) }),
-            ],
-            BufferSize = BufferSize,
-            AutoFilter = true,
-            FreezeRowCount = 1,
-        };
-        var written = new Count();
+        return ExportAsync(
+            output, layout.File.Name, layout.Headers, [.. layout.Columns.Select(NumberFormat)], rows, (row, index) => Cell(layout.Columns[index], row), maxRows,
+            cancellationToken);
+    }
 
-        // The header goes as the first row, not as MiniExcel's own: a file without rows keeps its headers, and they take the cells of the rows.
-        await MiniExcelV2.Exporters.GetOpenXmlExporter()
-            .ExportAsync(
-                output,
-                Sheet(layout, keys, rows, maxRows, written, cancellationToken),
-                printHeader: false,
-                sheetName: layout.File.Name,
-                configuration: configuration,
-                cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-        return written.Rows;
+    /// <summary>
+    /// Writes a table that is not of a template (the file of a report in the background, BLK-F1-032 part 32j-1) to <paramref name="output"/>, which stays
+    /// open: one sheet named <paramref name="sheetName"/>, a first row with <paramref name="headers"/> and a row per row of <paramref name="rows"/>, each
+    /// cell of the kind of its column (<see cref="TableCell"/>), with the filter, the frozen header, the guard against formulas and the limit of rows of the
+    /// file of a template.
+    /// </summary>
+    /// <param name="output">Where to write; it only needs to go forward.</param>
+    /// <param name="sheetName">The name of the sheet: at most 31 characters, none of <c>: \ / ? * [ ]</c>.</param>
+    /// <param name="headers">The header row.</param>
+    /// <param name="kinds">The kind of the cells of each column.</param>
+    /// <param name="rows">The rows, each with a value for each header, read one at a time as they are written.</param>
+    /// <param name="cancellationToken">Cancels the writing.</param>
+    /// <returns>How many rows it wrote, the header not counted.</returns>
+    /// <exception cref="ExportFileTooLargeException">There are more rows than <see cref="MaxRows"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="kinds"/> or a row has not a value for each header.</exception>
+    /// <exception cref="InvalidOperationException">A value does not fit the kind of its column.</exception>
+    public static Task<long> WriteAsync(
+        Stream output,
+        string sheetName,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<TableCellKind> kinds,
+        IEnumerable<IReadOnlyList<object?>> rows,
+        CancellationToken cancellationToken) =>
+        WriteAsync(output, sheetName, headers, kinds, rows, MaxRows, cancellationToken);
+
+    /// <summary>Writes the table with a lower limit of rows (the tests of the limit).</summary>
+    /// <param name="output">Where to write; it only needs to go forward.</param>
+    /// <param name="sheetName">The name of the sheet.</param>
+    /// <param name="headers">The header row.</param>
+    /// <param name="kinds">The kind of the cells of each column.</param>
+    /// <param name="rows">The rows, each with a value for each header.</param>
+    /// <param name="maxRows">The rows of data the sheet takes.</param>
+    /// <param name="cancellationToken">Cancels the writing.</param>
+    /// <returns>How many rows it wrote, the header not counted.</returns>
+    internal static Task<long> WriteAsync(
+        Stream output,
+        string sheetName,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<TableCellKind> kinds,
+        IEnumerable<IReadOnlyList<object?>> rows,
+        long maxRows,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sheetName);
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(kinds);
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        if (kinds.Count != headers.Count)
+        {
+            throw new ArgumentException("The table has a kind for each header.", nameof(kinds));
+        }
+
+        var shaped = rows.Select(row => row.Count == headers.Count
+            ? row
+            : throw new ArgumentException("Each row of the table has a value for each header.", nameof(rows)));
+        return ExportAsync(
+            output,
+            sheetName,
+            headers,
+            [.. kinds.Select(NumberFormat)],
+            shaped.ToAsyncEnumerable(),
+            (row, index) => TableCell(kinds[index], row[index]),
+            maxRows,
+            cancellationToken);
     }
 
     /// <summary>The value of the cell of <paramref name="column"/> in <paramref name="row"/>, of the type MiniExcel writes as the cell of its kind.</summary>
@@ -168,11 +219,76 @@ internal static class XlsxExportWriter
         _ => null,
     };
 
+    /// <summary>
+    /// The value of a cell of a table that is not of a template, of the type MiniExcel writes as the cell of its kind (BLK-F1-032 part 32j-1): a text as
+    /// it is, a text a person wrote with the guard of <see cref="FormulaGuard"/>, a number as it is (MiniExcel writes a decimal with all its digits, the
+    /// text of the CSV) and a date as a date, or as its text before 1 March 1900, as in the file of a template.
+    /// </summary>
+    /// <remarks>
+    /// SUPUESTO: unlike the file of a template, a decimal of more than 15 significant digits stays a number: almost every rate of a report has 28 (a
+    /// division in <see cref="decimal"/>), and a spreadsheet reads it with 15, as it reads the same value of the CSV.
+    /// </remarks>
+    /// <param name="kind">The kind of the column.</param>
+    /// <param name="value">The value; null for none.</param>
+    /// <returns>Null for no value; otherwise a number, a date or a text.</returns>
+    /// <exception cref="InvalidOperationException">The value does not fit the kind of its column.</exception>
+    internal static object? TableCell(TableCellKind kind, object? value) => (kind, value) switch
+    {
+        (_, null) => null,
+        (TableCellKind.Text, string text) => text,
+        (TableCellKind.PersonText, string text) => FormulaGuard.Guard(text),
+        (TableCellKind.Number, int or long or decimal) => value,
+        (TableCellKind.Date, LocalDate date) => date >= FirstDate ? date.ToDateTimeUnspecified() : LocalDatePattern.Iso.Format(date),
+        _ => throw new InvalidOperationException($"A value of type {value.GetType().Name} does not fit a column of {kind}."),
+    };
+
+    /// <summary>The number format of the cells of a column of <paramref name="kind"/>; null for the general one.</summary>
+    /// <param name="kind">The kind of the column.</param>
+    internal static string? NumberFormat(TableCellKind kind) => kind == TableCellKind.Date ? IsoDateFormat : null;
+
+    // The sheet of a template or of a table: the header row first (not MiniExcel's own, so a file without rows keeps its headers), then a row per row.
+    private static async Task<long> ExportAsync<TRow>(
+        Stream output,
+        string sheetName,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<string?> numberFormats,
+        IAsyncEnumerable<TRow> rows,
+        Func<TRow, int, object?> cell,
+        long maxRows,
+        CancellationToken cancellationToken)
+    {
+        // A key per column, so two headers or fields alike never share one; the order and the number format of each column go with its key.
+        var keys = headers.Select(static (_, index) => string.Create(CultureInfo.InvariantCulture, $"c{index}")).ToArray();
+        var configuration = new OpenXmlConfiguration
+        {
+            DynamicColumns =
+            [
+                .. keys.Select((key, index) => new DynamicExcelColumn(key) { Index = index, Format = numberFormats[index] }),
+            ],
+            BufferSize = BufferSize,
+            AutoFilter = true,
+            FreezeRowCount = 1,
+        };
+        var written = new Count();
+        await MiniExcelV2.Exporters.GetOpenXmlExporter()
+            .ExportAsync(
+                output,
+                Sheet(sheetName, headers, keys, rows, cell, maxRows, written, cancellationToken),
+                printHeader: false,
+                sheetName: sheetName,
+                configuration: configuration,
+                cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        return written.Rows;
+    }
+
     // The rows of the sheet as MiniExcel takes them: the headers, then each row, one at a time; the rows past the limit fail before they are read.
-    private static async IAsyncEnumerable<IDictionary<string, object?>> Sheet(
-        ExportLayout layout,
+    private static async IAsyncEnumerable<IDictionary<string, object?>> Sheet<TRow>(
+        string name,
+        IReadOnlyList<string> headers,
         string[] keys,
-        IAsyncEnumerable<IExportRow> rows,
+        IAsyncEnumerable<TRow> rows,
+        Func<TRow, int, object?> cell,
         long maxRows,
         Count written,
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -180,7 +296,7 @@ internal static class XlsxExportWriter
         var header = new Dictionary<string, object?>(keys.Length, StringComparer.Ordinal);
         for (var index = 0; index < keys.Length; index++)
         {
-            header[keys[index]] = layout.Headers[index];
+            header[keys[index]] = headers[index];
         }
 
         yield return header;
@@ -189,13 +305,13 @@ internal static class XlsxExportWriter
             if (written.Rows == maxRows)
             {
                 throw new ExportFileTooLargeException(
-                    string.Create(CultureInfo.InvariantCulture, $"The export file {layout.File.Name} has more than the {maxRows} rows a sheet holds."));
+                    string.Create(CultureInfo.InvariantCulture, $"The export file {name} has more than the {maxRows} rows a sheet holds."));
             }
 
             var cells = new Dictionary<string, object?>(keys.Length, StringComparer.Ordinal);
             for (var index = 0; index < keys.Length; index++)
             {
-                cells[keys[index]] = Cell(layout.Columns[index], row);
+                cells[keys[index]] = cell(row, index);
             }
 
             written.Rows++;
