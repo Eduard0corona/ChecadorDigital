@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 162542,
-      "sha256": "155e3bbe2b7cb30dae8df66fec181a8f7a76b6ef81f2acf45fb862b7467efc63"
+      "bytes": 162649,
+      "sha256": "cdaa0137b913c29aa8ff17b1745e2e42bed07c3f738f19a690de9ca4a7cbd641"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
