@@ -45,7 +45,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         .Annotation("SqlServer:Clustered", false);
                     table.UniqueConstraint("UQ_Timesheet_TenantId_Id", x => new { x.TenantId, x.Id });
                     table.CheckConstraint("CK_Timesheet_ChainHeadsJson", "ISJSON([ChainHeadsJson]) = 1");
-                    table.CheckConstraint("CK_Timesheet_ContentJson", "DATALENGTH([ContentJson]) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]");
+                    table.CheckConstraint("CK_Timesheet_ContentJson", "ISNULL(DATALENGTH(DECOMPRESS([ContentJson])), 0) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]");
                     table.CheckConstraint("CK_Timesheet_Status", "[Status] IN ('Pending', 'Acknowledged', 'Objected', 'NoResponse', 'Superseded')");
                     table.CheckConstraint("CK_Timesheet_Superseded", "[Status] NOT IN ('Pending', 'Acknowledged', 'Objected', 'NoResponse', 'Superseded') OR ([Status] = 'Superseded' AND [SupersededById] IS NOT NULL AND [SupersededById] <> [Id]) OR ([Status] <> 'Superseded' AND [SupersededById] IS NULL)");
                     table.CheckConstraint("CK_Timesheet_Times", "[DeliveredAtUtc] >= [GeneratedAtUtc] AND [ResponseDueAtUtc] > [DeliveredAtUtc]");
@@ -80,7 +80,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     table.CheckConstraint("CK_TimesheetAcknowledgement_Actor", "[ActorKind] NOT IN ('User', 'System') OR [Response] NOT IN ('Acknowledged', 'Objected', 'NoResponse') OR ([ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL AND [Response] IN ('NoResponse')) OR ([ActorKind] = 'User' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL AND [Response] IN ('Acknowledged', 'Objected'))");
                     table.CheckConstraint("CK_TimesheetAcknowledgement_ActorKind", "[ActorKind] IN ('User', 'System')");
                     table.CheckConstraint("CK_TimesheetAcknowledgement_LedgerSeq", "[LedgerSeq] >= 1");
-                    table.CheckConstraint("CK_TimesheetAcknowledgement_ObjectedDatesJson", "[ObjectedDatesJson] IS NULL OR ISJSON([ObjectedDatesJson]) = 1");
+                    table.CheckConstraint("CK_TimesheetAcknowledgement_ObjectedDatesJson", "[ObjectedDatesJson] IS NULL OR CASE WHEN ISJSON([ObjectedDatesJson], ARRAY) = 1 THEN JSON_PATH_EXISTS([ObjectedDatesJson], '$[0]') ELSE 0 END = 1");
                     table.CheckConstraint("CK_TimesheetAcknowledgement_Objection", "[Response] NOT IN ('Acknowledged', 'Objected', 'NoResponse') OR ([Response] = 'Objected' AND [ObjectedDatesJson] IS NOT NULL) OR ([Response] <> 'Objected' AND [ObjectedDatesJson] IS NULL)");
                     table.CheckConstraint("CK_TimesheetAcknowledgement_Response", "[Response] IN ('Acknowledged', 'Objected', 'NoResponse')");
                     table.ForeignKey(
@@ -117,7 +117,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     table.PrimaryKey("PK_TimesheetObjectionCase", x => x.Id)
                         .Annotation("SqlServer:Clustered", false);
                     table.CheckConstraint("CK_TimesheetObjectionCase_Assigned", "[Status] NOT IN ('Open', 'InProgress', 'Resolved') OR ([Status] = 'Open' AND [AssignedToUserId] IS NULL) OR ([Status] <> 'Open' AND [AssignedToUserId] IS NOT NULL)");
-                    table.CheckConstraint("CK_TimesheetObjectionCase_ObjectedDatesJson", "ISJSON([ObjectedDatesJson]) = 1");
+                    table.CheckConstraint("CK_TimesheetObjectionCase_ObjectedDatesJson", "CASE WHEN ISJSON([ObjectedDatesJson], ARRAY) = 1 THEN JSON_PATH_EXISTS([ObjectedDatesJson], '$[0]') ELSE 0 END = 1");
                     table.CheckConstraint("CK_TimesheetObjectionCase_Resolution", "[Status] NOT IN ('Open', 'InProgress', 'Resolved') OR ([Status] = 'Resolved' AND [ResolvedAtUtc] IS NOT NULL AND [ResolutionCode] IS NOT NULL) OR ([Status] <> 'Resolved' AND [ResolvedAtUtc] IS NULL AND [ResolutionCode] IS NULL)");
                     table.CheckConstraint("CK_TimesheetObjectionCase_ResolutionCode", "[ResolutionCode] IS NULL OR [ResolutionCode] IN ('CorrectionsResolved', 'NoChangeNeeded')");
                     table.CheckConstraint("CK_TimesheetObjectionCase_Status", "[Status] IN ('Open', 'InProgress', 'Resolved')");

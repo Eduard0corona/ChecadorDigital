@@ -63,6 +63,9 @@ public sealed class TimesheetChecksTests
         TimesheetChecks.Objection.ShouldBe(TimesheetResponse.Objected);
         TimesheetChecks.ObjectionCheck.ShouldContain("([Response] = 'Objected' AND [ObjectedDatesJson] IS NOT NULL)");
         TimesheetChecks.ObjectionCheck.ShouldContain("([Response] <> 'Objected' AND [ObjectedDatesJson] IS NULL)");
+        TimesheetChecks.AnswerObjectedDatesJsonCheck.ShouldBe($"[ObjectedDatesJson] IS NULL OR {TimesheetChecks.AtLeastOneDate}");
+        TimesheetChecks.CaseObjectedDatesJsonCheck.ShouldBe(TimesheetChecks.AtLeastOneDate);
+        TimesheetChecks.AtLeastOneDate.ShouldEndWith("ELSE 0 END = 1", customMessage: "a text that is not an array is refused, never let through as unknown");
     }
 
     [Fact]

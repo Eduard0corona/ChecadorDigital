@@ -45,9 +45,12 @@ internal static class TimesheetChecks
     /// <summary>
     /// <c>CK_Timesheet_ContentJson</c>: <c>ContentJson</c> is the <c>COMPRESS</c> of the exact canonical bytes (UTF-8 of the JCS of
     /// <see cref="TimesheetCanonical.Document"/>) whose SHA-256 is <c>ContentSha256</c> (RN-169, NRM-016): what is kept is what was hashed. Bytes that are
-    /// not a <c>COMPRESS</c> fail in <c>DECOMPRESS</c> (9826) and an empty content is refused (<c>SUPUESTO</c> of the note, §2).
+    /// not a <c>COMPRESS</c> fail in <c>DECOMPRESS</c> (9826). An empty content is refused (<c>SUPUESTO</c> of the note, §2) by the length of what
+    /// <c>DECOMPRESS</c> gives back, not of the bytes kept. <c>COMPRESS(0x)</c> and a <c>GZipStream</c> of nothing are <c>0x</c>, but a gzip of nothing
+    /// with its header (20 bytes, as other writers give it) is longer than 0, and <c>DECOMPRESS</c> gives back <c>0x</c>, whose hash is the one of nothing.
+    /// <c>ISNULL</c> keeps a null from letting the row through as unknown.
     /// </summary>
-    public const string ContentCheck = "DATALENGTH([ContentJson]) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]";
+    public const string ContentCheck = "ISNULL(DATALENGTH(DECOMPRESS([ContentJson])), 0) > 0 AND HASHBYTES('SHA2_256', DECOMPRESS([ContentJson])) = [ContentSha256]";
 
     /// <summary><c>CK_Timesheet_ChainHeadsJson</c> (06 §1.3: JSON with <c>ISJSON</c>).</summary>
     public const string ChainHeadsJsonCheck = "ISJSON([ChainHeadsJson]) = 1";
@@ -87,14 +90,17 @@ internal static class TimesheetChecks
                     $"([ActorKind] = '{group.Key}' AND [ActorUserId] IS {(group.Key == AttendanceVocabulary.SystemActor ? string.Empty : "NOT ")}NULL "
                     + $"AND [OnBehalfOfUserId] IS NULL AND [Response] IN ({Quoted(group.Select(static row => row.Response.ToString()))}))"));
 
-    /// <summary><c>CK_TimesheetAcknowledgement_Objection</c>: an objection carries its dates (UX-024: at least one), and no other answer carries any.</summary>
+    /// <summary>
+    /// <c>CK_TimesheetAcknowledgement_Objection</c>: an objection carries its dates, and no other answer carries any. That they are at least one (UX-024) is
+    /// <see cref="AnswerObjectedDatesJsonCheck"/>.
+    /// </summary>
     public static string ObjectionCheck { get; } =
         $"[Response] NOT IN ({Quoted(AttendanceVocabulary.TimesheetResponses)}) "
         + $"OR ([Response] = '{Objection}' AND [ObjectedDatesJson] IS NOT NULL) "
         + $"OR ([Response] <> '{Objection}' AND [ObjectedDatesJson] IS NULL)";
 
-    /// <summary><c>CK_TimesheetAcknowledgement_ObjectedDatesJson</c> (06 §1.3).</summary>
-    public const string AnswerObjectedDatesJsonCheck = "[ObjectedDatesJson] IS NULL OR ISJSON([ObjectedDatesJson]) = 1";
+    /// <summary><c>CK_TimesheetAcknowledgement_ObjectedDatesJson</c> (06 §1.3): none, or <see cref="AtLeastOneDate"/>.</summary>
+    public const string AnswerObjectedDatesJsonCheck = "[ObjectedDatesJson] IS NULL OR " + AtLeastOneDate;
 
     /// <summary><c>CK_TimesheetAcknowledgement_LedgerSeq</c>: the <c>seq</c> of its entry <c>TimesheetAcknowledged</c>, from 1.</summary>
     public const string LedgerSeqCheck = "[LedgerSeq] >= 1";
@@ -124,8 +130,15 @@ internal static class TimesheetChecks
         + $"OR ([Status] = '{TimesheetObjectionCaseStatus.Open}' AND [AssignedToUserId] IS NULL) "
         + $"OR ([Status] <> '{TimesheetObjectionCaseStatus.Open}' AND [AssignedToUserId] IS NOT NULL)";
 
-    /// <summary><c>CK_TimesheetObjectionCase_ObjectedDatesJson</c> (06 §1.3).</summary>
-    public const string CaseObjectedDatesJsonCheck = "ISJSON([ObjectedDatesJson]) = 1";
+    /// <summary><c>CK_TimesheetObjectionCase_ObjectedDatesJson</c> (06 §1.3): the case keeps the dates of its objection (<see cref="AtLeastOneDate"/>).</summary>
+    public const string CaseObjectedDatesJsonCheck = AtLeastOneDate;
+
+    /// <summary>
+    /// The dates of an objection: a JSON array with at least one element (UX-024: the worker objects to at least one day). The form of each element is
+    /// fixed by 28e with the body of 07 (<c>PA-028-5</c>). The <c>CASE</c> reads the path only of an array, so a text that is not JSON is refused by the
+    /// check and never by an error of <c>JSON_PATH_EXISTS</c>, and its <c>ELSE 0</c> keeps the check from passing as unknown.
+    /// </summary>
+    public const string AtLeastOneDate = "CASE WHEN ISJSON([ObjectedDatesJson], ARRAY) = 1 THEN JSON_PATH_EXISTS([ObjectedDatesJson], '$[0]') ELSE 0 END = 1";
 
     private static string ActorKindOf(TimesheetActors actor) => actor switch
     {

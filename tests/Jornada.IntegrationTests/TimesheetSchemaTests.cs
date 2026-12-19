@@ -63,6 +63,9 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
             ("a hash that is not the one of its bytes", [("ContentSha256", $"0x{Convert.ToHexString(SHA256.HashData("{}"u8))}")]),
             ("a content that differs from the one hashed", [("ContentJson", "COMPRESS(CAST('{}' AS varbinary(max)))")]),
             ("an empty content", [("ContentJson", "0x"), ("ContentSha256", $"0x{Convert.ToHexString(SHA256.HashData([]))}")]),
+            (
+                "a gzip of nothing with its header (20 bytes, as other writers than COMPRESS(0x) and GZipStream write it, which give back 0x)",
+                [("ContentJson", "0x1F8B08000000000002FF03000000000000000000"), ("ContentSha256", $"0x{Convert.ToHexString(SHA256.HashData([]))}")]),
             ("heads that are not JSON", [("ChainHeadsJson", "N'seq 42'")]),
             ("heads as a bare null: ISJSON takes an object or an array", [("ChainHeadsJson", "N'null'")]),
             ("delivered before it was generated", [("DeliveredAtUtc", "'2027-01-18T05:59:59.999'")]),
@@ -145,6 +148,8 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
             ("an objection without its dates", [("Response", "'Objected'")]),
             ("an acknowledgement with dates", [("ObjectedDatesJson", "N'[\"2027-01-11\"]'")]),
             ("dates that are not JSON", [("Response", "'Objected'"), ("ObjectedDatesJson", "N'2027-01-11'")]),
+            ("an objection without any day: UX-024 asks for at least one", [("Response", "'Objected'"), ("ObjectedDatesJson", "N'[]'")]),
+            ("the dates of an objection outside an array", [("Response", "'Objected'"), ("ObjectedDatesJson", "N'{\"date\":\"2027-01-11\"}'")]),
             ("seq 0 of the chain", [("LedgerSeq", "0")]),
             ("a version that does not exist", [("TimesheetId", "NEWID()")]),
             ("a version of another tenant: the foreign key carries the tenant, as row-level security does not check it", [("TimesheetId", $"'{ofTenantB}'")]),
@@ -203,6 +208,8 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
             ("a code before it is resolved", [("Status", "'InProgress'"), ("AssignedToUserId", $"'{Hr}'"), ("ResolutionCode", "'NoChangeNeeded'")]),
             ("a code outside 06", [("Status", "'Resolved'"), ("AssignedToUserId", $"'{Hr}'"), ("ResolvedAtUtc", "SYSUTCDATETIME()"), ("ResolutionCode", "'Withdrawn'")]),
             ("dates that are not JSON", [("ObjectedDatesJson", "N'2027-01-11'")]),
+            ("a case without any day", [("ObjectedDatesJson", "N'[]'")]),
+            ("the dates of a case outside an array", [("ObjectedDatesJson", "N'{\"date\":\"2027-01-11\"}'")]),
             ("a version that does not exist", [("TimesheetId", "NEWID()")]),
             ("a version of another tenant", [("TimesheetId", $"'{ofTenantB}'")]),
         };
@@ -288,7 +295,7 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         }
 
         // The owner of the database has every permission: the triggers keep what was shown and what was answered.
-        foreach (var statement in new[] { "UPDATE att.Timesheet SET ChainHeadsJson = N'{}';", "UPDATE att.TimesheetObjectionCase SET ObjectedDatesJson = N'[]';" })
+        foreach (var statement in new[] { "UPDATE att.Timesheet SET ChainHeadsJson = N'{}';", "UPDATE att.TimesheetObjectionCase SET ObjectedDatesJson = N'[\"2027-01-12\"]';" })
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(51001, statement);
         }
