@@ -528,7 +528,7 @@ describe('UX-051, a decision from its card', () => {
     [
       '409 RequestAlreadyResolved',
       problem(409, 'RequestAlreadyResolved'),
-      'Esta solicitud ya la resolvió otra persona. La bandeja está actualizada.',
+      'Esta solicitud ya se resolvió o se canceló. La bandeja está actualizada.',
       true,
     ],
     [

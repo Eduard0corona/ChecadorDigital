@@ -61,8 +61,8 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - **4f-2** (§12): `GET /approvals/{stepId}` en la API: el paso con los mismos datos que la bandeja, su estado, cuándo empezó a esperar y, si ya no está pendiente, quién lo resolvió y cuándo (UX-052: "ya la resolvió Roberto a las 10:12"), sin el comentario. Lo lee quien lo vería en su bandeja, con la misma regla, y nunca su trabajador; el contexto de cada tipo llega con su tipo. Backend, contrato y cliente. `SUPUESTO` 114 a 117.
    - **4f-3:** el detalle UX-052 en la web, con "Ver más" desde la tarjeta; "Aprobar con otro valor" para una corrección (`changes`, RN-187); el filtro de alcance de RH y su reasignación (A-4, la operación de 4d-2).
    - Tamaño de 4f-1a, contra #484 (`7133e260`): unas 1 000 líneas agregadas, sin generados (471 de código: 257 de la página, 137 de sus funciones, 61 de textos y 16 de la ruta y el menú; 386 de pruebas, 23 de ellas del recorrido E2E; y unas 145 de esta nota), y 22 borradas. Sin cambios en la API, el contrato, el cliente ni la base. 4f-1b sumará unas 850 (la decisión en la página y en sus funciones, con sus textos, unas 400, y sus pruebas, unas 350).
-   - Tamaño de 4f-1b, contra `main` con 4f-1a (`c14013a5`, el mismo árbol que `117a926e`): unas 1 065 líneas agregadas, sin generados (515 de código: 371 de la página, 99 de sus funciones, 44 de textos y 1 de la ruta; 459 de pruebas; y 91 de esta nota), y 46 borradas, sobre todo el aviso de solo lectura y lo que cambia en las pruebas y los textos de 4f-1a. Sin cambios en la API, el contrato, el cliente, la base ni el recorrido E2E. Juntas, 4f-1a y 4f-1b suman unas 2 070 líneas: por eso son dos PR.
-   - Tamaño de 4f-2, contra #487 (`2442a30a`): unas 970 líneas agregadas sin lo generado (311 de código: 168 del handler y su respuesta, 82 de la regla compartida, 50 del endpoint, 9 de la bandeja y 2 de un comentario de TimeTracking, más de un tercio en comentarios y líneas en blanco; 480 de pruebas: 151 unitarias, 324 de integración y 5 de TST-050; y unas 175 de esta nota), más lo generado: 258 de `openapi/v1.json` y 211 del cliente; 36 borradas en código y pruebas, y 22 en esta nota. Sin migración.
+   - Tamaño de 4f-1b, contra `main` con 4f-1a (`65e460f1`, que también tiene #485): unas 1 065 líneas agregadas, sin generados (515 de código: 371 de la página, 99 de sus funciones, 44 de textos y 1 de la ruta; 459 de pruebas; y 91 de esta nota), y 46 borradas, sobre todo el aviso de solo lectura y lo que cambia en las pruebas y los textos de 4f-1a. Sin cambios en la API, el contrato, el cliente, la base ni el recorrido E2E. Juntas, 4f-1a y 4f-1b suman unas 2 070 líneas: por eso son dos PR.
+   - Tamaño de 4f-2, contra #487 (`6617f0ad`): unas 970 líneas agregadas sin lo generado (311 de código: 168 del handler y su respuesta, 82 de la regla compartida, 50 del endpoint, 9 de la bandeja y 2 de un comentario de TimeTracking, más de un tercio en comentarios y líneas en blanco; 480 de pruebas: 151 unitarias, 324 de integración y 5 de TST-050; y unas 175 de esta nota), más lo generado: 258 de `openapi/v1.json` y 211 del cliente; 36 borradas en código y pruebas, y 22 en esta nota. Sin migración.
    - Bloqueo: ninguno para 4f-1a ni 4f-1b, que usan lo de 19h, 4c y 4d; `PA-F2-004-34` a `PA-F2-004-37` se siguen con la opción (a). Ninguno para 4f-2, que solo lee; `PA-F2-004-38` a `PA-F2-004-40` se siguen con la opción (a). 4f-3 **[espera 4f-2]**.
 7. **4g — delegaciones en la web** (UX-094, pestaña "Delegaciones"). Se parte en dos PR por tamaño: con el alta, la parte pasaba de 1 500 líneas.
    - **4g-1** (§10): la pestaña en Estructura para quien tiene `Approval.Decide` sobre otros; la lista de las delegaciones que da la API (todas sus páginas: las programadas y las vigentes, y las demás si se piden) con sus días, tipos, pendientes y fase; y el término anticipado con confirmación, `If-Match` e `Idempotency-Key`. Mientras 4c-2 no llegue, avisa que las delegaciones aún no se aplican. `SUPUESTO` 96 a 102.
@@ -814,7 +814,7 @@ Ninguna mutación sobrevivió.
 | Foco y anuncios | `ApprovalsPage.tsx` | El resultado, en una región `status`; un rechazo, también en una `alert`; el foco, a la tarjeta siguiente o al título de la lista (`SUPUESTO` 112). |
 | Textos | `packages/i18n/src/es-MX.ts` | `page.approvals.card` (los botones y sus nombres), `reject`, `result`, `refused`, `retry` y `draft`. |
 
-Contra 07: `allowedActions` trae siempre las tres acciones, y la tarjeta ofrece "Aprobar" y "Rechazar"; "Aprobar con otro valor" es del detalle (4f-3). Sin la lectura de un paso (4f-2), un 409 `RequestAlreadyResolved` dice "Esta solicitud ya la resolvió otra persona", sin el nombre ni la hora de UX-052.
+Contra 07: `allowedActions` trae siempre las tres acciones, y la tarjeta ofrece "Aprobar" y "Rechazar"; "Aprobar con otro valor" es del detalle (4f-3). Sin la lectura de un paso (4f-2), un 409 `RequestAlreadyResolved` dice "Esta solicitud ya se resolvió o se canceló", sin el nombre ni la hora de UX-052: la API responde lo mismo a un paso cancelado porque se retiró su solicitud y a uno que resolvió quien lee tras una respuesta perdida, así que la página no lo atribuye a otra persona (revisión de #487).
 
 **Pruebas de 4f-1b:** `Approvals.test.tsx` pasa a 27 y `approvals.test.ts` a 30, con el mismo `fetch` falso, que ahora decide un paso solo con su `etag` vigente:
 
@@ -957,7 +957,7 @@ Ninguna mutación sobrevivió.
 
 **Sin acreditar:** RF-INC-012 y los RF de UX-052 se acreditan en 4n y con sus tipos: faltan la web del detalle (4f-3) y el contexto de cada tipo. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_200_…`, `RN_205_…`, `SEC_028_…`, `SEC_003_…`, `D14_…`), sin ids de CA.
 
-**Base:** la rama salió de 4f-1b en `a4d7168d` (§11) y después recibió la cabeza de #487 (`2442a30a`, que ya trae `main` en `c14013a5`, con #486). Esta parte no toca la web.
+**Base:** la rama salió de 4f-1b en `a4d7168d` (§11) y después recibió la cabeza de #487 (`6617f0ad`, que ya trae `main` en `65e460f1`, con #486 y #485). Esta parte no toca la web.
 
 ## 13. `SUPUESTO`
 
@@ -1236,7 +1236,7 @@ Los `SUPUESTO` 91 a 95 y la pregunta `PA-F2-004-30` son de 4d-2; el `SUPUESTO` 4
      - sin respuesta, o un 5xx: no se sabe si se registró. Conserva la llave, vuelve a leer la bandeja y ofrece "Intentar de nuevo" con la misma llave, el mismo `If-Match` y el mismo comentario;
      - 409 `Conflict` con `Retry-After` (la primera sigue en curso): conserva la llave y ofrece "Intentar de nuevo", sin volver a leer;
      - 409 `Conflict` sin `Retry-After` (ya se registró y su respuesta no se guardó): dice que ya se había registrado, saca la tarjeta, olvida la llave y vuelve a leer. Nunca lo reintenta;
-     - 409 `RequestAlreadyResolved` ("Esta solicitud ya la resolvió otra persona") y 404 (cancelada o fuera del alcance): sacan la tarjeta, olvidan la llave y vuelven a leer;
+     - 409 `RequestAlreadyResolved` ("Esta solicitud ya se resolvió o se canceló") y 404 (cancelada o fuera del alcance): sacan la tarjeta, olvidan la llave y vuelven a leer;
      - 412: dice que la solicitud cambió, olvida la llave y vuelve a leer; la tarjeta se queda con su `etag` nuevo;
      - 403 `ConflictOfInterest` y otro 403 dicen su motivo. Un 422 dice el `detail` de la API (por ejemplo, la relación laboral del trabajador). Cualquier otro 4xx, también 422 `IdempotencyKeyReused`, dice que no se pudo, con el código de soporte. Todos olvidan la llave;
      - 401: estas operaciones no llevan `x-reauth`, así que es una sesión terminada. La página ofrece volver a entrar, y la tarjeta se queda.
@@ -1374,7 +1374,7 @@ Las preguntas 13 a 15 son de 4d.
 38. `PREGUNTA ABIERTA (PA-F2-004-38):` (4f-2) **¿Quién lee un paso que ya no espera?** 07 dice "Asignado, HR" y UX-052 muestra una solicitud ya resuelta, pero ninguno dice qué pasa con quien dejó de ser el asignado. Opciones:
     - (a, la que sigue 4f-2) la regla de la bandeja sobre la fila: su asignado de entonces y RH de su alcance de hoy. El jefe anterior de un paso reasignado o pasado a otro por un cambio de jefe lo sigue leyendo, con quién lo reasignó (`SUPUESTO` 114);
     - (b) como (a), pero un paso `Superseded` solo para RH: el jefe anterior recibe 404;
-    - (c) solo los pasos pendientes: uno resuelto da 404, y la web dice "ya la resolvió otra persona" sin nombre ni hora, como en 4f-1b.
+    - (c) solo los pasos pendientes: uno resuelto da 404, y la web dice "ya se resolvió o se canceló" sin nombre ni hora, como en 4f-1b.
 
     También falta decidir si el jefe que delegó lee el paso de su delegado (con 4c-2), y si un solicitante distinto del trabajador queda fuera, como en la decisión (A-1).
 
