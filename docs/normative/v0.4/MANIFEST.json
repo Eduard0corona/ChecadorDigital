@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 25333,
-      "sha256": "09c18505d6111be1a00fd29660a51736c2a64b355090d4a426809d2c89f2ee16"
+      "bytes": 25328,
+      "sha256": "2ff990d2e53fffd793e01fad8df850917b364d0c38c842e106a2f4606fcea099"
     },
     {
       "path": "README.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 182308,
-      "sha256": "ae5f7cd7e01b36ed6383de3e4c99e3c45d7c1e4b33b8be3e3b1f36e6913c08b0"
+      "bytes": 182260,
+      "sha256": "3cf3690d77e8f3ad0ebd82c0c0c5ca5b952c4f9e256d8de3d5285184d96e885b"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
