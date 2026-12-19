@@ -707,7 +707,7 @@ export const esMX = {
         applied: 'Tu decisión ya se había registrado. La bandeja está actualizada.',
       },
       refused: {
-        resolved: 'Esta solicitud ya la resolvió otra persona. La bandeja está actualizada.',
+        resolved: 'Esta solicitud ya se resolvió o se canceló. La bandeja está actualizada.',
         changed:
           'La solicitud cambió mientras la veías. La bandeja está actualizada: revísala y vuelve a decidir.',
         gone: 'Esta solicitud ya no está en tu bandeja: se canceló o quedó fuera de tu alcance. La bandeja está actualizada.',
