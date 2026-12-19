@@ -14,15 +14,20 @@ import {
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { UserRoundCheck } from 'lucide-react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { Plus, UserRoundCheck } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router';
 import { mayHaveArrived, sameKeyConflict, useIdempotencyKey } from '../../app/idempotency';
+import { useHoldsOverOthers } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { serverToday } from '../policies/group';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { MANAGE_PERMISSION } from './department';
 import {
+  NEW_DELEGATION,
   SUBJECT_KINDS,
+  delegationCreatedOf,
   delegationPhase,
   isOpen,
   isSubjectKind,
@@ -76,10 +81,15 @@ const keepsAttempt = (refusal: Refusal) => refusal === 'running' || refusal === 
 const readsAgain = (refusal: Refusal) =>
   refusal === 'notFound' || refusal === 'ended' || refusal === 'changed' || refusal === 'unknown';
 
-/** What the page says after an end: done (also when it had gone through and its answer was lost) or why not, with the delegation to try again. */
+/**
+ * What the page says after an end: done (also when it had gone through and its answer was lost) or why not, with the delegation to try again; or, back
+ * from the form of a new delegation (part 4g-2), that it was registered.
+ */
 type Outcome =
   | { kind: 'ended'; delegator: string; delegate: string }
   | { kind: 'applied' }
+  | { kind: 'created'; delegator: string; delegate: string }
+  | { kind: 'createdBefore' }
   | {
       kind: 'refused';
       refusal: Refusal;
@@ -90,8 +100,9 @@ type Outcome =
 /**
  * UX-094, "Delegaciones" (RN-202, RF-ADM-010; BLK-F2-004 part 4g-1): the delegations of approvals the person sees (07: GET /approval-delegations,
  * those they give or receive and, as HR, those of the managers of their scope), the active and programmed ones unless the person asks for the rest,
- * with the end of an open one (registering one is the form of part 4g-2). The API decides who sees and ends which (404 outside the scope): the page
- * never hides a delegation the API answered, and offers "Terminar" on every open one.
+ * with the end of an open one. The API decides who sees and ends which (404 outside the scope): the page never hides a delegation the API answered,
+ * and offers "Terminar" on every open one. "Nueva delegación" leads to the form of part 4g-2 for whoever also finds people (Organization.Manage,
+ * PA-F2-004-32), and the form comes back here with its result, said in the same live region, which takes the focus.
  *
  * Ending one is confirmed first (09 §2.5) and goes with the etag the list read (07 §1.6: If-Match) and its Idempotency-Key (07 §1.4): an answer that was
  * lost or a first request still running keeps the key, and "Intentar de nuevo" sends it again; any other answer is final and the next end takes a new
@@ -108,7 +119,16 @@ export function DelegationsPage() {
   const [showAll, setShowAll] = useState(false);
   const [asking, setAsking] = useState<ApprovalDelegationView | null>(null);
   const [open, setOpen] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const created = delegationCreatedOf(useLocation().state);
+  const [outcome, setOutcome] = useState<Outcome | null>(() =>
+    created === null
+      ? null
+      : 'before' in created
+        ? { kind: 'createdBefore' }
+        : { kind: 'created', ...created },
+  );
+  const arrived = created !== null;
+  const registers = useHoldsOverOthers(MANAGE_PERMISSION);
   const resultRef = useRef<HTMLParagraphElement>(null);
   const sectionRef = useRef<HTMLHeadingElement>(null);
   const answered = useRef(false);
@@ -116,6 +136,13 @@ export function DelegationsPage() {
   const keys = useIdempotencyKey();
   const readAgain = () =>
     void queryClient.invalidateQueries({ queryKey: getApprovalDelegationsListQueryKey() });
+
+  useEffect(() => {
+    // Back from the form of a new delegation, whose button is gone: the focus goes to its result (WCAG 2.4.3).
+    if (arrived) {
+      resultRef.current?.focus();
+    }
+  }, [arrived]);
 
   const end = useMutation<ApprovalDelegationView, ApiProblem, ApprovalDelegationView>({
     mutationFn: (delegation) =>
@@ -249,7 +276,14 @@ export function DelegationsPage() {
         })
       : outcome?.kind === 'applied'
         ? t(($) => $.page.structure.delegations.end.applied)
-        : '';
+        : outcome?.kind === 'created'
+          ? t(($) => $.page.structure.delegations.created, {
+              delegator: outcome.delegator,
+              delegate: outcome.delegate,
+            })
+          : outcome?.kind === 'createdBefore'
+            ? t(($) => $.page.structure.delegations.createdBefore)
+            : '';
   const refused = outcome?.kind === 'refused' ? outcome : null;
   const refusal = refused?.refusal;
   const refusalText =
@@ -271,9 +305,19 @@ export function DelegationsPage() {
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.structure.intro)}</p>
       <StructureTabs />
       <section aria-labelledby={sectionId} className="flex flex-col gap-4">
-        <h2 className="text-heading font-semibold" id={sectionId} ref={sectionRef} tabIndex={-1}>
-          {t(($) => $.page.structure.delegations.title)}
-        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <h2 className="text-heading font-semibold" id={sectionId} ref={sectionRef} tabIndex={-1}>
+            {t(($) => $.page.structure.delegations.title)}
+          </h2>
+          {registers && (
+            <Button asChild>
+              <Link to={NEW_DELEGATION}>
+                <Plus aria-hidden="true" />
+                {t(($) => $.page.structure.delegations.add)}
+              </Link>
+            </Button>
+          )}
+        </div>
         <p className="max-w-prose text-muted-foreground">
           {t(($) => $.page.structure.delegations.intro)}
         </p>
@@ -281,7 +325,7 @@ export function DelegationsPage() {
           {t(($) => $.page.structure.delegations.notApplied)}
         </p>
         <p
-          aria-label={t(($) => $.page.structure.delegations.end.resultLabel)}
+          aria-label={t(($) => $.page.structure.delegations.resultLabel)}
           className={
             said === '' ? 'max-w-prose' : 'max-w-prose rounded-card border border-border p-4'
           }

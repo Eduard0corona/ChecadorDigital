@@ -155,6 +155,62 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expectAccessible(page);
   await capture(page, 'admin-jefe-directo');
 
+  // The delegations of approvals (UX-094, RN-202; BLK-F2-004 part 4g): the administrator decides approvals over the whole organization and finds people
+  // (Organization.Manage), so it has the tab and "Nueva delegación". The list, then the form empty, with the errors of an empty submit and filled, each
+  // with axe: the new manager delegates the business trips of two days from tomorrow (Mexico City, the zone of its work site) to the worker of the seed,
+  // a kind nothing of these files asks for, so no later step changes once delegations apply (part 4c-2). Back at the list, the page says it.
+  await page
+    .getByRole('navigation', { name: 'Secciones de Estructura' })
+    .getByRole('link', { name: 'Delegaciones' })
+    .click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Delegaciones' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('heading', { name: 'No hay delegaciones activas ni programadas' })
+      .or(page.getByRole('table', { name: 'Delegaciones de aprobación' })),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-delegaciones');
+  await page.getByRole('link', { name: 'Nueva delegación' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva delegación' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/configuracion/estructura/delegaciones/nueva');
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Registrar delegación' }).click();
+  await expect(page.getByText('Revisa 4 campos:')).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-delegacion-errores');
+  await page.getByRole('radio', { name: 'Las de un jefe de mi alcance' }).check();
+  await page.getByRole('searchbox', { name: 'Buscar al jefe' }).fill(manager.family);
+  await page
+    .getByRole('group', { name: 'Jefe que delega' })
+    .getByRole('radio', { name: new RegExp(`^${escape(managerName)}, número `) })
+    .check();
+  await page
+    .getByRole('searchbox', { name: 'Buscar a quien aprueba en su lugar' })
+    .fill(employeeNumber);
+  await page
+    .getByRole('group', { name: 'Aprueba en su lugar' })
+    .getByRole('radio', { name: worker, exact: true })
+    .check();
+  const mexicoCity = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' });
+  await page.getByLabel(/^Primer día/).fill(mexicoCity.format(Date.now() + 86_400_000));
+  await page.getByLabel(/^Último día/).fill(mexicoCity.format(Date.now() + 2 * 86_400_000));
+  await page.getByRole('checkbox', { name: 'Viaje o comisión' }).check();
+  await expectAccessible(page);
+  await capture(page, 'admin-delegacion-nueva');
+  await page.getByRole('button', { name: 'Registrar delegación' }).click();
+  const delegated = page.getByRole('status', { name: 'Resultado del último cambio' });
+  await expect(delegated).toHaveText(
+    new RegExp(`^Se registró la delegación de ${escape(managerName)} en .+\\.$`),
+  );
+  await expect(delegated).toBeFocused();
+  expect(new URL(page.url()).pathname).toBe('/configuracion/estructura/delegaciones');
+  await expect(page.getByRole('row', { name: new RegExp(escape(managerName)) })).toContainText(
+    'Programada',
+  );
+  await expectAccessible(page);
+  await capture(page, 'admin-delegaciones-registrada');
+
   // 7. A worker with an e-mail, hired today, and their printed invitation (RF-ADM-008, BLK-F1-009 part 9c): chosen in the list by their whole number,
   // the page lists who and warns before issuing (new sheets replace the ones before), and the sheet carries the code, its QR and the number.
   const invited = { given: 'Invitada', family: word(7) };

@@ -3819,6 +3819,10 @@ export const esMX = {
         notApplied:
           'Por ahora las delegaciones quedan registradas, pero aún no cambian quién recibe las solicitudes ni pasan las pendientes.',
         ended: 'Se terminó la delegación de {{delegator}} en {{delegate}}.',
+        add: 'Nueva delegación',
+        created: 'Se registró la delegación de {{delegator}} en {{delegate}}.',
+        createdBefore: 'La delegación ya se había registrado. La lista está actualizada.',
+        resultLabel: 'Resultado del último cambio',
         showAll: 'Ver también las concluidas y las terminadas',
         unnamed: 'Sin nombre',
         empty: {
@@ -3870,7 +3874,6 @@ export const esMX = {
           title: '¿Terminar la delegación de {{delegator}} en {{delegate}}?',
           body: 'Deja de aplicar desde ahora y queda en la lista como terminada, con sus días. Si estaba programada, ya no empieza.',
           confirm: 'Terminar delegación',
-          resultLabel: 'Resultado de terminar la delegación',
           applied: 'La delegación ya se había terminado. La lista está actualizada.',
           retry: 'Intentar de nuevo',
           refused: {
@@ -3884,6 +3887,53 @@ export const esMX = {
             unknown:
               'No sabemos si se terminó porque se perdió la respuesta. Intenta de nuevo: no se terminará dos veces.',
             other: 'No se pudo terminar la delegación.',
+          },
+        },
+        // The form of a new delegation (BLK-F2-004 part 4g-2): for HR and the administrator, who find people (PA-F2-004-32).
+        form: {
+          title: 'Nueva delegación',
+          intro:
+            'Elige de quién son las aprobaciones, quién decide en su lugar, los días y los tipos de solicitud.',
+          whose: '¿De quién son las aprobaciones?',
+          mine: 'Las mías',
+          other: 'Las de un jefe de mi alcance',
+          whoseError: 'Elige de quién son las aprobaciones.',
+          delegatorSearch: 'Buscar al jefe',
+          delegatorResults: 'Jefe que delega',
+          delegatorError: 'Elige al jefe en la búsqueda.',
+          delegateSearch: 'Buscar a quien aprueba en su lugar',
+          delegateResults: 'Aprueba en su lugar',
+          delegateError: 'Elige en la búsqueda a quien aprueba en su lugar.',
+          self: 'Elige a otra persona: nadie aprueba en su propio lugar.',
+          startDate: 'Primer día',
+          startDateHelp: 'Hoy o después, en la zona del centro de trabajo del jefe.',
+          startDateError: 'Elige el primer día.',
+          endDate: 'Último día',
+          endDateHelp: 'Ese día también se incluye.',
+          endDateError: 'Elige el último día.',
+          endBeforeStart: 'El último día es el primero o uno posterior.',
+          kinds: 'Tipos de solicitud',
+          kindsError: 'Elige al menos un tipo de solicitud.',
+          pending: 'Pasarle también las pendientes',
+          pendingHelp:
+            'Las solicitudes de esos tipos que ya esperan al jefe también pasan a quien aprueba en su lugar.',
+          submit: 'Registrar delegación',
+          cancel: 'Cancelar',
+          sending: 'Registrando la delegación…',
+          resultLabel: 'Resultado de registrar la delegación',
+          retry: 'Intentar de nuevo',
+          refused: {
+            forbidden: 'No tienes permiso para registrar delegaciones.',
+            notFound:
+              'El jefe o quien aprueba en su lugar ya no existe o está fuera de tu alcance. Búscalos de nuevo.',
+            overlap:
+              'El jefe ya delega uno de esos tipos en alguno de esos días. Termina esa delegación en la lista, o elige otros días o tipos.',
+            inactive:
+              'El jefe o quien aprueba en su lugar no tiene una relación laboral vigente. Elige a otra persona.',
+            running: 'La delegación se sigue registrando. Intenta de nuevo en unos segundos.',
+            unknown:
+              'No sabemos si se registró porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
+            other: 'No se pudo registrar la delegación.',
           },
         },
       },

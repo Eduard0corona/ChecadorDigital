@@ -92,6 +92,7 @@ import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
 import { DelegationsPage } from '../pages/structure/DelegationsPage';
+import { NewDelegationPage } from '../pages/structure/NewDelegationPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
 import { ManagersPage } from '../pages/structure/ManagersPage';
 import { TeamFormPage } from '../pages/structure/TeamFormPage';
@@ -591,6 +592,16 @@ export const routes: RouteObject[] = [
           <RequirePermission permission="Approval.Decide">
             <DelegationsPage />
           </RequirePermission>
+        ),
+      },
+      // A new delegation (part 4g-2): the API asks for Approval.Decide, and finding the people asks for Organization.Manage (07: GET /employees, "HR,
+      // ADM"), so the form is for HR and the administrator (PA-F2-004-32).
+      {
+        path: 'configuracion/estructura/delegaciones/nueva',
+        element: (
+          <RequireAll permissions={['Approval.Decide', 'Organization.Manage']}>
+            <NewDelegationPage />
+          </RequireAll>
         ),
       },
       // The members of a team are workers: reading them asks for Organization.Manage (07: GET /teams/{id}/members).

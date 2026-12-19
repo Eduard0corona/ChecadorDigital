@@ -186,7 +186,7 @@ public sealed class ApprovalDetailTests(SqlServerFixture sql)
         await NotFoundAsync(elsewhere, mine);
 
         // A step of a worker given to the delegate of their manager (RN-202): the delegate, a manager of their own team, reads it with whose delegate they
-        // are, as their inbox shows it. Whether the manager who delegated reads it is the rule of the inbox as well (SUPUESTO 114).
+        // are, as their inbox shows it. The manager who delegated reads it neither in their inbox nor here until part 4c-2 (SUPUESTO 114).
         var (worker, _) = await WorkerAsync(identity, api);
         var (other, _) = await WorkerAsync(identity, api);
         var (_, boss, bossClient) = await ApprovalDecisionTests.ManagerAsync(identity, api, worker);
@@ -197,8 +197,8 @@ public sealed class ApprovalDetailTests(SqlServerFixture sql)
         status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
         Pick(detail, "status", "delegatedFrom").ShouldBe(["Pending", boss.ToString()]);
         (await ApprovalInboxTests.ItemsAsync(delegateClient)).ShouldBe([delegated]);
-        var bossReads = (await GetAsync(bossClient, Path(step))).Status;
-        bossReads.ShouldBe((await ApprovalInboxTests.ItemsAsync(bossClient)).Contains(delegated) ? HttpStatusCode.OK : HttpStatusCode.NotFound);
+        await NotFoundAsync(bossClient, step);
+        (await ApprovalInboxTests.ItemsAsync(bossClient)).ShouldNotContain(delegated);
     }
 
     [Fact]
