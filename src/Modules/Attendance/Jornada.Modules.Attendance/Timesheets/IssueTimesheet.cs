@@ -1,6 +1,4 @@
-using System.Data;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
@@ -12,7 +10,6 @@ using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.SharedKernel;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 
@@ -38,6 +35,12 @@ internal enum TimesheetIssueResult
 
     /// <summary>Every date with a labour relation has a total exemption (RN-241).</summary>
     Exempt,
+
+    /// <summary>
+    /// The date asked for is not the first day of a week by the <c>week_start_day</c> in force on it (RN-006): its value changed its validity since the
+    /// week was computed. Nothing is written and nothing is thrown, so the sweep counts it and goes on (review of #500).
+    /// </summary>
+    NotAWeekStart,
 }
 
 /// <summary>The outcome of <see cref="IssueTimesheetCommand"/>.</summary>
@@ -65,7 +68,7 @@ internal sealed record IssueTimesheetCommand(EmployeeId Employee, LocalDate Week
 /// <para>
 /// The delivery is the generation (PA-028-9) and the term runs from it (<see cref="TimesheetDeadline"/>). Issuing writes no entry in the chain: only an
 /// answer enters it, as <c>TimesheetAcknowledged</c> (RN-188, 03 §11 and 06 §5.3; parts 28d-2 and 28e). Before it reads the latest version it takes
-/// an application lock on the worker's week (<see cref="LockResource"/>), exclusive and owned by the transaction: two runs over the same week take
+/// an application lock on the worker's week (<see cref="TimesheetLocks.Week"/>), exclusive and owned by the transaction: two runs over the same week take
 /// turns, and the second one finds the first one's version and decides <c>Unchanged</c>. The unique key of the version (whose violation EF would log
 /// with its values) and the <c>RowVersion</c> of the version it supersedes stay as a last resort, which the job counts as raced.
 /// </para>
@@ -90,6 +93,11 @@ internal sealed class IssueTimesheetHandler(
         var employee = command.Employee;
         var weekStartDay = TimesheetSources.WeekStartDay(await legal.GetAsync(LegalParameterKeys.WeekStartDay, command.WeekStart, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The catalogue has no week_start_day in force: the seed of 01 §5.1 always has one."));
+        if (command.WeekStart.DayOfWeek != weekStartDay)
+        {
+            return new TimesheetIssueOutcome(TimesheetIssueResult.NotAWeekStart);
+        }
+
         var week = TimesheetWeek.Starting(command.WeekStart, weekStartDay);
         if (await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false) is not { } placements
             || TimesheetSources.LastPlacedDate(week, placements) is not { } last
@@ -99,7 +107,7 @@ internal sealed class IssueTimesheetHandler(
         }
 
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A weekly summary is of one tenant: the command runs with its tenant in scope.");
-        if (!await LockAsync(LockResource(tenant, employee, week.Start), cancellationToken).ConfigureAwait(false))
+        if (!await TimesheetLocks.AcquireAsync(context, TimesheetLocks.Week(tenant, employee, week.Start), cancellationToken).ConfigureAwait(false))
         {
             return Error.Conflict("TimesheetIssuingBusy", "Otra emisión del resumen de esta semana está en curso: la siguiente corrida lo intenta de nuevo.");
         }
@@ -158,7 +166,7 @@ internal sealed class IssueTimesheetHandler(
             WeekStart = start,
             Version = plan.Version,
             ContentJson = TimesheetSources.Compress(bytes),
-            ContentSha256 = System.Security.Cryptography.SHA256.HashData(bytes),
+            ContentSha256 = SHA256.HashData(bytes),
             ChainHeadsJson = TimesheetSources.ChainHeadsJson(head),
             Status = nameof(TimesheetStatus.Pending),
             GeneratedAtUtc = nowUtc,
@@ -171,23 +179,6 @@ internal sealed class IssueTimesheetHandler(
         // D37 and TST-084 measure the generation of the summary after the close: only version 1. A later version follows a change, not the close.
         var inTime = plan.Step != TimesheetVersionStep.First || TimesheetIssuing.GeneratedInTime(week, zone, now, policies.GenerationWindowHours);
         return new TimesheetIssueOutcome(TimesheetIssueResult.Issued, plan.Version, inTime);
-    }
-
-    /// <summary>
-    /// The lock of the summary of one worker and week: the SHA-256 of the tenant, the worker and the week, so the resource, which SQL Server can report in
-    /// its own diagnostics, never names the worker.
-    /// </summary>
-    internal static string LockResource(TenantId tenant, EmployeeId employee, LocalDate weekStart) =>
-        "att.Timesheet/" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{tenant.Value:N}/{employee.Value:N}/{weekStart:yyyy-MM-dd}")));
-
-    // Takes the lock until the transaction ends (10 s at most); false when the wait ran out, was cancelled or chose this one as a deadlock victim.
-    private async Task<bool> LockAsync(string resource, CancellationToken cancellationToken)
-    {
-        var result = new SqlParameter("@lockResult", SqlDbType.Int) { Direction = ParameterDirection.Output };
-        await context.Database.ExecuteSqlAsync(
-            $"EXEC {result} = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;",
-            cancellationToken).ConfigureAwait(false);
-        return result.Value is int granted && granted >= 0;
     }
 
     // The latest version as the versioning reads it: the hash of its content of the week, from the bytes it keeps.

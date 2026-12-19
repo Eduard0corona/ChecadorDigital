@@ -7,6 +7,7 @@ using Hangfire.Storage;
 using Jornada.Application;
 using Jornada.Infrastructure.Jobs;
 using Jornada.Infrastructure.Outbox;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Attendance;
@@ -330,6 +331,70 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_failure_after_the_new_version_is_saved_and_before_the_commit_leaves_version_1_pending_with_no_version_2_and_one_event()
+    {
+        // The commit fails after SaveChanges and after the outbox is written (a participant of the commit): nothing of version 2 may stay (review of #500).
+        var (world, ledger, _, logs) = World();
+        var fault = new CommitFault();
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs, fault: fault);
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+        world.Now = Due;
+        await RunAsync(database, TestDatabase.TenantA);
+        var v1 = (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+
+        world.Corrections = [Correction(Guid.Parse("0199c000-0000-7000-8000-0000000003c3"), Wednesday, "Accepted")];
+        world.Now = Due + Duration.FromHours(1);
+        fault.Armed = true;
+        await RunAsync(database, TestDatabase.TenantA);
+
+        var after = (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (after.Id, after.Version, after.Status, after.SupersededById, after.UpdatedAtUtc).ShouldBe((v1.Id, 1, "Pending", (Guid?)null, (DateTime?)null));
+        (await IssuedAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, new TimesheetIssuedV1(v1.Id, Ana, Monday))]);
+        // Every command of the run fails at its commit, one per week the sweep looks at.
+        JobLogs(logs)[^1].ShouldBe((LogLevel.Information, Run(issued: 0, late: 0, raced: 0, failed: 7)));
+
+        // Without the failure, the next run issues version 2.
+        fault.Armed = false;
+        world.Now += Duration.FromHours(1);
+        await RunAsync(database, TestDatabase.TenantA);
+        (await VersionsAsync(database, TestDatabase.TenantA)).Select(static version => (version.Version, version.Status)).ShouldBe([(1, "Superseded"), (2, "Pending")]);
+    }
+
+    [Fact]
+    public async Task RN_006_each_week_of_the_sweep_starts_by_the_week_start_day_in_force_on_its_own_date()
+    {
+        // Weeks start on Monday until 31 March and on Sunday from 1 April. On Tuesday 6 April the current week starts on Sunday 4, and the week of Monday 8
+        // March, by the value in force then, is still issued with the three after it: a sweep with today's value would ask for Sunday 7 March, never a first day then (review of #500).
+        var (world, ledger, _, logs) = World();
+        world.WeekStartDayOn = static day => day < new LocalDate(2027, 4, 1) ? "Monday" : "Sunday";
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs);
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+
+        world.Now = Instant.FromUtc(2027, 4, 6, 12, 0);
+        await RunAsync(database, TestDatabase.TenantA);
+
+        (await VersionsAsync(database, TestDatabase.TenantA)).Select(static version => version.WeekStart)
+            .ShouldBe([new DateOnly(2027, 3, 8), new DateOnly(2027, 3, 15), new DateOnly(2027, 3, 22), new DateOnly(2027, 3, 29)]);
+        JobLogs(logs).ShouldBe([(LogLevel.Information, Run(issued: 4, late: 4, raced: 0, failed: 0))]);
+    }
+
+    [Fact]
+    public async Task RN_006_a_date_that_is_not_the_first_day_of_its_week_by_the_value_in_force_on_it_is_an_explicit_result_not_an_exception()
+    {
+        var (world, ledger, _, logs) = World();
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs);
+        world.Now = Due;
+
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new IssueTimesheetCommand(Ana, Monday.PlusDays(-1)), Token);
+
+        result.IsSuccess.ShouldBeTrue(result.Error?.Message);
+        result.Value.ShouldBe(new TimesheetIssueOutcome(TimesheetIssueResult.NotAWeekStart));
+        (await VersionsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_recurring_job_runs_every_hour_and_enqueues_one_run_per_tenant_in_operation_in_the_queue_default()
     {
         var (world, ledger, _, logs) = World();
@@ -360,9 +425,15 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
             Now = At(19, 0),
         }, new Ledger(), new Registration(), new AnchorWorld.CapturedLogs());
 
-    private Task<TestDatabase> CreateAsync(WorkdayWorld world, Ledger ledger, Registration registration, AnchorWorld.CapturedLogs logs, bool withJobs = false) =>
+    private Task<TestDatabase> CreateAsync(
+        WorkdayWorld world, Ledger ledger, Registration registration, AnchorWorld.CapturedLogs logs, bool withJobs = false, CommitFault? fault = null) =>
         TestDatabase.CreateAsync(sql, withAttendance: true, withOutbox: true, withJobs: withJobs, configure: services =>
         {
+            if (fault is not null)
+            {
+                services.AddSingleton<ICommitParticipant>(fault);
+            }
+
             services.AddLogging(builder => builder.AddProvider(logs));
             services.AddMetrics();
             if (withJobs)
@@ -419,8 +490,8 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
     private static List<(LogLevel Level, string Message)> JobLogs(AnchorWorld.CapturedLogs logs) =>
         [.. logs.Snapshot().Where(static log => log.Message.Contains("IssueTimesheetsJob", StringComparison.Ordinal) || log.Message.Contains("weekly summary", StringComparison.Ordinal))];
 
-    private static string Run(int issued, int late, int raced, int failed) =>
-        $"IssueTimesheetsJob issued {issued} weekly summaries ({late} after the window of D37); {raced} weeks were issued by another run; {failed} failed and wait for the next run.";
+    private static string Run(int issued, int late, int raced, int failed, int skipped = 0) =>
+        $"IssueTimesheetsJob issued {issued} weekly summaries ({late} after the window of D37); {raced} weeks were issued by another run; {skipped} did not start on the first day of the week in force on them; {failed} failed and wait for the next run.";
 
     // No log names the worker, the week, the version or the content.
     private static void NamesNothing(AnchorWorld.CapturedLogs logs, Guid version) =>
@@ -486,6 +557,15 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
         public byte[] Sha256(JsonObject value) => SHA256.HashData(Jcs.Canonicalize(value));
 
         public byte[] Canonicalize(JsonObject value) => Jcs.Canonicalize(value);
+    }
+
+    /// <summary>A participant of the commit that fails while it is armed: after the handler saved its rows and the outbox wrote its events.</summary>
+    internal sealed class CommitFault : ICommitParticipant
+    {
+        public bool Armed { get; set; }
+
+        public Task BeforeCommitAsync(CancellationToken cancellationToken) =>
+            Armed ? throw new InvalidOperationException("The commit failed after the rows were saved.") : Task.CompletedTask;
     }
 
     /// <summary>The jobs the fan-out created, and their state.</summary>

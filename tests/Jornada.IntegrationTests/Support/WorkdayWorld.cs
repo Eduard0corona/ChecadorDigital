@@ -90,6 +90,12 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     /// <summary>The corrections of her workdays that TimeTracking answers for a date (none, by default).</summary>
     public IReadOnlyList<CorrectionOfDay> Corrections { get; set; } = [];
 
+    /// <summary>The <c>week_start_day</c> of the catalogue in force on a date (<c>"Monday"</c> on every date, unless the test says otherwise; RN-006).</summary>
+    public Func<LocalDate, string> WeekStartDayOn { get; set; } = static _ => "Monday";
+
+    /// <summary>Runs each time the placements of Ana are read, before they are returned (BLK-F1-028 part 28d-2: a writer meets the end of a term).</summary>
+    public Func<Task>? WhilePlacing { get; set; }
+
     /// <summary>Runs each time the record of a date is read (<see cref="GetDayRecordAsync"/>), before it is returned.</summary>
     public Func<Task>? WhileReadingDay { get; set; }
 
@@ -114,7 +120,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         services.AddSingleton<ITimeTrackingQueries>(this);
         services.AddSingleton<IOrganizationQueries>(new Organization(this));
         services.AddSingleton<IMinorWorkers>(new Adults());
-        services.AddSingleton<ILegalParameters>(new Catalogue());
+        services.AddSingleton<ILegalParameters>(new Catalogue(this));
         services.AddSingleton<IComplianceQueries>(this);
         services.AddUnusedTimesheetIssuingServices();
     }
@@ -248,7 +254,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     }
 
     /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, each with a fixed identifier.</summary>
-    private sealed class Catalogue : ILegalParameters
+    private sealed class Catalogue(WorkdayWorld world) : ILegalParameters
     {
         private static readonly string[] Keys =
         [
@@ -262,10 +268,11 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         public Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
         {
             var index = Array.IndexOf(Keys, key);
-            return Task.FromResult(index < 0
+            var value = key == LegalParameterKeys.WeekStartDay ? $"\"{world.WeekStartDayOn(day)}\"" : index < 0 ? null : Values[index];
+            return Task.FromResult(value is null
                 ? null
                 : new LegalParameterValue(
-                    Guid.Parse($"0199c000-0000-7000-8000-0000000002{index:D2}"), key, JsonDocument.Parse(Values[index]).RootElement, new LocalDate(1970, 1, 1), null,
+                    Guid.Parse($"0199c000-0000-7000-8000-0000000002{index:D2}"), key, JsonDocument.Parse(value).RootElement, new LocalDate(1970, 1, 1), null,
                     LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05"));
         }
 
@@ -311,8 +318,14 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                 await GetDirectManagerAsync(employee, instant, cancellationToken),
                 employee == Ana ? world.Managers.LastOrDefault(period => period.Covers(workdayDate))?.Manager : null);
 
-        public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<EmployeePlacements?>(employee != Ana
+        public async ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken)
+        {
+            if (world.WhilePlacing is { } whilePlacing && employee == Ana)
+            {
+                await whilePlacing();
+            }
+
+            return employee != Ana
                 ? null
                 : world.Placed
                     ? new EmployeePlacements(
@@ -322,7 +335,8 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                         [],
                         [],
                         world.Managers)
-                    : new EmployeePlacements(employee, [], [], [], [], []));
+                    : new EmployeePlacements(employee, [], [], [], [], []);
+        }
 
         public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<EmployeeId>>(world.Placed ? [Ana] : []);
