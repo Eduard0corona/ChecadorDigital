@@ -618,6 +618,25 @@ describe('UX-052, a decision from the page of its step', () => {
     expect(screen.getByRole('button', { name: REJECT_LUPITA })).toBeVisible();
   });
 
+  it('forgets the comment it kept for its step once that step is decided again', async () => {
+    const user = userEvent.setup();
+    renderStep(manager, {
+      decide: (attempt) => (attempt === 1 ? problem(401, 'Unauthorized') : undefined),
+    });
+
+    await rejectLupita(user, 'Sí llegó');
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(drafted()).toEqual({ stepId: 's1', comment: 'Sí llegó' });
+    await user.click(screen.getByRole('button', { name: APPROVE_LUPITA }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Aprobada: la corrección de Lupita García del jueves 14/01/2027.',
+      );
+    });
+    expect(drafted()).toBeNull();
+  });
+
   it('opens "Rechazar" again with the comment kept for its step, still unsent, and forgets the draft', async () => {
     const user = userEvent.setup();
     saveDraft(ME, 'approval.reject', { stepId: 's1', comment: 'Sí llegó' });
@@ -653,6 +672,21 @@ describe('UX-052, a decision from the page of its step', () => {
 
     expect(await title()).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(drafted()).toEqual({ stepId: 's2', comment: 'Sí llegó' });
+  });
+
+  it('keeps the comment kept for another step when its own step is decided', async () => {
+    const user = userEvent.setup();
+    saveDraft(ME, 'approval.reject', { stepId: 's2', comment: 'Sí llegó' });
+    renderStep(manager, { steps: [lupita, beto] });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Aprobada: la corrección de Lupita García del jueves 14/01/2027.',
+      );
+    });
     expect(drafted()).toEqual({ stepId: 's2', comment: 'Sí llegó' });
   });
 });

@@ -112,7 +112,13 @@ export function useDecision({
     },
     onMutate: (attempt) => {
       setOutcome(null);
-      discardDraft({ tenantId, userId }, REJECT_DRAFT);
+      // Only the comment kept for this step goes: the page of one step leaves the one of another step for the inbox (SUPUESTO 133).
+      if (
+        keptRejectionOf(readDraft({ tenantId, userId }, REJECT_DRAFT))?.stepId ===
+        attempt.item.stepId
+      ) {
+        discardDraft({ tenantId, userId }, REJECT_DRAFT);
+      }
       setDrafted(null);
       onStart?.(attempt);
     },
