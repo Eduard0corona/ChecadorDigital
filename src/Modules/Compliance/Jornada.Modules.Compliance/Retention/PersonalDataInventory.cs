@@ -212,7 +212,11 @@ internal static class PersonalDataInventory
             AccessPart,
             "integ.LedgerEntry",
             "integ.ChainHead");
-        Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+
+        // The weekly summary, its answers and its cases of objection (BLK-F1-028 part 28b creates them, with no writer yet). SUPUESTO of the note of
+        // BLK-F1-028 (§2): their handlers come with part 28c of the same block, before part 28d-1 issues a summary or part 28e writes an answer or a case of
+        // real data (D56). A pending pair names its block, not its part (PersonalDataInventoryEntry), so it says BLK-F1-028.
+        Pending(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
 
         // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
         Handled(
