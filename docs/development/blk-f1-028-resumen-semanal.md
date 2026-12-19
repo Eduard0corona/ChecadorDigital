@@ -145,7 +145,7 @@ Revertir el PR. Es código puro sin esquema, endpoints, jobs ni paquetes nuevos,
 
 Las tres tablas de 06 en `att`, con sus `CHECK` escritos desde los tipos y las filas del núcleo de 28a, sus clases de tabla, RLS, el filtro de EF y la migración _expand_. Quedan vacías: nada las escribe hasta 28d-1 (la versión), 28d-2 (el `NoResponse`) y 28e (la respuesta y el caso). No hay jobs, endpoints, handlers ARCO (28c), eventos ni permisos nuevos.
 
-**Tamaño:** contra `main` (`0036cc60`), 1 384 líneas agregadas sin la migración generada: 493 de código C#, 23 de `db/security/table-classes.json`, 739 de pruebas y 129 de esta nota (8 borradas: 4 de código y 4 de esta nota). Aparte, 1 263 generadas por `dotnet ef` (la migración, con su resumen escrito a mano, 181; su _Designer_, 764; y el _snapshot_, 318).
+**Tamaño:** contra `main` (`66bed52d`), 1 404 líneas agregadas sin la migración generada: 497 de código C#, 23 de `db/security/table-classes.json`, 742 de pruebas y 142 de esta nota (12 borradas: 4 de código y 8 de esta nota). Aparte, 1 263 generadas por `dotnet ef` (la migración, con su resumen escrito a mano, 181; su _Designer_, 764; y el _snapshot_, 318).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
