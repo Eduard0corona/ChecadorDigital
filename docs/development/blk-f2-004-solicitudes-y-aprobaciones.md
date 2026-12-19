@@ -65,7 +65,7 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Tamaño de 4f-1a, contra #484 (`7133e260`): unas 1 000 líneas agregadas, sin generados (471 de código: 257 de la página, 137 de sus funciones, 61 de textos y 16 de la ruta y el menú; 386 de pruebas, 23 de ellas del recorrido E2E; y unas 145 de esta nota), y 22 borradas. Sin cambios en la API, el contrato, el cliente ni la base. 4f-1b sumará unas 850 (la decisión en la página y en sus funciones, con sus textos, unas 400, y sus pruebas, unas 350).
    - Tamaño de 4f-1b, contra `main` con 4f-1a (`65e460f1`, que también tiene #485): unas 1 065 líneas agregadas, sin generados (515 de código: 371 de la página, 99 de sus funciones, 44 de textos y 1 de la ruta; 459 de pruebas; y 91 de esta nota), y 46 borradas, sobre todo el aviso de solo lectura y lo que cambia en las pruebas y los textos de 4f-1a. Sin cambios en la API, el contrato, el cliente, la base ni el recorrido E2E. Juntas, 4f-1a y 4f-1b suman unas 2 070 líneas: por eso son dos PR.
    - Tamaño de 4f-2, contra `main` con 4f-1b (`4a4020db`): unas 970 líneas agregadas sin lo generado (311 de código: 168 del handler y su respuesta, 82 de la regla compartida, 50 del endpoint, 9 de la bandeja y 2 de un comentario de TimeTracking, más de un tercio en comentarios y líneas en blanco; 480 de pruebas: 151 unitarias, 324 de integración y 5 de TST-050; y unas 175 de esta nota), más lo generado: 258 de `openapi/v1.json` y 211 del cliente; 36 borradas en código y pruebas, y 22 en esta nota. Sin migración.
-   - Tamaño de 4f-3a-1, contra `main` con 4g-2 (`dfe00119`): 1 026 líneas agregadas, sin generados (403 de código: 182 de la página del detalle, 114 de sus funciones, 96 de la bandeja ("Ver más", el foco de vuelta y el dato de la tarjeta, que pasa a un componente compartido) y 11 de la ruta; 42 de textos; 461 de pruebas; y 120 de esta nota), y 61 borradas, casi todas del dato de la tarjeta que se mueve y de los botones que cambian de sangría. Sin cambios en la API, el contrato, el cliente, la base ni el recorrido E2E. 4f-3a-2 sumará unas 1 100 (la lógica de la decisión, que sale de la bandeja para compartirse, unas 270 de ellas movidas; los botones del detalle y sus textos; y sus pruebas).
+   - Tamaño de 4f-3a-1, contra `main` con 4g-2 (`dfe00119`): 1 045 líneas agregadas, sin generados (403 de código: 182 de la página del detalle, 114 de sus funciones, 96 de la bandeja ("Ver más", el foco de vuelta y el dato de la tarjeta, que pasa a un componente compartido) y 11 de la ruta; 42 de textos; 461 de pruebas; 18 del recorrido E2E; y 121 de esta nota), y 63 borradas, casi todas del dato de la tarjeta que se mueve y de los botones que cambian de sangría. Sin cambios en la API, el contrato, el cliente ni la base. 4f-3a-2 sumará unas 1 100 (la lógica de la decisión, que sale de la bandeja para compartirse, unas 270 de ellas movidas; los botones del detalle y sus textos; y sus pruebas).
    - Bloqueo: ninguno para 4f-1a ni 4f-1b, que usan lo de 19h, 4c y 4d; `PA-F2-004-34` a `PA-F2-004-37` se siguen con la opción (a). Ninguno para 4f-2, que solo lee; `PA-F2-004-38` a `PA-F2-004-40` se siguen con la opción (a). Ninguno para 4f-3a-1, que usa 4f-2; `PA-F2-004-42` se sigue con la opción (a). 4f-3a-2 **[espera 4f-3a-1]** y 4f-3b **[espera 4f-3a-2]**.
 7. **4g — delegaciones en la web** (UX-094, pestaña "Delegaciones"). Se parte en dos PR por tamaño: con el alta, la parte pasaba de 1 500 líneas.
    - **4g-1** (§10): la pestaña en Estructura para quien tiene `Approval.Decide` sobre otros; la lista de las delegaciones que da la API (todas sus páginas: las programadas y las vigentes, y las demás si se piden) con sus días, tipos, pendientes y fase; y el término anticipado con confirmación, `If-Match` e `Idempotency-Key`. Mientras 4c-2 no llegue, avisa que las delegaciones aún no se aplican. `SUPUESTO` 96 a 102.
@@ -1042,7 +1042,7 @@ Ninguna mutación sobrevivió.
 
 ### Detalle en la web, de solo lectura (parte 4f-3a-1)
 
-UX-052 "Resolver solicitud o aviso" en la web, sobre `GET /approvals/{stepId}` de 4f-2, que no cambia. 4f-3a se parte en dos PR por tamaño (§1): **4f-3a-1**, en este PR, trae "Ver más" y el detalle de solo lectura; **4f-3a-2** trae "Aprobar" y "Rechazar" desde el detalle. Solo cambian la web y sus textos: ni la API, ni `openapi/v1.json`, ni el cliente, ni la base, ni el recorrido E2E.
+UX-052 "Resolver solicitud o aviso" en la web, sobre `GET /approvals/{stepId}` de 4f-2, que no cambia. 4f-3a se parte en dos PR por tamaño (§1): **4f-3a-1**, en este PR, trae "Ver más" y el detalle de solo lectura; **4f-3a-2** trae "Aprobar" y "Rechazar" desde el detalle. Solo cambian la web, sus textos y el paso 13 del recorrido E2E: ni la API, ni `openapi/v1.json`, ni el cliente, ni la base.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -1073,7 +1073,7 @@ No se cambiaron 07 ni 09; las propuestas están en §16.
 - una segunda lectura que falla esconde el paso leído antes, y "Reintentar" lo vuelve a leer;
 - las funciones: el texto de la resolución (un paso pendiente, uno omitido, un estado desconocido, una hora que no es hora y una resolución nula), la etiqueta de cuatro estados, `approvalFromOf` y `stepPath`.
 
-**Recorrido E2E:** no cubre el detalle. La bandeja del administrador en `web-admin.spec.ts` (paso 19) está vacía, y el paso pendiente de `web-jornada.spec.ts` (paso 13) se decide por la API, sin pasar por la página. No se inventan datos: el detalle entra al recorrido cuando una solicitud pendiente llegue a la bandeja de quien entra en la web.
+**Recorrido E2E:** en el paso 13 de `web-jornada.spec.ts`, RH abre el detalle del paso pendiente de la contrapropuesta (su título, "Pendiente" e "Ir a su tarjeta") y, después de rechazarlo por la API, lo abre otra vez ("Rechazada", "Ya la resolviste tú el …" y sin "Ir a su tarjeta"), con axe (TST-111) y captura a 360 y 1 280 px las dos veces. Sigue decidiendo por la API, porque el detalle todavía no decide (`SUPUESTO` 130). La bandeja del administrador en `web-admin.spec.ts` (paso 19) sigue vacía; no se inventan datos.
 
 **Mutaciones manuales de 4f-3a-1.** Cada una se aplicó sobre lo confirmado, dejó al menos una prueba en rojo y se revirtió con `git checkout`:
 
@@ -1828,20 +1828,21 @@ python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 t
 
 Resultado en esta rama: el typecheck y el lint de la web; `pages/structure` 100 pruebas (19 de `NewDelegation.test.tsx` y 17 de `Delegations.test.tsx`) y `pages/approvals` 57; la suite de la web, 1 913 en verde y 1 en rojo, la de `zip.test.ts` con Node 22; `@jornada/i18n` (typecheck, lint y 12 pruebas); el typecheck y el lint de `@jornada/e2e`; prettier y los cuatro gates. El E2E no corrió aquí: necesita todos los hosts del recorrido (SQL Server, el migrador, Identity, la API, el Worker y la siembra de `Jornada.E2E.Seed`), como en `ci-frontend.yml`, y corre en CI.
 
-La parte 4f-3a-1 solo cambia la web y sus textos, sin API, contrato, cliente, migración ni recorrido E2E. Con Node 22, `zip.test.ts > Deflate with bytes after its end` falla siempre (el repositorio pide Node 24):
+La parte 4f-3a-1 solo cambia la web, sus textos y el paso 13 del recorrido E2E, sin API, contrato, cliente ni migración. Con Node 22, `zip.test.ts > Deflate with bytes after its end` falla siempre (el repositorio pide Node 24):
 
 ```bash
 pnpm install --frozen-lockfile --offline
 pnpm --filter @jornada/web typecheck && pnpm --filter @jornada/web lint && pnpm --filter @jornada/web test
 pnpm --filter @jornada/i18n typecheck && pnpm --filter @jornada/i18n lint && pnpm --filter @jornada/i18n test
+pnpm --filter @jornada/e2e typecheck && pnpm --filter @jornada/e2e lint
 npx --no-install prettier --check apps/web/src/app/App.tsx apps/web/src/pages/approvals packages/i18n/src/es-MX.ts \
-  docs/development/blk-f2-004-solicitudes-y-aprobaciones.md
+  tests/e2e/specs/web-jornada.spec.ts docs/development/blk-f2-004-solicitudes-y-aprobaciones.md
 python3 tools/check_conventional_commits.py --base dfe00119 --head HEAD \
   --pr-title "[BLK-F2-004] Detalle de solo lectura de un paso de aprobación en la web (4f-3a-1)"
 python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 tools/check_banned_packages.py
 ```
 
-Resultado en esta rama: el typecheck y el lint de la web; `pages/approvals` 87 pruebas (16 de `ApprovalStep.test.tsx`, 44 de `approvals.test.ts` y 27 de `Approvals.test.tsx`); la suite de la web, 1 944 en verde y 1 en rojo, la de `zip.test.ts` con Node 22; `@jornada/i18n` (typecheck, lint y 12 pruebas); prettier y los cuatro gates.
+Resultado en esta rama: el typecheck y el lint de la web; `pages/approvals` 87 pruebas (16 de `ApprovalStep.test.tsx`, 44 de `approvals.test.ts` y 27 de `Approvals.test.tsx`); la suite de la web, 1 944 en verde y 1 en rojo, la de `zip.test.ts` con Node 22; `@jornada/i18n` (typecheck, lint y 12 pruebas); el typecheck y el lint de `@jornada/e2e`; prettier y los cuatro gates. El E2E no corrió aquí: necesita todos los hosts del recorrido (SQL Server, el migrador, Identity, la API, el Worker y la siembra de `Jornada.E2E.Seed`), como en `ci-frontend.yml`, y corre en CI.
 
 ## 18. Rollback
 
@@ -1858,4 +1859,4 @@ Resultado en esta rama: el typecheck y el lint de la web; `pages/approvals` 87 p
 - **4f-1b:** revertir el PR. Vuelve la bandeja de solo lectura de 4f-1a, con su aviso. Las decisiones tomadas desde la web se quedan, con su auditoría y su efecto en el sujeto (la corrección aplicada o rechazada), como si se hubieran tomado por la API, y se siguen tomando por ella. Un comentario guardado por un 401 vive solo en la pestaña de quien lo escribió y se va en 15 minutos o al cerrarla; sin 4f-1b nadie lo lee.
 - **4f-2:** revertir el PR. Solo lee: no hay migración, la matriz no cambia y no escribe nada. La bandeja vuelve a su regla propia, con el mismo comportamiento. `openapi/v1.json`, el cliente de la API y el caso de TST-050 vuelven con la reversión. Si 4f-3a-1 ya se fusionó, se revierte antes, porque su detalle lee esta operación.
 - **4g-2:** revertir el PR. Solo cambia la web: la página del alta, su ruta, el botón de la lista, sus textos, sus pruebas y el paso del recorrido E2E. Las delegaciones registradas desde la web se quedan, con su auditoría (append-only), como si se hubieran registrado por la API, y se siguen leyendo y terminando desde la pestaña de 4g-1. La región de la lista vuelve a llamarse "Resultado de terminar la delegación".
-- **4f-3a-1:** revertir el PR. Solo cambia la web: la ruta del detalle, su página, "Ver más" y el foco de vuelta en la bandeja, sus textos y sus pruebas. Solo lee, así que no deja nada que deshacer. Si 4f-3a-2 ya se fusionó, se revierte antes, porque decide desde esta página.
+- **4f-3a-1:** revertir el PR. Solo cambia la web: la ruta del detalle, su página, "Ver más" y el foco de vuelta en la bandeja, sus textos, sus pruebas y el detalle en el paso 13 del recorrido E2E. Solo lee, así que no deja nada que deshacer. Si 4f-3a-2 ya se fusionó, se revierte antes, porque decide desde esta página.
