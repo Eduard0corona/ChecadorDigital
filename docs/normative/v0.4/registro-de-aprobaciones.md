@@ -42,6 +42,55 @@
 
 > **D54–D63, ratificación y fechas:** la *Fecha* de sus filas (11-dic-2026) es la de entrega de la resolución. La fusión, por el dueño, del PR de documentación que las agrega (#333) es la **ratificación técnica** de D54–D63; no sustituye la firma de este registro (§4, D49), el dictamen jurídico, la aceptación contractual ni la autorización de gastos. **Fecha efectiva de ratificación: 12-dic-2026**, la de esa fusión (*merge commit* `bd04e67` del PR #333, 21:57 UTC; 15:57 en la Ciudad de México), según el historial de git. En la revisión del PR #333, el dueño aprobó técnicamente su contenido con condiciones que el PR incorpora: el escenario de 50,000 filas en D54, el adelanto de BLK-F2-011 (H-002, P0), el dictamen de H-001 como condición de liberación con datos reales (README §4.1 pregunta 11), el gate de alineación normativa de los PR de código (10 §5.1) y la gobernanza de fusión vigente: los PR de documentación normativa los fusiona solo el dueño, y su autorización previa para PR de código se conserva dentro de su alcance, condicionada a la alineación normativa y a G1–G4 (incluido G2b).
 
+> **D57, resolución delegada del 12-dic-2026 (PR #336; no es una decisión `D##` nueva):** el dueño aprobó (1) retirar `POST /imports/{id}/complete`: `POST /imports` recibe el CSV completo, persiste el job y responde `202` con `Location`, y los adjuntos conservan la SAS; (2) documentar la excepción WAF por ruta en ADR-009, sin ADR nuevo, sin relajar controles globales ni desactivar la inspección, con el contenido completo validado en la API y el Worker; (3) 20 MB de archivo y 25 MB de cuerpo, en bytes, con `413` también en *chunked*, *multipart* inválido y durante la lectura; (4) idempotencia por `kind` + `FileSha256` con serialización inequívoca y reserva transaccional; (5) `409 ImportAlreadyExists` con `existingImportId` solo para quien puede ver la importación; (6) deduplicación de `Committed` independiente de la vida del job (recibo mínimo sin datos personales e identidad de negocio duradera de los movimientos), sin retención indefinida de datos personales ni cambios a 08; (7) 24 h para llegar a `Committing`, limpieza idempotente, retención legal y borrado verificable; (8) reanudación de `Committing` sin volver a `Failed` tras efectos parciales; (9) los límites iniciales de la política `imports` (S-09), efectivos entre instancias. Ver 05, 06, 07, 10 y ADR-009; las pruebas de RF-ADM-007 CA2 de BLK-F1-009 se conservan y amplían. La verificación del WAF y de los límites en staging sigue pendiente.
+
+> **D57, resolución del dueño del 14-dic-2026 (PR #336; no es una decisión `D##` nueva):** por comentario en el PR #336 ([resolución](https://github.com/Eduard0corona/ChecadorDigital/pull/336#issuecomment-7689909588) y [hilo de limpieza](https://github.com/Eduard0corona/ChecadorDigital/pull/336#discussion_r4909149457)), el dueño resolvió la recuperación de importaciones y la limpieza del CSV:
+>
+> - **Plazos operativos desde la detención en `Committing`:**
+>   - se registran el motivo, el instante y el último avance, con alerta inmediata y recurrente;
+>   - a las **24 h** la alerta escala a operación;
+>   - a las **72 h** se exige intervención y una revisión documentada, con responsable y seguimiento hasta resolver;
+>   - los plazos son configurables, no expiran el job y son independientes de las 24 h previas a `Committing`.
+> - **`Failed`, en ambos modos:** solo tras comprobar en la misma transacción que `AppliedRows = 0` y que no hay efectos con el `SourceId` del job. En ese caso no hay `ImportReceipt` y el archivo se puede volver a subir.
+> - **Efectos parciales o inciertos:**
+>   - se conservan el archivo y la evidencia;
+>   - se reanuda de forma idempotente con el mismo modo, revalidando permisos, versión y hash;
+>   - se registran el solicitante original y quien reanuda;
+>   - los efectos se reconcilian antes de cerrar;
+>   - agotar los reintentos no acredita `Committed`.
+> - **Limpieza al llegar al estado terminal:** empieza ahí, sujeta a D28, D56 y a la verificación del borrado del blob. Ninguna purga borra la última referencia persistente al blob:
+>   - la reserva `Completed` se purga solo si su job ya conserva la referencia y la responsabilidad de limpieza;
+>   - las reservas abortadas o vencidas sin job se borran de forma idempotente, se verifica el borrado y se registra `ImportFileDeleted` sin datos personales;
+>   - si Storage falla, se conserva la referencia, se reintenta y se alerta;
+>   - con retención legal se respeta `HeldSkipped`, y si no se puede evaluar, se pospone y se alerta.
+> - **Alineación:** 05, 06, 07 y BLK-F1-009; la evidencia del WAF de ADR-009 punto 6 sigue pendiente para staging.
+>
+> El dueño dejó la fusión pendiente de verificar estas correcciones y el CI del nuevo commit. Las correcciones posteriores de la revisión automática del PR (*compare-and-set* de las transiciones y de la reanudación, el plazo del `commit`, la limpieza de un job sin filas, `api.IdempotencyRecord`, la validación interrumpida, el turno por tenant, este último con la `PREGUNTA ABIERTA P-04` de 06 §11 sobre si un job detenido impide las demás importaciones del tenant, que el dueño resolvió el 17-dic-2026 (nota siguiente), las retomas acotadas (`RetakeCount`, su límite inicial de 3, el paso a `Failed` de una validación o de una confirmación sin efectos que las agota y la detención con `RetriesExhausted` de una confirmación con efectos), la liberación del turno al expirar y el `409` de una reanudación con otro `mode`) **no** forman parte de esta resolución: las verifica el dueño al revisar y fusionar el PR.
+
+> **D57, decisión del dueño del 17-dic-2026 sobre la P-04 de 06 §11 (PR #336; no es una decisión `D##` nueva):** por [comentario en el PR #336](https://github.com/Eduard0corona/ChecadorDigital/pull/336#issuecomment-7791813557), el dueño resolvió la `PREGUNTA ABIERTA P-04`:
+>
+> - **Turno de ejecución del tenant:**
+>   - un job detenido en `Committing` libera el turno, y un `commit` en cola tampoco lo ocupa;
+>   - solo lo adquiere un Worker, mediante una toma atómica y exclusiva;
+>   - la reanudación vuelve a competir por el turno con el mismo modo y revalida permisos, archivo, filas, versiones y efectos ya aplicados.
+> - **Duplicados y efectos:** liberar el turno no libera el bloqueo de duplicados ni permite repetir efectos. Si otro archivo afecta las mismas claves de negocio y no es posible descartar el conflicto con efectos parciales o inciertos, las operaciones afectadas se aíslan hasta reconciliarlas.
+> - **Pruebas de BLK-F1-009:** dos `commit` en cola, un job detenido y una carga independiente, conflicto sobre las mismas claves, reanudación concurrente y caída del Worker.
+> - **Lo que se mantiene:** las resoluciones del 12 y del 14-dic-2026; el recibo conserva el bloqueo durante su retención de cinco años, sin bloqueo perpetuo; los límites iniciales de la política `imports` (10 subidas por hora, 2 y 4 en *streaming* según sus ámbitos, y un turno de validación o confirmación por tenant); y la revisión de capacidad en staging.
+> - **Alineación:** 05, 06, los criterios de BLK-F1-009 y este registro; 07 §1.7 y la ruta `commit` remiten a 06.
+>
+> La evidencia WAF de ADR-009 punto 6 sigue pendiente para staging y es aparte de esta aprobación documental. La forma concreta en 06 ENT-ImportJob de cómo se detecta y se aísla el conflicto (la precedencia por `CommitRequestedAtUtc`, `BusinessKeySha256`, el estado de fila `Isolated` y la detención con `KeyConflict`, también en `AllOrNothing` sin efectos) es del agente y no forma parte de esta decisión: la verifica el dueño al revisar y fusionar el PR.
+
+> **D57, decisión del dueño del 19-dic-2026 sobre los conflictos de claves de una importación (PR #336, P-04 de 06 §11; no es una decisión `D##` nueva):** por [comentario en el PR #336](https://github.com/Eduard0corona/ChecadorDigital/pull/336#issuecomment-7861315453) (19-dic-2026, 05:07 UTC; 18-dic-2026, 23:07 en la Ciudad de México), el dueño **aceptó** el mecanismo de 06 ENT-ImportJob de `ca6ed33` que la nota anterior dejaba como del agente, con estas precisiones:
+>
+> - **Admisión:** se mantiene la precedencia de admisión por `(CommitRequestedAtUtc, Id)`, estable al reanudar y distinta del turno de ejecución. La admisión se serializa por tenant, y el conflicto se comprueba en la misma transacción que aplica los efectos.
+> - **Identidad de la clave:** se calcula dentro del tenant y del `Kind`, con la misma normalización y equivalencia que las restricciones de negocio. Se documentan los campos y la representación estable de `BusinessKeySha256`, que facilita localizar conflictos; se mantienen las restricciones duraderas y se revalida el estado de negocio al aplicar, incluso si el job anterior ya terminó.
+> - **Por modo:** en `ValidOnly` se avanza con las filas independientes; en `AllOrNothing`, con un conflicto, se conservan solo la evidencia y el estado de control, con cero efectos de negocio.
+> - **Espera recuperable:** mientras haya filas `Isolated`, el job se detiene con `KeyConflict`, libera el turno y conserva el CSV y la deduplicación. `Failed` exige un fallo definitivo sin efectos ni filas aisladas. Al reanudar, cada clave se vuelve a evaluar con el modo original, sin duplicar lo ya aplicado. Se mantiene el escalamiento de 24 h y 72 h.
+> - **Pruebas de BLK-F1-009:** dos solicitudes concurrentes, también con empate temporal; conflicto aún presente tras reanudar; desaparición del conflicto; cambio de datos entre la validación y la confirmación; igualdad de claves entre tenants distintos, y caída durante la aplicación (también en TST-090, RF-ADM-007 CA2).
+> - **Alineación:** 05 §9.2, 06 ENT-ImportJob y §11 (P-04), 07 §1.7 y la ruta `commit`, 10 BLK-F1-009, 11 TST-090, este registro, `decision-log.md` y la descripción del PR (§4). El dueño pidió integrar `main` y repetir el CI.
+>
+> La evidencia WAF de ADR-009 punto 6 y la revisión de capacidad de la política `imports` siguen pendientes en staging; esta aprobación documental no las acredita. El detalle de redacción con que se aplicaron las precisiones en 06 (los campos por `Kind`, el prefijo `import-key/v1` de la representación, la toma del bloqueo `imports:{TenantId}` en la admisión, y `CommitRequestedAtUtc` fijado después del bloqueo como estrictamente creciente por tenant) lo verifica el dueño al revisar y fusionar el PR.
+
 ## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
 
 D7 (cliente de API generado desde OpenAPI), D9 (idioma: documentación en español, código en inglés), D15–D21, D25–D41, D45, D46, D49 y D50. Son la mejor propuesta vigente y se siguen, pero pueden reabrirse. Para aprobarlas, el dueño agrega una fila a la tabla 1 con su alcance.
