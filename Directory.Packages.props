@@ -116,7 +116,7 @@
     -->
     <PackageVersion Include="NetTopologySuite" Version="2.6.0" />
     <!-- IServiceCollection y TryAdd* para AddJornadaTime y AddJornadaApplication (línea .NET 10). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <!-- ILogger y LoggerMessage generado para el sumidero de auditoría por omisión, que solo registra el tipo del comando. MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <!--
