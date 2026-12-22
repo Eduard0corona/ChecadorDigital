@@ -1,6 +1,8 @@
 using System.Buffers.Text;
 using System.Text.Json.Nodes;
 using Jornada.Modules.Attendance.Domain.Timesheets;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.SharedKernel;
 using NodaTime;
 
 namespace Jornada.Modules.Attendance.Timesheets;
@@ -43,6 +45,32 @@ internal static class TimesheetLedger
             ["objectedDates"] = objectedDates is null ? null : new JsonArray([.. objectedDates.Select(static date => (JsonNode?)JsonValue.Create(Day(date)))]),
             ["deviceId"] = deviceId?.ToString("D"),
         };
+    }
+
+    /// <summary>
+    /// The employer whose chain holds the answer to a version of <paramref name="week"/> (05 §5.4: the daily root that holds the leaf), for the end of a term
+    /// (part 28d-2) and for the answers of the worker (part 28e-1).
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (<c>PA-028-26</c>): the employer of the labour relation in force on the last date of the week the worker is placed, the date that gave
+    /// the zone and the keys when it was issued. A termination recorded later with a last day before the week (RF-ADM-015 accepts a past one) leaves no such
+    /// date: then the last relation hired by the end of the week, the one that covered it when the version was issued, never a rehire after the week, so the
+    /// term still ends (RN-188, D14). A version always has one (it was issued for a week with a labour relation); without any, it throws, and the job counts
+    /// it.
+    /// </remarks>
+    public static async Task<Guid> EmployerAsync(IOrganizationQueries organization, EmployeeId employee, TimesheetWeek week, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+        ArgumentNullException.ThrowIfNull(week);
+        var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("A version of the weekly summary is of a worker Organization no longer knows: the next run tries again.");
+        if (TimesheetSources.LastPlacedDate(week, placements) is { } last && placements.EmploymentOn(last) is { } employment)
+        {
+            return employment.EmployerId;
+        }
+
+        return placements.Employments.Where(period => period.HireDate <= week.End).OrderBy(static period => period.HireDate).LastOrDefault()?.EmployerId
+            ?? throw new InvalidOperationException("A version of the weekly summary is of a week before every labour relation of the worker: the next run tries again.");
     }
 
     private static string Day(LocalDate date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
