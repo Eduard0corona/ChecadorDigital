@@ -314,6 +314,9 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
         private readonly AnchorWorld.CapturedLogs _logs;
         private readonly List<HttpClient> _clients = [];
 
+        // Every person the world seeds, workers and users alike, as each test adds them (Fede, Nora, Gabi, a person of a role...).
+        private readonly List<Guid> _people = [];
+
         private World(IdentityServer identity, ApiServer api, AnchorWorld.CapturedLogs logs)
         {
             Identity = identity;
@@ -378,6 +381,7 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
             var user = role == "HrGeneralist" && scope == "Tenant" ? HrUser : await Identity.CreateUserAsync();
             if (user != HrUser)
             {
+                _people.Add(user);
                 await Identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
             }
 
@@ -410,11 +414,18 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
             return System.Buffers.Text.Base64Url.EncodeToString((byte[])(await command.ExecuteScalarAsync(Token))!);
         }
 
-        /// <summary>No line of any log names a worker or a date objected (AI-01 §4 inv. 9).</summary>
-        public void NamesNothing(params string[] dates) =>
+        /// <summary>
+        /// No line of any log names a person the world seeded (a worker, a manager, a user of HR, a person of a role, by id), the display name the reads
+        /// return of an employee ("Persona De Prueba") or of a user ("Persona de prueba"), or a date objected (AI-01 §4 inv. 9).
+        /// </summary>
+        public void NamesNothing(params string[] dates)
+        {
+            _people.Count.ShouldBeGreaterThanOrEqualTo(11, "control: the four workers and Mario with their users, and HR");
+            string[] names = [.. _people.Select(static person => person.ToString()), "Persona De Prueba", "Persona de prueba"];
             _logs.Snapshot().ShouldAllBe(log =>
-                !new[] { Ana, Beto, Ciro, Dana }.Any(worker => log.Message.Contains(worker.ToString(), StringComparison.OrdinalIgnoreCase))
+                !names.Any(name => log.Message.Contains(name, StringComparison.OrdinalIgnoreCase))
                 && !dates.Any(date => log.Message.Contains(date, StringComparison.Ordinal)));
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -431,12 +442,14 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
         {
             var connection = Database.ConnectionString;
             var tenant = TestDatabase.TenantA;
-            (Ana, _) = await WorkerAsync(Identity, Api);
-            (Beto, _) = await WorkerAsync(Identity, Api);
+            // Each one hired as a worker of the tenant with their user, which the world keeps to look for in the logs.
+            (Ana, _) = await HireAsync();
+            (Beto, _) = await HireAsync();
             (Ciro, CiroUser) = await HireAsync();
-            (Dana, _) = await WorkerAsync(Identity, Api);
+            (Dana, _) = await HireAsync();
             (Mario, MarioUser) = await HireAsync();
             HrUser = await Identity.CreateUserAsync();
+            _people.Add(HrUser);
             await Identity.AddMembershipAsync(HrUser, tenant.Value);
 
             // Ana: the first version acknowledged and superseded, the second one pending within its term.
@@ -492,7 +505,9 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
             var user = await Identity.CreateUserAsync();
             await Identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
             await ApiServer.GrantAsync(Database, TestDatabase.TenantA.Value, user, "Employee", "Self");
-            return (await ApiServer.HireAsync(Database, TestDatabase.TenantA.Value, user), user);
+            var employee = await ApiServer.HireAsync(Database, TestDatabase.TenantA.Value, user);
+            _people.AddRange([employee, user]);
+            return (employee, user);
         }
     }
 }

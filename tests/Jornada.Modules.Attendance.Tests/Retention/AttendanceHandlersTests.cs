@@ -13,7 +13,7 @@ namespace Jornada.Modules.Attendance.Tests.Retention;
 
 /// <summary>
 /// The stores of <c>att</c> against the contract of BLK-F1-033 (part 33i-1d-1; the weekly summary, BLK-F1-028 part 28c), in what is decided before any row
-/// is read: the five pairs category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them,
+/// is read: the seven pairs category–store of the inventory (the events of a case and their notes since part 28f-1b-1), how each is rectified, what a block, a suppression and each measure of retention do with them,
 /// that a subject who is no worker finds nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says under
 /// which tenant (<see cref="TenantProbe"/>). What they read in SQL Server, under the row-level security and the legal holds, is in
 /// <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Attendance.cs</c>.
@@ -27,6 +27,10 @@ public sealed class AttendanceHandlersTests
     // The version of the weekly summary and its answer: their hash is in the chain of the worker (TimesheetAcknowledged), so their dissociation does not
     // apply (08 §4.4, "se conserva el encabezado seudónimo con su hash").
     private static readonly string[] Chained = ["TimeRecord att.Timesheet", "TimeRecord att.TimesheetAcknowledgement"];
+
+    // The note of att (part 28f-1b-1): its text is erased with the dissociation of the worker, through the privileged path (part 33g-1, PR #48), which asks
+    // IsHeld() before erasing (D28); until then the dissociation fails closed.
+    private const string Suppressible = "TimeRecord att.AttendanceNote";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -42,6 +46,7 @@ public sealed class AttendanceHandlersTests
             [
                 "TimeRecord att.WorkdayRecord", "TimeRecord att.MissingPunch",
                 "TimeRecord att.Timesheet", "TimeRecord att.TimesheetAcknowledgement", "TimeRecord att.TimesheetObjectionCase",
+                "TimeRecord att.AttendanceEvent", "TimeRecord att.AttendanceNote",
             ],
             ignoreOrder: true);
         handlers.ShouldAllBe(
@@ -123,7 +128,8 @@ public sealed class AttendanceHandlersTests
     [Fact]
     public async Task SUPUESTO_the_dissociation_keeps_the_pseudonymous_rows_the_block_by_term_waits_for_BLK_F2_001_and_nothing_is_deleted()
     {
-        // The projections and the case of an objection keep their pseudonymous rows (06 §8, R-LAB), touching nothing. A version of the summary and its answer
+        // The projections, the case of an objection and its events keep their pseudonymous rows (06 §8, R-LAB), touching nothing; the text of a note waits
+        // for the privileged path (part 33g-1) and fails closed. A version of the summary and its answer
         // are in the chain of the worker: their dissociation does not apply, with its ground (part 28c). For all: the block by term is of BLK-F2-001, and
         // R-LAB never deletes.
         var probe = new TenantProbe();
@@ -137,7 +143,11 @@ public sealed class AttendanceHandlersTests
                 {
                     var holds = new Holds();
                     Task<PersonalDataResult> Expire() => handler.ExpireAsync(Retention(measure, selection, holds), Token);
-                    if (measure == RetentionMeasure.Dissociate && Chained.Contains(pair))
+                    if (measure == RetentionMeasure.Dissociate && pair == Suppressible)
+                    {
+                        (await Should.ThrowAsync<InvalidOperationException>(Expire, pair)).Message.ShouldContain("33g-1", Case.Sensitive, "its text waits for PR #48");
+                    }
+                    else if (measure == RetentionMeasure.Dissociate && Chained.Contains(pair))
                     {
                         var result = await Expire();
                         (result.Applies, result.NotApplicableGround, result.Outcomes.Count)
@@ -177,6 +187,7 @@ public sealed class AttendanceHandlersTests
     [
         new WorkdayRecordHandler(context), new MissingPunchHandler(context),
         new TimesheetHandler(context), new TimesheetAcknowledgementHandler(context), new TimesheetObjectionCaseHandler(context),
+        new AttendanceEventHandler(context), new AttendanceNoteHandler(context),
     ];
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
