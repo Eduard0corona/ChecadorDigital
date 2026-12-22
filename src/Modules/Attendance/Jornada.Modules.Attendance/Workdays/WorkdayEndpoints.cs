@@ -158,7 +158,8 @@ internal static class WorkdayEndpoints
         return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
-    private static UserId Person(ClaimsPrincipal user) =>
+    /// <summary>The person of the session (its subject), never a parameter of the request.</summary>
+    internal static UserId Person(ClaimsPrincipal user) =>
         UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)
             ? person
             : throw new InvalidOperationException("An endpoint of a person ran without the subject of the caller.");

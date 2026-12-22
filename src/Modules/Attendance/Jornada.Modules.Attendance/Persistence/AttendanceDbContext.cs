@@ -1,13 +1,15 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Attendance.Domain.Timesheets;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Attendance.Persistence;
 
 /// <summary>
-/// The context of the <c>att</c> schema (06 §3.7), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the calculated
-/// workdays, the queue of their recalculation and the missing punches (BLK-F1-017 part 17b). The three are projections (06 §5.1): the recalculation
-/// rebuilds them from the punches in force, the schedule and the values of each date (RN-223).
+/// The context of the <c>att</c> schema (06 §3.7), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the calculated
+/// workdays, the queue of their recalculation and the missing punches (BLK-F1-017 part 17b), three projections (06 §5.1) that the recalculation rebuilds
+/// from the punches in force, the schedule and the values of each date (RN-223); and the weekly summary with its answers and its cases of objection
+/// (BLK-F1-028 part 28b), which are not rebuilt: they are the evidence of what the worker was shown and answered.
 /// </summary>
 internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -43,6 +45,12 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
 
     internal DbSet<MissingPunchRecord> MissingPunches => Set<MissingPunchRecord>();
 
+    internal DbSet<TimesheetRecord> Timesheets => Set<TimesheetRecord>();
+
+    internal DbSet<TimesheetAcknowledgementRecord> TimesheetAcknowledgements => Set<TimesheetAcknowledgementRecord>();
+
+    internal DbSet<TimesheetObjectionCaseRecord> ObjectionCases => Set<TimesheetObjectionCaseRecord>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -51,6 +59,9 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
         ConfigureWorkdayRecord(modelBuilder);
         ConfigureRecalcQueue(modelBuilder);
         ConfigureMissingPunch(modelBuilder);
+        ConfigureTimesheet(modelBuilder);
+        ConfigureTimesheetAcknowledgement(modelBuilder);
+        ConfigureTimesheetObjectionCase(modelBuilder);
     }
 
     // 06 ENT-WorkdayRecord: clustered by worker and date (the history of a worker and the recalculation read it so); the index is the board of the day
@@ -152,6 +163,128 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.Property(static missing => missing.Status).HasMaxLength(AttendanceVocabulary.MissingPunchStatusMaxLength).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue(AttendanceVocabulary.Open);
             entity.Property(static missing => missing.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
             entity.Property(static missing => missing.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-Timesheet (BLK-F1-028 part 28b): one version of the weekly summary, content-immutable (SUPUESTO of the note, §2): only its status, the
+    // version that superseded it and the columns of the update change. The database keeps by itself what the core of part 28a says (TimesheetChecks): the
+    // status, the number from 1, the content kept as the bytes hashed, the times in order and the version that superseded it. Clustered by its unique key
+    // of 06, the tenant first (06 §1.4): the versions of a worker by week and number, which the issuing reads for the next one (TimesheetVersions). Its
+    // answers and its case refer to it with their tenant through UQ_Timesheet_TenantId_Id. The filtered index is the one of 06 for TimesheetDeadlineJob.
+    private static void ConfigureTimesheet(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<TimesheetRecord>(entity =>
+        {
+            entity.ToTable("Timesheet", static table =>
+            {
+                table.HasCheckConstraint("CK_Timesheet_Status", TimesheetChecks.StatusCheck);
+                table.HasCheckConstraint("CK_Timesheet_Version", TimesheetChecks.VersionCheck);
+                table.HasCheckConstraint("CK_Timesheet_ContentJson", TimesheetChecks.ContentCheck);
+                table.HasCheckConstraint("CK_Timesheet_ChainHeadsJson", TimesheetChecks.ChainHeadsJsonCheck);
+                table.HasCheckConstraint("CK_Timesheet_Times", TimesheetChecks.TimesCheck);
+                table.HasCheckConstraint("CK_Timesheet_Superseded", TimesheetChecks.SupersededCheck);
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO when it changes the status.
+                table.HasTrigger("TR_Timesheet_ContentImmutable");
+            });
+
+            entity.HasKey(static timesheet => timesheet.Id).IsClustered(false);
+            entity.Property(static timesheet => timesheet.Id).ValueGeneratedNever();
+            entity.HasAlternateKey(static timesheet => new { timesheet.TenantId, timesheet.Id }).HasName("UQ_Timesheet_TenantId_Id");
+            entity.HasIndex(static timesheet => new { timesheet.TenantId, timesheet.EmployeeId, timesheet.WeekStart, timesheet.Version })
+                .HasDatabaseName("UQ_Timesheet_TenantId_EmployeeId_WeekStart_Version")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static timesheet => new { timesheet.TenantId, timesheet.ResponseDueAtUtc })
+                .HasDatabaseName("IX_Timesheet_TenantId_ResponseDueAtUtc")
+                .IncludeProperties(static timesheet => timesheet.EmployeeId)
+                .HasFilter($"[Status] = '{TimesheetStatus.Pending}'");
+
+            entity.Property(static timesheet => timesheet.ContentJson).IsRequired();
+            entity.Property(static timesheet => timesheet.ContentSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static timesheet => timesheet.ChainHeadsJson).IsRequired();
+            entity.Property(static timesheet => timesheet.Status).HasMaxLength(AttendanceVocabulary.TimesheetStatusMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static timesheet => timesheet.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static timesheet => timesheet.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-TimesheetAcknowledgement (part 28b): append-only (06 §5.1), with the block [E]. One answer per version (RN-188: the worker answers a version
+    // once, and the system expires only a version still pending), so its clustered key is unique by version, the tenant first, and serves its foreign key to
+    // the version, which carries the tenant. The database keeps that the system only writes NoResponse (D14) and that only an objection has dates.
+    private static void ConfigureTimesheetAcknowledgement(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<TimesheetAcknowledgementRecord>(entity =>
+        {
+            entity.ToTable("TimesheetAcknowledgement", static table =>
+            {
+                table.HasCheckConstraint("CK_TimesheetAcknowledgement_Response", TimesheetChecks.ResponseCheck);
+                table.HasCheckConstraint("CK_TimesheetAcknowledgement_ActorKind", TimesheetChecks.ActorKindCheck);
+                table.HasCheckConstraint("CK_TimesheetAcknowledgement_Actor", TimesheetChecks.ActorCheck);
+                table.HasCheckConstraint("CK_TimesheetAcknowledgement_Objection", TimesheetChecks.ObjectionCheck);
+                table.HasCheckConstraint("CK_TimesheetAcknowledgement_ObjectedDatesJson", TimesheetChecks.AnswerObjectedDatesJsonCheck);
+                table.HasCheckConstraint("CK_TimesheetAcknowledgement_LedgerSeq", TimesheetChecks.LedgerSeqCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1): EF Core saves without OUTPUT.
+                table.HasTrigger("TR_TimesheetAcknowledgement_AppendOnly");
+            });
+
+            entity.HasKey(static answer => answer.Id).IsClustered(false);
+            entity.Property(static answer => answer.Id).ValueGeneratedNever();
+            entity.HasIndex(static answer => new { answer.TenantId, answer.TimesheetId })
+                .HasDatabaseName("UQ_TimesheetAcknowledgement_TenantId_TimesheetId")
+                .IsUnique()
+                .IsClustered();
+            entity.HasOne<TimesheetRecord>()
+                .WithMany()
+                .HasForeignKey(static answer => new { answer.TenantId, answer.TimesheetId })
+                .HasPrincipalKey(static timesheet => new { timesheet.TenantId, timesheet.Id })
+                .HasConstraintName("FK_TimesheetAcknowledgement_Timesheet")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static answer => answer.Response).HasMaxLength(AttendanceVocabulary.TimesheetStatusMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static answer => answer.ContentSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static answer => answer.IpCommitment).HasMaxLength(32).IsFixedLength();
+            entity.Property(static answer => answer.ActorKind).HasMaxLength(AttendanceVocabulary.ActorKindMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-TimesheetObjectionCase (part 28b): the one case of an objection (D29), content-immutable (SUPUESTO of the note, §2): it never gains dates after
+    // it opens, so only its status, who took it, how it closed and the columns of the update change. One case per version objected (06: Timesheet ||--o|
+    // TimesheetObjectionCase), so its clustered key is unique by version, the tenant first, and serves its foreign key, which carries the tenant. The database
+    // keeps the life of TimesheetObjectionCases: nobody until HR takes it, and a resolution with its time and its code.
+    private static void ConfigureTimesheetObjectionCase(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<TimesheetObjectionCaseRecord>(entity =>
+        {
+            entity.ToTable("TimesheetObjectionCase", static table =>
+            {
+                table.HasCheckConstraint("CK_TimesheetObjectionCase_Status", TimesheetChecks.CaseStatusCheck);
+                table.HasCheckConstraint("CK_TimesheetObjectionCase_ResolutionCode", TimesheetChecks.ResolutionCodeCheck);
+                table.HasCheckConstraint("CK_TimesheetObjectionCase_Resolution", TimesheetChecks.ResolutionCheck);
+                table.HasCheckConstraint("CK_TimesheetObjectionCase_Assigned", TimesheetChecks.AssignedCheck);
+                table.HasCheckConstraint("CK_TimesheetObjectionCase_ObjectedDatesJson", TimesheetChecks.CaseObjectedDatesJsonCheck);
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO when it changes the status.
+                table.HasTrigger("TR_TimesheetObjectionCase_ContentImmutable");
+            });
+
+            entity.HasKey(static objectionCase => objectionCase.Id).IsClustered(false);
+            entity.Property(static objectionCase => objectionCase.Id).ValueGeneratedNever();
+            entity.HasIndex(static objectionCase => new { objectionCase.TenantId, objectionCase.TimesheetId })
+                .HasDatabaseName("UQ_TimesheetObjectionCase_TenantId_TimesheetId")
+                .IsUnique()
+                .IsClustered();
+            entity.HasOne<TimesheetRecord>()
+                .WithMany()
+                .HasForeignKey(static objectionCase => new { objectionCase.TenantId, objectionCase.TimesheetId })
+                .HasPrincipalKey(static timesheet => new { timesheet.TenantId, timesheet.Id })
+                .HasConstraintName("FK_TimesheetObjectionCase_Timesheet")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static objectionCase => objectionCase.ObjectedDatesJson).IsRequired();
+            entity.Property(static objectionCase => objectionCase.Status).HasMaxLength(AttendanceVocabulary.TimesheetStatusMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static objectionCase => objectionCase.ResolutionCode).HasMaxLength(AttendanceVocabulary.TimesheetResolutionCodeMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static objectionCase => objectionCase.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static objectionCase => objectionCase.RowVersion).IsRowVersion();
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

@@ -689,8 +689,9 @@ export const esMX = {
         moreLabel: 'Ver más de la corrección de {{name}} del {{day}}',
         moreOther: 'Ver más de la solicitud de {{name}}',
       },
-      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1 and 4f-3a-2; 07 GET /approvals/{stepId}): its person, type and status, its data and,
-      // while it waits, "Aprobar" and "Rechazar". The context panel by type, the timeline and "Aprobar con otro valor" come in part 4f-3b.
+      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1, 4f-3a-2 and 4f-3b-1; 07 GET /approvals/{stepId}): its person, type and status, its
+      // data and, while it waits, "Aprobar", "Aprobar con otro valor" (a correction) and "Rechazar". The context panel by type and the timeline come in
+      // part 4f-3b-2.
       detail: {
         back: 'Volver a la bandeja',
         dataTitle: 'Datos de la solicitud',
@@ -733,6 +734,25 @@ export const esMX = {
           body: 'En la bandeja están las que esperan tu decisión.',
         },
         zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; las demás, en la de la Ciudad de México.',
+        // "Aprobar con otro valor" of a correction (RN-187, part 4f-3b-1): the request is not applied and the person gets the value as a proposal.
+        counter: {
+          action: 'Aprobar con otro valor',
+          actionLabel: 'Aprobar con otro valor la corrección de {{name}} del {{day}}',
+          title: 'Aprobar con otro valor',
+          intro:
+            'Lo que pidió la persona no se aplica. Le llega tu valor como un cambio propuesto y decide si lo acepta. Su registro no cambia hasta que lo acepte.',
+          legend: 'El valor que propones',
+          help: 'Empieza con lo que pidió la persona. Cambia lo que no sea correcto.',
+          same: 'Es lo mismo que pidió la persona. Cambia el valor o, si estás de acuerdo, usa «Aprobar».',
+          zoneLoading: 'Leyendo la zona horaria de la jornada…',
+          zoneFailed:
+            'No pudimos leer la jornada de la persona para saber su zona horaria, así que desde aquí no puedes proponer otra hora. Puedes aprobarla como está o rechazarla.',
+          zoneRetry: 'Leer otra vez',
+          zoneUnknown:
+            'La jornada de la persona no tiene registros ni horario de ese día, así que no sabemos su zona horaria y desde aquí no puedes proponer otra hora. Puedes aprobarla como está o rechazarla.',
+          submit: 'Aprobar con este valor',
+          cancel: 'Cancelar',
+        },
       },
       reject: {
         title: 'Rechazar la corrección de {{name}} del {{day}}',
@@ -751,6 +771,8 @@ export const esMX = {
       result: {
         label: 'Resultado de tu decisión',
         approved: 'Aprobada: la corrección de {{name}} del {{day}}.',
+        approvedWithChanges:
+          'Aprobada con otro valor: la corrección de {{name}} del {{day}}. Ahora la persona decide si acepta tu valor.',
         rejected: 'Rechazada: la corrección de {{name}} del {{day}}.',
         applied: 'Tu decisión ya se había registrado. La bandeja está actualizada.',
       },
@@ -765,6 +787,8 @@ export const esMX = {
         unknown:
           'No sabemos si se registró tu decisión porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
         invalid: 'No se pudo registrar la decisión.',
+        sequence:
+          'No se registró tu decisión: con ese valor, un registro de la jornada queda fuera de orden. Revisa el valor que propones.',
         other: 'No se pudo registrar la decisión.',
       },
       retry: 'Intentar de nuevo',
@@ -1864,6 +1888,12 @@ export const esMX = {
           body: 'Pasa de 10,000 filas. Podemos generarlo en segundo plano, con todas sus filas, y dejarlo en el centro de descargas. También puedes acotar el periodo, los filtros o la agrupación y volver a exportar.',
           button: 'Generar en segundo plano',
           busy: 'Pidiendo el reporte…',
+          // BLK-F1-032 part 32j-2: the XLSX keeps numbers and dates as such (09 §6.6), and only the background gives it (07).
+          format: {
+            legend: 'Formato del archivo',
+            csv: 'CSV',
+            xlsx: 'XLSX (Excel)',
+          },
           done: {
             title: 'Pedimos tu reporte',
             body: 'Se genera en segundo plano con el periodo y los filtros elegidos. Búscalo en el centro de descargas: ahí verás cuándo está listo y lo descargarás. El archivo se conserva 7 días.',
