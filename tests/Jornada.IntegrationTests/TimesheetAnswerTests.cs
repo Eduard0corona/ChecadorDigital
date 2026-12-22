@@ -231,6 +231,58 @@ public sealed class TimesheetAnswerTests(SqlServerFixture sql)
         (await world.CountsAsync()).ShouldBe((1, 1, 1, 1));
     }
 
+    [Theory]
+    [InlineData("NoResponse", HttpStatusCode.UnprocessableEntity, "InvalidStateTransition")]
+    [InlineData("Superseded", HttpStatusCode.Conflict, "TimesheetContentMismatch")]
+    public async Task PA_028_16_an_answer_that_waited_for_the_lock_decides_with_what_the_holder_wrote_and_never_answers_a_version_closed_meanwhile(
+        string closedAs, HttpStatusCode refused, string code)
+    {
+        await using var world = await World.StartAsync(sql);
+        var version = await world.VersionAsync();
+
+        // The end of the term (TimesheetDeadlineJob) or a new version (IssueTimesheetsJob) holds the lock of the week and closes the version while the
+        // answer waits; the answer must read the version again after the lock, not decide with what it read before it.
+        HttpStatusCode status;
+        JsonObject problem;
+        await using (var connection = new SqlConnection(world.Database.ConnectionString))
+        {
+            await connection.OpenAsync(Token);
+            await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(Token);
+            await using (var take = connection.CreateCommand())
+            {
+                take.Transaction = transaction;
+                take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+                take.Parameters.AddWithValue("@resource", TimesheetLocks.Week(TestDatabase.TenantA, EmployeeId.From(world.Employee), LocalDate.FromDateOnly(Monday)));
+                ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+            }
+
+            var answer = world.SendAsync(Object(version), Objection(version, "2027-01-12"), Guid.NewGuid());
+            await Task.Delay(TimeSpan.FromSeconds(2), Token);
+            answer.IsCompleted.ShouldBeFalse("the answer waits for the lock of the week");
+
+            await using (var close = connection.CreateCommand())
+            {
+                close.Transaction = transaction;
+                close.CommandText = """
+                    EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant;
+                    UPDATE att.Timesheet SET Status = @status, SupersededById = IIF(@status = 'Superseded', NEWID(), NULL) WHERE Id = @id;
+                    """;
+                close.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+                close.Parameters.AddWithValue("@status", closedAs);
+                close.Parameters.AddWithValue("@id", version);
+                (await close.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+            }
+
+            await transaction.CommitAsync(Token);
+            (status, problem) = await answer;
+        }
+
+        (status, (string?)problem["code"]).ShouldBe((refused, code), problem.ToJsonString());
+        (await world.CountsAsync()).ShouldBe((0, 0, 0, 0));
+        (await RowAsync(world.Database, "SELECT Status FROM att.Timesheet WHERE Id = @id;", version))["Status"].ShouldBe(closedAs);
+        (await world.EventsAsync<TimesheetRespondedV1>()).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task An_answer_whose_commit_fails_after_everything_is_saved_leaves_no_status_answer_entry_case_event_nor_audit_and_answers_on_retry()
     {
