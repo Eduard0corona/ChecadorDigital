@@ -87,8 +87,8 @@ internal sealed class ListObjectionCasesValidator : IValidator<ListObjectionCase
 }
 
 /// <summary>
-/// Reads the cases of objection from <c>att.TimesheetObjectionCase</c>, without tracking, for the workers the scope of the caller reaches today (D63; the
-/// tenant is bounded by the EF filter and by row-level security).
+/// Reads the cases of objection from <c>att.TimesheetObjectionCase</c>, without tracking, for the workers the scope of the caller reaches today and on some
+/// date of the week of the case (D63 DD-1, <see cref="TimesheetWeekReach"/>; the tenant is bounded by the EF filter and by row-level security).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -102,7 +102,7 @@ internal sealed class ListObjectionCasesValidator : IValidator<ListObjectionCase
 /// </para>
 /// </remarks>
 internal sealed class ObjectionCaseReadHandler(
-    AttendanceDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, ITenantMembers members)
+    AttendanceDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IReportStructure structure, ITenantMembers members)
     : IQueryHandler<ListObjectionCasesQuery, ObjectionCasePage>, IQueryHandler<GetObjectionCaseQuery, ObjectionCaseDetail>
 {
     // When the last case of a page was opened, to the tick of datetime2(3) and beyond.
@@ -131,20 +131,42 @@ internal sealed class ObjectionCaseReadHandler(
         }
 
         var filters = Filters(query);
-        if (After(query.Cursor, filters) is { } mark)
+        var size = query.Limit ?? NameCursor.DefaultLimit;
+        var weekReach = await TimesheetWeekReach.OfAsync(query.Scope, scopeFilter, structure, organization, cancellationToken).ConfigureAwait(false);
+        var mark = After(query.Cursor, filters);
+        List<TimesheetObjectionCaseRecord> page = [];
+        while (page.Count <= size)
         {
-            // Keyset: the cases after the last one of the previous page in the same order; the ids are compared by SQL Server, as it sorts them.
-            var (opened, last) = mark;
-            rows = rows.Where(row => row.CreatedAtUtc < opened || (row.CreatedAtUtc == opened && row.Id < last));
+            // Keyset: the cases after the last one read in the same order (the ids compared by SQL Server, as it sorts them), by chunks, keeping those
+            // whose week the scope reached (D63, DD-1) until one more than the page.
+            var chunk = rows;
+            if (mark is var (opened, last))
+            {
+                chunk = chunk.Where(row => row.CreatedAtUtc < opened || (row.CreatedAtUtc == opened && row.Id < last));
+            }
+
+            var read = await chunk
+                .OrderByDescending(static row => row.CreatedAtUtc)
+                .ThenByDescending(static row => row.Id)
+                .Take(size + 1)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var row in read)
+            {
+                if (page.Count <= size && await weekReach.ReachesAsync(row.EmployeeId, row.WeekStart, cancellationToken).ConfigureAwait(false))
+                {
+                    page.Add(row);
+                }
+            }
+
+            if (read.Count <= size)
+            {
+                break;
+            }
+
+            mark = (read[^1].CreatedAtUtc, read[^1].Id);
         }
 
-        var size = query.Limit ?? NameCursor.DefaultLimit;
-        var page = await rows
-            .OrderByDescending(static row => row.CreatedAtUtc)
-            .ThenByDescending(static row => row.Id)
-            .Take(size + 1)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
         var kept = page.Take(size).ToList();
         var next = page.Count > size ? new NameCursor(kept[^1].CreatedAtUtc.ToString(MarkFormat, CultureInfo.InvariantCulture), kept[^1].Id).Encode(filters) : null;
         return new ObjectionCasePage(await SummariesAsync(kept, cancellationToken).ConfigureAwait(false), next);
@@ -157,7 +179,11 @@ internal sealed class ObjectionCaseReadHandler(
             .Join(context.Timesheets.AsNoTracking(), objection => objection.TimesheetId, version => version.Id, (objection, version) => new { objection, version })
             .SingleOrDefaultAsync(pair => pair.objection.Id == query.ObjectionCaseId, cancellationToken)
             .ConfigureAwait(false);
-        if (found is null || !await query.Scope.IncludesAsync(found.objection.EmployeeId, scopeFilter, cancellationToken).ConfigureAwait(false))
+        if (found is null
+            || !await query.Scope.IncludesAsync(found.objection.EmployeeId, scopeFilter, cancellationToken).ConfigureAwait(false)
+            || !await (await TimesheetWeekReach.OfAsync(query.Scope, scopeFilter, structure, organization, cancellationToken).ConfigureAwait(false))
+                .ReachesAsync(found.objection.EmployeeId, found.objection.WeekStart, cancellationToken)
+                .ConfigureAwait(false))
         {
             // 07 §2.3: a case of a worker out of reach, of another tenant or that does not exist is the same answer.
             return Error.NotFound(ErrorCodes.NotFound, "No hay un caso de objeción con ese id a tu alcance.");

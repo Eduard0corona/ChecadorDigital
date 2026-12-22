@@ -88,8 +88,8 @@ internal sealed class ListTimesheetProgressValidator : IValidator<ListTimesheetP
 }
 
 /// <summary>
-/// Reads the progress of a week from <c>att.Timesheet</c> and its answers, without tracking, for the workers the scope of the caller reaches today (D63:
-/// the current scope; the tenant is bounded by the EF filter and by row-level security), and counts it with <see cref="TimesheetConformity"/> (part 28a).
+/// Reads the progress of a week from <c>att.Timesheet</c> and its answers, without tracking, for the workers the scope of the caller reaches today and in
+/// the week (D63; the tenant is bounded by the EF filter and by row-level security), and counts it with <see cref="TimesheetConformity"/> (part 28a).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -103,13 +103,13 @@ internal sealed class ListTimesheetProgressValidator : IValidator<ListTimesheetP
 /// <c>status</c> and the page say. The page is ordered by worker id, as the database has no name of Organization to order by.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> the scope is the current one (D63): a worker in reach today shows all their weeks, and one out of it shows none (a former manager loses
-/// them). <c>workSiteId</c> keeps the workers adscribed to that work site today; one the tenant does not have is a 404. A worker who calls it reaches only
-/// their own week (S), as <c>GET /corrections</c>.
+/// D63 (DD-1): a worker counts and shows when the scope reaches them today and also on some date of the week (<see cref="TimesheetWeekReach"/>): a new
+/// manager sees the weeks from the one of the transfer, and the former manager none. <c>SUPUESTO:</c> <c>workSiteId</c> keeps the workers adscribed to that
+/// work site today; one the tenant does not have is a 404. A worker who calls it reaches only their own week (S), as <c>GET /corrections</c>.
 /// </para>
 /// </remarks>
 internal sealed class TimesheetProgressHandler(
-    AttendanceDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IClock clock)
+    AttendanceDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IReportStructure structure, IClock clock)
     : IQueryHandler<ListTimesheetProgressQuery, TimesheetProgress>
 {
     public async Task<Result<TimesheetProgress>> Handle(ListTimesheetProgressQuery query, CancellationToken cancellationToken)
@@ -152,6 +152,19 @@ internal sealed class TimesheetProgressHandler(
 
         var now = clock.GetCurrentInstant();
         var latest = versions.GroupBy(static version => version.EmployeeId).Select(static week => week.MaxBy(static version => version.Version)!).ToList();
+
+        // D63 (DD-1): of the workers in the scope today, only those the scope also reached on some date of the week, in the counts and in the items.
+        var weekReach = await TimesheetWeekReach.OfAsync(query.Scope, scopeFilter, structure, organization, cancellationToken).ConfigureAwait(false);
+        HashSet<Guid> seen = [];
+        foreach (var version in latest)
+        {
+            if (await weekReach.ReachesAsync(version.EmployeeId, week, cancellationToken).ConfigureAwait(false))
+            {
+                seen.Add(version.Id);
+            }
+        }
+
+        latest = [.. latest.Where(version => seen.Contains(version.Id))];
         var states = latest.Select(version =>
         {
             var status = Enum.Parse<TimesheetStatus>(version.Status);

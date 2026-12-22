@@ -196,6 +196,89 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
         world.NamesNothing();
     }
 
+    [Fact]
+    public async Task D63_a_new_manager_reads_the_weeks_from_the_one_of_the_transfer_and_the_former_manager_none()
+    {
+        // Fede had Mario as manager until Wednesday 13 January and has Nora from that day: Nora reads the week of the 11th (the transfer is in it) and the
+        // later ones, never the week of the 4th; Mario, who no longer leads Fede, reads none of his weeks.
+        await using var world = await World.StartAsync(sql);
+        var (fede, _) = await world.HireAsync();
+        var (nora, noraUser) = await world.HireAsync();
+        foreach (var monday in new[] { Monday.AddDays(-7), Monday, Monday.AddDays(7) })
+        {
+            await TestDatabase.AddTimesheetAsync(world.Database.ConnectionString, TestDatabase.TenantA, fede, monday, Issued, Due);
+        }
+
+        await world.ExecuteAsync(
+            """
+            INSERT INTO org.ManagerAssignment (Id, TenantId, EmployeeId, ManagerEmployeeId, ValidFrom, ValidTo)
+            VALUES (NEWID(), @tenant, @fede, @mario, '2026-01-01', '2027-01-13'), (NEWID(), @tenant, @fede, @nora, '2027-01-13', NULL);
+            INSERT INTO org.ManagerClosure (TenantId, AncestorEmployeeId, DescendantEmployeeId, Depth) VALUES (@tenant, @nora, @fede, 1);
+            """,
+            ("@fede", fede), ("@mario", world.Mario), ("@nora", nora));
+        var manager = await world.ClientAsync(noraUser);
+
+        var (status, before, _) = await GetAsync(manager, "/api/v1/timesheets?weekStart=2027-01-04");
+        status.ShouldBe(HttpStatusCode.OK, before.ToJsonString());
+        Workers(before).ShouldBeEmpty();
+        ((int?)before["counts"]!["issued"]).ShouldBe(0);
+        var (_, transfer, _) = await GetAsync(manager, "/api/v1/timesheets?weekStart=2027-01-11");
+        Workers(transfer).ShouldBe([fede]);
+        ((int?)transfer["counts"]!["issued"]).ShouldBe(1);
+        Workers((await GetAsync(manager, "/api/v1/timesheets?weekStart=2027-01-18")).Body).ShouldBe([fede]);
+
+        var former = await world.ClientAsync(world.MarioUser);
+        Workers((await GetAsync(former, "/api/v1/timesheets?weekStart=2027-01-04")).Body).ShouldBeEmpty();
+        Workers((await GetAsync(former, "/api/v1/timesheets?weekStart=2027-01-11")).Body).ShouldBe(World.Ordered(world.Ana, world.Beto));
+        world.NamesNothing();
+    }
+
+    [Fact]
+    public async Task D63_HR_of_a_work_site_reads_a_transferred_worker_and_their_cases_only_from_the_week_of_the_transfer()
+    {
+        // Gabi moved to Beto's work site on Wednesday 13 January and objected the week of the 4th and the week of the 11th: HR of that site reads the second
+        // week and its case, never the first one (its case is the same 404 as one out of reach).
+        await using var world = await World.StartAsync(sql);
+        var site = await ReviewPunchTests.SiteAsync(world.Database, world.Beto);
+        var (gabi, _) = await world.HireAsync();
+        await world.ExecuteAsync(
+            """
+            UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-13' WHERE EmployeeId = @gabi;
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom) VALUES (NEWID(), @tenant, @gabi, @site, '2027-01-13');
+            """,
+            ("@gabi", gabi), ("@site", site));
+        var connection = world.Database.ConnectionString;
+        var earlier = await TestDatabase.AddTimesheetAsync(connection, TestDatabase.TenantA, gabi, Monday.AddDays(-7), Issued.AddDays(-7), Due.AddDays(-7), 1, "Objected");
+        var earlierCase = (await TestDatabase.AddTimesheetAnswerAsync(connection, TestDatabase.TenantA, earlier, "Objected", """["2027-01-05"]"""))!.Value;
+        var later = await TestDatabase.AddTimesheetAsync(connection, TestDatabase.TenantA, gabi, Monday, Issued, Due, 1, "Objected");
+        var laterCase = (await TestDatabase.AddTimesheetAnswerAsync(connection, TestDatabase.TenantA, later, "Objected", """["2027-01-13"]"""))!.Value;
+        using var hr = await world.PersonAsync("HrGeneralist", "WorkSite", site);
+
+        Workers((await GetAsync(hr, "/api/v1/timesheets?weekStart=2027-01-04")).Body).ShouldBeEmpty();
+        Workers((await GetAsync(hr, "/api/v1/timesheets?weekStart=2027-01-11")).Body).ShouldBe(World.Ordered(world.Beto, gabi));
+        Cases((await GetAsync(hr, "/api/v1/timesheet-objection-cases")).Body).ShouldBe([laterCase, world.BetoCase], ignoreOrder: true);
+        // By pages of one: the case out of the week is skipped while reading, and the pages still hold one case each and end.
+        List<Guid> paged = [];
+        string? cursor = null;
+        do
+        {
+            var (_, page, _) = await GetAsync(hr, "/api/v1/timesheet-objection-cases?limit=1" + (cursor is null ? string.Empty : "&cursor=" + cursor));
+            Cases(page).Length.ShouldBe(1);
+            paged.AddRange(Cases(page));
+            cursor = (string?)page["nextCursor"];
+        }
+        while (cursor is not null && paged.Count < 5);
+        paged.ShouldBe([laterCase, world.BetoCase], ignoreOrder: true);
+        (await GetAsync(hr, $"/api/v1/timesheet-objection-cases/{laterCase}")).Status.ShouldBe(HttpStatusCode.OK);
+        var (hidden, problem, _) = await GetAsync(hr, $"/api/v1/timesheet-objection-cases/{earlierCase}");
+        (hidden, (string?)problem["code"]).ShouldBe((HttpStatusCode.NotFound, "NotFound"));
+
+        // HR of the tenant reads both weeks and both cases.
+        using var tenantHr = await world.PersonAsync("HrGeneralist", "Tenant");
+        Cases((await GetAsync(tenantHr, "/api/v1/timesheet-objection-cases")).Body).ShouldContain(earlierCase);
+        world.NamesNothing("2027-01-05", "2027-01-13");
+    }
+
     private static JsonObject Counts(int issued, int pending, int acknowledged, int objected, int noResponse, int closed, int anyVersion, int dates) => new()
     {
         ["issued"] = issued,
@@ -253,6 +336,8 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
         public Guid Dana { get; private set; }
 
         public Guid CiroUser { get; private set; }
+
+        public Guid Mario { get; private set; }
 
         public Guid MarioUser { get; private set; }
 
@@ -350,7 +435,7 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
             (Beto, _) = await WorkerAsync(Identity, Api);
             (Ciro, CiroUser) = await HireAsync();
             (Dana, _) = await WorkerAsync(Identity, Api);
-            (var mario, MarioUser) = await HireAsync();
+            (Mario, MarioUser) = await HireAsync();
             HrUser = await Identity.CreateUserAsync();
             await Identity.AddMembershipAsync(HrUser, tenant.Value);
 
@@ -384,11 +469,25 @@ public sealed class TimesheetHrReadTests(SqlServerFixture sql)
             command.Parameters.AddWithValue("@tenant", tenant.Value);
             command.Parameters.AddWithValue("@ana", Ana);
             command.Parameters.AddWithValue("@beto", Beto);
-            command.Parameters.AddWithValue("@mario", mario);
+            command.Parameters.AddWithValue("@mario", Mario);
             await command.ExecuteNonQueryAsync(Token);
         }
 
-        private async Task<(Guid Employee, Guid User)> HireAsync()
+        public async Task ExecuteAsync(string sql, params (string Name, Guid Value)[] parameters)
+        {
+            await using var connection = await Database.OpenAsync(TestDatabase.TenantA);
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        public async Task<(Guid Employee, Guid User)> HireAsync()
         {
             var user = await Identity.CreateUserAsync();
             await Identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);

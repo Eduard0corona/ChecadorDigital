@@ -92,7 +92,8 @@ internal static class TimesheetEndpoints
             .WithSummary("El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance")
             .WithDescription(
                 "Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy "
-                + "con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese "
+                + "con Timesheet.View y también en alguna fecha de esa semana (D63: el jefe nuevo desde la semana del traslado, el anterior ninguna; RH, "
+                + "nómina y auditoría su alcance), y con workSiteId solo los adscritos hoy a ese "
                 + "centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, "
                 + "acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion "
                 + "(alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con "
@@ -110,7 +111,8 @@ internal static class TimesheetEndpoints
         timesheets.MapGet("/timesheet-objection-cases", ListCasesAsync).WithName("TimesheetObjectionCases_List")
             .WithSummary("Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo")
             .WithDescription(
-                "Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más "
+                "Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage y en alguna fecha de la semana del caso "
+                + "(D29, D63), del abierto más reciente al más "
                 + "antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, "
                 + "Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, "
                 + "cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. "
