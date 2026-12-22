@@ -218,6 +218,11 @@ internal static class PersonalDataInventory
         // summary or part 28e writes an answer or a case of real data (D56).
         Handled(DataCategory.TimeRecord, "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
 
+        // The events of the transitions of the subjects of att and their suppressible notes (06 §3.7; BLK-F1-028 part 28f-1b-1 creates them with their
+        // handlers, before /assign and /resolve of part 28f-1b-2 write the first one: D56, PA-028-19). Today their subject is a case of objection, part of the
+        // record (08 §4.10, "resúmenes semanales y objeciones"); the notices and absences of phase 2 add their pair with their blocks.
+        Handled(DataCategory.TimeRecord, "att.AttendanceEvent", "att.AttendanceNote");
+
         // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
         Handled(
             DataCategory.TimeRecord,
