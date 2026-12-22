@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Jornada.Application;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.SharedKernel.Authorization;
@@ -13,7 +14,9 @@ namespace Jornada.Modules.Attendance.Timesheets;
 /// The answers of the worker to their weekly summary (07 API-Timesheets, "EMP", <c>Timesheet.RespondOwn</c>; BLK-F1-028 part 28e-1): "Estoy de acuerdo"
 /// (<c>POST /api/v1/me/timesheets/{timesheetId}/acknowledge</c>) and the objection by days, which opens one case for HR (<c>/object</c>, D29). Both take an
 /// <c>Idempotency-Key</c>. And its reads (part 28e-2): the versions of the summary of the worker (<c>GET /api/v1/me/timesheets?status=&amp;from=</c>) and
-/// one of them with the document shown and its <c>contentSha256</c> (<c>GET /api/v1/me/timesheets/{timesheetId}</c>), with <c>Timesheet.View</c>.
+/// one of them with the document shown and its <c>contentSha256</c> (<c>GET /api/v1/me/timesheets/{timesheetId}</c>), with <c>Timesheet.View</c>. And the
+/// reads of HR (part 28f-1): the progress of conformity of a week (<c>GET /api/v1/timesheets</c>, <c>Timesheet.View</c> in the current scope, D63) and the
+/// cases of objection (<c>GET /api/v1/timesheet-objection-cases</c> and its detail, <c>Timesheet.Manage</c>).
 /// </summary>
 /// <remarks>
 /// SUPUESTO: 07 gives the reads to "EMP". The matrix has no permission of its own for the reads of the worker, so they take <c>Timesheet.View</c>, which it
@@ -31,6 +34,14 @@ internal static class TimesheetEndpoints
     // tenant only, and a version of another tenant or another worker is a 404; SEC-028 and SEC-029: the matrix decides who reads, and the worker is the one of
     // the session, never a parameter.
     private static readonly ContractExtensions ReadContract = new(["RF-COR-009"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-COR-009 and RF-REP-010: the progress of conformity of a week, with the counts of MET-046 (D54 DD-4). SEC-002 and SEC-003: of its tenant only, and a
+    // work site of another tenant is a 404; SEC-028 and SEC-029: the matrix decides who reads it and the backend bounds it to the current scope (D63).
+    private static readonly ContractExtensions ProgressContract = new(["RF-COR-009", "RF-REP-010"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-COR-009 (CA2, adapted to D29): the cases of objection HR resolves. SEC-002 and SEC-003: of its tenant only, and a case of another tenant or out of
+    // the scope is a 404; SEC-028 and SEC-029: HR and the administration of the matrix, within their scope.
+    private static readonly ContractExtensions CaseContract = new(["RF-COR-009"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private const string Quota = "Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.";
 
@@ -77,6 +88,50 @@ internal static class TimesheetEndpoints
             .NoStore()
             .Produces<TimesheetDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound);
+        timesheets.MapGet("/timesheets", ProgressAsync).WithName("Timesheets_Progress")
+            .WithSummary("El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance")
+            .WithDescription(
+                "Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy "
+                + "con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese "
+                + "centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, "
+                + "acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion "
+                + "(alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con "
+                + "cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su "
+                + "estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como "
+                + "NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los "
+                + "conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. "
+                + Quota)
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetView), ProgressContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .NoStore()
+            .Produces<TimesheetProgress>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        timesheets.MapGet("/timesheet-objection-cases", ListCasesAsync).WithName("TimesheetObjectionCases_List")
+            .WithSummary("Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo")
+            .WithDescription(
+                "Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más "
+                + "antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, "
+                + "Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, "
+                + "cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. "
+                + Quota)
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetManage), CaseContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .NoStore()
+            .Produces<ObjectionCasePage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+        timesheets.MapGet("/timesheet-objection-cases/{caseId:guid}", GetCaseAsync).WithName("TimesheetObjectionCases_Get")
+            .WithSummary("Un caso de objeción del resumen semanal, con la versión que objeta")
+            .WithDescription(
+                "El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la "
+                + "semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu "
+                + "alcance, de otra empresa o que no existe da 404. "
+                + Quota)
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetManage), CaseContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .NoStore()
+            .Produces<ObjectionCaseDetail>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
         timesheets.MapPost("/me/timesheets/{timesheetId:guid}/acknowledge", AcknowledgeAsync).WithName("Timesheets_Acknowledge")
             .WithSummary("\"Estoy de acuerdo\" con una versión de tu resumen semanal (Pending → Acknowledged)")
             .WithDescription(
@@ -116,6 +171,38 @@ internal static class TimesheetEndpoints
     private static async Task<IResult> GetMineAsync(Guid timesheetId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var query = new GetMyTimesheetQuery(WorkdayEndpoints.Person(user), timesheetId);
+        return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> ProgressAsync(
+        ClaimsPrincipal user,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        string? weekStart,
+        string[]? status,
+        Guid? workSiteId,
+        int? limit,
+        string? cursor,
+        CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.TimesheetView, cancellationToken).ConfigureAwait(false);
+        var query = new ListTimesheetProgressQuery(scope, weekStart, status ?? [], workSiteId, limit, cursor);
+        return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> ListCasesAsync(
+        ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, string[]? status, int? limit, string? cursor, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.TimesheetManage, cancellationToken).ConfigureAwait(false);
+        var query = new ListObjectionCasesQuery(scope, status ?? [], limit, cursor);
+        return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> GetCaseAsync(
+        Guid caseId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.TimesheetManage, cancellationToken).ConfigureAwait(false);
+        var query = new GetObjectionCaseQuery(scope, caseId);
         return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 

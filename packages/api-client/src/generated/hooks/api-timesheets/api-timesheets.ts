@@ -25,14 +25,19 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ObjectionCaseDetail,
+  ObjectionCasePage,
   ProblemDetails,
   TimesheetAcknowledgement,
   TimesheetAcknowledgementRequest,
   TimesheetDetail,
   TimesheetObjection,
+  TimesheetObjectionCasesListParams,
   TimesheetObjectionRequest,
   TimesheetPage,
-  TimesheetsListMineParams
+  TimesheetProgress,
+  TimesheetsListMineParams,
+  TimesheetsProgressParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -471,3 +476,372 @@ export const useTimesheetsObject = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getTimesheetsObjectMutationOptions(options), queryClient);
     }
+    export const getTimesheetObjectionCasesListUrl = (params?: TimesheetObjectionCasesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/timesheet-objection-cases?${stringifiedParams}` : `/api/v1/timesheet-objection-cases`
+}
+
+/**
+ * Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo
+ */
+export const timesheetObjectionCasesList = async (params?: TimesheetObjectionCasesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ObjectionCasePage> => {
+
+  return apiFetch<ObjectionCasePage>(getTimesheetObjectionCasesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTimesheetObjectionCasesListQueryKey = (params?: TimesheetObjectionCasesListParams,) => {
+    return [
+    `/api/v1/timesheet-objection-cases`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTimesheetObjectionCasesListQueryOptions = <TData = Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError = ErrorType<ProblemDetails>>(params?: TimesheetObjectionCasesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTimesheetObjectionCasesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof timesheetObjectionCasesList>>> = ({ signal }) => timesheetObjectionCasesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TimesheetObjectionCasesListQueryResult = NonNullable<Awaited<ReturnType<typeof timesheetObjectionCasesList>>>
+export type TimesheetObjectionCasesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo
+ */
+export function useTimesheetObjectionCasesList<TData = Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  TimesheetObjectionCasesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetObjectionCasesList>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetObjectionCasesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo
+ */
+export function useTimesheetObjectionCasesList<TData = Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetObjectionCasesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetObjectionCasesList>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetObjectionCasesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo
+ */
+export function useTimesheetObjectionCasesList<TData = Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetObjectionCasesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage (D29), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo
+ */
+export function useTimesheetObjectionCasesList<TData = Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetObjectionCasesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTimesheetObjectionCasesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTimesheetObjectionCasesGetUrl = (caseId: string,) => {
+
+
+
+
+  return `/api/v1/timesheet-objection-cases/${caseId}`
+}
+
+/**
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ */
+export const timesheetObjectionCasesGet = async (caseId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ObjectionCaseDetail> => {
+
+  return apiFetch<ObjectionCaseDetail>(getTimesheetObjectionCasesGetUrl(caseId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTimesheetObjectionCasesGetQueryKey = (caseId: string,) => {
+    return [
+    `/api/v1/timesheet-objection-cases/${caseId}`
+    ] as const;
+    }
+
+
+export const getTimesheetObjectionCasesGetQueryOptions = <TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTimesheetObjectionCasesGetQueryKey(caseId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>> = ({ signal }) => timesheetObjectionCasesGet(caseId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: caseId !== null && caseId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TimesheetObjectionCasesGetQueryResult = NonNullable<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>>
+export type TimesheetObjectionCasesGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ */
+export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetObjectionCasesGet>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetObjectionCasesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ */
+export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetObjectionCasesGet>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetObjectionCasesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ */
+export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ */
+export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTimesheetObjectionCasesGetQueryOptions(caseId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTimesheetsProgressUrl = (params?: TimesheetsProgressParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/timesheets?${stringifiedParams}` : `/api/v1/timesheets`
+}
+
+/**
+ * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
+ */
+export const timesheetsProgress = async (params?: TimesheetsProgressParams, options?: Parameters<typeof apiFetch>[1]): Promise<TimesheetProgress> => {
+
+  return apiFetch<TimesheetProgress>(getTimesheetsProgressUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTimesheetsProgressQueryKey = (params?: TimesheetsProgressParams,) => {
+    return [
+    `/api/v1/timesheets`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTimesheetsProgressQueryOptions = <TData = Awaited<ReturnType<typeof timesheetsProgress>>, TError = ErrorType<ProblemDetails>>(params?: TimesheetsProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsProgress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTimesheetsProgressQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof timesheetsProgress>>> = ({ signal }) => timesheetsProgress(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof timesheetsProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TimesheetsProgressQueryResult = NonNullable<Awaited<ReturnType<typeof timesheetsProgress>>>
+export type TimesheetsProgressQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
+ */
+export function useTimesheetsProgress<TData = Awaited<ReturnType<typeof timesheetsProgress>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  TimesheetsProgressParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsProgress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetsProgress>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetsProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
+ */
+export function useTimesheetsProgress<TData = Awaited<ReturnType<typeof timesheetsProgress>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetsProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsProgress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetsProgress>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetsProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
+ */
+export function useTimesheetsProgress<TData = Awaited<ReturnType<typeof timesheetsProgress>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetsProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsProgress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View (el jefe su equipo vigente, RH, nómina y auditoría su alcance; D63), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
+ */
+export function useTimesheetsProgress<TData = Awaited<ReturnType<typeof timesheetsProgress>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetsProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsProgress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTimesheetsProgressQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
