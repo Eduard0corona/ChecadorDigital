@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 183493,
-      "sha256": "a7a58d5bade479a0a4d99dfba9c32734982d440bc08eb4106f5bc2d5d97cd135"
+      "bytes": 183522,
+      "sha256": "6486fab40c6c272bfca3dea4d429f4b63bf2b90bf053e20e837f8215a9fefe7f"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
