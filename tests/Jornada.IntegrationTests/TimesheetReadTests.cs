@@ -4,6 +4,9 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance.Domain.Timesheets;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.SharedKernel;
 using Jornada.Verifier;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -69,6 +72,33 @@ public sealed class TimesheetReadTests(SqlServerFixture sql)
         ((string?)after["status"]).ShouldBe("Acknowledged");
         Same(after["answer"]!, new JsonObject { ["response"] = "Acknowledged", ["recordedAt"] = "2027-01-19T18:30:00.000Z", ["objectedDates"] = null });
         after["objectionCase"].ShouldBeNull();
+        world.NamesNothing();
+    }
+
+    [Fact]
+    public async Task RN_169_the_version_the_generator_writes_with_the_head_of_the_chain_reads_with_the_members_of_form_1_and_the_hash_of_its_JCS()
+    {
+        // The document as part 28a generates it (TimesheetCanonical.Document), with the head of the chain of the worker, not a hand-written one: what the read
+        // shows is what the generator hashed, and it carries the members of form 1 (06 ENT-Timesheet) and no other.
+        await using var world = await World.StartAsync(sql);
+        var week = TimesheetWeek.Starting(LocalDate.FromDateOnly(Monday), IsoDayOfWeek.Monday);
+        var punch = new TimesheetPunch(Guid.CreateVersion7(), "ClockIn", Instant.FromUtc(2027, 1, 12, 15, 0), "Valid", false);
+        var workday = new TimesheetWorkday(1, "Workday", false, [punch], 480, 480, 0, 0, [], []);
+        var content = new TimesheetContent(
+            EmployeeId.From(world.Employee),
+            week,
+            week.Dates.Select(date => new TimesheetDay(date, date == week.Start.PlusDays(1) ? [workday] : [], [])));
+        var head = Enumerable.Repeat((byte)7, 32).ToArray();
+        var generated = TimesheetCanonical.Document(content, 1, new ChainCut(7, head));
+        var version = await world.VersionAsync(Monday, generated);
+
+        var (status, detail, _) = await world.GetAsync($"/api/v1/me/timesheets/{version}");
+        status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        var shown = detail["content"]!.AsObject();
+        Base64Url.EncodeToString(SHA256.HashData(Jcs.Canonicalize(shown))).ShouldBe((string)detail["contentSha256"]!);
+        ((string)detail["contentSha256"]!).ShouldBe(Hash(generated));
+        shown.Select(static member => member.Key).Order(StringComparer.Ordinal).ShouldBe(["chainHead", "days", "employeeId", "v", "version", "weekStart"]);
+        Same(shown["chainHead"]!, new JsonObject { ["seq"] = 7, ["entryHash"] = Base64Url.EncodeToString(head) });
         world.NamesNothing();
     }
 

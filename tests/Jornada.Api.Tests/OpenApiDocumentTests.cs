@@ -109,12 +109,20 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
     {
         // 07 API-Timesheets ("EMP": Timesheet.View, S for the worker) and §1.7 (read) and §1.10 (no-store for personal data); BLK-F1-028 part 28e-2.
         var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;
-        foreach (var (path, id) in new[] { ("/api/v1/me/timesheets", "Timesheets_ListMine"), ("/api/v1/me/timesheets/{timesheetId}", "Timesheets_GetMine") })
+        // And the reads of HR (part 28f-1): the progress with Timesheet.View and RF-REP-010 (D54 DD-4), the cases of objection with Timesheet.Manage.
+        foreach (var (path, id, permission, rfs) in new[]
+        {
+            ("/api/v1/me/timesheets", "Timesheets_ListMine", "Timesheet.View", new[] { "RF-COR-009" }),
+            ("/api/v1/me/timesheets/{timesheetId}", "Timesheets_GetMine", "Timesheet.View", ["RF-COR-009"]),
+            ("/api/v1/timesheets", "Timesheets_Progress", "Timesheet.View", ["RF-COR-009", "RF-REP-010"]),
+            ("/api/v1/timesheet-objection-cases", "TimesheetObjectionCases_List", "Timesheet.Manage", ["RF-COR-009"]),
+            ("/api/v1/timesheet-objection-cases/{caseId}", "TimesheetObjectionCases_Get", "Timesheet.Manage", ["RF-COR-009"]),
+        })
         {
             var operation = document["paths"]![path]!["get"]!;
             ((string?)operation["operationId"]).ShouldBe(id);
-            ((string?)operation["x-permission"]).ShouldBe("Timesheet.View", id);
-            operation["x-rf"]!.AsArray().Select(static rf => (string?)rf).ShouldBe(["RF-COR-009"], id);
+            ((string?)operation["x-permission"]).ShouldBe(permission, id);
+            operation["x-rf"]!.AsArray().Select(static rf => (string?)rf).ShouldBe(rfs, id);
             operation["x-sec"]!.AsArray().Select(static sec => (string?)sec).ShouldBe(["SEC-002", "SEC-003", "SEC-028", "SEC-029"], id);
             ((string?)operation["x-rate-limit-policy"]).ShouldBe("read", id);
             ((string?)operation["responses"]!["200"]!["headers"]?["Cache-Control"]?["schema"]?["const"]).ShouldBe("no-store", id);

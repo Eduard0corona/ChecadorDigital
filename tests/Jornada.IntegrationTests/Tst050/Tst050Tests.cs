@@ -137,7 +137,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create", "Punches_Get",
                 "Punches_GetReceipt", "Punches_List", "PunchAnnotations_Create", "PunchAnnotations_List", "PunchReviews_Validate", "PunchReviews_Reopen",
                 "PunchReviews_RequestInvalidation", "PunchReviews_List", "PunchReviews_ValidateBatch", "Corrections_Get", "Corrections_List", "Corrections_Simulate", "Corrections_Create", "Corrections_Reject",
-                "Corrections_Withdraw", "Corrections_Accept", "Corrections_Resolve", "Timesheets_Acknowledge", "Timesheets_Object", "Timesheets_GetMine", "Approvals_Get", "Approvals_Approve", "Approvals_Reject", "Approvals_Reassign",
+                "Corrections_Withdraw", "Corrections_Accept", "Corrections_Resolve", "Timesheets_Acknowledge", "Timesheets_Object", "Timesheets_GetMine", "Timesheets_Progress", "TimesheetObjectionCases_Get", "Approvals_Get", "Approvals_Approve", "Approvals_Reject", "Approvals_Reassign",
                 "ApprovalDelegations_Create", "ApprovalDelegations_End", "Requests_List", "Requests_Get", "Requests_Cancel", "Requests_Revoke", "RegulatoryParameterSets_Approve",
                 "RegulatoryParameterSets_Get",
                 "RegulatoryParameterSets_Publish", "Tenants_Get", "AuthorityExportTemplates_Get", "AuthorityExportTemplates_Create",

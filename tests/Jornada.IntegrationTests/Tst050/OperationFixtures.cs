@@ -282,6 +282,16 @@ internal static class OperationFixtures
             CallerIsAWorker = true,
         },
 
+        // The reads of HR (part 28f-1): the progress of a week of the work site of a seeded worker, whose version it lists; the cases of objection, and the
+        // case of a seeded objection; another tenant's work site or case is a 404.
+        ["Timesheets_Progress"] = new()
+        {
+            Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant),
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["weekStart"] = "2027-01-11" },
+        },
+        ["TimesheetObjectionCases_List"] = new(),
+        ["TimesheetObjectionCases_Get"] = new() { Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant) },
+
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
@@ -2206,6 +2216,21 @@ internal static class OperationFixtures
     /// <summary>A version of the weekly summary of the week of Monday 11 January 2027 of a seeded worker, pending, named by the id of the path.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> TimesheetAsync(TestDatabase database, TenantId tenant) =>
         await OwnTimesheetAsync(database, tenant, Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]));
+
+    /// <summary>A version of that week of a seeded worker objected, with its case open, and the work site of the worker, by the names of the operations.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ObjectedTimesheetAsync(TestDatabase database, TenantId tenant)
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        var timesheet = await TestDatabase.AddTimesheetAsync(
+            database.ConnectionString, tenant, Guid.Parse(employee["employeeId"]), new DateOnly(2027, 1, 11), status: "Objected");
+        var objection = await TestDatabase.AddTimesheetAnswerAsync(database.ConnectionString, tenant, timesheet, "Objected", """["2027-01-12"]""");
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["workSiteId"] = employee["workSiteId"],
+            ["timesheetId"] = timesheet.ToString(),
+            ["caseId"] = objection!.Value.ToString(),
+        };
+    }
 
     /// <summary>A version of that week of the worker the caller is in the tenant (<see cref="TestDatabase.AddTimesheetAsync"/>).</summary>
     private static async Task<IReadOnlyDictionary<string, string>> OwnTimesheetAsync(TestDatabase database, TenantId tenant, Guid employee)

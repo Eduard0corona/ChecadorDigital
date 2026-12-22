@@ -165,3 +165,130 @@ export const TimesheetsObjectResponse = zod.object({
   "objectedDays": zod.union([zod.int(),zod.stringFormat('int32', timesheetsObjectResponseObjectedDaysRegExpTwo)])
 })
 
+/**
+ * Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage y en alguna fecha de la semana del caso (D29, D63), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo
+ */
+export const timesheetObjectionCasesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetObjectionCasesListQueryParams = zod.object({
+  "status": zod.array(zod.string()).optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', timesheetObjectionCasesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const TimesheetObjectionCasesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "objectionCaseId": zod.uuid(),
+  "timesheetId": zod.uuid(),
+  "employee": zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string()
+}),
+  "weekStart": zod.string(),
+  "objectedDates": zod.array(zod.string()),
+  "status": zod.string(),
+  "assignedTo": zod.union([zod.null(),zod.object({
+  "userId": zod.uuid(),
+  "displayName": zod.string().nullable()
+})]),
+  "openedAt": zod.string(),
+  "resolvedAt": zod.string().nullable(),
+  "resolutionCode": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ */
+export const TimesheetObjectionCasesGetParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const timesheetObjectionCasesGetResponseTimesheetVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetObjectionCasesGetResponse = zod.object({
+  "case": zod.object({
+  "objectionCaseId": zod.uuid(),
+  "timesheetId": zod.uuid(),
+  "employee": zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string()
+}),
+  "weekStart": zod.string(),
+  "objectedDates": zod.array(zod.string()),
+  "status": zod.string(),
+  "assignedTo": zod.union([zod.null(),zod.object({
+  "userId": zod.uuid(),
+  "displayName": zod.string().nullable()
+})]),
+  "openedAt": zod.string(),
+  "resolvedAt": zod.string().nullable(),
+  "resolutionCode": zod.string().nullable()
+}),
+  "timesheet": zod.object({
+  "timesheetId": zod.uuid(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', timesheetObjectionCasesGetResponseTimesheetVersionRegExpTwo)]),
+  "status": zod.string(),
+  "contentSha256": zod.string(),
+  "supersededById": zod.uuid().nullable()
+})
+})
+
+/**
+ * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View y también en alguna fecha de esa semana (D63: el jefe nuevo desde la semana del traslado, el anterior ninguna; RH, nómina y auditoría su alcance), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
+ */
+export const timesheetsProgressQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetsProgressQueryParams = zod.object({
+  "weekStart": zod.string().optional(),
+  "status": zod.array(zod.string()).optional(),
+  "workSiteId": zod.uuid().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const timesheetsProgressResponseCountsIssuedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsPendingRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsAcknowledgedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsObjectedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsNoResponseRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsClosedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsAcknowledgedAnyVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseCountsObjectedDatesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsProgressResponseItemsItemVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetsProgressResponse = zod.object({
+  "weekStart": zod.string(),
+  "counts": zod.object({
+  "issued": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsIssuedRegExpTwo)]),
+  "pending": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsPendingRegExpTwo)]),
+  "acknowledged": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsAcknowledgedRegExpTwo)]),
+  "objected": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsObjectedRegExpTwo)]),
+  "noResponse": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsNoResponseRegExpTwo)]),
+  "closed": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsClosedRegExpTwo)]),
+  "acknowledgedAnyVersion": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsAcknowledgedAnyVersionRegExpTwo)]),
+  "objectedDates": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseCountsObjectedDatesRegExpTwo)])
+}),
+  "items": zod.array(zod.object({
+  "timesheetId": zod.uuid(),
+  "employee": zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string()
+}),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', timesheetsProgressResponseItemsItemVersionRegExpTwo)]),
+  "status": zod.string(),
+  "deliveredAt": zod.string(),
+  "responseDueAt": zod.string(),
+  "objectionCaseId": zod.uuid().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+

@@ -334,6 +334,28 @@ internal static class TimesheetReads
         return new PageMark(start.ToDateOnly(), version);
     }
 
+    /// <summary>The errors of the page of a list of HR: <c>limit</c> from 1 to 200 and a cursor of the same list with the same filters.</summary>
+    public static void CheckPage(int? limit, bool cursorValid, List<Error> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (limit is < NameCursor.MinLimit or > NameCursor.MaxLimit)
+        {
+            errors.Add(TimesheetAnswers.Invalid("limit", "El tamaño de la página debe estar entre 1 y 200."));
+        }
+
+        if (!cursorValid)
+        {
+            errors.Add(TimesheetAnswers.Invalid("cursor", "El cursor no es válido o es de una lista con otros filtros."));
+        }
+    }
+
+    /// <summary>A worker with their name, which Organization gives for every worker of the tenant.</summary>
+    /// <exception cref="InvalidOperationException">The worker is not an employee of the tenant: the data of the tenant is inconsistent.</exception>
+    public static TimesheetEmployeeView Employee(EmployeeId employee, IReadOnlyDictionary<EmployeeId, string> names) =>
+        new(
+            employee.Value,
+            names.TryGetValue(employee, out var name) ? name : throw new InvalidOperationException("The worker of a weekly summary is an employee of its tenant."));
+
     /// <summary>A date as <c>2027-01-11</c>.</summary>
     public static string Day(DateOnly date) => date.ToString("yyyy'-'MM'-'dd", CultureInfo.InvariantCulture);
 
