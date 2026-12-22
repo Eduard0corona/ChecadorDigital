@@ -17,7 +17,10 @@
 > 5. **28e — API del trabajador:** `GET /me/timesheets`, `GET /me/timesheets/{id}`, `POST …/acknowledge` y `POST …/object` (con `Idempotency-Key`, `409 TimesheetContentMismatch`, `422 InvalidStateTransition` fuera de plazo), la fila de la respuesta y su entrada `TimesheetAcknowledged` en la misma transacción, el caso de objeción y los eventos `TimesheetRespondedV1` y `TimesheetObjectionCaseOpenedV1`; OpenAPI con `x-rf` y `x-roles`, suite de aislamiento entre tenants y cliente de API regenerado. **[docs]** el catálogo de `reasonCode` de una objeción (pregunta 5). No cabe en un PR, así que va en dos:
    - **28e-1 — las respuestas** (§6, #508, fusionada): los dos comandos y los dos `POST`, el caso, los dos eventos, OpenAPI, el cliente regenerado, la suite de aislamiento (TST-050) y los dos MINOR de la revisión de #501. La objeción guarda solo las fechas mientras `PA-028-5` siga abierta. 1 149 líneas escritas a mano (sin contar el OpenAPI y el cliente generados).
    - **28e-2 — las lecturas** (§7): `GET /me/timesheets` (las versiones propias, de la semana más reciente a la más antigua, con cursor y los filtros `status` y `from`) y `GET /me/timesheets/{id}` (el documento mostrado, leído de `ContentJson` y comprobado contra su hash, el `contentSha256` que toman las respuestas, el plazo, la respuesta y el caso), con su OpenAPI, cliente, _fixtures_ de TST-050 y el MINOR de la revisión de #508. 924 líneas escritas a mano (sin contar el OpenAPI y el cliente generados), sin migración.
-> 6. **28f — API de RH:** `GET /timesheets?weekStart=&status=&workSiteId=` (avance de conformidad con los conteos de 28a; jefe con su alcance vigente, D63), `GET /timesheet-objection-cases` y su detalle, `/assign` y `/resolve` (`NoChangeNeeded` con explicación). **[dueño]** el enlace de las correcciones con el caso: `POST /corrections` con `objectionCaseId` vive en TimeTracking, que no puede leer Attendance (pregunta 10).
+> 6. **28f — API de RH:** `GET /timesheets?weekStart=&status=&workSiteId=` (avance de conformidad con los conteos de 28a; jefe con su alcance vigente, D63), `GET /timesheet-objection-cases` y su detalle, `/assign` y `/resolve` (`NoChangeNeeded` con explicación). **[dueño]** el enlace de las correcciones con el caso: `POST /corrections` con `objectionCaseId` vive en TimeTracking, que no puede leer Attendance (pregunta 10). No cabe en un PR, así que va en tres:
+   - **28f-1a — las lecturas de RH** (§8): `GET /timesheets` (avance de la semana con los conteos de MET-046, en el alcance vigente de quien llama, D63), `GET /timesheet-objection-cases` y su detalle, con OpenAPI, cliente, _fixtures_ de TST-050 y el MINOR de la revisión de #510. 1 163 líneas escritas a mano (sin contar el OpenAPI y el cliente generados), sin migración.
+   - **28f-1b — `/assign` y `/resolve`:** las dos transiciones con `Idempotency-Key`, `RowVersion` del caso y la carrera probada, y `NoChangeNeeded` con su explicación. Cada transición escribe `att.AttendanceEvent` y la explicación va a `att.AttendanceNote` (06 §3.7, `PA-028-15` opción a; 03 §10: "toda transición es un evento append-only con actor, hora confiable y motivo", `PA-028-40`). Esas dos tablas aún no existen: la parte las crea con su migración _expand_, RLS, clases de tabla, handlers ARCO y líneas del inventario (D56, `PA-028-19`), y por eso no cabía junto con las lecturas.
+   - **28f-2 — el enlace de las correcciones con el caso** (`POST /timesheet-objection-cases/{caseId}/corrections`, ADR-IMP-014), cuando se fusione el PR de documentación #496.
 > 7. **28g — web** (D60, D63: sin la app), en dos PR: **28g-1** UX-024 del trabajador en `/mi/semana/{id}` y su lista (días, versión, plazo, "Estoy de acuerdo", "Objetar" con al menos un día, el aviso de una versión nueva, "Sin registro" en un día sin marcajes), con axe a 360 y 1280 px; **28g-2** la vista de RH y jefes: el avance de conformidad y la bandeja de casos de objeción.
 > 8. **28h — notificaciones con BLK-F1-021:** N-24 (resumen listo y recordatorio antes de vencer) y N-35 (caso de objeción a RH del alcance) como consumidores de los eventos de 28d y 28e, sin datos personales en push ni correo (D26). **[docs]** el recordatorio no tiene evento en 07 §5.2 ni clave de cuándo se envía (pregunta 6).
 > 9. **28i — el porcentaje de RF-REP-010 con BLK-F1-032:** las columnas `AckStatus`, `AckVersion`, `AckGeneratedAtUtc`, `AckRespondedAtUtc` y `ObjectedDays` de `rep.WeeklyEmployeeFact` y MET-046 (`%Confirmados`, `%Objetados`, `%SinRespuesta`, `%ConfirmadoAlguna`, `DíasObjetados`) con las mismas reglas que `TimesheetConformity`. **[espera BLK-F1-032]** (`rep.WeeklyEmployeeFact` aún no existe).
@@ -747,6 +750,7 @@ El trabajador lee su resumen. `GET /api/v1/me/timesheets?status=&from=` lista la
 | OpenAPI y cliente | `openapi/v1.json`, `packages/api-client/src/generated/**` | Las dos operaciones con sus esquemas (`TimesheetPage`, `TimesheetDetail` y las vistas del documento); el cliente se regeneró con `pnpm --filter @jornada/api-client generate`. |
 | Soporte de pruebas | `TestDatabase.AddTimesheetAsync`, TST-050 | El ayudante acepta los bytes canónicos del documento (`content`). Las dos operaciones entran a los _fixtures_ de TST-050 (la lista sin ids; el detalle con una versión del que llama, `CallerIsAWorker`) y el detalle a la lista de SEC-003 de `Tst050Tests`. |
 | El MINOR `5021702515` | §6 | La viñeta de `TimesheetAnswerTests.cs` dice "7 pruebas, 8 casos" y el resumen de las mutaciones incluye la 101 con `TimesheetAnswerTests`. |
+| El MINOR `5022833044` de la revisión de #510 (cerrado en 28f-1a, §8) | `TimesheetReadTests` | Una prueba guarda el documento que arma el generador real (`TimesheetCanonical.Document(content, version, new ChainCut(…))`, con la cabeza de la cadena no nula) en lugar del escrito a mano, y comprueba que el JCS de `content` que devuelve `GET /me/timesheets/{id}` da su `contentSha256` y que el documento lleva exactamente los miembros de la forma 1. La mutación 130 (un miembro más en el documento canónico) la pone en rojo. |
 
 ### Decisiones y `SUPUESTO:` de la parte
 
@@ -819,6 +823,104 @@ Solo propuestas; ninguna se hace en este PR.
 
 Revertir el PR. No hay migración ni datos escritos: las dos rutas solo leen. El cliente regenerado pierde las dos operaciones, que nadie usa todavía (28g). Las respuestas de §6 siguen funcionando con el hash que el trabajador obtenga por otro medio. En la práctica, hasta 28g solo lo obtienen las pruebas.
 
+## 8. Lecturas de RH (parte 28f-1a)
+
+RH y los jefes leen el avance de una semana, y RH los casos de objeción. `GET /api/v1/timesheets?weekStart=&status=&workSiteId=` da los conteos de MET-046 (los de `TimesheetConformity`, 28a) sobre la última versión de cada trabajador que quien llama alcanza hoy con `Timesheet.View`, y esas versiones por páginas. `GET /api/v1/timesheet-objection-cases?status=` y `GET /api/v1/timesheet-objection-cases/{caseId}` dan los casos de los trabajadores que alcanza con `Timesheet.Manage`. Son lecturas sin seguimiento (`AsNoTracking`); el tenant lo acotan el filtro de EF y RLS, y el alcance, `IScopeResolver` con `IEmployeeScopeFilter`, como `GET /corrections`. No hay migración, tablas, permisos, eventos, entradas en la cadena ni handlers ARCO nuevos. `/assign` y `/resolve` quedan en 28f-1b y el enlace de las correcciones en 28f-2 (plan, punto 6). La parte también cierra el MINOR `5022833044` de la revisión de #510 (§7).
+
+**Tamaño:** contra `main` (`0d772da2`), 1 163 líneas agregadas a mano, sin migración: 547 de código, 508 de pruebas y 108 de esta nota (6 borradas). Aparte, las líneas generadas de `openapi/v1.json` y del cliente (ver "Comandos y evidencia").
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El avance | `Timesheets/ReadTimesheetProgress.cs` (`ListTimesheetProgressQuery`, su validador, `TimesheetProgressHandler`) | `weekStart` obligatorio (`aaaa-mm-dd`, de 2000 a 2099), igual al `WeekStart` de las versiones. Los trabajadores son los que alcanza hoy el ámbito de quien llama (`EmployeesAsync`: todo el tenant, su equipo vigente o su centro). Con `workSiteId`, solo los adscritos hoy a ese centro (`EmployeeScope.Within`); un centro que el tenant no tiene, o el UUID vacío, da `404`. De cada trabajador se toma la última versión de la semana. Su estado efectivo es el de MET-046: una `Pending` con el plazo vencido cuenta y se muestra `NoResponse` aunque `TimesheetDeadlineJob` no la haya escrito todavía (D14). "Alguna versión confirmada" se lee de las respuestas, porque una versión reemplazada guarda `Superseded`. Los días objetados son los de la respuesta de la última versión objetada. `counts` = `issued`, `pending`, `acknowledged`, `objected`, `noResponse`, `closed` (el denominador `G`), `acknowledgedAnyVersion` y `objectedDates`; los porcentajes los calcula quien los muestra y nada se redondea. `status` (repetible: `Pending`, `Acknowledged`, `Objected`, `NoResponse`) filtra los elementos, nunca los conteos. Páginas de 1 a 200 (50 por omisión) con `NameCursor` por id del trabajador, ligado a los filtros. Cada elemento: versión, trabajador con su nombre, número, estado efectivo, entrega, plazo y el caso que abrió su objeción. |
+| Los casos | `Timesheets/ReadObjectionCases.cs` (`ListObjectionCasesQuery`, `GetObjectionCaseQuery`, `ObjectionCaseReadHandler`) | Los casos de los trabajadores en el alcance, del abierto más reciente al más antiguo (`CreatedAtUtc` y el id, con un cursor de esas dos llaves ligado a los filtros); `status` repetible (`Open`, `InProgress`, `Resolved`). Cada caso: id, versión, trabajador con su nombre, semana, fechas objetadas, estado, quién de RH lo tomó (id y nombre de su membresía, o `null` si ya no es miembro), apertura, cierre y código de resolución. El detalle agrega la versión objetada tal como está ahora (número, estado, `contentSha256` y la que la reemplazó). Un caso de un trabajador fuera del alcance, de otro tenant o que no existe da el mismo `404`. |
+| Los endpoints | `Timesheets/TimesheetEndpoints.cs` | `Timesheets_Progress` (`Timesheet.View`, `x-rf` = `RF-COR-009`, `RF-REP-010`), `TimesheetObjectionCases_List` y `TimesheetObjectionCases_Get` (`Timesheet.Manage`, `x-rf` = `RF-COR-009`). Las tres con etiqueta `API-Timesheets`, cuota `read`, `no-store` y `x-sec` = `SEC-002`, `SEC-003`, `SEC-028`, `SEC-029`. `x-roles` sale de la matriz. |
+| Ayudantes de lectura | `Timesheets/ReadTimesheets.cs` (`TimesheetReads.CheckPage`, `TimesheetReads.Employee`) | El tamaño de página y el cursor de las dos listas de RH, y el trabajador con su nombre de Organization (uno sin nombre es un dato inconsistente del tenant y da 500, nunca un nombre vacío). |
+| OpenAPI y cliente | `openapi/v1.json`, `packages/api-client/src/generated/**` | Las tres operaciones con sus esquemas (`TimesheetProgress`, `ObjectionCasePage`, `ObjectionCaseDetail` y sus vistas); el cliente se regeneró con `pnpm --filter @jornada/api-client generate`. |
+| Soporte de pruebas | `TestDatabase.AddTimesheetAnswerAsync`, TST-050 | El ayudante escribe la respuesta de una versión y, con una objeción, su caso en el estado que se pida. Las tres operaciones entran a los _fixtures_ de TST-050: el avance con la semana y el centro de un trabajador sembrado, la lista sin ids y el detalle con un caso sembrado. El avance y el detalle entran a la lista de SEC-003 de `Tst050Tests`. |
+| El MINOR `5022833044` | `TimesheetReadTests`, §7 | La prueba con el documento del generador real y la cabeza de la cadena, y su fila en §7. |
+
+### Decisiones y `SUPUESTO:` de la parte
+
+- `SUPUESTO:` **La parte 28f-1 se divide en 28f-1a (lecturas) y 28f-1b (`/assign` y `/resolve`)** (plan, punto 6). Las dos escrituras necesitan `att.AttendanceEvent` y `att.AttendanceNote` (06 §3.7, `PA-028-15` opción a, `PA-028-40`), que no existen. Crearlas con su migración, RLS, clases de tabla, handlers ARCO e inventario no cabe junto con las lecturas en ~1 500 líneas.
+- `SUPUESTO:` **El avance toma `Timesheet.View` y cada quien lo lee en su alcance** (`PA-028-36`). La fila de 07 da el avance a MGR, HR, ADM, PAY y AUD. La matriz da `Timesheet.View` además al trabajador (S) y a soporte, así que `x-roles` los incluye. El trabajador alcanza solo su expediente y lee el avance de su propia semana, igual que `GET /corrections`.
+- `SUPUESTO:` **El alcance es el vigente hoy (D63), sin cruzarlo con la estructura de la semana** (`PA-028-37`). El jefe lee las semanas de su equipo actual, y quien deja de ser jefe pierde las del trabajador que se fue (prueba). D63 DD-1 pide además la intersección con el alcance en la fecha del dato, como hace `WorkdayReach` para las jornadas. Aquí un jefe nuevo vería también las semanas anteriores a su fecha efectiva. Queda como pregunta abierta y brecha conocida.
+- `SUPUESTO:` **`weekStart` es obligatorio y exacto; `workSiteId` es la adscripción de hoy; `status` filtra el estado efectivo y no los conteos** (`PA-028-38`). MET-046 cuenta cada trabajador y semana una vez sobre la última versión. Un día que no es el primero de la semana de nadie no tiene resúmenes. Los conteos son los de la semana en el alcance (y el centro) para que la página y el filtro no cambien los porcentajes.
+- `SUPUESTO:` **Los casos se ordenan del más reciente al más antiguo y muestran quién de RH los tomó; el detalle agrega la versión objetada** (`PA-028-39`). 07 no da orden ni campos. RH necesita saber quién tiene un caso (como las correcciones muestran quién las propuso) y qué versión se objetó (su hash y si una nueva la reemplazó). Las transiciones del caso y la explicación de `NoChangeNeeded` se agregan al detalle en 28f-1b, y sus correcciones en 28f-2.
+- `SUPUESTO:` **Un centro de otro tenant o inexistente en `workSiteId` da `404`, y uno del tenant fuera del alcance da una página vacía**, igual que un trabajador fuera del alcance en `GET /corrections` no revela si existe.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-010 (D54 DD-4), MET-046, D14 (vencido sin respuesta nunca es aceptado), RN-188 (última versión) | `TimesheetProgressHandler`, `TimesheetConformity` (28a) | `TimesheetHrReadTests.RF_REP_010_HR_reads_the_counts_of_the_week_…` |
+| D63 (alcance vigente del jefe; el anterior pierde acceso) | `TimesheetProgressHandler` (`EmployeesAsync`) | `D63_the_manager_reads_the_progress_of_their_current_team_only_…` |
+| RF-COR-009 (CA2 adaptado a D29), D29 | `ObjectionCaseReadHandler` | `RF_COR_009_HR_lists_the_cases_of_objection_…` |
+| SEC-002, SEC-003, SEC-028, SEC-029, TST-050 | `Timesheet.View` / `Timesheet.Manage`, alcance, RLS | `SEC_003_HR_of_a_work_site_reads_only_its_cases_…`, `Tst050Tests` (matriz, aislamiento entre tenants, SEC-003 y el UUID vacío) |
+| 07 §1.5 (cursor), §1.7 y §1.10 (cuota `read`, `no-store`) | `TimesheetReads.CheckPage`, `TimesheetEndpoints` | `OpenApiDocumentTests.The_reads_of_the_weekly_summary_…`, `TimesheetHrReadTests` (`Cache-Control`, `400`) |
+| RN-169 (el documento tal como lo arma el generador, con la cabeza de la cadena; MINOR de #510) | `TimesheetCanonical.Document`, `TimesheetReads.Shown` | `TimesheetReadTests.RN_169_the_version_the_generator_writes_with_the_head_of_the_chain_…` |
+| AI-01 §4 inv. 9 y 08 (sin datos personales en logs; nada de otro tenant) | sin logs nuevos | `TimesheetHrReadTests` (`NamesNothing`), `Tst050Tests` |
+
+Esta parte no acredita ningún RF ni CA. Ninguna prueba lleva el nombre de un CA, y nada se agrega a `tools/gates/implemented-rf.txt` ni a `implemented-sec.txt`.
+
+### Pruebas
+
+- `tests/Jornada.IntegrationTests/TimesheetHrReadTests.cs` (4 pruebas, SQL Server en Testcontainers con la API e Identity reales y reloj fijo el martes 19 de enero de 2027). El mundo: Ana con una versión reemplazada y confirmada y otra pendiente; Beto con dos fechas objetadas y su caso abierto; Ciro con el plazo vencido sin que el job lo haya escrito; Dana confirmada, y con un caso resuelto de la semana anterior; Mario jefe de Ana y Beto.
+  - RH del tenant: los ocho conteos, el elemento completo de Beto, la versión 2 de Ana, Ciro `NoResponse`; `status` que filtra sin cambiar los conteos; `workSiteId`; dos páginas con cursor; otra semana; `400 ValidationFailed` sin semana, con una fecha mal escrita, con `Superseded`, con un cursor de otros filtros y con `limit` 201; `404` con un centro inexistente y con el UUID vacío; `no-store`; logs sin nombres.
+  - El jefe: solo su equipo y sus conteos; un centro fuera del equipo da una página vacía; `403` en los casos; tras terminar su relación con Beto ya no lo ve; el trabajador lee solo su semana.
+  - Los casos: orden, el resumen completo, `status` simple y repetido, dos páginas con cursor, `400` y el detalle con quién lo tomó, su cierre y la versión objetada con su hash; `404` con un id inexistente.
+  - RH de un centro: solo su caso, `404` con el de otro centro, solo su trabajador en el avance; nómina lee el avance y no los casos.
+- `TimesheetReadTests.RN_169_the_version_the_generator_writes_with_the_head_of_the_chain_…` (MINOR de #510).
+- `OpenApiDocumentTests.The_reads_of_the_weekly_summary_…`: permiso, `x-rf`, `x-sec`, cuota `read` y `no-store` de las cinco lecturas.
+- `Tst050Tests`: las tres operaciones en la matriz de permisos; el avance y el detalle en el aislamiento entre tenants (404 con el id de otro tenant), en SEC-003 y con el UUID vacío.
+
+### Mutaciones manuales
+
+Continúan la numeración de §7. Cada una se aplicó sola, se compiló con `-warnaserror`, se corrió la clase indicada y se revirtió:
+
+| # | Mutación | Dónde | Fallan |
+|---|---|---|---|
+| 114 | Sin el filtro del alcance en el avance (todo el tenant) | `TimesheetProgressHandler` | 3 (`RF_REP_010_…`, `D63_…`, `SEC_003_…`) |
+| 115 | Una `Pending` vencida se muestra y cuenta `Pending` | `TimesheetProgressHandler.Shown` | 1 (`RF_REP_010_…`) |
+| 116 | `status` filtra también los conteos | `TimesheetProgressHandler` | 1 (`RF_REP_010_…`) |
+| 117 | "Alguna versión confirmada" solo si la última lo está | `TimesheetProgressHandler` | 2 (`RF_REP_010_…`, `D63_…`) |
+| 118 | `workSiteId` no acota a los trabajadores | `TimesheetProgressHandler` | 2 (`RF_REP_010_…`, `D63_…`) |
+| 119 | La primera versión de la semana en lugar de la última | `TimesheetProgressHandler` | 3 (`RF_REP_010_…`, `D63_…`, `SEC_003_…`) |
+| 120 | El cursor repite el último trabajador de la página (`>=`) | `TimesheetProgressHandler` | 1 (`RF_REP_010_…`) |
+| 121 | Un centro que el tenant no tiene no da `404` | `TimesheetProgressHandler` | 1 (`RF_REP_010_…`) |
+| 122 | Sin el filtro del alcance en la lista de casos | `ObjectionCaseReadHandler` | 1 (`SEC_003_…`) |
+| 123 | El detalle no comprueba el alcance | `ObjectionCaseReadHandler` | 1 (`SEC_003_…`) |
+| 124 | Los casos del más antiguo al más reciente | `ObjectionCaseReadHandler` | 1 (`RF_COR_009_…`) |
+| 125 | El cursor de casos repite el último (`<=`) | `ObjectionCaseReadHandler` | 1 (`RF_COR_009_…`) |
+| 126 | El cursor de casos sin el filtro `status` | `ObjectionCaseReadHandler.Filters` | 1 (`RF_COR_009_…`) |
+| 127 | Sin el nombre de quién tomó el caso | `ObjectionCaseReadHandler` | 1 (`RF_COR_009_…`) |
+| 128 | El avance sin `no-store` | `TimesheetEndpoints` | 1 (`RF_REP_010_…`) |
+| 129 | La lista de casos con `Timesheet.View` en lugar de `Timesheet.Manage` | `TimesheetEndpoints` | 2 (`D63_…`, `SEC_003_…`) |
+| 130 | Un miembro más en el documento canónico (MINOR de #510) | `TimesheetCanonical.Document` | 1 (`TimesheetReadTests.RN_169_the_version_the_generator_writes_…`) |
+| 131 | El avance sin la cuota `read` | `TimesheetEndpoints` | 1 (`OpenApiDocumentTests.The_reads_of_the_weekly_summary_…`) |
+
+Ninguna sobrevivió. La 130 corre `TimesheetReadTests`, la 131 `Jornada.Api.Tests`; las demás, `TimesheetHrReadTests`.
+
+### Comandos y evidencia
+
+- `dotnet build Jornada.slnx -c Release -warnaserror` (después de revertir las mutaciones): 0 advertencias, 0 errores.
+- `dotnet test` de `Jornada.Modules.Attendance.Tests` (634), `Jornada.Api.Tests` (314), `Jornada.ArchitectureTests` (241) y `Jornada.Modules.Compliance.Tests` (503): sin fallas.
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.X"`: `TimesheetHrReadTests` y `TimesheetReadTests` (9 pruebas), y `Tst050Tests`, `TimesheetAnswerTests`, `TimesheetDeadlineTests`, `TimesheetIssuingTests`, `TimesheetSchemaTests` y `ArcoAccessExportTests` (82 pruebas): todas correctas.
+- `dotnet format whitespace --verify-no-changes --include` sobre los `.cs` tocados: sin cambios.
+- Web: `pnpm -r typecheck`, `pnpm -r lint` y `pnpm run format:check` correctos; la regeneración del cliente, sin diferencias.
+- `python3 tools/check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py`, `check_expand_contract.py --base origin/main --head HEAD` (0 migraciones nuevas) y `check_conventional_commits.py` con el título `[BLK-F1-028] API de RH del resumen semanal (28f-1)`: OK. `openapi/v1.json` y el cliente regenerado: sin diferencias tras compilar y volver a generar. Generadas: 793 líneas de `openapi/v1.json` y 700 del cliente.
+
+### Cambios a docs propuestos
+
+Solo propuestas; ninguna se hace en este PR.
+
+- **07 API-Timesheets, `GET /timesheets`:** que `weekStart` es obligatorio, la forma de la respuesta (`counts` con los conteos de MET-046 y los elementos con la última versión de cada trabajador), que `status` filtra el estado efectivo y no los conteos, que `workSiteId` es la adscripción vigente y que un centro inexistente da `404` (`PA-028-38`). Los roles de la fila frente a la matriz, que da `Timesheet.View` también a EMP y SUP (`PA-028-36`).
+- **07 API-Timesheets, casos:** orden y paginación de la lista, y campos de la lista y del detalle (`PA-028-39`).
+- **D63 / 07:** si el avance cruza el alcance vigente con el de la semana (DD-1), como `WorkdayReach` (`PA-028-37`).
+
+### Rollback
+
+Revertir el PR. No hay migración ni datos escritos: las tres rutas solo leen. El cliente regenerado pierde las tres operaciones, que nadie usa todavía (28g-2). La prueba del MINOR de #510 sale con el PR y no cambia nada de §7.
+
 ## Preguntas abiertas (`PREGUNTA ABIERTA`), con lo que se asume mientras tanto
 
 1. **`PA-028-1` (no bloquea 28a; [dueño] y [docs] antes de 28d-1):** D37 dice "dentro de las 24 h posteriores al cierre", y la espera por defecto (`summary_delay_hours` = 24) es exactamente esas 24 h: el job no tiene margen, y uno que corra un minuto tarde ya queda fuera de D37 (TST-084: "≤ 24 h después del cierre"). Además, con 24 h la entrega cae el martes a medianoche y el plazo vence el domingo, mientras 09 N-24 muestra la entrega del lunes con plazo al sábado. El catálogo no tiene clave para la ventana de D37: hoy solo es la cota superior de `summary_delay_hours`. Opciones: (a) espera por defecto menor (por ejemplo, 6 h) y la ventana de 24 h fija; (b) una clave de la ventana; (c) leer D37 como "a partir de las 24 h". Se asume: emitir en cierre + espera, nunca saltar uno tardío y medir con `GeneratedInTime` y la ventana como argumento. **Respuesta del dueño (19-dic-2026):** D37 fija el máximo de 24 h para generar, y propone 6 h como espera inicial configurable para dejar margen a sincronizaciones y reintentos. Como cambia las 24 h de RN-169 y 03 §12.3, va primero a un PR normativo que coordina los valores existentes; el comportamiento no cambia antes. 28d-1 mide TST-084, genera también los tardíos y separa generación, entrega en ventana y plazo de respuesta.
@@ -857,3 +959,8 @@ Revertir el PR. No hay migración ni datos escritos: las dos rutas solo leen. El
 33. **`PA-028-33` (no bloquea; [docs]):** 07 da las lecturas del trabajador (`GET /me/timesheets` y su detalle) a "EMP" y la matriz no tiene un permiso propio para ellas. Se asume `Timesheet.View`, que el trabajador tiene sobre lo suyo, como `GET /me/corrections` con `Correction.View`. Los demás roles que lo tienen leen ahí solo su propio expediente (§7).
 34. **`PA-028-34` (no bloquea; [docs]):** 07 no da el orden de `GET /me/timesheets`, ni si lista las versiones reemplazadas, ni qué filtra `from`. Se asume: todas las versiones, de la semana más reciente a la más antigua y de la versión más nueva a la más vieja, con cursor de 07 §1.5; `from` deja las semanas que terminan ese día o después (§7).
 35. **`PA-028-35` (no bloquea; [docs]):** 07 nombra en el detalle el contenido por día, `contentSha256`, la versión y el plazo. Se asume que también trae el documento con su forma, `answer`, `objectionCase`, `supersededById`, `generatedAt` y `deliveredAt`, que UX-024 necesita, sin datos de nadie más (§7).
+36. **`PA-028-36` (no bloquea; [docs]):** 07 da `GET /timesheets` a MGR, HR, ADM, PAY y AUD, pero la matriz da `Timesheet.View` también al trabajador (S) y a soporte. Se asume el permiso de la matriz con el alcance de cada quien: el trabajador lee el avance de su propia semana (§8).
+37. **`PA-028-37` ([dueño] o [docs]; no bloquea 28f-1a):** D63 DD-1 pide la intersección del alcance vigente con el alcance en la fecha del dato. El avance usa solo el vigente: un jefe nuevo ve también las semanas de su equipo anteriores a su fecha efectiva. Opciones: (a) cruzar cada trabajador con su alcance en las fechas de la semana, como `WorkdayReach`; (b) dejar el vigente para el avance, que es un tablero de la semana. Se asume (b) hasta decidir (§8).
+38. **`PA-028-38` (no bloquea; [docs]):** 07 no dice si `weekStart` es obligatorio, qué filtra `status`, qué adscripción toma `workSiteId` ni la forma de la respuesta. Se asume: semana obligatoria y exacta, estado efectivo de MET-046 (una `Pending` vencida es `NoResponse`), conteos de la semana sin el filtro ni la página, adscripción de hoy y `404` para un centro inexistente (§8).
+39. **`PA-028-39` (no bloquea; [docs]):** 07 no da orden ni campos de los casos. Se asume del abierto más reciente al más antiguo, con quién de RH lo tomó, y en el detalle la versión objetada con su hash y la que la reemplazó (§8).
+40. **`PA-028-40` (no bloquea; con `PA-028-15`):** la respuesta del dueño a `PA-028-15` nombra `att.AttendanceEvent` para `NoChangeNeeded`. 03 §10 pide que toda transición sea un evento append-only con actor, hora confiable y motivo, y la tomaría también `/assign`. Se asume que 28f-1b escribe un `AttendanceEvent` por cada transición del caso (`Open` → `InProgress` y → `Resolved`), y la nota solo con `NoChangeNeeded` (plan, punto 6).
