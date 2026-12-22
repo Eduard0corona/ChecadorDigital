@@ -13,6 +13,7 @@ using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Timesheets;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Integrity;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.TimeTracking.Contracts;
@@ -104,8 +105,10 @@ public sealed class TimesheetDeadlineTests(SqlServerFixture sql)
     [Fact]
     public async Task PA_028_26_a_termination_recorded_later_with_a_last_day_before_the_week_still_ends_its_term_chained_with_the_relation_that_covered_it()
     {
-        // Hired on 1 March: the weeks of 1 and 8 March are issued. HR then records her last day on Friday 5 March (RF-ADM-015 accepts a past one): no date
-        // of the week of 8 March is placed any more, yet its version still becomes NoResponse, chained with the employer of the relation that covered it.
+        // Hired on 1 March: the weeks of 1 and 8 March are issued. HR then records her last day on Friday 5 March (RF-ADM-015 accepts a past one) and a
+        // rehire with another employer from 20 March, after the week: no date of the week of 8 March is placed any more, yet its version still becomes
+        // NoResponse, chained with the employer of the relation that covered it, never the one before it (hired in 2020 with a third employer) nor the
+        // rehire, which is the relation in force on the day the term ends (review of #501).
         var (world, logs) = World();
         world.Employment = (new LocalDate(2027, 3, 1), null);
         await using var database = await CreateAsync(world, logs);
@@ -114,7 +117,14 @@ public sealed class TimesheetDeadlineTests(SqlServerFixture sql)
         var versions = await VersionsAsync(database, TestDatabase.TenantA);
         versions.Count.ShouldBe(2);
 
+        var before = Guid.Parse("0199c000-0000-7000-8000-0000000000e2");
+        var rehire = Guid.Parse("0199c000-0000-7000-8000-0000000000e3");
         world.Employment = (new LocalDate(2027, 3, 1), new LocalDate(2027, 3, 5));
+        world.OtherEmployments =
+        [
+            new EmploymentPeriod(Guid.Parse("0199c000-0000-7000-8000-0000000000c2"), before, new LocalDate(2020, 1, 1), new LocalDate(2027, 2, 26)),
+            new EmploymentPeriod(Guid.Parse("0199c000-0000-7000-8000-0000000000c3"), rehire, new LocalDate(2027, 3, 20), null),
+        ];
         world.Now = Expired;
         await ExpireAsync(database, TestDatabase.TenantA);
 
