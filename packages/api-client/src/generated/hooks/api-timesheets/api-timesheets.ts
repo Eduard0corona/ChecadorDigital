@@ -6,21 +6,33 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
   ProblemDetails,
   TimesheetAcknowledgement,
   TimesheetAcknowledgementRequest,
+  TimesheetDetail,
   TimesheetObjection,
-  TimesheetObjectionRequest
+  TimesheetObjectionRequest,
+  TimesheetPage,
+  TimesheetsListMineParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -49,6 +61,262 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   }
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
+
+
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
+
+export const getTimesheetsListMineUrl = (params?: TimesheetsListMineParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/me/timesheets?${stringifiedParams}` : `/api/v1/me/timesheets`
+}
+
+/**
+ * Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Las versiones de tu resumen semanal, de la semana más reciente a la más antigua
+ */
+export const timesheetsListMine = async (params?: TimesheetsListMineParams, options?: Parameters<typeof apiFetch>[1]): Promise<TimesheetPage> => {
+
+  return apiFetch<TimesheetPage>(getTimesheetsListMineUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTimesheetsListMineQueryKey = (params?: TimesheetsListMineParams,) => {
+    return [
+    `/api/v1/me/timesheets`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTimesheetsListMineQueryOptions = <TData = Awaited<ReturnType<typeof timesheetsListMine>>, TError = ErrorType<ProblemDetails>>(params?: TimesheetsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTimesheetsListMineQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof timesheetsListMine>>> = ({ signal }) => timesheetsListMine(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof timesheetsListMine>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TimesheetsListMineQueryResult = NonNullable<Awaited<ReturnType<typeof timesheetsListMine>>>
+export type TimesheetsListMineQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Las versiones de tu resumen semanal, de la semana más reciente a la más antigua
+ */
+export function useTimesheetsListMine<TData = Awaited<ReturnType<typeof timesheetsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  TimesheetsListMineParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsListMine>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetsListMine>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetsListMine>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Las versiones de tu resumen semanal, de la semana más reciente a la más antigua
+ */
+export function useTimesheetsListMine<TData = Awaited<ReturnType<typeof timesheetsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsListMine>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetsListMine>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetsListMine>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Las versiones de tu resumen semanal, de la semana más reciente a la más antigua
+ */
+export function useTimesheetsListMine<TData = Awaited<ReturnType<typeof timesheetsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Las versiones de tu resumen semanal, de la semana más reciente a la más antigua
+ */
+export function useTimesheetsListMine<TData = Awaited<ReturnType<typeof timesheetsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params?: TimesheetsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTimesheetsListMineQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTimesheetsGetMineUrl = (timesheetId: string,) => {
+
+
+
+
+  return `/api/v1/me/timesheets/${timesheetId}`
+}
+
+/**
+ * La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo
+ */
+export const timesheetsGetMine = async (timesheetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<TimesheetDetail> => {
+
+  return apiFetch<TimesheetDetail>(getTimesheetsGetMineUrl(timesheetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTimesheetsGetMineQueryKey = (timesheetId: string,) => {
+    return [
+    `/api/v1/me/timesheets/${timesheetId}`
+    ] as const;
+    }
+
+
+export const getTimesheetsGetMineQueryOptions = <TData = Awaited<ReturnType<typeof timesheetsGetMine>>, TError = ErrorType<ProblemDetails>>(timesheetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsGetMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTimesheetsGetMineQueryKey(timesheetId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof timesheetsGetMine>>> = ({ signal }) => timesheetsGetMine(timesheetId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: timesheetId !== null && timesheetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof timesheetsGetMine>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TimesheetsGetMineQueryResult = NonNullable<Awaited<ReturnType<typeof timesheetsGetMine>>>
+export type TimesheetsGetMineQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo
+ */
+export function useTimesheetsGetMine<TData = Awaited<ReturnType<typeof timesheetsGetMine>>, TError = ErrorType<ProblemDetails>>(
+ timesheetId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsGetMine>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetsGetMine>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetsGetMine>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo
+ */
+export function useTimesheetsGetMine<TData = Awaited<ReturnType<typeof timesheetsGetMine>>, TError = ErrorType<ProblemDetails>>(
+ timesheetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsGetMine>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof timesheetsGetMine>>,
+          TError,
+          Awaited<ReturnType<typeof timesheetsGetMine>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo
+ */
+export function useTimesheetsGetMine<TData = Awaited<ReturnType<typeof timesheetsGetMine>>, TError = ErrorType<ProblemDetails>>(
+ timesheetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsGetMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo
+ */
+export function useTimesheetsGetMine<TData = Awaited<ReturnType<typeof timesheetsGetMine>>, TError = ErrorType<ProblemDetails>>(
+ timesheetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetsGetMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTimesheetsGetMineQueryOptions(timesheetId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
 
 
 export const getTimesheetsAcknowledgeUrl = (timesheetId: string,) => {
