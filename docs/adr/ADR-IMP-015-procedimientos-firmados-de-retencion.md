@@ -1,0 +1,76 @@
+# ADR-IMP-015 · Procedimientos firmados de `retention` para toda la supresión y para la tubería de datos personales
+
+## Contexto
+
+- D56 exige que la supresión y la retención pasen por procedimientos firmados, con ejecución limitada y sin DML directo. ADR-004 no cambia.
+- El PR de documentación #48 fijó el mecanismo en 06 §8 y §9.1 con cuatro decisiones del dueño, todas sin `D##` nueva (`registro-de-aprobaciones.md` §3):
+  - 29-nov-2026, ratificada el 12-dic-2026: la firma de módulo con certificado;
+  - 17-dic-2026: `jornada_retention_owner` es dueño del esquema;
+  - 19-dic-2026: el alcance. D56 prevalece sobre el DML directo de las Suppressible, `PA-021-19` va por procedimientos firmados, `identity.TenantMembership` va por un procedimiento con contexto de tenant y el DbMigrator verifica las firmas;
+  - 22-dic-2026: las tres preguntas que dejó la del 19-dic.
+- La resolución del 19-dic-2026 pidió a BLK-F1-033 un ADR de implementación vinculado a D56 y ADR-004, antes del primer *host* operativo. La del 22-dic-2026 pidió registrar sus decisiones en este ADR.
+- Lo que hay hoy en `main` (verificado al 22-dic-2026):
+  - `src/Hosts/Jornada.DbMigrator/PermissionScriptBuilder.cs` (caso `Suppressible`) concede a `jornada_retention_role` `SELECT`, `UPDATE` y `DELETE` directos sobre las tablas Suppressible;
+  - no existe ningún procedimiento firmado de `retention`;
+  - la tubería (`PersonalDataPipeline`, `LegalHoldQueries`, `AuditTrail`, `AuditChain`) lee y escribe con EF Core;
+  - la ayuda de prueba `CreateSignedPurgeProceduresAsync` (`tests/Jornada.IntegrationTests/AppendOnlyTests.cs`) crea `retention` a nombre del rol.
+
+## Decisión
+
+1. **Procedimientos firmados para la tubería** (19 y 22-dic-2026). El rol no recibe concesiones directas ni permisos generales. Todo su acceso pasa por procedimientos firmados de `retention`:
+   - los objetos de `PA-021-19` de 06 §8;
+   - la actualización de `compl.RetentionRun.SummaryJson`;
+   - la lectura de las adscripciones de `org` estrictamente necesarias para `IsHeld()`;
+   - la escritura de `compl.AuditEntry`, `compl.AuditEntryNetwork` e `integ.AuditChainHead`.
+
+   Cada procedimiento valida el tenant y el alcance.
+2. **La bitácora conserva su forma y su transacción** (22-dic-2026):
+   - el hash de `jornada-audit/v1` se sigue calculando en C# (ADR-IMP-003, ADR-IMP-004);
+   - en la misma transacción quedan la lectura de la cabeza con su control de concurrencia (hoy `UPDLOCK, ROWLOCK, HOLDLOCK` en `AuditChain`), la escritura de la entrada y el avance de la cadena;
+   - se prueban carreras, reversión y acceso cruzado (TST-119 (k)).
+3. **Habilitación separada de la resolución documental** (22-dic-2026). No se habilitan purgas reales con el rol mientras conserve DML directo sobre las Suppressible. Antes:
+   - se migran consumidores y permisos;
+   - se retiran las concesiones residuales;
+   - se verifican con el rol real las firmas, el legal hold y las pruebas.
+
+   Mientras tanto se permite preparar el *host* deshabilitado y hacer simulacros aislados con datos sintéticos. La transición no acredita el piloto ni sustituye TST-073, TST-098 ni TST-119.
+4. **Certificados** (19 y 22-dic-2026):
+   - cada firma aporta solo los permisos de su procedimiento;
+   - un certificado se comparte únicamente entre procedimientos con permisos efectivos idénticos por objeto y operación, la misma finalidad, el mismo ámbito de confianza y el mismo ciclo de rotación;
+   - si divergen, se separan los certificados antes de ampliar privilegios.
+5. **Inventario procedimiento–certificado–permisos** (22-dic-2026). Se documenta en la sección siguiente y el DbMigrator lo comprueba en su paso de verificación de firmas (06 §9.1). Una discrepancia detiene el despliegue con código de salida distinto de cero.
+
+## Inventario procedimiento–certificado–permisos
+
+Vacío: todavía no existe ningún procedimiento firmado. Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, con su certificado, la finalidad, el ámbito de confianza, el ciclo de rotación y los permisos efectivos del usuario del certificado por objeto y operación. `SUPUESTO:` la copia que lee el DbMigrator (su formato y su ubicación) la define el primer PR de código que cree un procedimiento; esta tabla sigue siendo la referencia que se revisa.
+
+| Procedimiento | Certificado | Finalidad | Ámbito de confianza | Rotación | Permisos efectivos (objeto: operación) |
+|---|---|---|---|---|---|
+| — | — | — | — | — | — |
+
+## Alternativas
+
+- **Concesiones directas, objeto por objeto** (resolución del 17-dic-2026 para `PA-021-19`). Las sustituyó la del 19-dic-2026: D56 pide la ejecución sin DML directo.
+- **Otro mecanismo para la bitácora**, como una concesión directa o calcular el hash en SQL. Lo descartó la resolución del 22-dic-2026: la bitácora va por procedimientos firmados y el hash sigue en C#.
+- **Habilitar purgas reales con la concesión directa probada con el rol real.** Lo descartó la resolución del 22-dic-2026.
+- **Un certificado por procedimiento, siempre.** La resolución del 22-dic-2026 admite compartirlo con las cuatro condiciones del punto 4.
+
+## Consecuencias
+
+- Pendiente de código, en los PR de BLK-F1-033 (partes 33g-1 y siguientes de la nota del bloque):
+  - los procedimientos firmados, el usuario `jornada_retention_owner` y los certificados;
+  - el paso del DbMigrator y la comprobación del inventario;
+  - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`;
+  - la migración de `AuditTrail`, `AuditChain`, `PersonalDataPipeline` y `LegalHoldQueries` a los procedimientos;
+  - la actualización de `CreateSignedPurgeProceduresAsync`;
+  - TST-119 (a)–(k).
+- El *host* operativo queda deshabilitado hasta que se cumpla el punto 3.
+- Nada de esto acredita los requisitos de ARCO y legal hold de D56, la prueba en staging real ni el piloto.
+
+## Estado
+
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo y el inventario no están implementados: los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+
+## Trazabilidad
+
+BLK-F1-033, BLK-F1-021 (`PA-021-19`), BLK-F2-001; D28, D56; ADR-004; SEC-002, SEC-004, SEC-005, SEC-045; TST-073, TST-098, TST-119; 05 §4.4; 06 §4.2, §5.1, §8, §9.1; ADR-IMP-003, ADR-IMP-004.

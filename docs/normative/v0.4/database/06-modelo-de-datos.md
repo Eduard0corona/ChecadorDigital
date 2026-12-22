@@ -1036,16 +1036,19 @@ AS RETURN
     SELECT 1 AS Allowed
     WHERE @TenantId = CAST(SESSION_CONTEXT(N''TenantId'') AS uniqueidentifier);');
 
--- 3) Política generada para TODA tabla con columna TenantId fuera de los esquemas exentos.
+-- 3) Política generada para TODA tabla con columna TenantId fuera de los esquemas exentos. Una tabla de historia (temporal o de
+--    ledger) lleva solo el filtro: SQL Server rechaza predicados de bloqueo sobre ella (error 33510) y no admite DML directo.
 DECLARE @body nvarchar(max), @sep nvarchar(4) = N',' + NCHAR(10);
 SELECT @body = STRING_AGG(CONVERT(nvarchar(max),
-         N'ADD FILTER PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N','
-       + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER INSERT,'
-       + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER UPDATE,'
-       + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' BEFORE UPDATE'),
+         N'ADD FILTER PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj
+       + CASE WHEN q.IsHistory = 1 THEN N'' ELSE
+           N', ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER INSERT,'
+         + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER UPDATE,'
+         + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' BEFORE UPDATE' END),
        @sep)
 FROM (
-    SELECT QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) AS Obj
+    SELECT QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) AS Obj,
+           CASE WHEN t.temporal_type = 1 OR t.ledger_type = 1 THEN 1 ELSE 0 END AS IsHistory
     FROM sys.tables t
     JOIN sys.schemas s ON s.schema_id = t.schema_id
     JOIN sys.columns c ON c.object_id = t.object_id AND c.name = N'TenantId'
@@ -1053,9 +1056,13 @@ FROM (
       AND t.is_ms_shipped = 0
 ) AS q;
 
-DECLARE @sql nvarchar(max) = N'CREATE SECURITY POLICY Security.TenantIsolation ' + CHAR(10)
-    + @body + CHAR(10) + N'WITH (STATE = ON, SCHEMABINDING = ON);';
-EXEC sys.sp_executesql @sql;
+-- 4) CREATE SECURITY POLICY exige al menos un predicado: sin tablas que cubrir (base recién creada) no se crea la política.
+IF @body IS NOT NULL
+BEGIN
+    DECLARE @sql nvarchar(max) = N'CREATE SECURITY POLICY Security.TenantIsolation ' + NCHAR(10)
+        + @body + NCHAR(10) + N'WITH (STATE = ON, SCHEMABINDING = ON);';
+    EXEC sys.sp_executesql @sql;
+END;
 
 COMMIT TRANSACTION;
 ```
@@ -1064,21 +1071,34 @@ COMMIT TRANSACTION;
 
 ### 4.2 Cobertura y excepciones
 
-- **Todas** las tablas con `TenantId` de `org`, `compl`, `sched`, `time`, `att`, `req`, `notif`, `integ`, `rep` y `api` llevan 1 filtro + 3 bloqueos. Sin excepción de superusuario en el predicado (ADR-002): los jobs multi-tenant iteran tenants leyendo `plat.Tenant` y abren un alcance por tenant.
-- **Esquemas exentos** (`plat`, `identity`, `outbox`, `hangfire`): no guardan datos personales de trabajadores (solo IDs, conteos y metadatos). Tablas exentas con `TenantId`: `plat.Subscription`, `plat.UsageDaily`, `plat.SupportAccessGrant`, `plat.PublicVerificationRecord`, `identity.TenantMembership`, `identity.ActivationCode`, `outbox.OutboxMessage`. Su acceso se limita por permisos (05 §4.4).
+- **Todas** las tablas con `TenantId` de `org`, `compl`, `sched`, `time`, `att`, `req`, `notif`, `integ`, `rep` y `api` llevan 1 filtro + 3 bloqueos. Una tabla de historia (temporal o de ledger) lleva solo el filtro: SQL Server no admite predicados de bloqueo sobre ella (error 33510) y tampoco DML directo, así que el filtro basta para su lectura. Ningún principal de runtime recibe DML sobre una tabla de historia ni `ALTER` sobre su tabla actual, así que tampoco puede desactivar el versionado (`SET (SYSTEM_VERSIONING = OFF)`) para escribir en ella; lo verifica TST-119. Sin excepción de superusuario en el predicado (ADR-002): los jobs multi-tenant iteran tenants leyendo `plat.Tenant` y abren un alcance por tenant.
+- **Esquemas exentos** (`plat`, `identity`, `outbox`, `hangfire`): no guardan datos personales de trabajadores (solo IDs, conteos y metadatos). Tablas exentas con `TenantId`: `plat.Subscription`, `plat.UsageDaily`, `plat.SupportAccessGrant`, `plat.PublicVerificationRecord`, `identity.TenantMembership`, `identity.ActivationCode`, `outbox.OutboxMessage`. Su acceso se limita por permisos (05 §4.4). `jornada_retention_role` lee `identity.TenantMembership` solo por un procedimiento firmado que exige el contexto del tenant, lo coteja con el de la operación y filtra en SQL; la firma por sí sola no aísla filas (§8).
 - **Accesos anónimos que necesitan tenant** se resuelven antes de tocar tablas con RLS: emparejamiento de kiosco (el código incluye `Tenant.ShortCode`), canje de activación (`identity.ActivationCode` da `TenantId`), página pública `/verify` (solo `plat.PublicVerificationRecord`), alta de prueba (`plat`).
 - Restricciones adoptadas (08 §4.7): nada de vistas indexadas, CDC ni Change Tracking sobre tablas con RLS; ningún principal de aplicación con `ALTER ANY SECURITY POLICY`; sin tablas temporales del sistema para datos personales.
 
 ### 4.3 Pruebas (Testcontainers SQL Server, `Jornada.IntegrationTests`)
 
-1. **Gate de cobertura** (falla el pipeline y el DbMigrator):
+1. **Gate de cobertura** (falla el pipeline y el DbMigrator). Exige cada tipo de predicado por separado y solo en una política habilitada. Contar 4 predicados no basta: no distingue cuáles faltan y no ve una política con `STATE = OFF`. Una tabla de historia exige solo el filtro. El predicado debe ser exactamente `Security.fn_TenantPredicate(TenantId)`: se compara la definición normalizada que guarda SQL Server, sin importar cómo se escribió. Así no cuentan una función del mismo nombre en otro esquema, otra cuyo nombre empieza igual ni la función correcta sobre otra columna.
    ```sql
+   WITH Covered AS (
+       SELECT p.target_object_id,
+              SUM(CASE WHEN p.predicate_type = 0 THEN 1 ELSE 0 END) AS Filters,
+              SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 1 THEN 1 ELSE 0 END) AS AfterInsert,
+              SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 2 THEN 1 ELSE 0 END) AS AfterUpdate,
+              SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 3 THEN 1 ELSE 0 END) AS BeforeUpdate
+       FROM sys.security_predicates p
+       JOIN sys.security_policies sp ON sp.object_id = p.object_id AND sp.is_enabled = 1
+       WHERE p.predicate_definition = N'([Security].[fn_TenantPredicate]([TenantId]))'
+       GROUP BY p.target_object_id)
    SELECT s.name AS SchemaName, t.name AS TableName
    FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id
    JOIN sys.columns c ON c.object_id = t.object_id AND c.name = N'TenantId'
+   LEFT JOIN Covered cv ON cv.target_object_id = t.object_id
    WHERE s.name NOT IN (N'plat', N'identity', N'outbox', N'hangfire', N'Security', N'retention')
-     AND (SELECT COUNT(*) FROM sys.security_predicates p
-          WHERE p.target_object_id = t.object_id) <> 4;   -- debe devolver 0 filas
+     AND t.is_ms_shipped = 0
+     AND (cv.target_object_id IS NULL OR cv.Filters < 1
+          OR (t.temporal_type <> 1 AND t.ledger_type <> 1
+              AND (cv.AfterInsert < 1 OR cv.AfterUpdate < 1 OR cv.BeforeUpdate < 1)));   -- debe devolver 0 filas
    ```
 2. **Aislamiento**: con contexto de A, `SELECT` de filas de B → 0; `INSERT` con `TenantId` de B → error 33504; `UPDATE … SET TenantId = B` → 33504; sin contexto → 0 filas en todas las tablas de negocio (prueba parametrizada por tabla).
 3. **Contexto de solo lectura**: un segundo `sp_set_session_context` en la misma conexión falla.
@@ -1097,9 +1117,9 @@ COMMIT TRANSACTION;
 
 | Clase | Tablas | Permisos de `jornada_app_role` (api + worker) |
 |---|---|---|
-| **AppendOnly** | `time.Punch`, `time.PunchAttempt`, `time.PunchAnnotation`, `time.RiskSignal`, `time.PunchStatusChange`, `time.PunchCorrectionEvent`, `att.TimesheetAcknowledgement`, `att.TimesheetObjectionCaseLink`, `att.PayPeriodClose`, `att.AttendanceEvent`, `req.RequestEvent`, `req.VacationLedgerEntry`, `req.ApprovalEscalation`, `compl.AgreementAcceptance`, `compl.ConsentEvent`, `compl.DpaAcceptance`, `compl.AuditEntry`, `compl.ArcoRequestEvent`, `compl.PurgeLogEntry`, `integ.LedgerEntry`, `integ.DailyMerkleRoot`, `rep.DailyEmployeeFactSnapshot`, `rep.WeeklyEmployeeFactSnapshot` | `SELECT, INSERT`; `DENY UPDATE, DELETE`; trigger `INSTEAD OF UPDATE, DELETE`. Las de vida limitada (`time.RiskSignal` 1 año, `compl.AuditEntry` y `compl.PurgeLogEntry` 5 años) admiten `DELETE` solo de `jornada_retention_role` con `Jornada.PurgeMode = 'Retention'` (§5.2) |
+| **AppendOnly** | `time.Punch`, `time.PunchAttempt`, `time.PunchAnnotation`, `time.RiskSignal`, `time.PunchStatusChange`, `time.PunchCorrectionEvent`, `att.TimesheetAcknowledgement`, `att.TimesheetObjectionCaseLink`, `att.PayPeriodClose`, `att.AttendanceEvent`, `req.RequestEvent`, `req.VacationLedgerEntry`, `req.ApprovalEscalation`, `compl.AgreementAcceptance`, `compl.ConsentEvent`, `compl.DpaAcceptance`, `compl.AuditEntry`, `compl.ArcoRequestEvent`, `compl.PurgeLogEntry`, `integ.LedgerEntry`, `integ.DailyMerkleRoot`, `rep.DailyEmployeeFactSnapshot`, `rep.WeeklyEmployeeFactSnapshot` | `SELECT, INSERT`; `DENY UPDATE, DELETE`; trigger `INSTEAD OF UPDATE, DELETE`. Las de vida limitada (`time.RiskSignal` 1 año, `compl.AuditEntry` y `compl.PurgeLogEntry` 5 años) admiten además el modo `Jornada.PurgeMode = 'Retention'` (§5.2). Todo `DELETE` llega solo desde un procedimiento firmado de `retention` (§8), llamado por `jornada_retention_role`: el rol no tiene `DELETE` directo sobre estas tablas |
 | **ContentImmutable** | `time.PunchCorrection` (mutables: `Status`, `StatusChangedAtUtc`, `ResponseDueAtUtc`, `AppliedAtUtc`, `CreatedPunchId`), `org.GeofenceVersion` (`ValidToUtc`), `sched.WorkScheduleVersion` (`ValidTo`), `compl.TimeRecordingAgreementVersion` publicada (`Status`), `att.Timesheet` (`Status`, `SupersededById`, `UpdatedAtUtc`, `UpdatedByUserId`; `DeliveredAtUtc` y `ResponseDueAtUtc` se fijan al insertar, `SUPUESTO` y PA-028-9 en ENT-Timesheet), `att.TimesheetObjectionCase` (`Status`, `AssignedToUserId`, `ResolvedAtUtc`, `ResolutionCode`, `UpdatedAtUtc`, `UpdatedByUserId`), `att.TimesheetObjectionCaseOperation` (`Status`, `CorrectionId`, `OutcomeCode`, `CompletedAtUtc`, `ReferencePropagatedAtUtc`, `UpdatedAtUtc`, `UpdatedByUserId`) | `SELECT, INSERT`, `UPDATE (columnas listadas)`; sin `DELETE`; trigger `AFTER UPDATE` que rechaza cambios fuera de la lista |
-| **Suppressible** | `time.PunchLocation`, `time.PunchNetwork`, `time.PunchEvidence`, `time.PunchNote`, `att.AttendanceNote`, `req.RequestNote`, `compl.AuditEntryNetwork`, `time.EmployeePunchState` | App: `SELECT, INSERT` (+ `UPDATE` de estado de carga en `PunchEvidence`); `UPDATE/DELETE` de supresión solo `jornada_retention_role` |
+| **Suppressible** | `time.PunchLocation`, `time.PunchNetwork`, `time.PunchEvidence`, `time.PunchNote`, `att.AttendanceNote`, `req.RequestNote`, `compl.AuditEntryNetwork`, `time.EmployeePunchState` | App: `SELECT, INSERT` (+ `UPDATE` de estado de carga en `PunchEvidence`). La supresión (`UPDATE`/`DELETE`) la hace solo `jornada_retention_role`, y su objetivo es hacerla mediante los procedimientos firmados de `retention` (§8): D56 exige procedimientos firmados, ejecución limitada y ausencia de DML directo, y prevalece sobre la excepción de DML directo que esta fila daba al rol (resolución del dueño del 19-dic-2026). **Diferencia transitoria:** el generador de permisos aún concede al rol `SELECT, UPDATE, DELETE` directos sobre estas tablas, hasta migrar consumidores y permisos de forma coordinada (§8) |
 | **Projection** | `time.PunchView`, `att.*` restantes, `req.VacationBalance`, `rep.*`, `compl.EmployeeAgreementStatus` | DML completo (reconstruibles) |
 | **Mutable** | Configuración y solicitudes | DML completo; borrado lógico prohibido (se usa `Status`) |
 
@@ -1258,7 +1278,34 @@ Escrituras por marcaje en línea: `Punch`, `PunchView`, `EmployeePunchState`, `L
 
 - **Bloqueo** (PRV-024): `org.Employee.DataLifecycleState = 'Blocked'` → la API solo permite lectura a `Auditor` y a RH con permiso `BlockedData.Read`, siempre con bitácora.
 - **Legal hold** (D28): `compl.LegalHold` activo para el trabajador, centro, razón social o periodo suspende toda supresión y archivado del alcance.
-- **Procedimientos** (`retention`, propiedad de `jornada_retention_role`, `EXECUTE AS OWNER` prohibido): `usp_DissociateEmployee(@TenantId, @EmployeeId)`, `usp_ArchiveEmployeeRecords`, `usp_PurgeAuditOlderThan`, `usp_PurgeTenant`. Cada uno valida `SESSION_CONTEXT('TenantId') = @TenantId`, fija `Jornada.PurgeMode`, escribe `PurgeLogEntry` y registra `AuditEntry`.
+- **Procedimientos** (`retention`, `EXECUTE AS OWNER` prohibido): `usp_DissociateEmployee(@TenantId, @EmployeeId)`, `usp_ArchiveEmployeeRecords`, `usp_PurgeAuditOlderThan`, `usp_PurgeTenant`, más los de supresión de las tablas Suppressible y los del acceso de la tubería de datos personales (abajo). Cada uno valida `SESSION_CONTEXT('TenantId') = @TenantId`. Los que suprimen o archivan, además, fijan `Jornada.PurgeMode`, escriben `PurgeLogEntry` y registran `AuditEntry`.
+  - **Dueño del esquema** (resolución del dueño del 17-dic-2026 en el PR #48; `registro-de-aprobaciones.md` §3): el esquema `retention` y sus procedimientos son de `jornada_retention_owner`, un usuario dedicado `WITHOUT LOGIN`, distinto de `dbo`, del dueño de las tablas de negocio y de las identidades de ejecución (`jornada_api`, `jornada_identity`, `jornada_worker`, `jornada_retention`, `jornada_reader`) y de despliegue (`jornada_migrator`) de 05 §4.4. No pertenece a ningún rol y ningún principal de ejecución recibe `IMPERSONATE` sobre él. Sustituye la propiedad por `jornada_retention_role`: el dueño de un esquema puede conceder `EXECUTE` sobre sus procedimientos y alterarlos, y con el rol como dueño no se cumplían TST-119 (c) y (d).
+  - **Permisos de `jornada_retention_role`:** solo `EXECUTE`, concedido procedimiento por procedimiento sobre los autorizados (nunca sobre el esquema), sin `WITH GRANT OPTION` (no delega la ejecución), sin `ALTER`, `CONTROL`, `TAKE OWNERSHIP` ni `IMPERSONATE` sobre el esquema, sus procedimientos o su dueño, y sin DML general ni acceso directo a tablas.
+  - **D56 prevalece** (resolución técnica del dueño del 19-dic-2026 en el PR #48; `registro-de-aprobaciones.md` §3): D56 exige procedimientos firmados, ejecución limitada y ausencia de DML directo. Esa exigencia prevalece sobre la excepción que 05 §4.4 y §5.1 daban a este rol: el DML directo de supresión en las tablas Suppressible. El objetivo es que toda supresión, también la de las Suppressible, pase por procedimientos firmados de `retention`. El acceso de la tubería de datos personales (`PA-021-19`) tampoco se concede directo (abajo).
+  - **Diferencia transitoria con el código:** en `main`, `PermissionScriptBuilder` (`src/Hosts/Jornada.DbMigrator/PermissionScriptBuilder.cs`, caso `Suppressible`) todavía concede a `jornada_retention_role` `SELECT`, `UPDATE` y `DELETE` directos sobre cada tabla que `db/security/table-classes.json` clasifica como Suppressible. Esa diferencia queda documentada aquí hasta que consumidores (los *handlers* que hoy suprimen con DML directo) y permisos migren de forma coordinada. Mientras dure, es la única concesión del rol fuera de `EXECUTE` y no se extiende a otras tablas. Se prueba con el rol real antes de habilitar la ejecución definitiva (TST-119). **Habilitación de purgas reales** (resolución del dueño del 22-dic-2026 en el PR #48): no se habilitan purgas reales con el rol mientras conserve DML directo sobre las Suppressible. Antes se migran consumidores y permisos, se retiran las concesiones residuales y se verifican con el rol real las firmas, el legal hold y las pruebas; que TST-119 pase con la concesión directa no basta (D56, «sin DML directo»). Mientras tanto se permite preparar el *host* deshabilitado y hacer simulacros aislados con datos sintéticos. La transición no acredita el piloto ni sustituye TST-073, TST-098 ni TST-119. La resolución documental de este PR no es la habilitación operativa: esta la da el cumplimiento de esas condiciones en los PR de código de BLK-F1-033.
+  - **Permisos por firma de módulo** (decisión del dueño del 29-nov-2026, ratificada en su resolución delegada del 12-dic-2026 sobre el PR #48 y conservada en sus resoluciones del 17, del 19 y del 22-dic-2026; `registro-de-aprobaciones.md` §3): como el dueño de los procedimientos (`jornada_retention_owner`) y el de las tablas (`dbo`) son distintos, la cadena de propiedad se rompe y un procedimiento sin firma no alcanza las tablas de negocio. Por eso cada procedimiento se firma (`ADD SIGNATURE … BY CERTIFICATE`) con su propio certificado, o con uno compartido por un conjunto estrictamente acotado de procedimientos, cuyo usuario recibe solo los permisos que esos procedimientos necesitan. La firma de cada procedimiento aporta solo los permisos que ese procedimiento requiere (19-dic-2026). **Certificado compartido** (resolución del dueño del 22-dic-2026): se admite únicamente entre procedimientos con permisos efectivos idénticos por objeto y operación, la misma finalidad, el mismo ámbito de confianza y el mismo ciclo de rotación; si divergen, se separan los certificados antes de ampliar privilegios. El inventario procedimiento–certificado–permisos se documenta en ADR-IMP-015 (`docs/adr/`) y el DbMigrator lo comprueba (§9.1). La firma agrega permisos, pero no cambia el usuario ni el contexto de la sesión: RLS sigue filtrando por el tenant de la sesión, y ningún procedimiento la evade (sin `EXECUTE AS OWNER`, sin tocar la política y sin principales exentos). Cambiar un procedimiento invalida su firma: el despliegue vuelve a firmarlo y el DbMigrator verifica las firmas después de la última modificación de módulos (condición 2, §9.1). La clave privada vive en Key Vault o se desecha tras firmar. El trigger append-only sigue decidiendo dentro del procedimiento firmado: `IS_MEMBER` evalúa a quien llama.
+  - **Acceso de la tubería de datos personales** (`PA-021-19` de BLK-F1-021, `docs/development/blk-f1-021-notificaciones.md`; resoluciones del dueño del 17-dic-2026 y del 19-dic-2026): sin este acceso, bajo `jornada_retention_role` la supresión de una solicitud ARCO que nombra a un trabajador falla cerrada con el error 229 al resolver su cuenta, y la tubería (D56) tampoco lee la corrida, la solicitud ni el legal hold, ni escribe su bitácora. La resolución del 19-dic-2026 sustituye el acceso directo que daba la del 17-dic-2026 (`SELECT` de columnas de `identity.TenantMembership`, `SELECT` de `compl.RetentionRun`, `compl.ArcoRequest` y `compl.LegalHold`, e `INSERT` en `compl.PurgeLogEntry`): todo ese acceso pasa por procedimientos firmados de `retention`. El rol no recibe `SELECT`, `INSERT`, `UPDATE` ni `DELETE` directos sobre ninguno de estos objetos, ni `INSERT` general, ni acceso a tablas completas.
+    - **Objetos y operaciones** (las de `PersonalDataPipeline` y `LegalHoldQueries` en `main` al 19-dic-2026):
+      - `identity.TenantMembership`: la cuenta del trabajador (lectura).
+      - `compl.RetentionRun`: la corrida (lectura) y el registro de cada medida en `SummaryJson` (escritura).
+      - `compl.ArcoRequest` y `compl.ArcoResolution`: la solicitud y su resolución autorizada (lectura).
+      - `compl.ArcoCommandRun`: lo ya ejecutado (lectura, para la idempotencia) y la ejecución (escritura).
+      - `compl.LegalHold` y `compl.LegalHoldCategory`: los holds vigentes y sus categorías (lectura, para `IsHeld()`, D28).
+      - `compl.PurgeLogEntry`: la bitácora de purga (escritura).
+    - **Escrituras:** las de `ArcoCommandRun` y `PurgeLogEntry`, y la de `SummaryJson` de la corrida, las hace un procedimiento firmado dentro de la transacción de la operación, la misma que guarda el candado de los holds del tenant: si la operación se revierte, se revierten con ella. El usuario del certificado recibe solo la operación que su procedimiento hace sobre la tabla que escribe (`INSERT` en `ArcoCommandRun` o en `PurgeLogEntry`; `UPDATE` de `SummaryJson` en la corrida), más el `SELECT` de las columnas que el procedimiento lee para localizar la fila o comprobar la idempotencia (por ejemplo `Id`, `TenantId` o `Status`), porque SQL Server lo exige a un `UPDATE` con `WHERE` y no hay cadena de propiedad entre el dueño del procedimiento y el de la tabla; el rol, ninguna. Ese conjunto es el que comparan TST-119 (h) y el paso de firmas del DbMigrator (§9.1). El procedimiento escribe solo las filas de la operación que lo llama, en el tenant de la sesión. `ArcoCommandRun` y `PurgeLogEntry` siguen append-only (§5.1).
+    - **Se conservan** la idempotencia (una medida ya ejecutada no se repite: `ArcoCommandRun` por solicitud, medida y categoría; el resumen de la corrida por categoría y medida), la comprobación de la resolución autorizada (su SHA-256 y que ordene la medida para la categoría) y el legal hold (`IsHeld()`, D28, con el candado del tenant). Las tablas de `compl` siguen bajo RLS.
+    - **`identity.TenantMembership` no tiene RLS** (§4.2). Su procedimiento exige un contexto de tenant válido, fijado por el *host* autorizado (`SESSION_CONTEXT(N'TenantId')` no nulo y de solo lectura, 05 §4.3). Lo coteja con el tenant de la operación (`@TenantId`) y filtra por él en SQL. Sin contexto, o con un contexto distinto del tenant de la operación, falla sin devolver filas. Devuelve solo las columnas que la tubería usa (`TenantId`, `EmployeeId`, `UserId`). **La firma por sí sola no aísla filas:** da al procedimiento la lectura de la tabla de todos los tenants, y el aislamiento lo ponen esa comprobación y ese filtro.
+    - **Otros objetos** (confirmados por el dueño el 22-dic-2026 en el PR #48): la misma lectura de `main` encontró que, bajo el rol, la tubería también escribe la bitácora de auditoría (`compl.AuditEntry`, `compl.AuditEntryNetwork` y la cabeza `integ.AuditChainHead` de `jornada-audit/v1`) y, para `IsHeld()`, lee las adscripciones del trabajador en `org` (`IOrganizationQueries.GetEmployeePlacementsAsync`). Tampoco reciben concesión directa ni ningún permiso general: van por procedimientos firmados, como la actualización de `SummaryJson` de la corrida.
+      - **Adscripciones:** el procedimiento lee solo las adscripciones estrictamente necesarias para `IsHeld()`.
+      - **Bitácora:** el hash de `jornada-audit/v1` se sigue calculando en C# (ADR-IMP-003, ADR-IMP-004). La lectura de la cabeza con su control de concurrencia, la escritura de la entrada (y de su `AuditEntryNetwork`) y el avance de la cadena quedan en la misma transacción, como hoy en `AuditChain` (`UPDLOCK, ROWLOCK, HOLDLOCK` sobre la cabeza del tenant).
+      - Los procedimientos validan el tenant y el alcance (condición 1). Se prueban carreras, reversión y acceso cruzado (TST-119 (k)).
+      - En `main`, la bitácora y las adscripciones todavía se escriben y se leen con el DML de EF Core, sin procedimiento firmado; los procedimientos llegan con los PR de código de BLK-F1-033 (10).
+    - Otro objeto que la tubería necesite entra igual, con su prueba de permisos (TST-119 (h)), y se agrega a esta lista en un PR de documentación.
+  - **Condiciones del mecanismo** (resolución delegada del 12-dic-2026; la verificación de la firma, del 17-dic-2026; su paso en el DbMigrator, del 19-dic-2026; el inventario de certificados y las pruebas de la bitácora, del 22-dic-2026):
+    1. Cada procedimiento valida el tenant y el alcance de la operación. Los que suprimen o archivan, además, consultan legal hold (`IsHeld()`, D28) antes de hacerlo, exigen la autorización de la operación (con su folio cuando ejecuta una resolución, D56) y dejan `PurgeLogEntry` y `AuditEntry`; los de lectura y los que escriben la bitácora no dejan una `PurgeLogEntry` de sí mismos. `Jornada.PurgeMode` solo abre el modo de borrado del trigger (§5.2): no es autorización por sí solo.
+    2. El despliegue vuelve a firmar cada procedimiento que cambió. Después de la última modificación de módulos y antes de declarar listo el despliegue, el DbMigrator verifica las firmas en un paso propio (§9.1): el firmante esperado, la firma vigente, los permisos efectivos, el inventario procedimiento–certificado–permisos y la ausencia de concesiones residuales. Si no se pueden restablecer y comprobar las firmas, el despliegue se detiene con código de salida distinto de cero, igual que la compuerta de RLS, que falla cerrada (§9.1). La clave privada y la contraseña del certificado nunca se registran en logs, salidas del pipeline, telemetría ni el repositorio.
+    3. Pruebas negativas (TST-119), con el rol real (los permisos que le da el despliegue, no los de una ayuda de prueba) y antes de habilitar la ejecución definitiva: el rol no modifica ni borra directamente fuera de las Suppressible (ni en ellas, cuando se retire la diferencia transitoria), no cruza tenants, no delega la ejecución ni modifica procedimientos, no se concede permisos, y no altera la política de RLS ni los triggers; un procedimiento sin firma, o modificado después de firmarse, no alcanza datos privilegiados; el rol no lee `identity.TenantMembership` directo, y su procedimiento falla sin contexto o con otro tenant; los procedimientos de `ArcoCommandRun` y `PurgeLogEntry` no abren un `INSERT` general; y los de la bitácora, de `SummaryJson` y de las adscripciones resisten carreras, reversión y acceso cruzado.
+    4. Esta ratificación no acredita los requisitos de ARCO y legal hold de D56 ni la prueba real en staging, que siguen en BLK-F1-033 (TST-073, TST-098), y no habilita purgas reales.
 
 ---
 
@@ -1267,7 +1314,15 @@ Escrituras por marcaje en línea: `Punch`, `PunchView`, `EmployeePunchState`, `L
 ### 9.1 Herramienta y orden (ADR-016)
 
 - **EF Core Migrations** por módulo, un `DbContext` por esquema (`HasDefaultSchema`, `MigrationsHistoryTable("__EFMigrationsHistory", schema)`), más los scripts idempotentes de `db/security/` (RLS, permisos, triggers, auditoría) y `db/seed/` (catálogos globales).
-- `Jornada.DbMigrator` (pipeline, principal `jornada_migrator`): `plat` → `identity` → `org` → `compl` → `sched` → `time` → `att` → `req` → `notif` → `integ` → `rep` → `api`/`outbox` → `db/security/*` (en una transacción) → **gate de cobertura RLS y de clasificación de tablas** → `db/seed/*`.
+- `Jornada.DbMigrator` (pipeline, principal `jornada_migrator`): `plat` → `identity` → `org` → `compl` → `sched` → `time` → `att` → `req` → `notif` → `integ` → `rep` → `api`/`outbox` → `db/security/*` (en una transacción) → especificación de auditoría de base (fuera de esa transacción: SQL Server la rechaza dentro de una transacción de usuario, error 574; en Azure SQL Database la configura la IaC) → **gate de cobertura RLS y de clasificación de tablas** (falla cerrado: una tabla sin cubrir o sin clasificar, o un error al evaluarlo, detiene el despliegue con código de salida distinto de cero, antes de las semillas) → `db/seed/*` → **verificación de las firmas de `retention`** (abajo).
+- **Verificación de las firmas** (resolución técnica del dueño del 19-dic-2026 en el PR #48; §8 condición 2): es un paso propio del DbMigrator, después de la última modificación de módulos (procedimientos, funciones, triggers y vistas) y antes de declarar listo el despliegue. Comprueba:
+  - **Firmante esperado:** cada procedimiento de `retention` está firmado por su certificado autorizado y por ningún otro.
+  - **Firma vigente:** la firma corresponde a la definición actual del procedimiento (`sys.crypt_properties`, `IS_OBJECTSIGNED`); un procedimiento alterado después de firmarse, o sin firma, no pasa.
+  - **Permisos efectivos:** los del usuario de cada certificado son exactamente los que requieren sus procedimientos, y los de `jornada_retention_role`, exactamente los de §8 (incluida, mientras dure, la diferencia transitoria de las Suppressible).
+  - **Inventario** (resolución del dueño del 22-dic-2026): cada procedimiento de `retention`, su certificado y los permisos del usuario del certificado coinciden con el inventario procedimiento–certificado–permisos de ADR-IMP-015. Un certificado que firma procedimientos con permisos efectivos distintos por objeto u operación, o un procedimiento, certificado o permiso fuera del inventario, no pasa.
+  - **Sin concesiones residuales:** no queda ningún permiso de un certificado o procedimiento anterior, ninguna concesión de `EXECUTE` sobre un procedimiento de `retention` a un principal distinto de `jornada_retention_role` ni ninguna con `WITH GRANT OPTION`.
+
+  Si no se pueden restablecer y comprobar las firmas, el despliegue se detiene con código de salida distinto de cero, como la compuerta de RLS. TST-119 (g) prueba la alteración, la firma ausente, el intento de delegar permisos y la discrepancia con el inventario.
 - **Expand/contract**: solo cambios aditivos compatibles con el código N-1; borrados en versiones posteriores; sin *rollback* de esquema.
 - Prohibido `HasData` para catálogos legales (cambian por vigencia): se siembran con `MERGE` idempotente en `db/seed/plat/*.sql` identificado por `ParameterSet.Code`.
 
