@@ -632,6 +632,48 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Records the one answer of a version of <see cref="AddTimesheetAsync"/> with plain SQL, as the owner of the database through row-level security: the
+    /// worker's <c>Acknowledged</c> or <c>Objected</c> (with the dates of <paramref name="objectedDates"/>, a JSON array) or the system's <c>NoResponse</c>,
+    /// recorded when the version was generated, with its hash and <c>seq</c> 1. An objection also opens its case in <paramref name="caseStatus"/>, opened at
+    /// <paramref name="openedUtc"/> (the generation by default), taken by <paramref name="assignee"/> unless it is <c>Open</c> and closed as
+    /// <c>NoChangeNeeded</c> when <c>Resolved</c>. Returns the id of the case, or null without one. The status of the version is not changed.
+    /// </summary>
+    public static async Task<Guid?> AddTimesheetAnswerAsync(
+        string connectionString, TenantId tenant, Guid timesheet, string response, string? objectedDates = null, string caseStatus = "Open",
+        Guid? assignee = null, DateTime? openedUtc = null)
+    {
+        var objectionCase = objectedDates is null ? (Guid?)null : Guid.CreateVersion7();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO att.TimesheetAcknowledgement (Id, TenantId, TimesheetId, EmployeeId, Response, ContentSha256, ObjectedDatesJson, LedgerSeq, RecordedAtUtc,
+                ActorUserId, ActorKind)
+            SELECT NEWID(), TenantId, Id, EmployeeId, @response, ContentSha256, @dates, 1, GeneratedAtUtc, IIF(@response = 'NoResponse', NULL, NEWID()),
+                IIF(@response = 'NoResponse', 'System', 'User')
+            FROM att.Timesheet WHERE Id = @timesheet;
+            IF @case IS NOT NULL
+                INSERT INTO att.TimesheetObjectionCase (Id, TenantId, TimesheetId, EmployeeId, WeekStart, ObjectedDatesJson, Status, AssignedToUserId,
+                    ResolvedAtUtc, ResolutionCode, CreatedAtUtc)
+                SELECT @case, TenantId, Id, EmployeeId, WeekStart, @dates, @caseStatus, IIF(@caseStatus = 'Open', NULL, ISNULL(@assignee, NEWID())),
+                    IIF(@caseStatus = 'Resolved', ISNULL(@opened, GeneratedAtUtc), NULL), IIF(@caseStatus = 'Resolved', 'NoChangeNeeded', NULL),
+                    ISNULL(@opened, GeneratedAtUtc)
+                FROM att.Timesheet WHERE Id = @timesheet;
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@timesheet", timesheet);
+        command.Parameters.AddWithValue("@response", response);
+        command.Parameters.AddWithValue("@dates", (object?)objectedDates ?? DBNull.Value);
+        command.Parameters.AddWithValue("@case", objectionCase is { } id ? id : DBNull.Value);
+        command.Parameters.AddWithValue("@caseStatus", caseStatus);
+        command.Parameters.AddWithValue("@assignee", assignee is { } user ? user : DBNull.Value);
+        command.Parameters.Add(new SqlParameter("@opened", System.Data.SqlDbType.DateTime2) { Value = (object?)openedUtc ?? DBNull.Value });
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return objectionCase;
+    }
+
+    /// <summary>
     /// Writes a pending step of approval of the first level in <c>req.ApprovalStep</c> (06 ENT-ApprovalStep) with plain SQL, as the owner of the database
     /// through row-level security, as <c>OpenApprovalConsumer</c> opens one for a correction of TimeTracking (BLK-F1-019 part 19h-1): HR of the scope when
     /// <paramref name="manager"/> is null, the direct manager otherwise.
