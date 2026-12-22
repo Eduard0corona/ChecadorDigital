@@ -7,6 +7,7 @@ import {
   decisionFailure,
   isDueSoon,
   keptRejectionOf,
+  problemText,
   resolutionText,
   stepBadge,
   stepPath,
@@ -66,12 +67,37 @@ describe('the failure of a decision', () => {
     [404, 'NotFound', null, 'gone'],
     [409, 'RequestAlreadyResolved', null, 'resolved'],
     [409, 'InvalidStateTransition', null, 'other'],
+    [400, 'ValidationFailed', null, 'invalid'],
     [412, 'PreconditionFailed', null, 'changed'],
     [422, 'BusinessRuleViolated', null, 'invalid'],
+    [422, 'CorrectionInvalidSequence', null, 'sequence'],
     [422, 'IdempotencyKeyReused', null, 'other'],
     [428, 'IdempotencyKeyRequired', null, 'other'],
   ] as const)('reads a %i %s (Retry-After: %s) as %s', (status, code, retryAfter, failure) => {
     expect(decisionFailure(new ApiProblem(status, { status, code }, retryAfter))).toBe(failure);
+  });
+
+  it('says what the API says of a body it refused: the messages of its fields, or its detail', () => {
+    const refused = (problem: { errors?: Record<string, string[]>; detail?: string }) =>
+      problemText(new ApiProblem(400, { status: 400, code: 'ValidationFailed', ...problem }));
+
+    expect(
+      refused({
+        detail: 'La contrapropuesta no es válida.',
+        errors: {
+          'changes.proposed.occurredAt': [
+            'La hora propuesta no puede ser posterior a la hora actual.',
+          ],
+          'changes.proposed': ['Este tipo de corrección no lo lleva.'],
+        },
+      }),
+    ).toBe(
+      'La hora propuesta no puede ser posterior a la hora actual. Este tipo de corrección no lo lleva.',
+    );
+    expect(refused({ detail: 'La jornada ya está fuera del plazo.' })).toBe(
+      'La jornada ya está fuera del plazo.',
+    );
+    expect(refused({ errors: {} })).toBeNull();
   });
 });
 

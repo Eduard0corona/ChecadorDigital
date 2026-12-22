@@ -57,14 +57,14 @@ public sealed partial class ArcoAccessExportTests
         Categories(package).ShouldBe(["Account", "TimeRecord"]);
 
         // TimeRecord: every store of org delivered with the records of Ana, and those of sched, time, att, rep and compl (parts 33i-1c-2, 33i-1b-1, 33i-1d-1
-        // and 33i-1e-1),
+        // and 33i-1e-1; the weekly summary of att, BLK-F1-028 part 28c),
         // empty here; the stores of the other modules named, never "no data".
         var timeRecord = Category(package, "TimeRecord")["stores"]!.AsArray();
         foreach (var store in timeRecord)
         {
             var name = (string)store!["store"]!;
             if (name.StartsWith("Sql:org.", StringComparison.Ordinal) || name.StartsWith("Sql:sched.", StringComparison.Ordinal) || DerivedStores.Contains(name)
-                || PunchStores.Contains(name) || name.StartsWith("Sql:compl.", StringComparison.Ordinal))
+                || TimesheetStores.Contains(name) || PunchStores.Contains(name) || name.StartsWith("Sql:compl.", StringComparison.Ordinal))
             {
                 ((string?)store["status"]).ShouldBe("Delivered", name);
             }

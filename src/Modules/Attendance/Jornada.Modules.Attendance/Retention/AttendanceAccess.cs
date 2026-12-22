@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using NodaTime;
@@ -6,23 +9,31 @@ using NodaTime;
 namespace Jornada.Modules.Attendance.Retention;
 
 /// <summary>
-/// What the access of a titular delivers of each row of <c>att</c> (BLK-F1-033 part 33i-1d-1; 08 §4.10: the access to the record of the workday
-/// "Procede", with its folios and hashes): every column of the row as it is stored, except what is not the titular's.
+/// What the access of a titular delivers of each row of <c>att</c> (BLK-F1-033 part 33i-1d-1; BLK-F1-028 part 28c; 08 §4.10: the access to the record of
+/// the workday, its weekly summaries and their objections "Procede", with its folios and hashes): every column of the row as it is stored, except what is
+/// not the titular's.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Never delivered: who created or changed a missing punch (<c>CreatedByUserId</c>, <c>UpdatedByUserId</c>: users of other people,
-/// <see cref="DataCategory.Audit"/>, §2); the tenant and the id of the titular, which the package names; the version of the row (<c>RowVersion</c>). The
-/// structure of the tenant around the titular (employer, work site, department, pay period, schedule, agreement) goes by its id only, as in part 33i-1c-1.
+/// Never delivered: who created or changed a row (<c>CreatedByUserId</c>, <c>UpdatedByUserId</c>), who answered a version (<c>ActorUserId</c>,
+/// <c>OnBehalfOfUserId</c>, always null) and who of HR took a case (<c>AssignedToUserId</c>, withheld with its mark): users,
+/// <see cref="DataCategory.Audit"/>, §2 of the note of BLK-F1-033; the tenant and the id of the titular, which the package names; the version of the row
+/// (<c>RowVersion</c>). The structure of the tenant around the titular (employer, work site, department, pay period, schedule, agreement) goes by its id
+/// only, as in part 33i-1c-1.
 /// </para>
 /// <para>
-/// Each value is the stored one: the days as dates, the instants in UTC to the millisecond, the minutes and versions as whole numbers, the ids as ids,
-/// and the segments, the split by date and the values of the calculation as their JSON text, which holds only the punches of the titular, by id, with
-/// their type, instant and status, and the policies and legal parameters of the tenant (<c>WorkdayRecords</c>). Nothing of it reaches a log.
+/// Each value is the stored one: the days as dates, the instants in UTC to the millisecond, the minutes, versions and sequences as whole numbers, the ids as
+/// ids, the hashes and commitments as lower-case hexadecimal, and the JSON as its text: the segments, the split by date and the values of the calculation,
+/// which hold only the punches of the titular, by id, with their type, instant and status, and the policies and legal parameters of the tenant
+/// (<c>WorkdayRecords</c>); the head of the chain of a version and the dates of an objection. The content of a version goes whole, as the canonical text
+/// shown (<see cref="Record(TimesheetRecord)"/>). Nothing of it reaches a log.
 /// </para>
 /// </remarks>
 internal static class AttendanceAccess
 {
+    // The text of a version is read as UTF-8 that refuses an invalid byte, so the text delivered encodes back to the very bytes hashed.
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     /// <summary>
     /// A calculated workday of the titular (06 ENT-WorkdayRecord), by its date and its place among the workdays of the date (<c>2027-07-15/1</c>; above 1,
     /// <c>DoubleShift</c>, RN-005): its classification, its expected and actual times, its minutes, its flags (RN-031) and what calculated it (RN-222).
@@ -106,6 +117,122 @@ internal static class AttendanceAccess
             ("createdAt", Utc(row.CreatedAtUtc)),
             ("updatedAt", Utc(row.UpdatedAtUtc))));
     }
+
+    /// <summary>
+    /// A version of the weekly summary of the titular (06 ENT-Timesheet; RN-169, NRM-016), by its id: its week and number; the document shown, whole, as the
+    /// exact canonical text whose SHA-256 is <c>contentSha256</c> (the hash the titular answers and their chain keeps); the head of their chain when it was
+    /// generated; its status, its times and the version that took its place.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (BLK-F1-028 part 28c): the content goes whole, as the UTF-8 text the version hashed, so that the titular can hash it again and compare
+    /// it with <c>contentSha256</c> and with the chain: it is the evidence of what they were shown. It names the titular inside (<c>employeeId</c>), as the
+    /// document shown did, and nothing of another person (the punches and corrections of the week by id, with their type, time, status and whether the time
+    /// is estimated; never who proposed a correction). It is read only if it is the <c>COMPRESS</c> of the bytes of its hash, as
+    /// <c>CK_Timesheet_ContentJson</c> keeps it; anything else is never delivered as what was shown.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The content kept is not the compressed UTF-8 of its hash: nothing is delivered (the access fails closed).</exception>
+    public static PersonalDataRecord Record(TimesheetRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("weekStart", Day(row.WeekStart)),
+            ("version", PersonalDataValue.WholeNumber(row.Version)),
+            ("content", PersonalDataValue.Text(ContentShown(row))),
+            ("contentSha256", Hex(row.ContentSha256)),
+            ("chainHeads", PersonalDataValue.Text(row.ChainHeadsJson)),
+            ("status", PersonalDataValue.Text(row.Status)),
+            ("generatedAt", Utc(row.GeneratedAtUtc)),
+            ("deliveredAt", Utc(row.DeliveredAtUtc)),
+            ("responseDueAt", Utc(row.ResponseDueAtUtc)),
+            ("supersededById", PersonalDataValue.Id(row.SupersededById)),
+            ("createdAt", Utc(row.CreatedAtUtc)),
+            ("updatedAt", Utc(row.UpdatedAtUtc))));
+    }
+
+    /// <summary>
+    /// An answer to a version of the summary of the titular (06 ENT-TimesheetAcknowledgement; RN-188), by its id: the version and the hash answered, the
+    /// answer with the dates objected, the note of its comment by id, the evidence of the act (device and the commitment of the address), its place in the
+    /// chain and who answered by kind: <c>User</c>, the titular, or <c>System</c>, the <c>NoResponse</c> of a term that ended (D14).
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (BLK-F1-028 part 28c): the evidence of the act is the titular's, because only they answer (D14: nobody answers on their behalf;
+    /// <c>CK_TimesheetAcknowledgement_Actor</c>), as the evidence of their own acceptance of a correction (BLK-F1-033 part 33i-1b-2). Their user is not
+    /// delivered (<c>actorKind</c> says who acted), as in the chain of <c>time</c>; the text of the comment comes with the store of the notes of <c>att</c>.
+    /// </remarks>
+    public static PersonalDataRecord Record(TimesheetAcknowledgementRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("timesheetId", PersonalDataValue.Id(row.TimesheetId)),
+            ("response", PersonalDataValue.Text(row.Response)),
+            ("contentSha256", Hex(row.ContentSha256)),
+            ("objectedDates", PersonalDataValue.Text(row.ObjectedDatesJson)),
+            ("noteId", PersonalDataValue.Id(row.NoteId)),
+            ("deviceId", PersonalDataValue.Id(row.DeviceId)),
+            ("ipCommitment", Hex(row.IpCommitment)),
+            ("ledgerSeq", PersonalDataValue.WholeNumber(row.LedgerSeq)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind))));
+    }
+
+    /// <summary>
+    /// A case that an objection of the titular opened (06 ENT-TimesheetObjectionCase; D29), by its id: the version and the week objected, the dates, its
+    /// status and how it closed. Who of HR took it is withheld (<c>assigneeWithheld</c>, true only when someone did).
+    /// </summary>
+    public static PersonalDataRecord Record(TimesheetObjectionCaseRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("timesheetId", PersonalDataValue.Id(row.TimesheetId)),
+            ("weekStart", Day(row.WeekStart)),
+            ("objectedDates", PersonalDataValue.Text(row.ObjectedDatesJson)),
+            ("status", PersonalDataValue.Text(row.Status)),
+            ("assigneeWithheld", PersonalDataValue.Boolean(row.AssignedToUserId is not null)),
+            ("resolvedAt", Utc(row.ResolvedAtUtc)),
+            ("resolutionCode", PersonalDataValue.Text(row.ResolutionCode)),
+            ("createdAt", Utc(row.CreatedAtUtc)),
+            ("updatedAt", Utc(row.UpdatedAtUtc))));
+    }
+
+    // The canonical text a version showed: the gzip of SQL Server's COMPRESS (or of GZipStream) undone, checked against the hash the version names, and read
+    // as strict UTF-8. The message of the failure names the store, never the row or its content.
+    private static string ContentShown(TimesheetRecord row)
+    {
+        byte[] shown;
+        try
+        {
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(new MemoryStream(row.ContentJson, writable: false), CompressionMode.Decompress))
+            {
+                gzip.CopyTo(output);
+            }
+
+            shown = output.ToArray();
+        }
+        catch (InvalidDataException)
+        {
+            throw ContentNotShown();
+        }
+
+        if (shown.Length == 0 || !SHA256.HashData(shown).AsSpan().SequenceEqual(row.ContentSha256))
+        {
+            throw ContentNotShown();
+        }
+
+        try
+        {
+            return StrictUtf8.GetString(shown);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw ContentNotShown();
+        }
+    }
+
+    private static InvalidOperationException ContentNotShown() => new(
+        "A version of att.Timesheet keeps a content that is not the compressed UTF-8 of the hash it names (CK_Timesheet_ContentJson); the access delivers nothing as what was shown.");
+
+    private static PersonalDataValue Hex(byte[]? bytes) => PersonalDataValue.Text(bytes is null ? null : Convert.ToHexStringLower(bytes));
 
     private static string DateId(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
