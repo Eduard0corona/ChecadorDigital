@@ -253,6 +253,25 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Corrections_Resolve", ids),
         },
 
+        // API-Timesheets (BLK-F1-028 part 28e-1): only the worker of a summary answers it (Timesheet.RespondOwn), once, so each repeats the same key for the
+        // same ids and the second credential gets the first answer again; the isolation suite records a version of the caller.
+        ["Timesheets_Acknowledge"] = new()
+        {
+            Seed = static (database, tenant) => TimesheetAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnTimesheetAsync(database, tenant, employee),
+            Body = static (_, ids) => new { contentSha256 = SeededContent(ids["timesheetId"]) },
+            Headers = static ids => SameKey("Timesheets_Acknowledge", ids),
+            CallerIsAWorker = true,
+        },
+        ["Timesheets_Object"] = new()
+        {
+            Seed = static (database, tenant) => TimesheetAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnTimesheetAsync(database, tenant, employee),
+            Body = static (_, ids) => new { contentSha256 = SeededContent(ids["timesheetId"]), days = new[] { new { date = "2027-01-12" } } },
+            Headers = static ids => SameKey("Timesheets_Object", ids),
+            CallerIsAWorker = true,
+        },
+
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
@@ -2173,6 +2192,17 @@ internal static class OperationFixtures
     /// </summary>
     private static string SeededContent(string correction) =>
         System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Guid.Parse(correction).ToString("D").ToUpperInvariant())));
+
+    /// <summary>A version of the weekly summary of the week of Monday 11 January 2027 of a seeded worker, pending, named by the id of the path.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TimesheetAsync(TestDatabase database, TenantId tenant) =>
+        await OwnTimesheetAsync(database, tenant, Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]));
+
+    /// <summary>A version of that week of the worker the caller is in the tenant (<see cref="TestDatabase.AddTimesheetAsync"/>).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnTimesheetAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        var timesheet = await TestDatabase.AddTimesheetAsync(database.ConnectionString, tenant, employee, new DateOnly(2027, 1, 11));
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["timesheetId"] = timesheet.ToString() };
+    }
 
     /// <summary>A pending step of HR of the scope about a seeded request of a worker of a work site, named by the id of the path.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> ApprovalStepAsync(TestDatabase database, TenantId tenant)

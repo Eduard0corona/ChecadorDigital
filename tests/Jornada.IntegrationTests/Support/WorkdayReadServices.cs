@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.Json.Nodes;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
@@ -28,18 +29,21 @@ internal static class WorkdayReadServices
     }
 
     /// <summary>
-    /// What the issuing of the weekly summary (BLK-F1-028 part 28d-1) takes from Platform and Integrity, for the same compositions: refusals, unless a test
-    /// or a module already registered its own.
+    /// What the issuing of the weekly summary (BLK-F1-028 part 28d-1) takes from Platform and Integrity, and its answers (part 28e-1) from the audit log, for
+    /// the same compositions: refusals, unless a test or a module already registered its own.
     /// </summary>
     public static IServiceCollection AddUnusedTimesheetIssuingServices(this IServiceCollection services)
     {
         services.TryAddSingleton<IRegistrationRules>(Refusal.Instance);
         services.TryAddSingleton<IIntegrityLedger>(Refusal.Instance);
         services.TryAddSingleton<ICanonicalJson>(Refusal.Instance);
+        services.TryAddSingleton<IAuditTrail>(Refusal.Instance);
+        services.TryAddSingleton<IAuditActorAccessor>(Refusal.Instance);
         return services;
     }
 
-    private sealed class Refusal : IEmployeeScopeFilter, ITenantMembers, IReportStructure, IRegistrationRules, IIntegrityLedger, ICanonicalJson
+    private sealed class Refusal : IEmployeeScopeFilter, ITenantMembers, IReportStructure, IRegistrationRules, IIntegrityLedger, ICanonicalJson, IAuditTrail,
+        IAuditActorAccessor
     {
         public static readonly Refusal Instance = new();
 
@@ -91,6 +95,10 @@ internal static class WorkdayReadServices
         public byte[] Sha256(JsonObject value) => throw Unused();
 
         public byte[] Canonicalize(JsonObject value) => throw Unused();
+
+        public AuditActorContext Current => throw Unused();
+
+        public Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken) => throw Unused();
 
         private static NotSupportedException Unused() => new("The test leaves the reads of the workdays out: they are tested elsewhere.");
     }

@@ -57,6 +57,11 @@ public static class AttendanceModule
         services.AddIntegrationEventWithoutConsumer<TimesheetIssuedV1>();
         // TimesheetRespondedV1 (part 28d-2, the NoResponse; part 28e, the answers of the worker): Notifications and Reporting (part 28i) consume it later.
         services.AddIntegrationEventWithoutConsumer<TimesheetRespondedV1>();
+        // TimesheetObjectionCaseOpenedV1 (part 28e-1): Notifications (N-35, part 28h) and Reporting consume it later.
+        services.AddIntegrationEventWithoutConsumer<TimesheetObjectionCaseOpenedV1>();
+
+        // The answers of the worker to their weekly summary (part 28e-1): one service for the agreement and the objection.
+        services.AddScoped<TimesheetAnswers>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 
@@ -122,12 +127,13 @@ public static class AttendanceModule
 
     /// <summary>
     /// Maps the module endpoints, each under its own <c>MapGroup</c> (05 §3.3): since BLK-F1-022 part 22a, the reads of the calculated workday
-    /// (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>). Returns the same builder to allow chaining.
+    /// (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>), and since BLK-F1-028 part 28e-1 the answers of the worker to their weekly
+    /// summary (<c>POST /me/timesheets/{timesheetId}/acknowledge</c> and <c>/object</c>). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapAttendanceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapWorkdayEndpoints();
+        return endpoints.MapWorkdayEndpoints().MapTimesheetEndpoints();
     }
 }

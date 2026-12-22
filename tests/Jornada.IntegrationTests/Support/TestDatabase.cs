@@ -594,6 +594,42 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Records a version of the weekly summary of <paramref name="employee"/> for the week of <paramref name="weekStart"/> (BLK-F1-028) with plain SQL, as
+    /// the owner of the database through row-level security: <paramref name="status"/> (<c>Pending</c> by default), generated and delivered at
+    /// <paramref name="generatedUtc"/> (now by default) and answerable until <paramref name="dueUtc"/> (ten years later by default), and as content the
+    /// ASCII of its id in upper case (<c>CONVERT(varchar(36), …)</c>), so its <c>contentSha256</c> is the SHA-256 of that text. A version
+    /// <c>Superseded</c> names a new one of its own. Enough for a suite that only answers a version (TST-050, part 28e-1). Returns the id of the version.
+    /// </summary>
+    public static async Task<Guid> AddTimesheetAsync(
+        string connectionString, TenantId tenant, Guid employee, DateOnly weekStart, DateTime? generatedUtc = null, DateTime? dueUtc = null, int version = 1,
+        string status = "Pending")
+    {
+        var timesheet = Guid.CreateVersion7();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @generated datetime2(3) = ISNULL(@generatedAt, SYSUTCDATETIME());
+            DECLARE @content varbinary(max) = CONVERT(varbinary(max), CONVERT(varchar(36), @id));
+            INSERT INTO att.Timesheet (Id, TenantId, EmployeeId, WeekStart, Version, ContentJson, ContentSha256, ChainHeadsJson, Status, GeneratedAtUtc,
+                DeliveredAtUtc, ResponseDueAtUtc, SupersededById, CreatedAtUtc)
+            VALUES (@id, @tenant, @employee, @weekStart, @version, COMPRESS(@content), HASHBYTES('SHA2_256', @content), N'{}', @status, @generated, @generated,
+                ISNULL(@dueAt, DATEADD(YEAR, 10, @generated)), IIF(@status = 'Superseded', NEWID(), NULL), @generated);
+            """;
+        command.Parameters.AddWithValue("@id", timesheet);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@weekStart", weekStart);
+        command.Parameters.AddWithValue("@version", version);
+        command.Parameters.AddWithValue("@status", status);
+        command.Parameters.Add(new SqlParameter("@generatedAt", System.Data.SqlDbType.DateTime2) { Value = (object?)generatedUtc ?? DBNull.Value });
+        command.Parameters.Add(new SqlParameter("@dueAt", System.Data.SqlDbType.DateTime2) { Value = (object?)dueUtc ?? DBNull.Value });
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return timesheet;
+    }
+
+    /// <summary>
     /// Writes a pending step of approval of the first level in <c>req.ApprovalStep</c> (06 ENT-ApprovalStep) with plain SQL, as the owner of the database
     /// through row-level security, as <c>OpenApprovalConsumer</c> opens one for a correction of TimeTracking (BLK-F1-019 part 19h-1): HR of the scope when
     /// <paramref name="manager"/> is null, the direct manager otherwise.

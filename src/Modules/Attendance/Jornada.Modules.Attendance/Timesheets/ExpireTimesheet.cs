@@ -83,7 +83,7 @@ internal sealed class ExpireTimesheetHandler(
             return decision.Verdict == TimesheetVerdict.NotDue ? TimesheetExpiryResult.NotDue : TimesheetExpiryResult.Closed;
         }
 
-        var employer = await EmployerAsync(version.EmployeeId, week, cancellationToken).ConfigureAwait(false);
+        var employer = await TimesheetLedger.EmployerAsync(organization, version.EmployeeId, week, cancellationToken).ConfigureAwait(false);
         var answerId = Guid.CreateVersion7(now.ToDateTimeOffset());
         var body = TimesheetLedger.AcknowledgedBody(version.Id, weekStart, version.Version, response, version.ContentSha256, objectedDates: null, deviceId: null);
         var entry = await ledger.AppendAsync(new LedgerFact(version.EmployeeId, employer, LedgerEntryTypes.TimesheetAcknowledged, answerId, body), cancellationToken)
@@ -106,27 +106,5 @@ internal sealed class ExpireTimesheetHandler(
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         outbox.Add(new TimesheetRespondedV1(version.Id, version.EmployeeId, weekStart, Enum.Parse<TimesheetResponseCode>(response.ToString())));
         return TimesheetExpiryResult.Expired;
-    }
-
-    // The employer of the chain of the answer (05 §5.4: the daily root that holds the leaf). SUPUESTO (PA-028-26): the employer of the labour relation in
-    // force on the last date of the week the worker is placed, the date that gave the zone and the keys when it was issued. A termination recorded later
-    // with a last day before the week (RF-ADM-015 accepts a past one) leaves no such date: then the last relation hired by the end of the week, the one
-    // that covered it when the version was issued, so the term still ends (RN-188, D14). A version always has one (it was issued for a week with a
-    // labour relation); without any, the command fails and the job counts it.
-    private async Task<Guid> EmployerAsync(EmployeeId employee, TimesheetWeek week, CancellationToken cancellationToken)
-    {
-        var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false);
-        if (placements is null)
-        {
-            throw new InvalidOperationException("A version of the weekly summary is of a worker Organization no longer knows: the next run tries again.");
-        }
-
-        if (TimesheetSources.LastPlacedDate(week, placements) is { } last && placements.EmploymentOn(last) is { } employment)
-        {
-            return employment.EmployerId;
-        }
-
-        return placements.Employments.Where(period => period.HireDate <= week.End).OrderBy(static period => period.HireDate).LastOrDefault()?.EmployerId
-            ?? throw new InvalidOperationException("A version of the weekly summary is of a week before every labour relation of the worker: the next run tries again.");
     }
 }

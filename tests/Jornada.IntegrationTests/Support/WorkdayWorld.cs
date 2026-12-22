@@ -87,6 +87,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     /// <summary>Her hire and her termination (2020 and none, by default).</summary>
     public (LocalDate Hired, LocalDate? Terminated) Employment { get; set; } = (new LocalDate(2020, 1, 1), null);
 
+    /// <summary>Her other labour relations, with other employers, besides <see cref="Employment"/> (none, by default; review of #501).</summary>
+    public IReadOnlyList<EmploymentPeriod> OtherEmployments { get; set; } = [];
+
     /// <summary>The corrections of her workdays that TimeTracking answers for a date (none, by default).</summary>
     public IReadOnlyList<CorrectionOfDay> Corrections { get; set; } = [];
 
@@ -330,7 +333,11 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                 : world.Placed
                     ? new EmployeePlacements(
                         employee,
-                        [new EmploymentPeriod(ScheduleVersion, Employer, world.Employment.Hired, world.Employment.Terminated)],
+                        [
+                            .. world.OtherEmployments.Where(period => period.HireDate < world.Employment.Hired),
+                            new EmploymentPeriod(ScheduleVersion, Employer, world.Employment.Hired, world.Employment.Terminated),
+                            .. world.OtherEmployments.Where(period => period.HireDate >= world.Employment.Hired),
+                        ],
                         [new AdscriptionPeriod(Site, world.Zone, new LocalDate(2020, 1, 1), null, Department)],
                         [],
                         [],
