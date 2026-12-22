@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 208990,
-      "sha256": "0960c9bde72f72230cae07a38f11e6825982ea6a98b04e7d3b6a03062c48a4e9"
+      "bytes": 209426,
+      "sha256": "c7210c5d659b6b02fb70c1b6017982797d660b4565a211f56353cb5a61a5d703"
     },
     {
       "path": "decision-log.md",
@@ -213,8 +213,8 @@
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 89384,
-      "sha256": "2f7c7cfa1add76db5a56eac2c45c2cc44f768cab5317cc429ef220ffb679d7a2"
+      "bytes": 89531,
+      "sha256": "922ebc70975a66e769110d00c8729d1d2d4cc3699f6949b860b729b41c80ed93"
     },
     {
       "path": "tools/build_matrix.py",
