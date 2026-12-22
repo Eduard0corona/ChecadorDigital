@@ -272,6 +272,16 @@ internal static class OperationFixtures
             CallerIsAWorker = true,
         },
 
+        // The reads of the worker (part 28e-2): the list takes no ids; the detail reads a version of the caller, with a document of form 1 (the matrix reads
+        // one of a seeded worker, a 404 past the authorization), and a version of another tenant is a 404.
+        ["Timesheets_ListMine"] = new(),
+        ["Timesheets_GetMine"] = new()
+        {
+            Seed = static (database, tenant) => TimesheetAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnTimesheetDocumentAsync(database, tenant, employee),
+            CallerIsAWorker = true,
+        },
+
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
@@ -2201,6 +2211,32 @@ internal static class OperationFixtures
     private static async Task<IReadOnlyDictionary<string, string>> OwnTimesheetAsync(TestDatabase database, TenantId tenant, Guid employee)
     {
         var timesheet = await TestDatabase.AddTimesheetAsync(database.ConnectionString, tenant, employee, new DateOnly(2027, 1, 11));
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["timesheetId"] = timesheet.ToString() };
+    }
+
+    /// <summary>
+    /// A version of that week of the worker the caller is in the tenant, with a document of form 1 (seven dates without workdays, no chain yet) in the
+    /// canonical bytes of the reference verifier, so its detail reads it.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnTimesheetDocumentAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        var monday = new DateOnly(2027, 1, 11);
+        var document = new JsonObject
+        {
+            ["v"] = 1,
+            ["employeeId"] = employee.ToString("D"),
+            ["weekStart"] = "2027-01-11",
+            ["days"] = new JsonArray([.. Enumerable.Range(0, 7).Select(offset => (JsonNode)new JsonObject
+            {
+                ["date"] = monday.AddDays(offset).ToString("yyyy'-'MM'-'dd", System.Globalization.CultureInfo.InvariantCulture),
+                ["workdays"] = new JsonArray(),
+                ["corrections"] = new JsonArray(),
+            })]),
+            ["version"] = 1,
+            ["chainHead"] = null,
+        };
+        var timesheet = await TestDatabase.AddTimesheetAsync(
+            database.ConnectionString, tenant, employee, monday, content: Jornada.Verifier.Jcs.Canonicalize(document));
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["timesheetId"] = timesheet.ToString() };
     }
 

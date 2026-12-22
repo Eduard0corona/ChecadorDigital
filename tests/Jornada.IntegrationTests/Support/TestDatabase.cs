@@ -598,11 +598,12 @@ public sealed class TestDatabase : IAsyncDisposable
     /// the owner of the database through row-level security: <paramref name="status"/> (<c>Pending</c> by default), generated and delivered at
     /// <paramref name="generatedUtc"/> (now by default) and answerable until <paramref name="dueUtc"/> (ten years later by default), and as content the
     /// ASCII of its id in upper case (<c>CONVERT(varchar(36), …)</c>), so its <c>contentSha256</c> is the SHA-256 of that text. A version
-    /// <c>Superseded</c> names a new one of its own. Enough for a suite that only answers a version (TST-050, part 28e-1). Returns the id of the version.
+    /// <c>Superseded</c> names a new one of its own. Enough for a suite that only answers a version (TST-050, part 28e-1). A suite that reads the document
+    /// (part 28e-2) gives its canonical bytes as <paramref name="content"/>, kept with <c>COMPRESS</c> under their SHA-256. Returns the id of the version.
     /// </summary>
     public static async Task<Guid> AddTimesheetAsync(
         string connectionString, TenantId tenant, Guid employee, DateOnly weekStart, DateTime? generatedUtc = null, DateTime? dueUtc = null, int version = 1,
-        string status = "Pending")
+        string status = "Pending", byte[]? content = null)
     {
         var timesheet = Guid.CreateVersion7();
         await using var connection = new SqlConnection(connectionString);
@@ -611,7 +612,7 @@ public sealed class TestDatabase : IAsyncDisposable
         command.CommandText = """
             EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
             DECLARE @generated datetime2(3) = ISNULL(@generatedAt, SYSUTCDATETIME());
-            DECLARE @content varbinary(max) = CONVERT(varbinary(max), CONVERT(varchar(36), @id));
+            DECLARE @content varbinary(max) = ISNULL(@document, CONVERT(varbinary(max), CONVERT(varchar(36), @id)));
             INSERT INTO att.Timesheet (Id, TenantId, EmployeeId, WeekStart, Version, ContentJson, ContentSha256, ChainHeadsJson, Status, GeneratedAtUtc,
                 DeliveredAtUtc, ResponseDueAtUtc, SupersededById, CreatedAtUtc)
             VALUES (@id, @tenant, @employee, @weekStart, @version, COMPRESS(@content), HASHBYTES('SHA2_256', @content), N'{}', @status, @generated, @generated,
@@ -625,6 +626,7 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@status", status);
         command.Parameters.Add(new SqlParameter("@generatedAt", System.Data.SqlDbType.DateTime2) { Value = (object?)generatedUtc ?? DBNull.Value });
         command.Parameters.Add(new SqlParameter("@dueAt", System.Data.SqlDbType.DateTime2) { Value = (object?)dueUtc ?? DBNull.Value });
+        command.Parameters.Add(new SqlParameter("@document", System.Data.SqlDbType.VarBinary, -1) { Value = (object?)content ?? DBNull.Value });
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return timesheet;
     }
