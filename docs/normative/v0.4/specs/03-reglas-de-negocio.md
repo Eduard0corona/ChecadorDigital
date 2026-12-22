@@ -813,6 +813,8 @@
 
   Evidencia de cada aceptación: usuario autenticado, hora confiable, dispositivo, IP, hash del contenido aceptado; reautenticación si `P.Correction.reauth_on_accept`. Nadie acepta una corrección sobre su propio registro en nombre de otro.
 
+  **Primer aprobador de una corrección pedida por el trabajador** (resolución del dueño del 22-dic-2026, PA-F2-004-43, opción (c)): `P.Correction.employee_request_approver` es la **única** fuente de ese valor. La ruta de `PunchCorrection` (RN-200, 06 ENT-ApprovalRoute) define el escalamiento y su nivel 1 guarda una referencia tipada a esta clave, sin copiar su valor ni permitir otra elección del primer aprobador. El aprobador se resuelve al abrir el flujo con el mismo criterio de BLK-F1-019 (19h): el valor de la clave para el trabajador en la fecha del sujeto; jefe directo si lo dice y existe y no es el propio trabajador; RH del alcance en los demás casos (A-1, A-2). La ruta congelada guarda la versión de la política aplicada y el resultado, y un cambio posterior de la política no modifica el expediente.
+
 #### RN-162 · Valor vigente
 `MVP-N` · Traza: NRM-010; RF-COR-001, RF-COR-007
 - **Definición:** `valor_vigente(punch) = original` sobre el que se aplican, en orden de resolución, las correcciones `Accepted` y `EmployerResolved`. Banderas: `Corrected`, `Disputed` (si alguna `EmployerResolved` afecta el valor vigente), `CorrectionOrigin`. Los marcajes agregados por corrección llevan canal `Correction`.
@@ -1000,7 +1002,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 
 #### RN-200 · Resolución del aprobador
 `MVP` · Traza: §5.3 de 02 (A-2); D38; RF-ADM-009
-- **Definición:** `ApprovalRoute` por tipo de solicitud y alcance (Tenant, Employer, PolicyGroup), con niveles `DirectManager`, `ManagerOfManager`, `HrOfScope`, `SpecificUser` y umbrales (p. ej., vacaciones > 10 días → + RH). El jefe es el jefe directo vigente (`ManagerAssignment`; uno solo por trabajador, D38) **en la fecha de creación**; la pertenencia a varios equipos no crea varios jefes; sin jefe → RH del alcance (A-2). La ruta se "congela" al crear la solicitud, salvo RN-205. **Ruta congelada (resolución del dueño del 19-dic-2026, PA-F2-004-2):** al abrir el flujo se guarda la ruta resuelta con el id y la versión de la `ApprovalRoute` de la que salió; una solicitud de `req` la guarda en `Request.RouteSnapshotJson`, y un sujeto del puerto de aprobaciones sin `Request` (ADR-020), en `ApprovalRouteSnapshot` (append-only, por tenant, tipo, sujeto e instancia del flujo: una fila al abrir cada instancia y otra por cada resolución otra vez de RN-205; 06, `SUPUESTO`, PA-F2-004-46); nunca en los dos lugares. Un cambio posterior de la configuración no la toca: es la evidencia de con qué ruta se abrió. La ruta congelada no autoriza: al decidir, el servidor revalida siempre la autorización efectiva de quien decide (rol, permiso y alcance vigentes, RN-201, delegación vigente, A-4).
+- **Definición:** `ApprovalRoute` por tipo de solicitud y alcance (Tenant, Employer, PolicyGroup), con niveles `DirectManager`, `ManagerOfManager`, `HrOfScope`, `SpecificUser` y umbrales (p. ej., vacaciones > 10 días → + RH). El jefe es el jefe directo vigente (`ManagerAssignment`; uno solo por trabajador, D38) **en la fecha de creación**; la pertenencia a varios equipos no crea varios jefes; sin jefe → RH del alcance (A-2). La ruta se "congela" al crear la solicitud, salvo RN-205. **Ruta congelada (resolución del dueño del 19-dic-2026, PA-F2-004-2):** al abrir el flujo se guarda la ruta resuelta con el id y la versión de la `ApprovalRoute` de la que salió; una solicitud de `req` la guarda en `Request.RouteSnapshotJson`, y un sujeto del puerto de aprobaciones sin `Request` (ADR-020), en `ApprovalRouteSnapshot` (append-only, por tenant, tipo, sujeto e instancia del flujo: una fila al abrir cada instancia y otra por cada resolución otra vez de RN-205; 06; confirmado por el dueño el 22-dic-2026, PA-F2-004-46); nunca en los dos lugares. En `PunchCorrection`, el nivel 1 de la ruta remite a `P.Correction.employee_request_approver` y la ruta congelada guarda la versión de esa política y el aprobador resuelto (RN-161, PA-F2-004-43). Un cambio posterior de la configuración no la toca: es la evidencia de con qué ruta se abrió. La ruta congelada no autoriza: al decidir, el servidor revalida siempre la autorización efectiva de quien decide (rol, permiso y alcance vigentes, RN-201, delegación vigente, A-4). En un sujeto del puerto, también revalida que el paso pertenece a la revisión vigente de su instancia (la mayor confirmada, RN-205): una pantalla anterior no autoriza al jefe anterior (resolución del dueño del 22-dic-2026, PA-F2-004-46).
 
 #### RN-201 · Conflicto de interés
 `MVP` · Traza: A-1; RF-ADM-010 CA2
@@ -1025,7 +1027,9 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
   | Excepción de modalidad / viaje | 24 h | laborable | jefe del jefe |
 
   "Laborable" (resolución del dueño del 19-dic-2026, PA-F2-004-3, opción (a)): el plazo acumula **horas efectivas del horario del aprobador**, en su zona IANA, sin los festivos que le aplican (RN-048); un fin de semana o un día sin horario no cuentan, y en una jornada parcial solo cuentan sus horas. Si el aprobador no tiene horario, se usa el horario de respaldo de la política `Approval.fallback_business_hours` (L–V 09:00–18:00, S-18, §12.3), en la misma zona y sin festivos aplicables. "48 h laborables" son 48 horas así acumuladas, no dos días hábiles. El reloj natural se conserva donde la tabla lo dice (permisos para llegar tarde, salida anticipada y por horas).
-- **Ejemplo:** permiso para llegar a las 11:00 enviado a las 07:00 → escala a las 09:00 (RF-NOT-006 CA1). Corrección pedida por el trabajador el viernes 8-ene-2027 a las 17:00 a un jefe sin horario (respaldo L–V 09:00–18:00, sin festivos esos días) → 1 h el viernes, 45 h de lunes 11 a viernes 15 y 2 h el lunes 18; escala a RH el lunes 18-ene-2027 a las 11:00.
+
+  **Calendario de quien espera** (resolución del dueño del 22-dic-2026, PA-F2-004-45): para una persona, su horario efectivo en su zona IANA. Para RH del alcance como grupo, o para un aprobador sin expediente, el calendario de respaldo de S-18 (`Approval.fallback_business_hours`, §12.3) en la zona del tenant (`Tenant.DefaultTimeZone`, 06): lunes a viernes de 09:00 a 18:00, sin los festivos aplicables y sin las pausas no computables declaradas explícitamente. Solo se descuenta una pausa que existe, y ninguna se resta dos veces: las horas efectivas de un horario ya la excluyen. Los plazos naturales siguen donde esta tabla los prevé.
+- **Ejemplo:** permiso para llegar a las 11:00 enviado a las 07:00 → escala a las 09:00 (RF-NOT-006 CA1). Corrección pedida por el trabajador el viernes 8-ene-2027 a las 17:00 a un jefe sin horario (respaldo L–V 09:00–18:00, sin festivos esos días) → 1 h el viernes, 45 h de lunes 11 a viernes 15 y 2 h el lunes 18; escala a RH el lunes 18-ene-2027 a las 11:00. Con el respaldo sin pausas ni festivos, 24 h laborables desde el viernes a las 17:00 vencen el miércoles a las 14:00 (1 h el viernes, 9 h el lunes, 9 h el martes y 5 h el miércoles; p. ej., del viernes 22-ene-2027 al miércoles 27-ene-2027, PA-F2-004-45).
 
 #### RN-204 · Aprobación en cadena
 `MVP` · Traza: RF-ADM-009 CA2
@@ -1034,6 +1038,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 #### RN-205 · Cambio de jefe con solicitudes pendientes
 `MVP` · Traza: D38; RF-ADM-009; A-4
 - **Definición:** al registrarse un nuevo `ManagerAssignment` (cambio de jefe directo, D38) con fecha efectiva F: las solicitudes `Pending` cuyo nivel actual es `DirectManager` (o `ManagerOfManager` derivado) se **reasignan** al nuevo jefe en F, con notificación a ambos jefes y al trabajador; los niveles ya aprobados conservan su validez; las resueltas no cambian. Si el nuevo jefe resulta ser el solicitante → RN-201. RH puede reasignar o resolver cualquier solicitud de su alcance (A-4), con registro.
+- **Sujetos del puerto** (resolución del dueño del 22-dic-2026, PA-F2-004-46): en un sujeto sin `Request` (ADR-020), cada reasignación agrega una fila append-only de `ApprovalRouteSnapshot` (06) con la misma `FlowInstanceId`, una `Revision` creciente, `Cause = ManagerChanged` y la evidencia del cambio. La revisión es única por tenant, instancia y revisión; la actualización de una instancia se serializa y el evento se deduplica. Solo se resuelven otra vez los niveles pendientes; los pasos resueltos se conservan. La revisión vigente es la mayor confirmada, y al decidir se revalidan el alcance y la revisión (RN-200). Una solicitud de `req` sigue en `Request.RouteSnapshotJson`, separada de esa tabla.
 
 #### RN-206 · Acciones masivas
 `MVP` · Traza: RF-INC-012
@@ -1122,14 +1127,14 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Vacation.alert_days_before_window_end` | 30 | RN-102 |
 | `Vacation.expiry_marking_enabled` | false | RN-103 |
 | `Vacation.medical_leave_interrupts_vacation` | true | RN-107 |
-| `Correction.employee_request_approver` | jefe directo | RN-161 |
+| `Correction.employee_request_approver` | jefe directo (única fuente del primer aprobador; la ruta de `PunchCorrection` remite a esta clave, PA-F2-004-43) | RN-161 |
 | `Correction.manager_can_propose` | true | RN-161 |
 | `Correction.employee_response_days` / `reminders_days_before` | 5 / [3, 1] | RN-163 |
 | `Correction.employee_request_window_days` | 30 | RN-166 |
 | `Correction.reauth_on_accept` | false | RN-161 |
 | `Correction.weekly_summary_enabled` / `summary_delay_hours` / `summary_response_days` | true / 24 / 5 días naturales (D21, D37) | RN-169 |
 | `Approval.require_distinct_approvers` | true | RN-201 |
-| `Approval.fallback_business_hours` | L–V 09:00–18:00 (`{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00"}`), en la zona IANA del aprobador | RN-203 (S-18) |
+| `Approval.fallback_business_hours` | L–V 09:00–18:00 (`{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}`), sin pausas no computables salvo las declaradas en `breaks`; en la zona IANA del aprobador o, para RH del alcance como grupo o un aprobador sin expediente, en `Tenant.DefaultTimeZone` (PA-F2-004-45) | RN-203 (S-18) |
 | `Travel.trip_retroactive_max_days` | 7 | RN-145 |
 | `Travel.off_trip_destination_km` | 100 | RN-147 |
 | `Travel.normal_commute_minutes` / `field_home_legs` | 0 / `count_over_commute` | RN-148 |
@@ -1397,7 +1402,7 @@ Supuestos comunes salvo indicación: zona `America/Mexico_City`; semana inicia l
 - **SUPUESTO S-15:** la suspensión disciplinaria se cuenta en días naturales (RN-121, RN-127).
 - **SUPUESTO S-16:** ~~ventana offline de 72 h (RN-008).~~ **Resuelto por D25:** 72 h por defecto, configurable hasta 7 días.
 - **SUPUESTO S-17:** desconexión activa por defecto para todas las modalidades; obligatoria en remoto (RN-150).
-- **SUPUESTO S-18:** "horas laborables" para escalamiento = horario del aprobador o L–V 09–18 (RN-203); rutas multinivel con aprobadores distintos (RN-201). **Precisado por el dueño (19-dic-2026, PA-F2-004-1 y PA-F2-004-3):** horas efectivas del horario del aprobador en su zona IANA, sin festivos aplicables; el respaldo L–V 09:00–18:00 vive en la política `Approval.fallback_business_hours` (§12.3), su única configuración.
+- **SUPUESTO S-18:** "horas laborables" para escalamiento = horario del aprobador o L–V 09–18 (RN-203); rutas multinivel con aprobadores distintos (RN-201). **Precisado por el dueño (19-dic-2026, PA-F2-004-1 y PA-F2-004-3):** horas efectivas del horario del aprobador en su zona IANA, sin festivos aplicables; el respaldo L–V 09:00–18:00 vive en la política `Approval.fallback_business_hours` (§12.3), su única configuración. **Precisado por el dueño (22-dic-2026, PA-F2-004-45):** para RH del alcance como grupo o un aprobador sin expediente, el respaldo en `Tenant.DefaultTimeZone`, sin festivos aplicables ni las pausas no computables declaradas; nunca se descuenta una pausa inexistente ni se resta dos veces.
 - **SUPUESTO S-19:** descanso mínimo entre jornadas de 8 h, solo informativo (RN-032).
 - **SUPUESTO S-20:** minutos de extra bajo el umbral acumulan y generan un registro semanal al llegar a 60 (RN-087).
 - **SUPUESTO S-21:** `Team` se ubica entre `WorkSite` y `PolicyGroup` en la jerarquía (RN-220).
