@@ -3,7 +3,7 @@ namespace Jornada.Modules.Organization.Contracts;
 /// <summary>
 /// The values of the <c>Correction</c> policies that the corrections of the punches of a worker read (03 §12.3, BLK-F1-019), each one by the hierarchy of
 /// RN-220 for the worker on a date, or the default of 03 §12.3 (<see cref="IOrganizationQueries.GetCorrectionPoliciesAsync"/>). Values of the company, never
-/// personal data. Not the keys of the weekly summary (RN-169), which are of its own block.
+/// personal data. Not the keys of the weekly summary (RN-169), which <see cref="TimesheetPolicies"/> carries.
 /// </summary>
 /// <param name="ManagerCanPropose"><c>Correction.manager_can_propose</c> (RN-161; true by default): a manager proposes corrections of their team.</param>
 /// <param name="EmployeeResponseDays"><c>Correction.employee_response_days</c> (RN-163; 5 natural days by default, 1 or more).</param>

@@ -16121,6 +16121,611 @@
         ]
       }
     },
+    "/api/v1/me/timesheets": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Las versiones de tu resumen semanal, de la semana más reciente a la más antigua",
+        "description": "Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Timesheets_ListMine",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/me/timesheets/{timesheetId}": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo",
+        "description": "La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Timesheets_GetMine",
+        "parameters": [
+          {
+            "name": "timesheetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/me/timesheets/{timesheetId}/acknowledge": {
+      "post": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "\"Estoy de acuerdo\" con una versión de tu resumen semanal (Pending → Acknowledged)",
+        "description": "Confirmas la versión de tu resumen semanal que viste, con su contentSha256 (RN-188). Responde el id y el estado Acknowledged. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Si la versión ya fue reemplazada por una nueva, o el contentSha256 no es el de la versión, 409 TimesheetContentMismatch: consulta la vigente. Si ya la respondiste, o su plazo de 5 días naturales venció (aunque el sistema todavía no la haya marcado NoResponse), 422 InvalidStateTransition: nunca hay aceptación tácita (D14). Si otro cambio del resumen de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. La respuesta queda como evidencia de esa versión exacta: quién, cuándo por el reloj del servidor, el hash que viste y el compromiso de la IP, encadenada en tu ledger como TimesheetAcknowledged. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.",
+        "operationId": "Timesheets_Acknowledge",
+        "parameters": [
+          {
+            "name": "timesheetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimesheetAcknowledgementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetAcknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.RespondOwn",
+        "x-roles": [
+          "EMP"
+        ]
+      }
+    },
+    "/api/v1/me/timesheets/{timesheetId}/object": {
+      "post": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Objetar días de una versión de tu resumen semanal (Pending → Objected, un caso para RH)",
+        "description": "Objetas uno o más días de la versión que viste, con su contentSha256: days lleva de 1 a 7 elementos, cada uno con su date (aaaa-mm-dd) de la semana del resumen; una fecha repetida cuenta una vez. Abre un solo caso para RH con todos los días objetados (D29), que RH resuelve proponiéndote correcciones o cerrándolo con una explicación; la objeción no crea correcciones. Responde el id, el estado Objected, el objectionCaseId y objectedDays. Por ahora cada día lleva solo su fecha: reasonCode, comment y punchId esperan su catálogo y el almacén de notas, y un día que los manda da 400 como cualquier miembro que el cuerpo no conoce. Una fecha de otra semana da 400. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Si la versión ya fue reemplazada por una nueva, o el contentSha256 no es el de la versión, 409 TimesheetContentMismatch: consulta la vigente. Si ya la respondiste, o su plazo de 5 días naturales venció (aunque el sistema todavía no la haya marcado NoResponse), 422 InvalidStateTransition: nunca hay aceptación tácita (D14). Si otro cambio del resumen de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. La respuesta queda como evidencia de esa versión exacta: quién, cuándo por el reloj del servidor, el hash que viste y el compromiso de la IP, encadenada en tu ledger como TimesheetAcknowledged. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.",
+        "operationId": "Timesheets_Object",
+        "parameters": [
+          {
+            "name": "timesheetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimesheetObjectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetObjection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.RespondOwn",
+        "x-roles": [
+          "EMP"
+        ]
+      }
+    },
     "/api/v1/me/workdays": {
       "get": {
         "tags": [
@@ -25521,6 +26126,455 @@
         ]
       }
     },
+    "/api/v1/timesheet-objection-cases": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Los casos de objeción del resumen semanal a tu alcance, del más reciente al más antiguo",
+        "description": "Los casos que abrieron las objeciones de los trabajadores que alcanzas hoy con Timesheet.Manage y en alguna fecha de la semana del caso (D29, D63), del abierto más reciente al más antiguo, en páginas con cursor (limit de 1 a 200, 50 por omisión). status filtra por uno o varios estados (Open, InProgress, Resolved). Cada uno con su versión, su trabajador, su semana, las fechas objetadas, su estado, quién de RH lo tomó, cuándo se abrió y, cerrado, cuándo y cómo. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "TimesheetObjectionCases_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectionCasePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/timesheet-objection-cases/{caseId}": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Un caso de objeción del resumen semanal, con la versión que objeta",
+        "description": "El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "TimesheetObjectionCases_Get",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectionCaseDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/timesheets": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance",
+        "description": "Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View y también en alguna fecha de esa semana (D63: el jefe nuevo desde la semana del traslado, el anterior ninguna; RH, nómina y auditoría su alcance), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Timesheets_Progress",
+        "parameters": [
+          {
+            "name": "weekStart",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "workSiteId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009",
+          "RF-REP-010"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -29780,6 +30834,25 @@
           },
           "parameterSetCode": {
             "type": "string"
+          }
+        }
+      },
+      "CaseAssigneeView": {
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34123,6 +35196,144 @@
             "format": "uuid"
           },
           "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ObjectedVersionView": {
+        "required": [
+          "timesheetId",
+          "version",
+          "status",
+          "contentSha256",
+          "supersededById"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "supersededById": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ObjectionCaseDetail": {
+        "required": [
+          "case",
+          "timesheet"
+        ],
+        "type": "object",
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/ObjectionCaseSummary"
+          },
+          "timesheet": {
+            "$ref": "#/components/schemas/ObjectedVersionView"
+          }
+        }
+      },
+      "ObjectionCasePage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObjectionCaseSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ObjectionCaseSummary": {
+        "required": [
+          "objectionCaseId",
+          "timesheetId",
+          "employee",
+          "weekStart",
+          "objectedDates",
+          "status",
+          "assignedTo",
+          "openedAt",
+          "resolvedAt",
+          "resolutionCode"
+        ],
+        "type": "object",
+        "properties": {
+          "objectionCaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/TimesheetEmployeeView"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "objectedDates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "assignedTo": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseAssigneeView"
+              }
+            ]
+          },
+          "openedAt": {
+            "type": "string"
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resolutionCode": {
             "type": [
               "null",
               "string"
@@ -39856,6 +41067,684 @@
           }
         }
       },
+      "TimesheetAcknowledgement": {
+        "required": [
+          "timesheetId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetAcknowledgementRequest": {
+        "required": [
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TimesheetAnswerView": {
+        "required": [
+          "response",
+          "recordedAt",
+          "objectedDates"
+        ],
+        "type": "object",
+        "properties": {
+          "response": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "objectedDates": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TimesheetCaseView": {
+        "required": [
+          "objectionCaseId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "objectionCaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetChainHeadView": {
+        "required": [
+          "seq",
+          "entryHash"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryHash": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetCorrectionView": {
+        "required": [
+          "correctionId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetDayView": {
+        "required": [
+          "date",
+          "workdays",
+          "corrections"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "workdays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetWorkdayView"
+            }
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetCorrectionView"
+            }
+          }
+        }
+      },
+      "TimesheetDetail": {
+        "required": [
+          "timesheetId",
+          "weekStart",
+          "version",
+          "status",
+          "contentSha256",
+          "generatedAt",
+          "deliveredAt",
+          "responseDueAt",
+          "supersededById",
+          "content",
+          "answer",
+          "objectionCase"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": "string"
+          },
+          "supersededById": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "content": {
+            "$ref": "#/components/schemas/TimesheetDocumentView"
+          },
+          "answer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TimesheetAnswerView"
+              }
+            ]
+          },
+          "objectionCase": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TimesheetCaseView"
+              }
+            ]
+          }
+        }
+      },
+      "TimesheetDocumentView": {
+        "required": [
+          "v",
+          "employeeId",
+          "weekStart",
+          "days",
+          "version",
+          "chainHead"
+        ],
+        "type": "object",
+        "properties": {
+          "v": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetDayView"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "chainHead": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TimesheetChainHeadView"
+              }
+            ]
+          }
+        }
+      },
+      "TimesheetEmployeeView": {
+        "required": [
+          "employeeId",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetListItem": {
+        "required": [
+          "timesheetId",
+          "weekStart",
+          "version",
+          "status",
+          "deliveredAt",
+          "responseDueAt",
+          "supersededById"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": "string"
+          },
+          "supersededById": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TimesheetObjectedDay": {
+        "required": [
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TimesheetObjection": {
+        "required": [
+          "timesheetId",
+          "status",
+          "objectionCaseId",
+          "objectedDays"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "objectionCaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "objectedDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "TimesheetObjectionRequest": {
+        "required": [
+          "contentSha256",
+          "days"
+        ],
+        "type": "object",
+        "properties": {
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "days": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TimesheetObjectedDay"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "TimesheetPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetListItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TimesheetProgress": {
+        "required": [
+          "weekStart",
+          "counts",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "weekStart": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TimesheetProgressCounts"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetProgressItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TimesheetProgressCounts": {
+        "required": [
+          "issued",
+          "pending",
+          "acknowledged",
+          "objected",
+          "noResponse",
+          "closed",
+          "acknowledgedAnyVersion",
+          "objectedDates"
+        ],
+        "type": "object",
+        "properties": {
+          "issued": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pending": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "acknowledged": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "objected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "noResponse": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "closed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "acknowledgedAnyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "objectedDates": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "TimesheetProgressItem": {
+        "required": [
+          "timesheetId",
+          "employee",
+          "version",
+          "status",
+          "deliveredAt",
+          "responseDueAt",
+          "objectionCaseId"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/TimesheetEmployeeView"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": "string"
+          },
+          "objectionCaseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TimesheetPunchView": {
+        "required": [
+          "punchId",
+          "type",
+          "occurredAt",
+          "status",
+          "isEstimated"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isEstimated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TimesheetWorkdayView": {
+        "required": [
+          "ordinal",
+          "dayKind",
+          "isHoliday",
+          "punches",
+          "scheduledMinutes",
+          "effectiveMinutes",
+          "provisionalMinutes",
+          "disputedMinutes",
+          "flags",
+          "incidents"
+        ],
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dayKind": {
+            "type": "string"
+          },
+          "isHoliday": {
+            "type": "boolean"
+          },
+          "punches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetPunchView"
+            }
+          },
+          "scheduledMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "effectiveMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "provisionalMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "disputedMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "TodayBoardCounters": {
         "required": [
           "scheduled",
@@ -41723,6 +43612,9 @@
     },
     {
       "name": "API-Team"
+    },
+    {
+      "name": "API-Timesheets"
     }
   ]
 }

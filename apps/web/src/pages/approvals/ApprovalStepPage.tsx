@@ -8,8 +8,10 @@ import { APPROVALS_PATH } from '../../app/menu';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { StepDatum } from './ApprovalsPage';
+import { CounterProposal } from './CounterProposal';
 import {
   correctionCardOf,
+  leaves,
   openedText,
   readsAgain,
   resolutionText,
@@ -20,6 +22,7 @@ import {
   urgencyOf,
   type KeptRejection,
 } from './approvals';
+import { counterKindOf, type CorrectionChanges } from './counterProposal';
 import {
   DecisionRefusal,
   RejectDialog,
@@ -39,7 +42,11 @@ import {
  * The decision is the one of the inbox (`useDecision`, SUPUESTO 111 and 131): If-Match with the etag of the detail, the same Idempotency-Key after an
  * answer that was lost or a first request still running, a new key after any other answer, and the comment of a rejection kept when the session ends.
  * After any answer the page reads the step again, says the result in its `status` region and moves the focus there (SUPUESTO 132); the inbox reads
- * itself again when the person goes back to it. The context panel by type, the timeline, "Aprobar con otro valor" and "Reasignar" are part 4f-3b.
+ * itself again when the person goes back to it.
+ *
+ * "Aprobar con otro valor" (part 4f-3b-1, SUPUESTO 134 to 137) is the same decision with the `changes` of a correction (RN-187): offered only here, on a
+ * correction whose kind has a value to propose, when the API allows `ApproveWithChanges`; its form opens under the actions. The context panel by type,
+ * the timeline and "Reasignar" are part 4f-3b-2.
  */
 export function ApprovalStepPage() {
   const { t } = useTranslation();
@@ -55,6 +62,9 @@ export function ApprovalStepPage() {
   const kept = useKeptRejection(stepId);
   const [restoring, setRestoring] = useState<KeptRejection | null>(null);
   const [checked, setChecked] = useState(false);
+  // "Aprobar con otro valor" open under the actions, and its button, which takes the focus back when it closes without sending.
+  const [proposing, setProposing] = useState(false);
+  const counterButton = useRef<HTMLButtonElement>(null);
   const loaded = detail !== undefined;
 
   // 09 §8.2: on a new page the focus goes to its title. Only when nothing else holds it (the link that led here, or the button of an error, is gone).
@@ -67,8 +77,14 @@ export function ApprovalStepPage() {
 
   const decision = useDecision({
     onAnswer: (_, answer) => {
-      if (answer === 'decided' || answer === 'applied' || readsAgain(answer)) {
+      const done = answer === 'decided' || answer === 'applied';
+      if (done || readsAgain(answer)) {
         void view.refetch();
+      }
+
+      // Done, or no longer the person's to decide: the counterproposal closes. Any other answer keeps it open with its values, to send again or fix.
+      if (done || leaves(answer)) {
+        setProposing(false);
       }
 
       // The button that sent it may be gone with the step decided: the focus goes to the result, where the answer is said (WCAG 2.4.3), once the
@@ -179,15 +195,27 @@ export function ApprovalStepPage() {
       {detail !== undefined && (
         <StepBody
           busy={decision.pending}
+          counterButton={counterButton}
           detail={detail}
           onApprove={() => {
             decision.start({ item: detail, action: 'Approve', comment: null });
+          }}
+          onCounter={(changes) => {
+            decision.start({ item: detail, action: 'ApproveWithChanges', comment: null, changes });
+          }}
+          onPropose={(open) => {
+            setProposing(open);
+            if (!open) {
+              // Closed without sending: the focus goes back to the button that opened it.
+              counterButton.current?.focus();
+            }
           }}
           onReject={() => {
             if (!decision.pending) {
               setRejecting(detail);
             }
           }}
+          proposing={proposing}
         />
       )}
       <RejectDialog
@@ -237,17 +265,25 @@ function StepHeader({
 /**
  * What the step is and where it stands: who resolved it and when once it no longer waits; its datum and context as on its card; when it began to wait
  * and, while it waits, its urgency, "Escalada a ti" and the actions the API allows. Nothing is offered on a step that no longer waits, whatever its list
- * of actions says.
+ * of actions says. "Aprobar con otro valor" also needs a correction whose kind has a value to propose (SUPUESTO 134).
  */
 function StepBody({
   detail,
   busy,
+  proposing,
+  counterButton,
   onApprove,
+  onPropose,
+  onCounter,
   onReject,
 }: {
   detail: ApprovalStepDetail;
   busy: boolean;
+  proposing: boolean;
+  counterButton: RefObject<HTMLButtonElement | null>;
   onApprove: () => void;
+  onPropose: (open: boolean) => void;
+  onCounter: (changes: CorrectionChanges) => void;
   onReject: () => void;
 }) {
   const { t } = useTranslation();
@@ -260,6 +296,8 @@ function StepBody({
   const subject = subjectOf(t, detail);
   const can = (action: Action) =>
     pending && card !== null && detail.allowedActions.includes(action);
+  const kind = card === null ? null : counterKindOf(card);
+  const counters = can('ApproveWithChanges') && kind !== null;
 
   return (
     <>
@@ -290,7 +328,7 @@ function StepBody({
           </p>
         )}
       </section>
-      {(can('Approve') || can('Reject')) && (
+      {(can('Approve') || counters || can('Reject')) && (
         <div className="flex flex-wrap gap-2">
           {can('Approve') && (
             <Button
@@ -300,6 +338,20 @@ function StepBody({
               type="button"
             >
               {t(($) => $.page.approvals.card.approve)}
+            </Button>
+          )}
+          {counters && (
+            <Button
+              aria-expanded={proposing}
+              aria-label={t(($) => $.page.approvals.detail.counter.actionLabel, subject)}
+              onClick={() => {
+                onPropose(!proposing);
+              }}
+              ref={counterButton}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.page.approvals.detail.counter.action)}
             </Button>
           )}
           {can('Reject') && (
@@ -314,6 +366,18 @@ function StepBody({
             </Button>
           )}
         </div>
+      )}
+      {counters && proposing && card !== null && (
+        <CounterProposal
+          busy={busy}
+          card={card}
+          detail={detail}
+          kind={kind}
+          onCancel={() => {
+            onPropose(false);
+          }}
+          onSubmit={onCounter}
+        />
       )}
       <p className="max-w-prose text-note text-muted-foreground">
         {t(($) => $.page.approvals.detail.zone)}

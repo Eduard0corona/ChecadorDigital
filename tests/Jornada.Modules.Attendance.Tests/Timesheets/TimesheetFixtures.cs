@@ -26,6 +26,8 @@ internal sealed class FakeClock(Instant start) : IClock
 internal sealed class JcsCanonicalJson : ICanonicalJson
 {
     public byte[] Sha256(JsonObject value) => SHA256.HashData(Jcs.Canonicalize(value));
+
+    public byte[] Canonicalize(JsonObject value) => Jcs.Canonicalize(value);
 }
 
 /// <summary>Weeks, zones, contents and settings written as text, for the tests of the weekly summary (BLK-F1-028 part 28a).</summary>

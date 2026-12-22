@@ -3,9 +3,10 @@ import { createI18n } from '@jornada/i18n';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
 import { draftKey, saveDraft } from '../../app/drafts';
+import { workday } from '../../test/workdays';
 
 /** A session of the tenant with the permissions given, all held over others. */
 const tenantSession = (roles: string[], permissions: string[]) => ({
@@ -108,20 +109,35 @@ const problem = (status: number, code: string, detail?: string): Reply => ({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INBOX = '/api/v1/approvals/inbox';
 const STEP = '/api/v1/approvals/s1';
+/** The day of Lupita, read for the zone of her workday (07 `GET /employees/{employeeId}/workdays/{workdayDate}`). */
+const DAY = '/api/v1/employees/emp-s1/workdays/2027-01-14';
+const MEXICO = 'America/Mexico_City';
+
+/** A day of a worker with its workday in a zone, and nothing else: the page reads only its zone. */
+const dayOf = (date: string, zone: string) => ({
+  workdayDate: date,
+  workdays: [workday(date, { referenceTimeZone: zone })],
+  punches: [],
+  corrections: [],
+  annotations: [],
+});
 
 type Store = Map<string, ApprovalStepDetail>;
 
 /**
  * The app at a path against a fake API of the approvals: the inbox lists the pending steps of the store; the detail answers each step of the store
  * with its ETag, and 404 for any other; a decision answers what `decide` says for its attempt (which may change the store, as someone else deciding
- * first) or does what the API does: with the etag of the step, it decides it as the person who reads (a new etag, no actions, `byYou`); 412 if not.
- * A decision `hold` gives a promise for answers once that promise is kept.
+ * first) or does what the API does: with the etag of the step, it decides it as the person who reads (a new etag, no actions, `byYou`, and
+ * `withChanges` when it carries them); 412 if not. A decision `hold` gives a promise for answers once that promise is kept. The day of a worker gives
+ * the zone of its workday to "Aprobar con otro valor".
  */
 function renderStep(
   session: ReturnType<typeof tenantSession>,
   api: {
     steps?: ApprovalStepDetail[];
     read?: (attempt: number) => Reply | undefined;
+    /** `GET /employees/{employeeId}/workdays/{workdayDate}`, by its attempt; by default a day of Mexico City. */
+    day?: (attempt: number) => Reply | undefined;
     decide?: (attempt: number, store: Store) => Reply | typeof LOST | undefined;
     hold?: (attempt: number) => Promise<void> | undefined;
   } = {},
@@ -171,12 +187,13 @@ function renderStep(
       }
 
       const status = verb === 'approve' ? 'Approved' : 'Rejected';
+      const withChanges = (body as { changes?: unknown } | null)?.changes != null;
       store.set(found.stepId, {
         ...found,
         status,
         allowedActions: [],
         etag: `"${found.stepId}-2"`,
-        resolution: { at: RESOLVED_AT, by: 'Ana Torres', byYou: true, withChanges: false },
+        resolution: { at: RESOLVED_AT, by: 'Ana Torres', byYou: true, withChanges },
       });
       return reply({
         status: 200,
@@ -186,7 +203,7 @@ function renderStep(
           subjectId: found.subjectId,
           status,
           decidedAt: RESOLVED_AT,
-          withChanges: false,
+          withChanges,
           etag: `"${found.stepId}-2"`,
         },
       });
@@ -218,6 +235,12 @@ function renderStep(
       );
     }
 
+    const day = /^\/api\/v1\/employees\/([^/]+)\/workdays\/([^/]+)$/.exec(parsed.pathname);
+    if (day?.[2] !== undefined && method === 'GET') {
+      const answer = api.day?.(requests(sent, 'GET', parsed.pathname).length);
+      return reply(answer ?? { status: 200, body: dayOf(day[2], MEXICO) });
+    }
+
     const decision = /^\/api\/v1\/approvals\/([^/]+)\/(approve|reject)$/.exec(parsed.pathname);
     const [, stepId, verb] = decision ?? [];
     if (stepId !== undefined && verb !== undefined && method === 'POST') {
@@ -242,6 +265,8 @@ const LUPITA = 'Lupita García · Corrección de registro';
 const APPROVE_LUPITA = 'Aprobar la corrección de Lupita García del jueves 14/01/2027';
 const REJECT_LUPITA = 'Rechazar la corrección de Lupita García del jueves 14/01/2027';
 const MORE_LUPITA = 'Ver más de la corrección de Lupita García del jueves 14/01/2027';
+const COUNTER_LUPITA =
+  'Aprobar con otro valor la corrección de Lupita García del jueves 14/01/2027';
 
 const title = (name = LUPITA) => screen.findByRole('heading', { level: 1, name });
 const card = (name = LUPITA) => screen.getByRole('heading', { level: 3, name });
@@ -287,6 +312,7 @@ describe('UX-052, the page of a step', () => {
     expect(data).toHaveTextContent('Venció hace 40 min');
     expect(data).toHaveTextContent('Escalada a ti');
     expect(screen.getByRole('button', { name: APPROVE_LUPITA })).toBeVisible();
+    expect(screen.getByRole('button', { name: COUNTER_LUPITA })).toBeVisible();
     expect(screen.getByRole('button', { name: REJECT_LUPITA })).toBeVisible();
     expect(screen.queryByText(/ya la resolvió|Solo puedes consultarla/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Volver a la bandeja' })).toHaveAttribute(
@@ -618,6 +644,25 @@ describe('UX-052, a decision from the page of its step', () => {
     expect(screen.getByRole('button', { name: REJECT_LUPITA })).toBeVisible();
   });
 
+  it('forgets the comment it kept for its step once that step is decided again', async () => {
+    const user = userEvent.setup();
+    renderStep(manager, {
+      decide: (attempt) => (attempt === 1 ? problem(401, 'Unauthorized') : undefined),
+    });
+
+    await rejectLupita(user, 'Sí llegó');
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(drafted()).toEqual({ stepId: 's1', comment: 'Sí llegó' });
+    await user.click(screen.getByRole('button', { name: APPROVE_LUPITA }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Aprobada: la corrección de Lupita García del jueves 14/01/2027.',
+      );
+    });
+    expect(drafted()).toBeNull();
+  });
+
   it('opens "Rechazar" again with the comment kept for its step, still unsent, and forgets the draft', async () => {
     const user = userEvent.setup();
     saveDraft(ME, 'approval.reject', { stepId: 's1', comment: 'Sí llegó' });
@@ -654,6 +699,383 @@ describe('UX-052, a decision from the page of its step', () => {
     expect(await title()).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(drafted()).toEqual({ stepId: 's2', comment: 'Sí llegó' });
+  });
+
+  it('keeps the comment kept for another step when its own step is decided', async () => {
+    const user = userEvent.setup();
+    saveDraft(ME, 'approval.reject', { stepId: 's2', comment: 'Sí llegó' });
+    renderStep(manager, { steps: [lupita, beto] });
+
+    await user.click(await screen.findByRole('button', { name: APPROVE_LUPITA }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Aprobada: la corrección de Lupita García del jueves 14/01/2027.',
+      );
+    });
+    expect(drafted()).toEqual({ stepId: 's2', comment: 'Sí llegó' });
+  });
+});
+
+describe('UX-052, "Aprobar con otro valor" of a correction', () => {
+  // Saturday 16/01/2027 at 12:00 in Mexico City: the workday of Lupita (Thursday 14/01/2027) is behind, so a time of it is never ahead.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-16T18:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const counter = () => screen.getByRole('region', { name: 'Aprobar con otro valor' });
+  const timeIn = (zone: string) =>
+    within(counter()).findByRole('textbox', { name: new RegExp(`^Hora \\(24 h, zona ${zone}\\)`) });
+  const SAME =
+    'Es lo mismo que pidió la persona. Cambia el valor o, si estás de acuerdo, usa «Aprobar».';
+
+  /** Opens "Aprobar con otro valor" of Lupita and writes another time of her workday. */
+  async function proposeTime(
+    user: ReturnType<typeof userEvent.setup>,
+    time: string,
+    zone = MEXICO,
+  ) {
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+    const input = await timeIn(zone);
+    await user.clear(input);
+    await user.type(input, time);
+    await user.click(within(counter()).getByRole('button', { name: 'Aprobar con este valor' }));
+  }
+
+  it('approves with another time: reads the zone of the workday, sends its changes with If-Match and its own key, and says so', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager);
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Aprobar con otro valor' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: COUNTER_LUPITA })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(counter()).toHaveTextContent('Su registro no cambia hasta que lo acepte.');
+    // It starts with what Lupita asked for, on the wall clock of the zone of her workday.
+    const input = await timeIn(MEXICO);
+    expect(input).toHaveValue('18:00');
+    expect(within(counter()).getByRole('combobox', { name: /^Día de la hora/ })).toHaveValue(
+      '2027-01-14',
+    );
+    expect(requests(sent, 'GET', DAY)).toHaveLength(1);
+    await user.clear(input);
+    await user.type(input, '17:55');
+    await user.click(within(counter()).getByRole('button', { name: 'Aprobar con este valor' }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent(
+        'Aprobada con otro valor: la corrección de Lupita García del jueves 14/01/2027. Ahora la persona decide si acepta tu valor.',
+      );
+    });
+    expect(result()).toHaveFocus();
+    const [request] = decisions(sent);
+    expect(request?.path).toBe('/api/v1/approvals/s1/approve');
+    expect(request?.headers.get('If-Match')).toBe(lupita.etag);
+    expect(request?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(request?.body).toEqual({
+      comment: null,
+      changes: {
+        proposed: { punchType: null, occurredAt: '2027-01-14T23:55:00.000Z', workdayDate: null },
+      },
+    });
+    expect(await screen.findByText('Se aprobó con cambios.')).toBeVisible();
+    expect(screen.getByText(`Ya la resolviste tú ${WHEN}.`)).toBeVisible();
+    expect(
+      screen.queryByRole('region', { name: 'Aprobar con otro valor' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Aprobar|Rechazar)/ })).not.toBeInTheDocument();
+  });
+
+  it('writes the time in the zone of the workday, never in the one of the browser or of Mexico City', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager, {
+      day: () => ({ status: 200, body: dayOf('2027-01-14', 'America/Tijuana') }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+    expect(await timeIn('America/Tijuana')).toHaveValue('16:00');
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await proposeTime(user, '17:55', 'America/Tijuana');
+
+    await waitFor(() => {
+      expect(decisions(sent)).toHaveLength(1);
+    });
+    expect(decisions(sent)[0]?.body).toEqual({
+      comment: null,
+      changes: {
+        proposed: { punchType: null, occurredAt: '2027-01-15T01:55:00.000Z', workdayDate: null },
+      },
+    });
+  });
+
+  it.each([
+    [
+      'another type, without reading the day',
+      {
+        kind: 'ChangeType',
+        proposed: { punchType: 'ClockOut', occurredAt: null, workdayDate: null },
+      },
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        const type = within(counter()).getByRole('combobox', { name: /^Tipo de registro/ });
+        expect(type).toHaveValue('ClockOut');
+        await user.selectOptions(type, 'BreakStart');
+      },
+      { punchType: 'BreakStart', occurredAt: null, workdayDate: null },
+    ],
+    [
+      'another day, without reading the day',
+      {
+        kind: 'ReassignWorkdayDate',
+        proposed: { punchType: null, occurredAt: null, workdayDate: '2027-01-15' },
+      },
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        const day = within(counter()).getByRole('combobox', { name: /^Pasar a la jornada del/ });
+        expect(day).toHaveValue('2027-01-15');
+        await user.selectOptions(day, 'Miércoles 13/01/2027');
+      },
+      { punchType: null, occurredAt: null, workdayDate: '2027-01-13' },
+    ],
+  ] as const)('approves with %s', async (_case, change, choose, proposed) => {
+    const user = userEvent.setup();
+    const step = detailOf('s1', 'Lupita García', {
+      summary: { ...correctionCard, ...change, proposedLocal: null },
+    });
+    const { sent } = renderStep(manager, { steps: [step] });
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+    await choose(user);
+    await user.click(within(counter()).getByRole('button', { name: 'Aprobar con este valor' }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent('Aprobada con otro valor: la corrección de Lupita García');
+    });
+    expect(decisions(sent)[0]?.body).toEqual({ comment: null, changes: { proposed } });
+    expect(sent.filter((request) => request.path.includes('/workdays/'))).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      'the API does not allow it',
+      lupita.allowedActions.filter((action) => action !== 'ApproveWithChanges'),
+      correctionCard,
+    ],
+    [
+      'an invalidation, which has no value',
+      lupita.allowedActions,
+      { ...correctionCard, kind: 'InvalidatePunch' },
+    ],
+    ['a card this web does not read', lupita.allowedActions, { days: 3 }],
+  ] as const)('is not offered when %s', async (_case, allowedActions, summary) => {
+    renderStep(manager, {
+      steps: [detailOf('s1', 'Lupita García', { allowedActions: [...allowedActions], summary })],
+    });
+
+    expect(await title()).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /^Aprobar con otro valor/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('checks the value before sending it: something other than what was asked, tied to its field', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager);
+
+    await proposeTime(user, '18:00');
+
+    const input = await timeIn(MEXICO);
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription(expect.stringContaining(SAME) as string);
+    expect(within(counter()).getByRole('alert')).toHaveTextContent(SAME);
+    expect(decisions(sent)).toHaveLength(0);
+    await user.clear(input);
+    await user.type(input, '12:01');
+    await user.click(within(counter()).getByRole('button', { name: 'Aprobar con este valor' }));
+    // Another time of the same day is something else: it goes.
+    expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => {
+      expect(decisions(sent)).toHaveLength(1);
+    });
+  });
+
+  it('closes without sending and gives the focus back to its button', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager);
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+    await user.click(within(counter()).getByRole('button', { name: 'Cancelar' }));
+
+    expect(
+      screen.queryByRole('region', { name: 'Aprobar con otro valor' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: COUNTER_LUPITA })).toHaveFocus();
+    expect(screen.getByRole('button', { name: COUNTER_LUPITA })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(decisions(sent)).toHaveLength(0);
+  });
+
+  it('sends the same counterproposal again with the same key after an answer that was lost', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager, {
+      decide: (attempt) => (attempt === 1 ? LOST : undefined),
+    });
+
+    await proposeTime(user, '17:55');
+    const alert = await screen.findByRole('alert');
+    expect(result()).toHaveFocus();
+    await user.click(within(alert).getByRole('button', { name: 'Intentar de nuevo' }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent('Aprobada con otro valor: la corrección de Lupita García');
+    });
+    const [once, again] = decisions(sent);
+    expect(again?.headers.get('Idempotency-Key')).toBe(once?.headers.get('Idempotency-Key'));
+    expect(again?.body).toEqual(once?.body);
+  });
+
+  it('sends another counterproposal with a new key, after an answer that was lost', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager, {
+      decide: (attempt) => (attempt === 1 ? LOST : undefined),
+    });
+
+    await proposeTime(user, '17:55');
+    expect(await screen.findByRole('alert')).toBeVisible();
+    // The form stays with its value: the approver writes another one.
+    const input = await timeIn(MEXICO);
+    expect(input).toHaveValue('17:55');
+    await user.clear(input);
+    await user.type(input, '17:50');
+    await user.click(within(counter()).getByRole('button', { name: 'Aprobar con este valor' }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent('Aprobada con otro valor: la corrección de Lupita García');
+    });
+    const [once, next] = decisions(sent);
+    expect(next?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(next?.headers.get('Idempotency-Key')).not.toBe(once?.headers.get('Idempotency-Key'));
+    expect(next?.body).toEqual({
+      comment: null,
+      changes: {
+        proposed: { punchType: null, occurredAt: '2027-01-14T23:50:00.000Z', workdayDate: null },
+      },
+    });
+  });
+
+  it.each([
+    [
+      '400 with the field of the counterproposal',
+      problem(400, 'ValidationFailed', 'La contrapropuesta no es válida.'),
+      {
+        'changes.proposed.occurredAt': [
+          'Solo puede reasignarse al día anterior o al siguiente de la jornada.',
+        ],
+      },
+      'Solo puede reasignarse al día anterior o al siguiente de la jornada.',
+    ],
+    [
+      '422 CorrectionInvalidSequence',
+      problem(422, 'CorrectionInvalidSequence', 'Simúlala para ver cuál.'),
+      undefined,
+      'No se registró tu decisión: con ese valor, un registro de la jornada queda fuera de orden. Revisa el valor que propones.',
+    ],
+  ] as const)(
+    'says why a %s decided nothing, and keeps the value to fix it',
+    async (_case, answer, errors, says) => {
+      const user = userEvent.setup();
+      const reply =
+        errors === undefined ? answer : { ...answer, body: { ...(answer.body as object), errors } };
+      renderStep(manager, { decide: () => reply });
+
+      await proposeTime(user, '17:55');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(says);
+      expect(result()).toHaveFocus();
+      expect(screen.queryByRole('button', { name: 'Intentar de nuevo' })).not.toBeInTheDocument();
+      expect(await timeIn(MEXICO)).toHaveValue('17:55');
+    },
+  );
+
+  it("closes at once when the API says the step is no longer the person's, whatever the page reads next", async () => {
+    const user = userEvent.setup();
+    // The API refuses it as already resolved; the step read again still waits, so only that answer can close the form.
+    renderStep(manager, { decide: () => problem(409, 'RequestAlreadyResolved') });
+
+    await proposeTime(user, '17:55');
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(
+      screen.queryByRole('region', { name: 'Aprobar con otro valor' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: COUNTER_LUPITA })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('offers no time when the day of the worker cannot be read, and reads it again', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager, {
+      day: (attempt) => (attempt === 1 ? problem(404, 'NotFound') : undefined),
+    });
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+
+    const alert = await within(counter()).findByRole('alert');
+    expect(alert).toHaveTextContent('desde aquí no puedes proponer otra hora');
+    expect(within(counter()).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(
+      within(counter()).queryByRole('button', { name: 'Aprobar con este valor' }),
+    ).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Leer otra vez' }));
+
+    expect(await timeIn(MEXICO)).toHaveValue('18:00');
+    expect(requests(sent, 'GET', DAY)).toHaveLength(2);
+  });
+
+  it('offers no time when the day of the worker carries no zone, never one of Mexico City (review of #498)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderStep(manager, {
+      day: () => ({
+        status: 200,
+        body: {
+          workdayDate: '2027-01-14',
+          workdays: [],
+          punches: [],
+          corrections: [],
+          annotations: [],
+        },
+      }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: COUNTER_LUPITA }));
+
+    expect(
+      await within(counter()).findByText(
+        /no sabemos su zona horaria y desde aquí no puedes proponer otra hora/,
+      ),
+    ).toBeVisible();
+    expect(within(counter()).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(
+      within(counter()).queryByRole('button', { name: 'Aprobar con este valor' }),
+    ).not.toBeInTheDocument();
+    await user.click(within(counter()).getByRole('button', { name: 'Cancelar' }));
+    expect(
+      screen.queryByRole('region', { name: 'Aprobar con otro valor' }),
+    ).not.toBeInTheDocument();
+    expect(decisions(sent)).toHaveLength(0);
   });
 });
 
