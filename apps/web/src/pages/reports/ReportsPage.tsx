@@ -542,6 +542,8 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
   const [failure, setFailure] = useState<ExportFailure | null>(null);
   // The key of the request in the background lives with the choice (this block is keyed by it), not with the block that shows the 422.
   const keyFor = useIdempotencyKey();
+  // And the key of each body asked for in the background, which outlives the block that shows the 422 (review of #495).
+  const [backgroundKeys] = useState(() => new Map<string, string>());
   // While the request in the background has no answer, "Exportar CSV" waits: it would replace that block and let the same report be asked for twice.
   const [backgroundPending, setBackgroundPending] = useState(false);
   const exporting = useMutation<
@@ -600,6 +602,7 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
             <BackgroundExport
               choice={choice}
               keyFor={keyFor}
+              keys={backgroundKeys}
               onPending={setBackgroundPending}
               range={range}
             />

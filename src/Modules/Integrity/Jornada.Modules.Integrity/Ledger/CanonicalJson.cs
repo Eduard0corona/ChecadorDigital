@@ -13,4 +13,10 @@ internal sealed class CanonicalJson : ICanonicalJson
         ArgumentNullException.ThrowIfNull(value);
         return SHA256.HashData(Jcs.Canonicalize(value));
     }
+
+    public byte[] Canonicalize(JsonObject value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return Jcs.Canonicalize(value);
+    }
 }

@@ -19,6 +19,8 @@ public sealed class PersonalDataInventoryTests
 
     private static readonly string[] DerivedTimeRecord = ["att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact"];
 
+    private static readonly string[] WeeklySummaryTimeRecord = ["att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase"];
+
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
 
@@ -42,6 +44,7 @@ public sealed class PersonalDataInventoryTests
                 .. OrganizationTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. DerivedTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. WeeklySummaryTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 "RiskSignals Sql:time.RiskSignal Handled",
@@ -61,12 +64,16 @@ public sealed class PersonalDataInventoryTests
                 "Requests Sql:req.RequestEvent Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1; the weekly summary of Attendance, BLK-F1-028 part 28c), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty(
             "the steps and notes of req have their handlers (part 33i-1e-2b), the delegations and escalations of BLK-F2-004 part 4b theirs (part 33i-1e-3), and the requests and their events of part 4e-1 theirs (part 33i-1e-4), before the first subtype; the rest come with phase 2");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("att.Timesheet", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
+            [.. WeeklySummaryTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
+            ignoreOrder: true,
+            "the weekly summary, its answers and its cases (BLK-F1-028 part 28b), each once and only in TimeRecord (08 §4.10), with their handlers since part 28c, before any part writes them");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,

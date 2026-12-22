@@ -138,5 +138,7 @@ internal static class ArcoFixture
         public static VerifierCanonicalJson Instance { get; } = new();
 
         public byte[] Sha256(JsonObject value) => SHA256.HashData(Jcs.Canonicalize(value));
+
+        public byte[] Canonicalize(JsonObject value) => Jcs.Canonicalize(value);
     }
 }
