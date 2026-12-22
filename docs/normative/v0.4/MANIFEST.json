@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 19639,
-      "sha256": "bb008c9aa8ce0297f2fd0c1a452a840e773dee2a4415716e76adbb7d8610aed6"
+      "bytes": 21042,
+      "sha256": "357690299f57a8e28850135c5242e716bd4b576eb97d9677d0c1ac7151d7feb0"
     },
     {
       "path": "README.md",
@@ -43,18 +43,18 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 150091,
-      "sha256": "2d4d20d7f6a23ee6a89beb7524f38857546a8d65060fe977c9c0d476e0926e31"
+      "bytes": 151464,
+      "sha256": "94e00fb5e5f593941f024014625ede75ea19391440ac5a2b33fb0f9d5184fa2b"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 203656,
-      "sha256": "4a3b38c9d44312d709195dbff3f0728a22653ca4dbf3421aa0e1fcb82964ac9f"
+      "bytes": 208472,
+      "sha256": "63e51f898499270b0bf6a5e6987b7383a7692dcc1dc7602ba3e485f8e06ea8df"
     },
     {
       "path": "decision-log.md",
-      "bytes": 8389,
-      "sha256": "de57078ddb3f8da2f9f1c7214a31c22dc4e8ab01d9a3664ee01318efa45230d9"
+      "bytes": 10190,
+      "sha256": "06cecf75ab3145d5baa5f96218c247a9bbaac47874dbf5796019624e9a43efcc"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 21465,
-      "sha256": "5989c512b57b5f04de99c7681790ea81e46b10e80973f6138fdb874ba35012ab"
+      "bytes": 23450,
+      "sha256": "85445eb2494f02f639d158d821e319ff81ac84e493b7520bc7247548d79014fb"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 166634,
-      "sha256": "1bf097216d49c5ef927a9573c28a09734d4683de53b0a7805ba8045eb2e74bbc"
+      "bytes": 168349,
+      "sha256": "761c009f6ee33da28a0679e25ab05561c70b7ff32a5539a5d0b2dab01ad846ca"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 168395,
-      "sha256": "e348605893806ddbcc986470e183711f2504e95b09a1d26857e50d3527914f6a"
+      "bytes": 168999,
+      "sha256": "4d5de1a50259210ce1931ad13c1db26e3f4f2ac1bf57344007f4f78321883373"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 183843,
-      "sha256": "02562aeaffe7c159f68c40ae7de47cd0c0b50c07993509a91b2d252bd5d100c4"
+      "bytes": 185495,
+      "sha256": "48246d3854964501383f387123a37267d2b190eb1d63bf4c14371b8e7c234a71"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
@@ -213,8 +213,8 @@
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 87252,
-      "sha256": "8e585a7aec106ba7250361daa6f9b18d3a11da12daf4c8819c85c906106de194"
+      "bytes": 89384,
+      "sha256": "2f7c7cfa1add76db5a56eac2c45c2cc44f768cab5317cc429ef220ffb679d7a2"
     },
     {
       "path": "tools/build_matrix.py",
