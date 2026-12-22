@@ -16121,6 +16121,295 @@
         ]
       }
     },
+    "/api/v1/me/timesheets": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Las versiones de tu resumen semanal, de la semana más reciente a la más antigua",
+        "description": "Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Timesheets_ListMine",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/me/timesheets/{timesheetId}": {
+      "get": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo",
+        "description": "La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Timesheets_GetMine",
+        "parameters": [
+          {
+            "name": "timesheetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimesheetDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
     "/api/v1/me/timesheets/{timesheetId}/acknowledge": {
       "post": {
         "tags": [
@@ -40203,6 +40492,284 @@
         },
         "additionalProperties": false
       },
+      "TimesheetAnswerView": {
+        "required": [
+          "response",
+          "recordedAt",
+          "objectedDates"
+        ],
+        "type": "object",
+        "properties": {
+          "response": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "objectedDates": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TimesheetCaseView": {
+        "required": [
+          "objectionCaseId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "objectionCaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetChainHeadView": {
+        "required": [
+          "seq",
+          "entryHash"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryHash": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetCorrectionView": {
+        "required": [
+          "correctionId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TimesheetDayView": {
+        "required": [
+          "date",
+          "workdays",
+          "corrections"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "workdays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetWorkdayView"
+            }
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetCorrectionView"
+            }
+          }
+        }
+      },
+      "TimesheetDetail": {
+        "required": [
+          "timesheetId",
+          "weekStart",
+          "version",
+          "status",
+          "contentSha256",
+          "generatedAt",
+          "deliveredAt",
+          "responseDueAt",
+          "supersededById",
+          "content",
+          "answer",
+          "objectionCase"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": "string"
+          },
+          "supersededById": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "content": {
+            "$ref": "#/components/schemas/TimesheetDocumentView"
+          },
+          "answer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TimesheetAnswerView"
+              }
+            ]
+          },
+          "objectionCase": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TimesheetCaseView"
+              }
+            ]
+          }
+        }
+      },
+      "TimesheetDocumentView": {
+        "required": [
+          "v",
+          "employeeId",
+          "weekStart",
+          "days",
+          "version",
+          "chainHead"
+        ],
+        "type": "object",
+        "properties": {
+          "v": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetDayView"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "chainHead": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TimesheetChainHeadView"
+              }
+            ]
+          }
+        }
+      },
+      "TimesheetListItem": {
+        "required": [
+          "timesheetId",
+          "weekStart",
+          "version",
+          "status",
+          "deliveredAt",
+          "responseDueAt",
+          "supersededById"
+        ],
+        "type": "object",
+        "properties": {
+          "timesheetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weekStart": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": "string"
+          },
+          "supersededById": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "TimesheetObjectedDay": {
         "required": [
           "date"
@@ -40272,6 +40839,136 @@
           }
         },
         "additionalProperties": false
+      },
+      "TimesheetPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetListItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TimesheetPunchView": {
+        "required": [
+          "punchId",
+          "type",
+          "occurredAt",
+          "status",
+          "isEstimated"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isEstimated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TimesheetWorkdayView": {
+        "required": [
+          "ordinal",
+          "dayKind",
+          "isHoliday",
+          "punches",
+          "scheduledMinutes",
+          "effectiveMinutes",
+          "provisionalMinutes",
+          "disputedMinutes",
+          "flags",
+          "incidents"
+        ],
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dayKind": {
+            "type": "string"
+          },
+          "isHoliday": {
+            "type": "boolean"
+          },
+          "punches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimesheetPunchView"
+            }
+          },
+          "scheduledMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "effectiveMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "provisionalMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "disputedMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "TodayBoardCounters": {
         "required": [

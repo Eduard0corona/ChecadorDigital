@@ -9,6 +9,111 @@ import * as zod from 'zod';
 
 
 /**
+ * Las versiones del resumen semanal de tu expediente en esta empresa, en páginas con cursor (limit de 1 a 200, 50 por omisión): de la semana más reciente a la más antigua y, en cada semana, de la versión más nueva a la más vieja; también las reemplazadas (Superseded), que quedan como evidencia de lo que viste. status filtra por uno o varios estados (status=Pending son las que esperan tu respuesta); from (aaaa-mm-dd, del 2000 al 2099) deja las semanas que terminan ese día o después. Cada una con su semana, su número, su estado, cuándo se entregó, su plazo para responder y la versión que la reemplazó; el contenido y su contentSha256 vienen en el detalle. Sin expediente vinculado, la lista viene vacía. Un parámetro inválido, o un cursor de una lista con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Las versiones de tu resumen semanal, de la semana más reciente a la más antigua
+ */
+export const timesheetsListMineQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetsListMineQueryParams = zod.object({
+  "status": zod.array(zod.string()).optional(),
+  "from": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', timesheetsListMineQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const timesheetsListMineResponseItemsItemVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetsListMineResponse = zod.object({
+  "items": zod.array(zod.object({
+  "timesheetId": zod.uuid(),
+  "weekStart": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', timesheetsListMineResponseItemsItemVersionRegExpTwo)]),
+  "status": zod.string(),
+  "deliveredAt": zod.string(),
+  "responseDueAt": zod.string(),
+  "supersededById": zod.uuid().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * La versión como la viste (RN-169): content es el documento que se generó, miembro por miembro (v, employeeId, weekStart, days con cada fecha, sus jornadas con sus marcajes vigentes, minutos, banderas e incidencias y sus correcciones con su estado, version y chainHead, la cabeza de tu cadena al generarla, o null), y contentSha256 es el SHA-256 de sus bytes canónicos (JCS) en base64url sin relleno: el que mandas al responder. Una hora isEstimated nunca es certificada. responseDueAt es el último instante para responder (5 días naturales desde la entrega, D37). answer trae la respuesta de la versión (Acknowledged u Objected con sus fechas, o NoResponse si venció sin respuesta: nunca se da por aceptada, D14) y objectionCase el caso para RH que abrió tu objeción con su estado; null sin ellos. Una versión reemplazada, respondida o vencida se lee igual, como evidencia. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Una versión de tu resumen semanal: sus días, su contentSha256, su versión y su plazo
+ */
+export const TimesheetsGetMineParams = zod.object({
+  "timesheetId": zod.uuid()
+})
+
+export const timesheetsGetMineResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentVRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentDaysItemWorkdaysItemOrdinalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentDaysItemWorkdaysItemScheduledMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentDaysItemWorkdaysItemEffectiveMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentDaysItemWorkdaysItemProvisionalMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentDaysItemWorkdaysItemDisputedMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const timesheetsGetMineResponseContentChainHeadTwoSeqRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TimesheetsGetMineResponse = zod.object({
+  "timesheetId": zod.uuid(),
+  "weekStart": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseVersionRegExpTwo)]),
+  "status": zod.string(),
+  "contentSha256": zod.string(),
+  "generatedAt": zod.string(),
+  "deliveredAt": zod.string(),
+  "responseDueAt": zod.string(),
+  "supersededById": zod.uuid().nullable(),
+  "content": zod.object({
+  "v": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentVRegExpTwo)]),
+  "employeeId": zod.uuid(),
+  "weekStart": zod.string(),
+  "days": zod.array(zod.object({
+  "date": zod.string(),
+  "workdays": zod.array(zod.object({
+  "ordinal": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentDaysItemWorkdaysItemOrdinalRegExpTwo)]),
+  "dayKind": zod.string(),
+  "isHoliday": zod.boolean(),
+  "punches": zod.array(zod.object({
+  "punchId": zod.uuid(),
+  "type": zod.string(),
+  "occurredAt": zod.string(),
+  "status": zod.string(),
+  "isEstimated": zod.boolean()
+})),
+  "scheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentDaysItemWorkdaysItemScheduledMinutesRegExpTwo)]),
+  "effectiveMinutes": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentDaysItemWorkdaysItemEffectiveMinutesRegExpTwo)]),
+  "provisionalMinutes": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentDaysItemWorkdaysItemProvisionalMinutesRegExpTwo)]),
+  "disputedMinutes": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentDaysItemWorkdaysItemDisputedMinutesRegExpTwo)]),
+  "flags": zod.array(zod.string()),
+  "incidents": zod.array(zod.string())
+})),
+  "corrections": zod.array(zod.object({
+  "correctionId": zod.uuid(),
+  "status": zod.string()
+}))
+})),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', timesheetsGetMineResponseContentVersionRegExpTwo)]),
+  "chainHead": zod.union([zod.null(),zod.object({
+  "seq": zod.union([zod.int(),zod.stringFormat('int64', timesheetsGetMineResponseContentChainHeadTwoSeqRegExpTwo)]),
+  "entryHash": zod.string()
+})])
+}),
+  "answer": zod.union([zod.null(),zod.object({
+  "response": zod.string(),
+  "recordedAt": zod.string(),
+  "objectedDates": zod.array(zod.string()).nullable()
+})]),
+  "objectionCase": zod.union([zod.null(),zod.object({
+  "objectionCaseId": zod.uuid(),
+  "status": zod.string()
+})])
+})
+
+/**
  * Confirmas la versión de tu resumen semanal que viste, con su contentSha256 (RN-188). Responde el id y el estado Acknowledged. Un resumen que no es tuyo, de otra empresa o que no existe da 404. Si la versión ya fue reemplazada por una nueva, o el contentSha256 no es el de la versión, 409 TimesheetContentMismatch: consulta la vigente. Si ya la respondiste, o su plazo de 5 días naturales venció (aunque el sistema todavía no la haya marcado NoResponse), 422 InvalidStateTransition: nunca hay aceptación tácita (D14). Si otro cambio del resumen de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. La respuesta queda como evidencia de esa versión exacta: quién, cuándo por el reloj del servidor, el hash que viste y el compromiso de la IP, encadenada en tu ledger como TimesheetAcknowledged. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
  * @summary "Estoy de acuerdo" con una versión de tu resumen semanal (Pending → Acknowledged)
  */
