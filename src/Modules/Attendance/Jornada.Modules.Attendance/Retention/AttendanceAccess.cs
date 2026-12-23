@@ -16,7 +16,8 @@ namespace Jornada.Modules.Attendance.Retention;
 /// <remarks>
 /// <para>
 /// Never delivered: who created or changed a row (<c>CreatedByUserId</c>, <c>UpdatedByUserId</c>), who answered a version (<c>ActorUserId</c>,
-/// <c>OnBehalfOfUserId</c>, always null) and who of HR took a case (<c>AssignedToUserId</c>, withheld with its mark): users,
+/// <c>OnBehalfOfUserId</c>, always null), who of HR took a case or made a transition of it (<c>AssignedToUserId</c>, <c>ActorUserId</c> of an event,
+/// withheld with their marks) and who wrote a note (<c>AuthorUserId</c>): users,
 /// <see cref="DataCategory.Audit"/>, §2 of the note of BLK-F1-033; the tenant and the id of the titular, which the package names; the version of the row
 /// (<c>RowVersion</c>). The structure of the tenant around the titular (employer, work site, department, pay period, schedule, agreement) goes by its id
 /// only, as in part 33i-1c-1.
@@ -196,6 +197,51 @@ internal static class AttendanceAccess
 
     // The canonical text a version showed: the gzip of SQL Server's COMPRESS (or of GZipStream) undone, checked against the hash the version names, and read
     // as strict UTF-8. The message of the failure names the store, never the row or its content.
+    /// <summary>
+    /// A transition of a subject of <c>att</c> about the titular (06 ENT-AttendanceEvent; 03 §10; BLK-F1-028 part 28f-1b-1), by its id: what it is about,
+    /// what happened, the statuses before and after, its note by id, when it was recorded and the kind of its actor. Who of HR acted is withheld
+    /// (<c>actorWithheld</c>, true when a user is named): another person, <see cref="DataCategory.Audit"/>.
+    /// </summary>
+    public static PersonalDataRecord Record(AttendanceEventRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("subjectType", PersonalDataValue.Text(row.SubjectType)),
+            ("subjectId", PersonalDataValue.Id(row.SubjectId)),
+            ("eventType", PersonalDataValue.Text(row.EventType)),
+            ("fromStatus", PersonalDataValue.Text(row.FromStatus)),
+            ("toStatus", PersonalDataValue.Text(row.ToStatus)),
+            ("noteId", PersonalDataValue.Id(row.NoteId)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind)),
+            ("actorWithheld", PersonalDataValue.Boolean(row.ActorUserId is not null))));
+    }
+
+    /// <summary>
+    /// A note about a subject of <c>att</c> of the titular (06 ENT-AttendanceNote; BLK-F1-028 part 28f-1b-1), by its id: its kind, what it is about, its
+    /// commitment, its text, when it was written and when the retention suppresses or suppressed it; a suppressed note has no text to deliver. Never its salt
+    /// (the secret of its commitment) nor who wrote it.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (part 28f-1b-1): the explanation of a case closed as <c>NoChangeNeeded</c> answers the objection of the titular, so it is addressed to
+    /// them, as the justification of HR of a correction that RN-164 notifies to the worker (<c>time.PunchNote</c>, <c>EmployerResolution</c>, BLK-F1-033 part
+    /// 33i-1b-2): its text is delivered. A kind that is not addressed to the titular would be withheld, and <c>textWithheld</c> says so; today there is none.
+    /// </remarks>
+    public static PersonalDataRecord Record(AttendanceNoteRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var delivered = string.Equals(row.Kind, AttendanceVocabulary.CaseResolutionNote, StringComparison.Ordinal);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("kind", PersonalDataValue.Text(row.Kind)),
+            ("subjectId", PersonalDataValue.Id(row.SubjectId)),
+            ("commitment", Hex(row.Commitment)),
+            ("text", PersonalDataValue.Text(delivered ? row.Text : null)),
+            ("textWithheld", PersonalDataValue.Boolean(!delivered && row.Text is not null)),
+            ("createdAt", Utc(row.CreatedAtUtc)),
+            ("retainUntil", Utc(row.RetainUntilUtc)),
+            ("suppressedAt", Utc(row.SuppressedAtUtc))));
+    }
+
     private static string ContentShown(TimesheetRecord row)
     {
         byte[] shown;

@@ -317,7 +317,7 @@ public sealed class CorrectionProposalTests(SqlServerFixture sql)
         own.ShouldBe(HttpStatusCode.Forbidden, problemOfOwn.ToJsonString());
         ((string?)problemOfOwn["code"]).ShouldBe("ConflictOfInterest");
 
-        // The cases of an objection (RN-169) arrive with BLK-F2-005: until then the body does not know the member.
+        // The cases of an objection (RN-169) are of BLK-F1-028 (the link with corrections, part 28f-2): until then the body does not know the member.
         var objection = Target(employee, "InvalidatePunch", punch);
         objection["objectionCaseId"] = Guid.CreateVersion7().ToString();
         (await ProposeAsync(adminClient, objection, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.BadRequest);

@@ -4,6 +4,12 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "att.AttendanceEvent": {
+      "class": "AppendOnly"
+    },
+    "att.AttendanceNote": {
+      "class": "Suppressible"
+    },
     "att.MissingPunch": {
       "class": "Projection"
     },

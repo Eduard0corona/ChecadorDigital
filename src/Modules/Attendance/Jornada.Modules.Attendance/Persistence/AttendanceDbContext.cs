@@ -9,7 +9,8 @@ namespace Jornada.Modules.Attendance.Persistence;
 /// The context of the <c>att</c> schema (06 §3.7), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the calculated
 /// workdays, the queue of their recalculation and the missing punches (BLK-F1-017 part 17b), three projections (06 §5.1) that the recalculation rebuilds
 /// from the punches in force, the schedule and the values of each date (RN-223); and the weekly summary with its answers and its cases of objection
-/// (BLK-F1-028 part 28b), which are not rebuilt: they are the evidence of what the worker was shown and answered.
+/// (BLK-F1-028 part 28b), which are not rebuilt: they are the evidence of what the worker was shown and answered; and the append-only events of the
+/// transitions of its subjects with their suppressible notes (part 28f-1b-1; 06 §3.7, 03 §10).
 /// </summary>
 internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -51,6 +52,10 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
 
     internal DbSet<TimesheetObjectionCaseRecord> ObjectionCases => Set<TimesheetObjectionCaseRecord>();
 
+    internal DbSet<AttendanceEventRecord> AttendanceEvents => Set<AttendanceEventRecord>();
+
+    internal DbSet<AttendanceNoteRecord> AttendanceNotes => Set<AttendanceNoteRecord>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -62,6 +67,8 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
         ConfigureTimesheet(modelBuilder);
         ConfigureTimesheetAcknowledgement(modelBuilder);
         ConfigureTimesheetObjectionCase(modelBuilder);
+        ConfigureAttendanceEvent(modelBuilder);
+        ConfigureAttendanceNote(modelBuilder);
     }
 
     // 06 ENT-WorkdayRecord: clustered by worker and date (the history of a worker and the recalculation read it so); the index is the board of the day
@@ -285,6 +292,73 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
                 .UseCollation(BinaryCollation);
             entity.Property(static objectionCase => objectionCase.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
             entity.Property(static objectionCase => objectionCase.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-AttendanceEvent (part 28f-1b-1; 03 §10, PA-028-40): append-only (06 §5.1), one row per transition of a subject of att, with the block [E]. The
+    // database keeps the transitions of a case of objection written from 28a (AttendanceEventChecks.CaseRows), that only a person of HR makes them, in its
+    // own name, and that the close as NoChangeNeeded carries its explanation (PA-028-15). Clustered by its subject and its time: the history of a case.
+    // SUPUESTO (note, §9): no foreign key, neither to the subject (06 gives SubjectType and SubjectId: several tables) nor to the note (a suppressible row,
+    // as RequestEvent.NoteId); the writer checks both, and row-level security keeps each row in its tenant.
+    private static void ConfigureAttendanceEvent(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<AttendanceEventRecord>(entity =>
+        {
+            entity.ToTable("AttendanceEvent", static table =>
+            {
+                table.HasCheckConstraint("CK_AttendanceEvent_SubjectType", AttendanceEventChecks.SubjectTypeCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_EventType", AttendanceEventChecks.EventTypeCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_FromStatus", AttendanceEventChecks.FromStatusCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_ToStatus", AttendanceEventChecks.ToStatusCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_Transition", AttendanceEventChecks.TransitionCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_ActorKind", AttendanceEventChecks.ActorKindCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_Actor", AttendanceEventChecks.ActorCheck);
+                table.HasCheckConstraint("CK_AttendanceEvent_Note", AttendanceEventChecks.NoteCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1): EF Core saves without OUTPUT.
+                table.HasTrigger("TR_AttendanceEvent_AppendOnly");
+            });
+
+            entity.HasKey(static attendanceEvent => attendanceEvent.Id).IsClustered(false);
+            entity.Property(static attendanceEvent => attendanceEvent.Id).ValueGeneratedNever();
+            entity.HasIndex(static row => new { row.TenantId, row.SubjectType, row.SubjectId, row.RecordedAtUtc, row.Id })
+                .HasDatabaseName("CIX_AttendanceEvent")
+                .IsUnique()
+                .IsClustered();
+
+            entity.Property(static attendanceEvent => attendanceEvent.SubjectType).HasMaxLength(AttendanceVocabulary.AttendanceEventCodeMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static attendanceEvent => attendanceEvent.EventType).HasMaxLength(AttendanceVocabulary.AttendanceEventCodeMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static attendanceEvent => attendanceEvent.FromStatus).HasMaxLength(AttendanceVocabulary.AttendanceEventStatusMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static attendanceEvent => attendanceEvent.ToStatus).HasMaxLength(AttendanceVocabulary.AttendanceEventStatusMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static attendanceEvent => attendanceEvent.ActorKind).HasMaxLength(AttendanceVocabulary.ActorKindMaxLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-AttendanceNote, as 06 ENT-PunchNote and req.RequestNote (part 28f-1b-1; PA-028-15, PA-028-19): the free text, apart from its event. A note keeps
+    // its text and its salt together until the retention suppresses both (then it says when), and its commitment always.
+    private static void ConfigureAttendanceNote(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<AttendanceNoteRecord>(entity =>
+        {
+            entity.ToTable("AttendanceNote", static table =>
+            {
+                table.HasCheckConstraint("CK_AttendanceNote_Kind", AttendanceEventChecks.NoteKindCheck);
+                table.HasCheckConstraint("CK_AttendanceNote_Suppression", AttendanceEventChecks.NoteSuppressionCheck);
+                table.HasCheckConstraint("CK_AttendanceNote_Text", AttendanceEventChecks.NoteTextCheck);
+            });
+
+            entity.HasKey(static note => note.Id).IsClustered(false);
+            entity.HasIndex(static note => new { note.TenantId, note.SubjectId, note.CreatedAtUtc, note.Id })
+                .HasDatabaseName("CIX_AttendanceNote")
+                .IsUnique()
+                .IsClustered();
+
+            entity.Property(static note => note.Id).ValueGeneratedNever();
+            entity.Property(static note => note.Kind).HasMaxLength(AttendanceVocabulary.AttendanceNoteKindMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static note => note.Text).HasMaxLength(AttendanceVocabulary.AttendanceNoteMaxLength);
+            entity.Property(static note => note.Salt).HasMaxLength(32).IsFixedLength();
+            entity.Property(static note => note.Commitment).HasMaxLength(32).IsFixedLength();
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

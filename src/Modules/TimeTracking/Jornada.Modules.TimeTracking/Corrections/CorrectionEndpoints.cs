@@ -116,7 +116,7 @@ internal static class CorrectionEndpoints
                 "CorrectionAlreadyOpen: el trabajador responde la propuesta que tiene en lugar de solicitar otra. Nadie propone sobre su propio " +
                 "registro: quien no puede solicitar como trabajador recibe 403 ConflictOfInterest. Un trabajador o marcaje fuera de tu alcance, o " +
                 "que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. El cuerpo todavía no acepta objectionCaseId (400, hasta " +
-                "los casos de objeción de BLK-F2-005). Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
+                "los casos de objeción de BLK-F1-028). Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionCreate), ProposeContract)
             .RequireIdempotencyKey()
             .Produces<CorrectionProposalResult>(StatusCodes.Status201Created)
