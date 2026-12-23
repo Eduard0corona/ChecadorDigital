@@ -297,6 +297,37 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
                 "Database-level permission that reaches retention: jornada_retention_role: ALTER ANY SCHEMA GRANT_WITH_GRANT_OPTION ON DATABASE."),
             ("ALTER ROLE db_ddladmin ADD MEMBER jornada_app_role;", "ALTER ROLE db_ddladmin DROP MEMBER jornada_app_role;",
                 "Membership that reaches retention: jornada_app_role belongs to db_ddladmin."),
+            // Every other path to retention (review of #515): grants on its principals and certificates, members of the role, owners, what its principals
+            // own, and modules that run as them.
+            ("GRANT ALTER ON ROLE::jornada_retention_role TO jornada_app_role;", "REVOKE ALTER ON ROLE::jornada_retention_role FROM jornada_app_role;",
+                "Grant on a principal of retention: jornada_app_role: ALTER GRANT ON jornada_retention_role."),
+            ($"GRANT CONTROL ON CERTIFICATE::{Certificate} TO jornada_app_role;", $"REVOKE CONTROL ON CERTIFICATE::{Certificate} FROM jornada_app_role;",
+                $"Grant on a certificate of retention: jornada_app_role: CONTROL GRANT ON CERTIFICATE::{Certificate}."),
+            // SQL Server refuses IMPERSONATE on the user of a certificate ("not compatible with object"); CONTROL is the grant on it that can exist.
+            ($"GRANT CONTROL ON USER::{Certificate} TO jornada_app_role;", $"REVOKE CONTROL ON USER::{Certificate} FROM jornada_app_role;",
+                $"Grant on a principal of retention: jornada_app_role: CONTROL GRANT ON {Certificate}."),
+            ("ALTER ROLE jornada_retention_role ADD MEMBER jornada_app_role;", "ALTER ROLE jornada_retention_role DROP MEMBER jornada_app_role;",
+                "Unexpected member of jornada_retention_role: jornada_app_role (DATABASE_ROLE)."),
+            ("CREATE USER test_both WITHOUT LOGIN; ALTER ROLE jornada_app_role ADD MEMBER test_both; ALTER ROLE jornada_retention_role ADD MEMBER test_both;",
+                "DROP USER test_both;",
+                "Unexpected member of jornada_retention_role: test_both (it also belongs to jornada_app_role)."),
+            ("ALTER AUTHORIZATION ON ROLE::jornada_retention_role TO jornada_app_role;", "ALTER AUTHORIZATION ON ROLE::jornada_retention_role TO dbo;",
+                "jornada_retention_role belongs to jornada_app_role, not to dbo."),
+            // Only a user can own a certificate: like a migrator that is db_owner but not dbo, had the step not created it AUTHORIZATION dbo.
+            ($"CREATE USER test_owner WITHOUT LOGIN; ALTER AUTHORIZATION ON CERTIFICATE::{Certificate} TO test_owner;",
+                $"ALTER AUTHORIZATION ON CERTIFICATE::{Certificate} TO dbo; DROP USER test_owner;",
+                $"The certificate {Certificate} belongs to test_owner, not to dbo."),
+            ($"ALTER AUTHORIZATION ON OBJECT::{Procedure} TO jornada_app_role;", $"ALTER AUTHORIZATION ON OBJECT::{Procedure} TO SCHEMA OWNER; GRANT EXECUTE ON {Procedure} TO jornada_retention_role;", // the transfer drops its grants
+                $"{Procedure} has an owner of its own instead of the owner of the schema."),
+            ("EXEC (N'CREATE SCHEMA chained AUTHORIZATION jornada_retention_owner;');", "DROP SCHEMA chained;",
+                "jornada_retention_owner owns the schema chained."),
+            ("EXEC (N'CREATE PROCEDURE dbo.usp_Owned AS SELECT 1;'); ALTER AUTHORIZATION ON OBJECT::dbo.usp_Owned TO jornada_retention_owner;",
+                "DROP PROCEDURE dbo.usp_Owned;", "jornada_retention_owner owns dbo.usp_Owned."),
+            ("CREATE ROLE test_owned AUTHORIZATION jornada_retention_role;", "DROP ROLE test_owned;", "jornada_retention_role owns the principal test_owned."),
+            ($"CREATE CERTIFICATE test_owned AUTHORIZATION jornada_retention_owner ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'owned';",
+                "DROP CERTIFICATE test_owned;", "jornada_retention_owner owns the key or certificate test_owned."),
+            ("EXEC (N'CREATE PROCEDURE dbo.usp_AsOwner WITH EXECUTE AS N''jornada_retention_owner'' AS SELECT 1;');", "DROP PROCEDURE dbo.usp_AsOwner;",
+                "dbo.usp_AsOwner runs as jornada_retention_owner (EXECUTE AS)."),
         ];
         foreach (var (tamper, revert, finding) in cases)
         {
@@ -304,6 +335,23 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
             (await FindingsAsync(connection)).ShouldContain(finding, tamper);
             await AppendOnlyTests.ExecuteAsync(connection, revert);
             (await FindingsAsync(connection)).ShouldBeEmpty(revert);
+        }
+
+        // A DENY reaches nothing, so on any other principal it is not a finding (resolution of the owner of 23-dic-2026 on #515).
+        foreach (var (deny, revoke) in new (string Deny, string Revoke)[]
+        {
+            ($"DENY EXECUTE ON {Procedure} TO jornada_app_role;", $"REVOKE EXECUTE ON {Procedure} FROM jornada_app_role;"),
+            ("DENY SELECT ON SCHEMA::retention TO jornada_reader_role;", "REVOKE SELECT ON SCHEMA::retention FROM jornada_reader_role;"),
+            ("DENY EXECUTE TO jornada_reader_role;", "REVOKE EXECUTE FROM jornada_reader_role;"),
+            ("DENY ALTER ON ROLE::jornada_retention_role TO jornada_app_role;", "REVOKE ALTER ON ROLE::jornada_retention_role FROM jornada_app_role;"),
+            ("DENY IMPERSONATE ON USER::jornada_retention_owner TO jornada_app_role;", "REVOKE IMPERSONATE ON USER::jornada_retention_owner FROM jornada_app_role;"),
+            ($"DENY CONTROL ON CERTIFICATE::{Certificate} TO jornada_app_role;", $"REVOKE CONTROL ON CERTIFICATE::{Certificate} FROM jornada_app_role;"),
+            ($"DENY CONTROL ON USER::{Certificate} TO jornada_app_role;", $"REVOKE CONTROL ON USER::{Certificate} FROM jornada_app_role;"),
+        })
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, deny);
+            (await FindingsAsync(connection)).ShouldBeEmpty(deny);
+            await AppendOnlyTests.ExecuteAsync(connection, revoke);
         }
 
         // The inventory is the other side: a certificate whose inventory lists fewer columns than its user holds does not pass.
@@ -359,7 +407,8 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
                 ADD SIGNATURE TO dbo.usp_Elsewhere BY CERTIFICATE {certificate} WITH PASSWORD = '{password}';
                 ALTER CERTIFICATE {certificate} REMOVE PRIVATE KEY;
                 """);
-            (await FindingsAsync(connection)).ShouldBeEmpty("the verification alone cannot tell it from a deployed certificate");
+            (await FindingsAsync(connection)).ShouldBe(
+                [$"The certificate {certificate} signs dbo.usp_Elsewhere outside retention or countersigns it."], "the only trace: its signature elsewhere");
             evidence = $"""
                 SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint
                 WHERE c.name = N'{certificate}' AND cp.major_id = OBJECT_ID(N'dbo.usp_Elsewhere');
@@ -399,6 +448,12 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
 
         var failure = await Should.ThrowAsync<RetentionSignatureException>(MigrateAsync(database), tamper);
         failure.Findings.ShouldContain(finding => finding.Contains(certificate, StringComparison.Ordinal), tamper);
+        if (certificate == Certificate)
+        {
+            failure.Findings.ShouldContain(
+                $"The certificate {certificate} of the inventory was not rotated: dropping it would erase something outside its row.", "the step names why it stopped");
+        }
+
         (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name = N'{certificate}';")).ShouldBe([certificate], "the certificate is still there");
         (await RowsAsync(connection, evidence)).ShouldBe(["1"], "and so is what it was given");
     }

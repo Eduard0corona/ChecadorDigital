@@ -139,7 +139,7 @@ internal static class RetentionProceduresReader
         var name = Quote(certificate.Name);
         var sql = new StringBuilder();
         sql.AppendLine("DECLARE @password nvarchar(200) = CONVERT(nvarchar(128), CRYPT_GEN_RANDOM(32), 2) + N'aA1!';");
-        sql.AppendLine(CultureInfo.InvariantCulture, $"EXEC (N'CREATE CERTIFICATE {Literal(name)} ENCRYPTION BY PASSWORD = ''' + @password + N''' WITH SUBJECT = N''Jornada {Literal(Literal(certificate.Name))}'';');");
+        sql.AppendLine(CultureInfo.InvariantCulture, $"EXEC (N'CREATE CERTIFICATE {Literal(name)} AUTHORIZATION dbo ENCRYPTION BY PASSWORD = ''' + @password + N''' WITH SUBJECT = N''Jornada {Literal(Literal(certificate.Name))}'';');");
         sql.AppendLine(CultureInfo.InvariantCulture, $"CREATE USER {name} FROM CERTIFICATE {name};");
         sql.AppendLine(CultureInfo.InvariantCulture, $"REVOKE CONNECT FROM {name};");
         foreach (var permission in certificate.Permissions)

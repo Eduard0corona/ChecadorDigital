@@ -23,10 +23,51 @@ namespace Jornada.DbMigrator;
 /// the inventory's prefix that the inventory does not list.</item>
 /// <item><b>Nothing that reaches retention from the database level:</b> no principal but <c>dbo</c> holds a database-level permission of
 /// <see cref="DatabaseWidePermissions"/> (each one runs, changes or takes the procedures, their schema, their owner or the certificates), and no principal but
-/// <c>dbo</c> and the one deploying belongs to <c>db_owner</c>, <c>db_ddladmin</c> or <c>db_securityadmin</c>, which imply the same. The product grants none
+/// <c>dbo</c> and the one deploying belongs to <c>db_owner</c>, <c>db_ddladmin</c>, <c>db_securityadmin</c> or <c>db_accessadmin</c>, which imply the same. The product grants none
 /// of them: its only database-level grants are the defaults of SQL Server (<c>CONNECT</c> of each user, the two <c>VIEW ANY COLUMN … KEY DEFINITION</c> of
 /// <c>public</c>), which reach nothing of <c>retention</c>.</item>
 /// </list>
+/// <para>
+/// <b>Every path to <c>retention</c></b> (review of #515): what reaches the procedures, the certificates, the owner or the role, and where it is checked.
+/// Each class of <c>sys.database_permissions</c> and each relation between principals that could reach them is in the table; the other classes (types,
+/// assemblies, XML schema collections, Service Broker, full-text, symmetric and asymmetric keys) reach none of them.
+/// </para>
+/// <list type="table">
+/// <listheader><term>Path</term><description>Why it reaches retention, and the check</description></listheader>
+/// <item><term>Class 0 (database)</term><description>a permission of <see cref="DatabaseWidePermissions"/> covers every object, schema, principal or
+/// certificate: none to anyone but <c>dbo</c>.</description></item>
+/// <item><term>Class 1 (object) and 3 (schema)</term><description>a grant on a procedure or on <c>retention</c> runs or changes it: only the role's
+/// <c>EXECUTE</c>, procedure by procedure, never with grant option.</description></item>
+/// <item><term>Class 4 (database principal)</term><description><c>ALTER</c>, <c>CONTROL</c> or <c>TAKE OWNERSHIP</c> on the role adds members to it;
+/// <c>IMPERSONATE</c> or <c>CONTROL</c> on the owner or on the user of a certificate acts as them: no grant at all on any of them.</description></item>
+/// <item><term>Class 25 (certificate)</term><description><c>CONTROL</c> or <c>ALTER</c> on a certificate of the prefix changes or drops it: no grant at all
+/// on any of them.</description></item>
+/// <item><term>Members of the role</term><description>a member runs the procedures: only users (SQL, Windows or Entra; the identity of the retention host,
+/// added by the IaC), each belonging to no other role, so no role, application role, group or user of a certificate, and no identity of another
+/// host.</description></item>
+/// <item><term>Fixed roles</term><description>members of <see cref="DatabaseWideRoles"/> hold class-0 permissions of the list: nobody but <c>dbo</c> and the
+/// one deploying.</description></item>
+/// <item><term>Owners</term><description>the owner of a securable controls it: the schema belongs to <c>jornada_retention_owner</c> and no procedure has
+/// an owner of its own; the role and every certificate of the prefix belong to <c>dbo</c>.</description></item>
+/// <item><term>What the owner, the role and the users of the certificates own</term><description>a schema or a module of the owner elsewhere would chain
+/// to the procedures without any permission on them: none of them owns any schema, object, role, certificate or key but the owner's
+/// <c>retention</c>.</description></item>
+/// <item><term>Signatures by a certificate of the prefix elsewhere</term><description>a module signed by one gets its user's permissions: none outside
+/// <c>retention</c>, and no countersignature.</description></item>
+/// <item><term><c>EXECUTE AS</c></term><description>a module that runs as the owner or as the user of a certificate reaches what they reach: none, anywhere
+/// (and none in <c>retention</c> at all).</description></item>
+/// <item><term>The role and the users of the certificates as grantees</term><description>compared exactly with the inventory, in every class, and they
+/// belong to no role.</description></item>
+/// </list>
+/// <para>
+/// <b>A <c>DENY</c> is not a reach</b> (resolution of the owner of 23-dic-2026 on #515): every check of a principal other than the role and the users of the
+/// certificates counts only <c>GRANT</c> and <c>GRANT_WITH_GRANT_OPTION</c> (<c>state</c> G or W). The role and the users of the certificates are the
+/// exception: they are compared with the inventory state included, so a <c>DENY</c> to them is a difference (it would break a procedure), not a reach.
+/// </para>
+/// <para>
+/// Out of scope, because they are not in the database: logins and server-level permissions (in Azure SQL Database the server administrator is
+/// <c>dbo</c>) and the IaC that adds the identities to the roles.
+/// </para>
 /// <para>Named <c>*Reader</c> on purpose: rule 5 of 05 §3.4 confines hand-written SQL to the reviewed <c>*Reader</c> classes. It only reads the catalog.</para>
 /// </remarks>
 internal static class RetentionSignatureReader
@@ -37,8 +78,8 @@ internal static class RetentionSignatureReader
     private const string OwnerSql = """
         SELECT p.name, p.type, p.authentication_type, p.principal_id,
                (SELECT COUNT(*) FROM sys.database_role_members AS m WHERE m.member_principal_id = p.principal_id),
-               (SELECT COUNT(*) FROM sys.database_permissions AS g WHERE g.grantee_principal_id = p.principal_id),
-               (SELECT COUNT(*) FROM sys.database_permissions AS g WHERE g.class = 4 AND g.major_id = p.principal_id)
+               (SELECT COUNT(*) FROM sys.database_permissions AS g WHERE g.grantee_principal_id = p.principal_id AND g.state IN ('G', 'W')),
+               (SELECT COUNT(*) FROM sys.database_permissions AS g WHERE g.class = 4 AND g.major_id = p.principal_id AND g.state IN ('G', 'W'))
         FROM sys.schemas AS s
         JOIN sys.database_principals AS p ON p.principal_id = s.principal_id
         WHERE s.name = @schema;
@@ -89,6 +130,7 @@ internal static class RetentionSignatureReader
         FROM sys.database_permissions AS g
         WHERE ((g.class = 3 AND g.major_id = SCHEMA_ID(@schema))
                OR (g.class = 1 AND OBJECTPROPERTY(g.major_id, 'SchemaId') = SCHEMA_ID(@schema)))
+          AND g.state IN ('G', 'W')
           AND (g.grantee_principal_id <> DATABASE_PRINCIPAL_ID(@role) OR g.class = 3 OR g.state = 'W');
         """;
 
@@ -102,8 +144,70 @@ internal static class RetentionSignatureReader
         "IMPERSONATE ANY USER", "ALTER ANY CERTIFICATE",
     ];
 
-    // The fixed roles whose members can do the same: db_owner everything, db_ddladmin alter or drop the procedures, db_securityadmin grant themselves anything.
-    internal static readonly string[] DatabaseWideRoles = ["db_owner", "db_ddladmin", "db_securityadmin"];
+    // The fixed roles whose members can do the same: db_owner everything, db_ddladmin alter or drop the procedures, db_securityadmin grant themselves anything,
+    // db_accessadmin ALTER ANY USER.
+    internal static readonly string[] DatabaseWideRoles = ["db_owner", "db_ddladmin", "db_securityadmin", "db_accessadmin"];
+
+    // Every other path of the table in the remarks: grants on the principals and certificates of retention, members of the role, owners, what those
+    // principals own, signatures by the certificates outside retention, and modules that run as the owner or a certificate's user.
+    private const string PathsSql = """
+        SET NOCOUNT ON;
+        DECLARE @dbo int = USER_ID(N'dbo'), @roleId int = DATABASE_PRINCIPAL_ID(@role), @ownerId int = DATABASE_PRINCIPAL_ID(@owner);
+        DECLARE @certificates TABLE (name sysname, owner_id int, user_id int, thumbprint varbinary(32));
+        INSERT INTO @certificates
+        SELECT c.name, c.principal_id, u.principal_id, c.thumbprint
+        FROM sys.certificates AS c LEFT JOIN sys.database_principals AS u ON u.sid = c.sid
+        WHERE LEFT(c.name, LEN(@prefix)) = @prefix;
+        DECLARE @principals TABLE (principal_id int);
+        INSERT INTO @principals SELECT @roleId UNION SELECT @ownerId UNION SELECT user_id FROM @certificates WHERE user_id IS NOT NULL;
+
+        SELECT N'Grant on a principal of retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
+               + N' ON ' + USER_NAME(g.major_id) + N'.'
+        FROM sys.database_permissions AS g
+        WHERE g.class = 4 AND g.major_id IN (SELECT principal_id FROM @principals) AND g.major_id <> @ownerId AND g.state IN ('G', 'W')
+        UNION ALL
+        SELECT N'Grant on a certificate of retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
+               + N' ON CERTIFICATE::' + c.name COLLATE DATABASE_DEFAULT + N'.'
+        FROM sys.database_permissions AS g JOIN sys.certificates AS c ON c.certificate_id = g.major_id
+        WHERE g.class = 25 AND c.thumbprint IN (SELECT thumbprint FROM @certificates) AND g.state IN ('G', 'W')
+        UNION ALL
+        SELECT N'Unexpected member of ' + @role + N': ' + p.name COLLATE DATABASE_DEFAULT + N' (' + p.type_desc COLLATE DATABASE_DEFAULT + N').'
+        FROM sys.database_role_members AS m JOIN sys.database_principals AS p ON p.principal_id = m.member_principal_id
+        WHERE m.role_principal_id = @roleId AND (p.type NOT IN ('S', 'U', 'E') OR p.principal_id IN (SELECT principal_id FROM @principals))
+        UNION ALL
+        SELECT N'Unexpected member of ' + @role + N': ' + USER_NAME(m.member_principal_id) + N' (it also belongs to ' + USER_NAME(o.role_principal_id) + N').'
+        FROM sys.database_role_members AS m JOIN sys.database_role_members AS o ON o.member_principal_id = m.member_principal_id
+        WHERE m.role_principal_id = @roleId AND o.role_principal_id <> @roleId
+        UNION ALL
+        SELECT @role + N' belongs to ' + ISNULL(USER_NAME(p.owning_principal_id), N'nobody') + N', not to dbo.'
+        FROM sys.database_principals AS p WHERE p.principal_id = @roleId AND ISNULL(p.owning_principal_id, 0) <> @dbo
+        UNION ALL
+        SELECT N'The certificate ' + name COLLATE DATABASE_DEFAULT + N' belongs to ' + ISNULL(USER_NAME(owner_id), N'nobody') + N', not to dbo.'
+        FROM @certificates WHERE ISNULL(owner_id, 0) <> @dbo
+        UNION ALL
+        SELECT USER_NAME(s.principal_id) + N' owns the schema ' + s.name COLLATE DATABASE_DEFAULT + N'.'
+        FROM sys.schemas AS s WHERE s.principal_id IN (SELECT principal_id FROM @principals) AND NOT (s.name = @schema AND s.principal_id = @ownerId)
+        UNION ALL
+        SELECT USER_NAME(o.principal_id) + N' owns ' + OBJECT_SCHEMA_NAME(o.object_id) + N'.' + o.name COLLATE DATABASE_DEFAULT + N'.'
+        FROM sys.objects AS o WHERE o.principal_id IN (SELECT principal_id FROM @principals)
+        UNION ALL
+        SELECT USER_NAME(p.owning_principal_id) + N' owns the principal ' + p.name COLLATE DATABASE_DEFAULT + N'.'
+        FROM sys.database_principals AS p WHERE p.owning_principal_id IN (SELECT principal_id FROM @principals)
+        UNION ALL
+        SELECT USER_NAME(k.principal_id) + N' owns the key or certificate ' + k.name COLLATE DATABASE_DEFAULT + N'.'
+        FROM (SELECT name, principal_id FROM sys.certificates UNION ALL SELECT name, principal_id FROM sys.asymmetric_keys
+              UNION ALL SELECT name, principal_id FROM sys.symmetric_keys) AS k
+        WHERE k.principal_id IN (SELECT principal_id FROM @principals)
+        UNION ALL
+        SELECT N'The certificate ' + c.name COLLATE DATABASE_DEFAULT + N' signs ' + ISNULL(OBJECT_SCHEMA_NAME(cp.major_id) + N'.' + OBJECT_NAME(cp.major_id), cp.class_desc COLLATE DATABASE_DEFAULT)
+               + N' outside retention or countersigns it.'
+        FROM sys.crypt_properties AS cp JOIN @certificates AS c ON c.thumbprint = cp.thumbprint
+        WHERE cp.class <> 1 OR cp.crypt_type <> 'SPVC' OR OBJECTPROPERTY(cp.major_id, 'SchemaId') <> SCHEMA_ID(@schema)
+        UNION ALL
+        SELECT ISNULL(OBJECT_SCHEMA_NAME(m.object_id) + N'.', N'') + ISNULL(OBJECT_NAME(m.object_id), N'(a database trigger)') + N' runs as '
+               + USER_NAME(m.execute_as_principal_id) + N' (EXECUTE AS).'
+        FROM sys.sql_modules AS m WHERE m.execute_as_principal_id IN (SELECT principal_id FROM @principals);
+        """;
 
     private const string DatabaseWideSql = """
         SELECT USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc + N' ON DATABASE'
@@ -215,7 +319,15 @@ internal static class RetentionSignatureReader
             }
         }
 
-        return [.. findings.Order(StringComparer.Ordinal)];
+        await using (var command = Command(connection, PathsSql))
+        {
+            command.Parameters.AddWithValue("@prefix", RetentionInventory.CertificatePrefix);
+            command.Parameters.AddWithValue("@role", RetentionProceduresReader.RetentionRole);
+            command.Parameters.AddWithValue("@owner", Owner);
+            findings.AddRange(await ListAsync(command, cancellationToken).ConfigureAwait(false));
+        }
+
+        return [.. findings.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     private static async Task CheckOwnerAsync(SqlConnection connection, List<string> findings, CancellationToken cancellationToken)
