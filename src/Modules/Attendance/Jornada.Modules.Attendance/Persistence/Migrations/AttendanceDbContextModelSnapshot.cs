@@ -23,6 +23,171 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.AttendanceEventRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("NoteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SubjectType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ToStatus")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "SubjectType", "SubjectId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_AttendanceEvent");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "SubjectType", "SubjectId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("AttendanceEvent", "att", t =>
+                        {
+                            t.HasTrigger("TR_AttendanceEvent_AppendOnly");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_Actor", "[ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_ActorKind", "[ActorKind] IN ('User')");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_EventType", "[EventType] IN ('Assigned', 'CorrectionsResolved', 'NoChangeNeeded')");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_FromStatus", "[FromStatus] IS NULL OR [FromStatus] IN ('Open', 'InProgress', 'Resolved')");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_Note", "[SubjectType] NOT IN ('TimesheetObjectionCase') OR [EventType] NOT IN ('Assigned', 'CorrectionsResolved', 'NoChangeNeeded') OR ([EventType] IN ('NoChangeNeeded') AND [NoteId] IS NOT NULL) OR ([EventType] NOT IN ('NoChangeNeeded') AND [NoteId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_SubjectType", "[SubjectType] IN ('TimesheetObjectionCase')");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_ToStatus", "[ToStatus] IS NULL OR [ToStatus] IN ('Open', 'InProgress', 'Resolved')");
+
+                            t.HasCheckConstraint("CK_AttendanceEvent_Transition", "[SubjectType] NOT IN ('TimesheetObjectionCase') OR [EventType] NOT IN ('Assigned', 'CorrectionsResolved', 'NoChangeNeeded') OR ([FromStatus] IS NOT NULL AND [FromStatus] NOT IN ('Open', 'InProgress', 'Resolved')) OR ([ToStatus] IS NOT NULL AND [ToStatus] NOT IN ('Open', 'InProgress', 'Resolved')) OR ([SubjectType] = 'TimesheetObjectionCase' AND [EventType] = 'Assigned' AND [FromStatus] IS NOT NULL AND [FromStatus] IN ('Open', 'InProgress') AND [ToStatus] IS NOT NULL AND [ToStatus] = 'InProgress') OR ([SubjectType] = 'TimesheetObjectionCase' AND [EventType] = 'CorrectionsResolved' AND [FromStatus] IS NOT NULL AND [FromStatus] IN ('InProgress') AND [ToStatus] IS NOT NULL AND [ToStatus] = 'Resolved') OR ([SubjectType] = 'TimesheetObjectionCase' AND [EventType] = 'NoChangeNeeded' AND [FromStatus] IS NOT NULL AND [FromStatus] IN ('InProgress') AND [ToStatus] IS NOT NULL AND [ToStatus] = 'Resolved')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.AttendanceNoteRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Commitment")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("RetainUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("Salt")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("SuppressedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "SubjectId", "CreatedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_AttendanceNote");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "SubjectId", "CreatedAtUtc", "Id"));
+
+                    b.ToTable("AttendanceNote", "att", t =>
+                        {
+                            t.HasCheckConstraint("CK_AttendanceNote_Kind", "[Kind] IN ('CaseResolution')");
+
+                            t.HasCheckConstraint("CK_AttendanceNote_Suppression", "([Text] IS NOT NULL AND [Salt] IS NOT NULL AND [SuppressedAtUtc] IS NULL) OR ([Text] IS NULL AND [Salt] IS NULL AND [SuppressedAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AttendanceNote_Text", "[Text] IS NULL OR DATALENGTH([Text]) > 0");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.MissingPunchRecord", b =>
                 {
                     b.Property<Guid>("Id")
