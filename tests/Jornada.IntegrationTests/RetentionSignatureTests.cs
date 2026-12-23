@@ -1,0 +1,401 @@
+using Jornada.DbMigrator;
+using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The signed procedures of <c>retention</c> with the real permissions the migrator gives (06 §8, §9.1; ADR-IMP-015; BLK-F1-033 part 33g-1a): the schema of
+/// its dedicated owner, the certificate made and thrown away by the signing step, the verification that stops the deployment, and the first procedure,
+/// the account of a worker in <c>identity.TenantMembership</c> (no row-level security). Every case runs as a member of <c>jornada_retention_role</c> with
+/// the permissions of the deployment, never with those of a test helper. The cases of TST-119 that need the procedures of later parts (e), (f), (j), (k)
+/// and the absence of the transitional grants are not here.
+/// </summary>
+[Trait("TST", "TST-119")]
+public sealed class RetentionSignatureTests(SqlServerFixture sql)
+{
+    private const string Procedure = "retention.usp_FindEmployeeAccount";
+    private const string Certificate = "retention_sign_account_read";
+    private const string RetentionUser = "test_retention";
+
+    private static readonly Guid EmployeeA = Guid.Parse("0199a000-0000-7000-8000-0000000000e1");
+    private static readonly Guid UserA = Guid.Parse("0199a000-0000-7000-8000-0000000000a1");
+    private static readonly Guid EmployeeB = Guid.Parse("0199b000-0000-7000-8000-0000000000e2");
+    private static readonly Guid UserB = Guid.Parse("0199b000-0000-7000-8000-0000000000b1");
+    private static readonly Guid UserBOfEmployeeA = Guid.Parse("0199b000-0000-7000-8000-0000000000b2");
+
+    // 06 §8 and TST-119 (h): the objects of PA-021-19 and of the 22-dic-2026 resolution that the role never reaches directly.
+    private static readonly string[] Unreachable =
+    [
+        "identity.TenantMembership", "compl.RetentionRun", "compl.ArcoRequest", "compl.ArcoResolution", "compl.ArcoCommandRun", "compl.LegalHold",
+        "compl.LegalHoldCategory", "compl.PurgeLogEntry", "compl.AuditEntry", "integ.AuditChainHead", "org.Employee", "org.EmployeeAssignment", "org.Employment",
+    ];
+
+    [Fact]
+    public async Task SEC_004_retention_belongs_to_its_dedicated_owner_and_the_role_and_the_certificate_hold_only_what_the_inventory_says()
+    {
+        await using var database = await CreateAsync(withPunches: true);
+        await using var connection = await database.OpenAsync();
+        var catalog = await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken);
+        List<string> suppressible = [.. Suppressible.Where(catalog.ContainsKey)];
+        suppressible.ShouldContain("time.PunchLocation", "control: the database has Suppressible tables");
+
+        // The owner: a user without login, not dbo, in no role, with no permission of its own and none on it.
+        (await RowsAsync(connection, """
+            SELECT p.name, p.type, CONVERT(nvarchar(8), p.authentication_type), CONVERT(nvarchar(8), p.principal_id)
+            FROM sys.schemas AS s JOIN sys.database_principals AS p ON p.principal_id = s.principal_id WHERE s.name = N'retention';
+            """)).ShouldHaveSingleItem().Split('|').ShouldSatisfyAllConditions(
+            row => row[0].ShouldBe("jornada_retention_owner"),
+            row => row[1].ShouldBe("S"),
+            row => row[2].ShouldBe("0", "authentication NONE: without login"),
+            row => row[3].ShouldNotBe("1", "not dbo"));
+        (await RowsAsync(connection, """
+            SELECT N'member of ' + USER_NAME(role_principal_id) FROM sys.database_role_members WHERE member_principal_id = USER_ID(N'jornada_retention_owner')
+            UNION ALL SELECT N'holds ' + permission_name FROM sys.database_permissions WHERE grantee_principal_id = USER_ID(N'jornada_retention_owner')
+            UNION ALL SELECT USER_NAME(grantee_principal_id) + N' holds ' + permission_name + N' on it' FROM sys.database_permissions
+                      WHERE class = 4 AND major_id = USER_ID(N'jornada_retention_owner');
+            """)).ShouldBeEmpty();
+        (await RowsAsync(connection, "SELECT name FROM sys.objects WHERE schema_id = SCHEMA_ID(N'retention') AND principal_id IS NOT NULL;")).ShouldBeEmpty(
+            "every object of retention is of the owner of the schema");
+
+        // The role: EXECUTE on the procedure, without grant option, and, while the transitional difference of 06 §8 lasts, SELECT, UPDATE and DELETE on the
+        // Suppressible tables; nothing on the schema, on its owner or on any other object.
+        var role = await PermissionsAsync(connection, "jornada_retention_role");
+        role.ShouldContain($"{Procedure} EXECUTE G");
+        role.Where(permission => !permission.StartsWith(Procedure, StringComparison.Ordinal)).ShouldAllBe(
+            permission => suppressible.Any(table => permission == $"{table} SELECT G" || permission == $"{table} UPDATE G" || permission == $"{table} DELETE G"));
+        role.Count.ShouldBe(1 + (3 * suppressible.Count));
+        foreach (var target in Unreachable)
+        {
+            role.ShouldNotContain(permission => permission.StartsWith(target + " ", StringComparison.Ordinal), target);
+        }
+
+        // The user of the certificate: exactly the three columns of the inventory, not even CONNECT. The private key is gone.
+        (await PermissionsAsync(connection, Certificate)).ShouldBe(
+            ["identity.TenantMembership(EmployeeId) SELECT G", "identity.TenantMembership(TenantId) SELECT G", "identity.TenantMembership(UserId) SELECT G"],
+            ignoreOrder: true);
+        (await RowsAsync(connection, $"SELECT pvt_key_encryption_type FROM sys.certificates WHERE name = N'{Certificate}';")).ShouldBe(["NA"]);
+
+        // The signature: by its certificate, valid for the current definition.
+        (await RowsAsync(connection, $"""
+            SELECT c.name, CONVERT(nvarchar(1), IS_OBJECTSIGNED('OBJECT', cp.major_id, 'certificate', cp.thumbprint))
+            FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint WHERE cp.major_id = OBJECT_ID(N'{Procedure}');
+            """)).ShouldBe([$"{Certificate}|1"]);
+
+        (await FindingsAsync(connection)).ShouldBeEmpty("the verification of the migrator agrees");
+    }
+
+    [Fact]
+    public async Task SEC_002_the_account_procedure_returns_only_the_rows_of_the_tenant_of_the_session_and_fails_without_it_or_with_another()
+    {
+        await using var database = await CreateAsync();
+        await using var tenantA = await database.OpenAsync(TestDatabase.TenantA);
+        await using var tenantB = await database.OpenAsync(TestDatabase.TenantB);
+        await using var noTenant = await database.OpenAsync();
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(tenantA, RetentionUser))
+        {
+            (await Should.ThrowAsync<SqlException>(() => RowsAsync(tenantA, "SELECT UserId FROM [identity].TenantMembership;"))).Number
+                .ShouldBe(229, "the role does not read the table directly");
+            (await FindAsync(tenantA, TestDatabase.TenantA, EmployeeA)).ShouldBe([$"{TestDatabase.TenantA.Value}|{EmployeeA}|{UserA}"]);
+            (await FindAsync(tenantA, TestDatabase.TenantA, EmployeeB)).ShouldBeEmpty("the worker of B is not of A");
+            (await Should.ThrowAsync<SqlException>(() => FindAsync(tenantA, TestDatabase.TenantB, EmployeeA))).Number
+                .ShouldBe(52000, "with the context of A, the tenant of B fails before reading");
+            (await Should.ThrowAsync<SqlException>(() => FindAsync(tenantA, TestDatabase.TenantB, EmployeeB))).Number.ShouldBe(52000);
+            (await Should.ThrowAsync<SqlException>(() => FindAsync(tenantA, null, EmployeeA))).Number.ShouldBe(52001);
+        }
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(tenantB, RetentionUser))
+        {
+            (await FindAsync(tenantB, TestDatabase.TenantB, EmployeeA)).ShouldBe(
+                [$"{TestDatabase.TenantB.Value}|{EmployeeA}|{UserBOfEmployeeA}"], "the same id in B gives the account of B only");
+            (await FindAsync(tenantB, TestDatabase.TenantB, EmployeeB)).ShouldBe([$"{TestDatabase.TenantB.Value}|{EmployeeB}|{UserB}"]);
+        }
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(noTenant, RetentionUser))
+        {
+            (await Should.ThrowAsync<SqlException>(() => FindAsync(noTenant, TestDatabase.TenantA, EmployeeA))).Number
+                .ShouldBe(52000, "without a context of tenant it fails without rows");
+        }
+
+        // Another identity of the application cannot run it.
+        await DatabasePermissionsTests.CreateUserInRoleAsync(tenantA, "test_api", "jornada_app_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(tenantA, "test_api"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => FindAsync(tenantA, TestDatabase.TenantA, EmployeeA))).Number.ShouldBe(229);
+        }
+    }
+
+    [Fact]
+    public async Task SEC_005_a_retention_procedure_without_its_signature_or_changed_after_signing_reaches_no_table_and_stops_the_deployment()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        // Changed after signing (by the deployment identity, with the same text): SQL Server drops the signature, and the ownership chain is broken.
+        await AppendOnlyTests.ExecuteAsync(connection, RetentionInventory.Embedded.Definitions[Procedure]);
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+        {
+            (await Should.ThrowAsync<SqlException>(() => FindAsync(connection, TestDatabase.TenantA, EmployeeA))).Number
+                .ShouldBe(229, "without its signature the procedure cannot read identity.TenantMembership");
+        }
+
+        (await FindingsAsync(connection)).ShouldContain(finding => finding.Contains("is not signed by its certificate", StringComparison.Ordinal));
+
+        // An unsigned procedure created in retention by the deployment identity and granted to the role reaches nothing either.
+        await AppendOnlyTests.ExecuteAsync(connection, "EXEC (N'CREATE PROCEDURE retention.usp_Tampered AS SELECT UserId FROM [identity].TenantMembership;');");
+        await AppendOnlyTests.ExecuteAsync(connection, "GRANT EXECUTE ON retention.usp_Tampered TO jornada_retention_role;");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+        {
+            (await Should.ThrowAsync<SqlException>(() => RowsAsync(connection, "EXEC retention.usp_Tampered;"))).Number.ShouldBe(229);
+        }
+
+        // The migrator signs its procedure again, but the procedure outside the inventory and its grant stop the deployment.
+        var failure = await Should.ThrowAsync<RetentionSignatureException>(MigrateAsync(database));
+        failure.Findings.ShouldContain("retention.usp_Tampered is not a procedure of the inventory.");
+        failure.Findings.ShouldContain(finding => finding.StartsWith("the role jornada_retention_role holds a permission outside the inventory", StringComparison.Ordinal));
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+        {
+            (await FindAsync(connection, TestDatabase.TenantA, EmployeeA)).ShouldHaveSingleItem("its own procedure was signed again");
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, "DROP PROCEDURE retention.usp_Tampered;");
+        await MigrateAsync(database)();
+        (await FindingsAsync(connection)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SEC_004_the_retention_role_cannot_delegate_change_sign_or_take_the_procedures_their_schema_or_their_owner()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        string[] attempts =
+        [
+            $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;",
+            $"GRANT EXECUTE ON {Procedure} TO jornada_app_role WITH GRANT OPTION;",
+            "EXEC (N'CREATE PROCEDURE retention.usp_Mine AS SELECT 1;');",
+            $"EXEC (N'ALTER PROCEDURE {Procedure} @TenantId uniqueidentifier, @EmployeeId uniqueidentifier AS SELECT UserId FROM [identity].TenantMembership;');",
+            $"DROP PROCEDURE {Procedure};",
+            $"DROP SIGNATURE FROM {Procedure} BY CERTIFICATE {Certificate};",
+            $"ADD SIGNATURE TO {Procedure} BY CERTIFICATE {Certificate};",
+            $"ALTER AUTHORIZATION ON SCHEMA::retention TO {RetentionUser};",
+            $"ALTER AUTHORIZATION ON OBJECT::{Procedure} TO {RetentionUser};",
+            "EXECUTE AS USER = N'jornada_retention_owner';",
+            // To itself SQL Server only answers with a message and changes nothing; to its role or to another principal it refuses.
+            "GRANT CONTROL ON SCHEMA::retention TO jornada_retention_role;",
+            "GRANT SELECT ON [identity].TenantMembership TO jornada_retention_role;",
+            "GRANT IMPERSONATE ON USER::jornada_retention_owner TO jornada_retention_role;",
+            $"ALTER ROLE db_owner ADD MEMBER {RetentionUser};",
+            $"ALTER ROLE jornada_app_role ADD MEMBER {RetentionUser};",
+            "ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = OFF);",
+            "DISABLE TRIGGER [sample].[TR_SampleEvent_AppendOnly] ON sample.SampleEvent;",
+        ];
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+        {
+            foreach (var attempt in attempts)
+            {
+                await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, attempt), attempt);
+            }
+
+            (await FindAsync(connection, TestDatabase.TenantA, EmployeeA)).ShouldHaveSingleItem("control: the role still runs the signed procedure");
+        }
+
+        (await FindingsAsync(connection)).ShouldBeEmpty("nothing changed");
+        (await RowsAsync(connection, "SELECT name FROM sys.security_policies WHERE name = N'TenantIsolation' AND is_enabled = 1;")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task SEC_004_the_retention_role_updates_or_deletes_directly_no_table_outside_the_suppressible_ones_with_or_without_the_purge_mode()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "evidence");
+        foreach (var purgeMode in new[] { false, true })
+        {
+            if (purgeMode)
+            {
+                await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+            }
+
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+            {
+                foreach (var statement in (string[])[
+                    "DELETE FROM sample.SampleRecord;", "UPDATE sample.SampleRecord SET Note = N'x';", "DELETE FROM sample.SampleEvent;",
+                    "UPDATE sample.SampleCorrection SET Note = N'x';", "DELETE FROM [identity].TenantMembership;", "UPDATE [identity].TenantMembership SET Status = 'Revoked';",
+                ])
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+                }
+            }
+        }
+
+        (await RowsAsync(connection, "SELECT CONVERT(nvarchar(8), (SELECT COUNT(*) FROM sample.SampleRecord) + (SELECT COUNT(*) FROM sample.SampleEvent));")).ShouldBe(["2"]);
+    }
+
+    [Fact]
+    public async Task SEC_004_the_verification_finds_every_difference_with_the_inventory_and_the_deployment_fails_on_one_it_cannot_repair()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var password = "Aa1!" + Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+
+        (string Tamper, string Revert, string Finding)[] cases =
+        [
+            ($"GRANT SELECT ON [identity].[User] TO {Certificate};", $"REVOKE SELECT ON [identity].[User] FROM {Certificate};",
+                $"the user of the certificate {Certificate} holds a permission outside the inventory: OBJECT_OR_COLUMN identity.User SELECT G."),
+            ($"REVOKE SELECT (UserId) ON [identity].TenantMembership FROM {Certificate};", $"GRANT SELECT (UserId) ON [identity].TenantMembership TO {Certificate};",
+                $"the user of the certificate {Certificate} lacks a permission of the inventory: OBJECT_OR_COLUMN identity.TenantMembership(UserId) SELECT G."),
+            ($"ALTER ROLE jornada_reader_role ADD MEMBER {Certificate};", $"ALTER ROLE jornada_reader_role DROP MEMBER {Certificate};",
+                $"the user of the certificate {Certificate} belongs to a role (its permissions would add to the inventory)."),
+            ("GRANT SELECT ON [identity].TenantMembership TO jornada_retention_role;", "REVOKE SELECT ON [identity].TenantMembership FROM jornada_retention_role;",
+                "the role jornada_retention_role holds a permission outside the inventory: OBJECT_OR_COLUMN identity.TenantMembership SELECT G."),
+            ($"GRANT EXECUTE ON {Procedure} TO jornada_app_role;", $"REVOKE EXECUTE ON {Procedure} FROM jornada_app_role;",
+                $"Residual grant or delegation on retention: jornada_app_role: EXECUTE GRANT ON {Procedure}."),
+            ($"GRANT EXECUTE ON {Procedure} TO jornada_retention_role WITH GRANT OPTION;",
+                $"REVOKE GRANT OPTION FOR EXECUTE ON {Procedure} FROM jornada_retention_role CASCADE;",
+                $"Residual grant or delegation on retention: jornada_retention_role: EXECUTE GRANT_WITH_GRANT_OPTION ON {Procedure}."),
+            ("GRANT SELECT ON SCHEMA::retention TO jornada_reader_role;", "REVOKE SELECT ON SCHEMA::retention FROM jornada_reader_role;",
+                "Residual grant or delegation on retention: jornada_reader_role: SELECT GRANT ON SCHEMA::retention."),
+            ("GRANT IMPERSONATE ON USER::jornada_retention_owner TO jornada_app_role;", "REVOKE IMPERSONATE ON USER::jornada_retention_owner FROM jornada_app_role;",
+                "Someone holds a permission on jornada_retention_owner (IMPERSONATE, CONTROL, ALTER or another)."),
+            ("ALTER ROLE jornada_reader_role ADD MEMBER jornada_retention_owner;", "ALTER ROLE jornada_reader_role DROP MEMBER jornada_retention_owner;",
+                "jornada_retention_owner belongs to a role."),
+            ($"CREATE CERTIFICATE retention_sign_retired ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'retired';", "DROP CERTIFICATE retention_sign_retired;",
+                "The certificate retention_sign_retired is not a deployed certificate of the inventory (residual)."),
+            ($"CREATE CERTIFICATE Intruder ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'intruder'; ADD SIGNATURE TO {Procedure} BY CERTIFICATE Intruder WITH PASSWORD = '{password}';",
+                $"DROP SIGNATURE FROM {Procedure} BY CERTIFICATE Intruder; DROP CERTIFICATE Intruder;",
+                "retention.usp_FindEmployeeAccount carries a signature that is not the one of its certificate in the inventory (Intruder)."),
+        ];
+        foreach (var (tamper, revert, finding) in cases)
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, tamper);
+            (await FindingsAsync(connection)).ShouldContain(finding, tamper);
+            await AppendOnlyTests.ExecuteAsync(connection, revert);
+            (await FindingsAsync(connection)).ShouldBeEmpty(revert);
+        }
+
+        // The inventory is the other side: a certificate whose inventory lists fewer columns than its user holds does not pass.
+        var narrower = new RetentionInventory(
+            [RetentionInventory.Embedded.Certificates[Certificate] with { Permissions = [new RetentionGrant("identity.TenantMembership", "SELECT", ["TenantId", "EmployeeId"])] }],
+            RetentionInventory.Embedded.Procedures.Values,
+            RetentionInventory.Embedded.Definitions);
+        (await FindingsAsync(connection, narrower)).ShouldBe(
+            [$"the user of the certificate {Certificate} holds a permission outside the inventory: OBJECT_OR_COLUMN identity.TenantMembership(UserId) SELECT G."]);
+
+        // A delegation survives signing again, so the migrator fails on it.
+        await AppendOnlyTests.ExecuteAsync(connection, $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;");
+        (await Should.ThrowAsync<RetentionSignatureException>(MigrateAsync(database))).Findings
+            .ShouldBe([$"Residual grant or delegation on retention: jornada_app_role: EXECUTE GRANT ON {Procedure}."]);
+    }
+
+    [Fact]
+    public async Task SEC_004_a_deployment_that_cannot_sign_again_fails_and_leaves_the_signed_procedures_as_they_were()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var broken = new RetentionInventory(
+            RetentionInventory.Embedded.Certificates.Values,
+            RetentionInventory.Embedded.Procedures.Values,
+            new Dictionary<string, string> { [Procedure] = $"CREATE OR ALTER PROCEDURE {Procedure} AS SELECT FROM nowhere;" });
+
+        await Should.ThrowAsync<SqlException>(() => new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification, broken)
+            .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+
+        (await FindingsAsync(connection)).ShouldBeEmpty("the transaction of the signing step rolled back: the earlier certificate and signature are intact");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+        {
+            (await FindAsync(connection, TestDatabase.TenantA, EmployeeA)).ShouldHaveSingleItem();
+        }
+    }
+
+    [Fact]
+    public async Task SEC_004_the_migrator_process_signs_the_procedures_of_the_product_and_exits_non_zero_when_the_verification_fails()
+    {
+        // The deployment runs the migrator as a process with the inventory and the classification embedded in the product (06 §9.1).
+        var connectionString = await sql.CreateDatabaseAsync();
+        (await RlsCoverageTests.RunMigratorAsync(connectionString)).ExitCode.ShouldBe(0);
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        (await RowsAsync(connection, $"SELECT CONVERT(nvarchar(1), IS_OBJECTSIGNED('OBJECT', cp.major_id, 'certificate', cp.thumbprint)) FROM sys.crypt_properties AS cp WHERE cp.major_id = OBJECT_ID(N'{Procedure}');"))
+            .ShouldBe(["1"]);
+        (await RetentionSignatureReader.FindAsync(
+            connection, RetentionInventory.Embedded, TableClassification.Embedded, await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken)).ShouldBeEmpty("with the classification of the product: the transitional grants on every Suppressible table");
+
+        await AppendOnlyTests.ExecuteAsync(connection, $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;");
+        var tampered = await RlsCoverageTests.RunMigratorAsync(connectionString);
+        tampered.ExitCode.ShouldNotBe(0, "a delegation of the procedure stops the deployment (06 §9.1)");
+        tampered.Output.ShouldContain($"jornada_app_role: EXECUTE GRANT ON {Procedure}");
+    }
+
+    private static IReadOnlyList<string> Suppressible { get; } =
+        [.. TestDatabase.Classification.Rules.Values.Where(static rule => rule.Class == TableClass.Suppressible).Select(static rule => rule.Table)];
+
+    private async Task<TestDatabase> CreateAsync(bool withPunches = false)
+    {
+        var database = await TestDatabase.CreateAsync(sql, withIdentity: true, withPunches: withPunches);
+        await using var connection = await database.OpenAsync();
+        await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, UserA, EmployeeA, "Active");
+        await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantB, UserB, EmployeeB, "Active");
+        await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantB, UserBOfEmployeeA, EmployeeA, "Suspended");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, RetentionUser, "jornada_retention_role");
+        return database;
+    }
+
+    private static Func<Task> MigrateAsync(TestDatabase database) =>
+        () => new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification)
+            .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+
+    private static async Task<IReadOnlyList<string>> FindingsAsync(SqlConnection connection, RetentionInventory? inventory = null) =>
+        await RetentionSignatureReader.FindAsync(
+            connection,
+            inventory ?? RetentionInventory.Embedded,
+            TestDatabase.Classification,
+            await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken);
+
+    private static async Task<List<string>> FindAsync(SqlConnection connection, TenantId? tenant, Guid employee)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"EXEC {Procedure} @TenantId = @tenant, @EmployeeId = @employee;";
+        command.Parameters.AddWithValue("@tenant", tenant is { } value ? value.Value : DBNull.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        return await ReadAsync(command);
+    }
+
+    // The permissions held by a principal, as "<object>[(<column>)] <permission> <state>".
+    private static async Task<List<string>> PermissionsAsync(SqlConnection connection, string principal) =>
+        [.. (await RowsAsync(connection, $"""
+            SELECT ISNULL(OBJECT_SCHEMA_NAME(major_id) + N'.' + OBJECT_NAME(major_id), class_desc) + ISNULL(N'(' + COL_NAME(major_id, NULLIF(minor_id, 0)) + N')', N'')
+                   + N' ' + permission_name + N' ' + state
+            FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'{principal}');
+            """))];
+
+    private static async Task<List<string>> RowsAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return await ReadAsync(command);
+    }
+
+    // Each row as its columns joined by '|', in the invariant culture.
+    private static async Task<List<string>> ReadAsync(SqlCommand command)
+    {
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            var row = new string[reader.FieldCount];
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = Convert.ToString(reader.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)!;
+            }
+
+            rows.Add(string.Join('|', row));
+        }
+
+        return rows;
+    }
+}

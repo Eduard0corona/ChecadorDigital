@@ -246,13 +246,16 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
         }
     }
 
-    // Module signing as the retention block will set it up (06 §8, decided by the owner on 2026-11-29): one procedure per table in the retention schema, owned by
-    // the retention role (so the ownership chain with the dbo tables is broken and EXECUTE AS OWNER is not used), signed with a certificate whose user gets just
-    // the DELETE that procedure needs. The password of the certificate is random per run: nothing secret is written in the repository.
+    // Module signing as the migrator sets it up (06 §8, decided by the owner on 2026-11-29; resolution of 2026-12-17; ADR-IMP-015): one procedure per table in
+    // the schema retention, which the migrator gives to jornada_retention_owner (db/security/080_retention.sql), so the ownership chain with the dbo tables is
+    // broken and EXECUTE AS OWNER is not used; signed with a certificate whose user gets just the DELETE that procedure needs, and granted to the role one by
+    // one. These procedures are of the tests, not of the inventory: the verification of the migrator would refuse them, so a test creates them after its last
+    // migration. The password of the certificate is random per run: nothing secret is written in the repository.
     internal static async Task CreateSignedPurgeProceduresAsync(SqlConnection connection, params string[] tables)
     {
         var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) + "aA1!";
-        await ExecuteAsync(connection, "IF SCHEMA_ID(N'retention') IS NULL EXEC (N'CREATE SCHEMA retention AUTHORIZATION jornada_retention_role');");
+        (await ScalarAsync(connection, "SELECT USER_NAME(principal_id) FROM sys.schemas WHERE name = N'retention';")).ShouldBe(
+            "jornada_retention_owner", "the migrator created the schema retention for its dedicated owner");
         await ExecuteAsync(connection, $"CREATE CERTIFICATE RetentionSigning ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'Jornada retention procedures (test)';");
         await ExecuteAsync(connection, "CREATE USER RetentionSigning FROM CERTIFICATE RetentionSigning;");
         foreach (var table in tables)
@@ -261,6 +264,9 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
             await ExecuteAsync(connection, $"GRANT DELETE ON {table} TO RetentionSigning;");
             await ExecuteAsync(connection, $"EXEC (N'CREATE PROCEDURE {procedure} AS DELETE FROM {table};');");
             await ExecuteAsync(connection, $"ADD SIGNATURE TO {procedure} BY CERTIFICATE RetentionSigning WITH PASSWORD = '{password}';");
+
+            // The role no longer owns the schema, so it runs nothing that is not granted to it, procedure by procedure (06 §8).
+            await ExecuteAsync(connection, $"GRANT EXECUTE ON {procedure} TO jornada_retention_role;");
         }
     }
 
