@@ -41,6 +41,7 @@ internal static class NotificationAccess
         [NotificationEventCode.CorrectionResponded] = false,
         [NotificationEventCode.CorrectionEmployerResolved] = true,
         [NotificationEventCode.PunchReviewed] = true,
+        [NotificationEventCode.PunchInvalidated] = true,
         [NotificationEventCode.MissingPunchDetected] = true,
 
         // To the direct manager or to HR: the missing punch of a worker.

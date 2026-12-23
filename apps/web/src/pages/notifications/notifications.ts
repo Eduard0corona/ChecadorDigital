@@ -13,6 +13,7 @@ import {
   Bell,
   CircleAlert,
   CircleCheck,
+  CircleX,
   FileSignature,
   PencilLine,
   type LucideIcon,
@@ -203,8 +204,8 @@ export function arrivedAt(t: Translate, createdAt: string, now: number = serverN
 
 /**
  * The icon of each event of the catalog (UX-040: "icono por tipo"), with the concepts of 09 §2.3: a correction, the agreement, a missing punch
- * (incompleta) and a punch validated (válido). Decorative: the title says what it is. An event this web does not know yet has none here and shows
- * the bell (`DEFAULT_EVENT_ICON`).
+ * (incompleta), a punch validated (válido) and a punch invalidated (invalidado, RF-MAR-012 CA2). Decorative: the title says what it is. An
+ * event this web does not know yet has none here and shows the bell (`DEFAULT_EVENT_ICON`).
  */
 export const eventIcons: Readonly<Partial<Record<string, LucideIcon>>> = {
   CorrectionProposed: PencilLine,
@@ -214,6 +215,7 @@ export const eventIcons: Readonly<Partial<Record<string, LucideIcon>>> = {
   AgreementPending: FileSignature,
   MissingPunchDetected: CircleAlert,
   PunchReviewed: CircleCheck,
+  PunchInvalidated: CircleX,
 };
 
 /** The icon of an event this web does not know yet. */

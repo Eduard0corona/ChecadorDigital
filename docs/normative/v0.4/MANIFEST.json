@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 67668,
-      "sha256": "34e8e81c3bac461d3ad5ff38706941e8a59928c548acf5a4a94dafcea2c133c9"
+      "bytes": 83051,
+      "sha256": "fd08e1d0ad9d61dfd75d5c1db9fdc81bdc59b2d1bbf5e96ec2ff5a6c253efa65"
     },
     {
       "path": "README.md",
@@ -39,22 +39,22 @@
     {
       "path": "VALIDATION_RESULTS.txt",
       "bytes": 679,
-      "sha256": "8d46b18841896c3590fe3cef9f9950397d4b42fd3868b9c0f098d7e8fa5ae011"
+      "sha256": "1fc748fa226a35684ab06e4b4b00a7830307d85d30b022d17006f61858da48b1"
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 170257,
-      "sha256": "4f9ea99b015ae6ebc5d37a6e2ce0121e9c56cf1734f3a3f3b405b642c892372f"
+      "bytes": 176983,
+      "sha256": "1fc022e8542800666d107bd89ca14ab7e5b5017c0ff90414fe03344babf230ac"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 286611,
-      "sha256": "4f1f8e52ce9f706ced054e50192e5ff3c17e3fdf9e9193430b04250c16000277"
+      "bytes": 316981,
+      "sha256": "684f145dbf8f69580110b9576ec5a2303c3ee0397463c36715d13b3cf001cfe0"
     },
     {
       "path": "decision-log.md",
-      "bytes": 29538,
-      "sha256": "67aeff9ece5678dbba51fb13e54335943612629b30969c7264badc52b2419bbf"
+      "bytes": 46440,
+      "sha256": "d991fa701ed33add2ecb08c0260458cc642145dfae8d8c3ec33ec457165dc0f8"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -153,8 +153,8 @@
     },
     {
       "path": "docs/adr/ADR-020-bandeja-aprobaciones-contrato-requests.md",
-      "bytes": 7498,
-      "sha256": "a6e42e4a4551396552e00a47a8e14aff0ae8b7b199bb66c3bc988bb51e1774dd"
+      "bytes": 8936,
+      "sha256": "0d75635f714fe649d5c7e6df0887c60687b55a175608f93c4953b8986d68fc73"
     },
     {
       "path": "docs/adr/ADR-022-mapas-maplibre-pmtiles.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 52819,
-      "sha256": "76263774e117fbb86e2c46bb7fb7a074c4373499f521738e8eddcc4a0e560016"
+      "bytes": 61365,
+      "sha256": "4da2d18695bc9f6d6f01b6e10dbe3cab8ccafbfb80f37d1f4b897ca836a1b53b"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 170482,
-      "sha256": "0ccf84cb537ca81c13f18e18fb9395606243066f1da69d63a85d95071213aef4"
+      "bytes": 181338,
+      "sha256": "961cd71bfb458fb9aab7325a63b5999f46a33c0493cb0a66d962316ac48b1172"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 180655,
-      "sha256": "bee22f739aeae01a774d5db2b59bebee1b089d005b58491a2a2f30f9922aa099"
+      "bytes": 182269,
+      "sha256": "c2bdb9e38e6487590a2689a64052c752c84e91fc941a2cc1ff5fec4bc25e4203"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -198,23 +198,23 @@
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
-      "bytes": 215631,
-      "sha256": "c088987ee262e2c9a39f29202259dd64a9e61e88f1e52eddf8260eee4cd8cb00"
+      "bytes": 216011,
+      "sha256": "360fbc953b44647731b8f58bc8d0ac1b8e7aa51267737ef238b62a648ee557fc"
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 205708,
-      "sha256": "a74f4223c19d12bc7bf8695cf60093d5f195f2b7e731326e0aaaeb35d6a1dafc"
+      "bytes": 217722,
+      "sha256": "ce423ba5c0fc2ec16efe32cdfc815e6761e035ba32a5d2af7e12d8f0315c67e1"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29906,
-      "sha256": "41319668aeb12c6be8bcfa486e1785e5ba9acc434db29346a44ff2960b9ade18"
+      "bytes": 29918,
+      "sha256": "fe4ca78b893a64768c84113949aae42ccf32928b1d5f88dca66904e290b2e597"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 106494,
-      "sha256": "7b8ff9f1453da7d471b77f882dac0ecd7212f16959d6cdd33ec77a0ae00b45d7"
+      "bytes": 108688,
+      "sha256": "99d611dbffec662d1adc3f34e1d00ead75d9fb66cb605dbe8b0bdbad81322296"
     },
     {
       "path": "tools/build_matrix.py",

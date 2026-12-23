@@ -1,5 +1,5 @@
 import { createI18n } from '@jornada/i18n';
-import { Bell, CircleAlert, CircleCheck, FileSignature, PencilLine } from 'lucide-react';
+import { Bell, CircleAlert, CircleCheck, CircleX, FileSignature, PencilLine } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EVENT_ICON,
@@ -116,6 +116,7 @@ describe('the inbox', () => {
     expect(eventIcons.AgreementPending).toBe(FileSignature);
     expect(eventIcons.MissingPunchDetected).toBe(CircleAlert);
     expect(eventIcons.PunchReviewed).toBe(CircleCheck);
+    expect(eventIcons.PunchInvalidated).toBe(CircleX);
     expect(eventIcons.SomethingNew).toBeUndefined();
     expect(DEFAULT_EVENT_ICON).toBe(Bell);
   });

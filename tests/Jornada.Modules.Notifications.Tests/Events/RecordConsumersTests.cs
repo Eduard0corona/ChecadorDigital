@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Modules.Notifications.Domain.Templating;
 using Jornada.Modules.Notifications.Events;
+using Jornada.Modules.Notifications.Templates;
 using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
@@ -22,7 +23,8 @@ public sealed class RecordConsumersTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Consumers => ["N-12", "N-14", "N-25"];
+    /// <summary>The events, by their id in 09 §7.2; "N-12 invalidado" is the punch under review invalidated by a correction (RF-MAR-012 CA2).</summary>
+    public static TheoryData<string> Consumers => ["N-12", "N-12 invalidado", "N-14", "N-25"];
 
     [Theory]
     [MemberData(nameof(Consumers))]
@@ -36,7 +38,7 @@ public sealed class RecordConsumersTests
 
         world.Store.Writes.ShouldBe(2, "control: each delivery reached the store");
         world.Store.Stored.Count.ShouldBe(1, "the key of the notification is that of the fact and the recipient");
-        world.Store.Stored.Single().Value.Definition.CatalogId.ShouldBe(catalogId);
+        world.Store.Stored.Single().Value.Definition.CatalogId.ShouldBe(catalogId.Split(' ')[0]);
         world.Store.Stored.Single().Value.Recipient.ShouldBe(Lupita);
     }
 
@@ -76,18 +78,56 @@ public sealed class RecordConsumersTests
     }
 
     [Fact]
-    public async Task A_change_of_status_other_than_a_validation_by_a_review_asks_for_no_one_and_writes_nothing()
+    public async Task A_change_of_status_other_than_a_validation_by_a_review_or_an_invalidation_of_a_punch_under_review_asks_for_no_one_and_writes_nothing()
     {
         var world = new World();
-        foreach (var reason in Enum.GetValues<PunchStatusChangeReasonCode>().Where(static reason => reason != PunchStatusChangeReasonCode.ReviewValidated))
+        foreach (var from in Enum.GetValues<PunchStatusCode>())
         {
             foreach (var to in Enum.GetValues<PunchStatusCode>())
             {
-                await world.PunchReviewed().HandleAsync(Validated with { To = to, Reason = reason }, world.Context(TenantA, Guid.CreateVersion7()), Token);
+                foreach (var reason in Enum.GetValues<PunchStatusChangeReasonCode>())
+                {
+                    var changed = new PunchStatusChangedV1(Punch, Worker, from, to, reason);
+                    if (PunchNotifications.NotifiesReview(changed) || PunchNotifications.NotifiesInvalidation(changed))
+                    {
+                        continue;
+                    }
+
+                    await world.PunchReviewed().HandleAsync(changed, world.Context(TenantA, Guid.CreateVersion7()), Token);
+                }
             }
         }
 
-        (world.Recipients.AskedIn.Count, world.Store.Writes, world.Log.Entries.Count).ShouldBe((0, 0, 0), "RN-180: only \"Validar\" tells the worker");
+        (world.Recipients.AskedIn.Count, world.Store.Writes, world.Log.Entries.Count)
+            .ShouldBe((0, 0, 0), "RN-180: \"Validar\" and RF-MAR-012 CA2: a punch under review invalidated tell the worker; nothing else does");
+    }
+
+    [Fact]
+    public async Task N12_a_validation_and_an_invalidation_of_the_same_punch_under_review_are_two_notifications_each_with_its_text()
+    {
+        var world = new World();
+
+        await world.Deliver("N-12", TenantA, Guid.CreateVersion7());
+        await world.Deliver("N-12 invalidado", TenantA, Guid.CreateVersion7());
+
+        world.Store.Stored.Values.Select(static draft => (draft.Definition, draft.SubjectId, draft.Recipient)).ShouldBe(
+            [(NotificationCatalog.PunchReviewed, Punch, Lupita), (NotificationCatalog.PunchInvalidated, Punch, Lupita)],
+            ignoreOrder: true,
+            "the same punch and occurrence: the key carries the event (a punch is never both, but the ids must not collide)");
+        world.Log.Entries.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("N-12", nameof(NotificationEventCode.PunchReviewed))]
+    [InlineData("N-12 invalidado", nameof(NotificationEventCode.PunchInvalidated))]
+    public async Task N12_without_a_recipient_the_log_names_the_event_that_was_not_created(string catalogId, string eventCode)
+    {
+        var world = new World();
+        world.Recipients.Worker = null;
+
+        await world.Deliver(catalogId, TenantA, Guid.CreateVersion7());
+
+        world.Log.Entries.ShouldHaveSingleItem().Message.ShouldStartWith($"No notification {eventCode} was created");
     }
 
     [Fact]
@@ -202,6 +242,7 @@ public sealed class RecordConsumersTests
         public Task Deliver(string catalogId, TenantId tenant, Guid message) => catalogId switch
         {
             "N-12" => PunchReviewed().HandleAsync(Validated, Context(tenant, message), Token),
+            "N-12 invalidado" => PunchReviewed().HandleAsync(InvalidatedUnderReview, Context(tenant, message), Token),
             "N-14" => MissingPunchDetected().HandleAsync(MissingClockOut, Context(tenant, message), Token),
             "N-25" => AgreementPublished().HandleAsync(Published(1, substantial: true), Context(tenant, message), Token),
             _ => throw new ArgumentOutOfRangeException(nameof(catalogId)),
