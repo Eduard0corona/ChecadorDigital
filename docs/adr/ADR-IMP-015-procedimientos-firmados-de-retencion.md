@@ -47,6 +47,11 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
 | Procedimiento | Certificado | Finalidad | Ámbito de confianza | Rotación | Permisos efectivos (objeto: operación) |
 |---|---|---|---|---|---|
 | `retention.usp_FindEmployeeAccount` | `retention_sign_account_read` | Leer la cuenta de un trabajador para la tubería de datos personales (PA-021-19) | Lectura de identity, sin RLS: el procedimiento coteja el contexto de tenant y filtra por él | `PerDeployment` | `identity.TenantMembership`: `SELECT` (`TenantId`, `EmployeeId`, `UserId`) |
+| `retention.usp_GetRetentionRun` | `retention_sign_run_read` | Leer la corrida de retención de la operación para la tubería de datos personales (PA-021-19) | Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él | `PerDeployment` | `compl.RetentionRun`: `SELECT` (`Id`, `TenantId`, `Status`, `SummaryJson`) |
+| `retention.usp_GetArcoResolution` | `retention_sign_arco_read` | Leer la solicitud ARCO de la operación y su resolución autorizada para la tubería de datos personales (PA-021-19) | Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él | `PerDeployment` | `compl.ArcoRequest`: `SELECT` (`Id`, `TenantId`, `Status`, `SubjectEmployeeId`); `compl.ArcoResolution`: `SELECT` (`TenantId`, `ArcoRequestId`, `ResolutionSha256`, `CanonicalJson`) |
+| `retention.usp_FindArcoCommandRun` | `retention_sign_arco_run_read` | Leer lo ya ejecutado de una medida ARCO para la idempotencia de la tubería de datos personales (PA-021-19) | Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él | `PerDeployment` | `compl.ArcoCommandRun`: `SELECT` (`TenantId`, `ArcoRequestId`, `Measure`, `DataCategory`, `IsDryRun`, `ItemCount`, `HeldCount`, `OutputSha256`) |
+| `retention.usp_ListLegalHolds` | `retention_sign_hold_read` | Leer los legal holds vigentes y sus categorías para IsHeld() (D28, PA-021-19) | Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él | `PerDeployment` | `compl.LegalHold`: `SELECT` (`Id`, `TenantId`, `ScopeType`, `ScopeId`, `PeriodFrom`, `PeriodTo`, `Status`, `PlacedByUserId`, `PlacedAtUtc`); `compl.LegalHoldCategory`: `SELECT` (`TenantId`, `LegalHoldId`, `DataCategory`) |
+| `retention.usp_GetHoldPlacements` | `retention_sign_placement_read` | Leer las adscripciones y relaciones laborales de un trabajador que necesita IsHeld() (D28; resolución del 22-dic-2026) | Lectura de org con RLS: el procedimiento además coteja el contexto de tenant y filtra por él | `PerDeployment` | `org.Employee`: `SELECT` (`Id`, `TenantId`); `org.Employment`: `SELECT` (`Id`, `TenantId`, `EmployeeId`, `EmployerId`, `HireDate`, `TerminationDate`); `org.EmployeeAssignment`: `SELECT` (`TenantId`, `EmployeeId`, `WorkSiteId`, `ValidFrom`, `ValidTo`) |
 
 ## Alternativas
 
@@ -63,17 +68,21 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
   - el primer procedimiento, `retention.usp_FindEmployeeAccount`, sin consumidor todavía;
   - la actualización de `CreateSignedPurgeProceduresAsync`;
   - TST-119 (a) (fuera de las Suppressible), (b), (c), (d), (g), (h) e (i) sobre ese procedimiento.
-- Pendiente de código, en las partes 33g-1b a 33g-1f de la nota del bloque (§29):
+- Hecho en la parte 33g-1b (nota de BLK-F1-033, §30):
+  - las lecturas de la tubería y de `IsHeld()` por cinco procedimientos más, cada uno con su certificado (la corrida, la solicitud ARCO con su resolución, lo ya ejecutado de una medida, los legal holds con sus categorías y las adscripciones y relaciones laborales de `org`), en la tabla de arriba;
+  - la composición del *host* de retención en el Worker, que registra solo ahí las lecturas firmadas y la cuenta del trabajador por `retention.usp_FindEmployeeAccount`, y que ningún *host* usa todavía;
+  - TST-119 (i) con su consumidor y (k) para las adscripciones de `org`, de lectura.
+- Pendiente de código, en las partes 33g-1c a 33g-1f de la nota del bloque (§29):
   - los demás procedimientos firmados;
-  - la migración de `AuditTrail`, `AuditChain`, `PersonalDataPipeline` y `LegalHoldQueries` a los procedimientos;
+  - las escrituras de `PersonalDataPipeline` y la migración de `AuditTrail` y `AuditChain` a los procedimientos;
   - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`, al final;
-  - TST-119 (e), (f), (j), (k) y los casos de (a), (b) y (h) sin la diferencia transitoria.
+  - TST-119 (e), (f), (j), (k) sobre la bitácora y `SummaryJson`, y los casos de (a), (b) y (h) sin la diferencia transitoria.
 - El *host* operativo queda deshabilitado hasta que se cumpla el punto 3.
 - Nada de esto acredita los requisitos de ARCO y legal hold de D56, la prueba en staging real ni el piloto.
 
 ## Estado
 
-Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento. Los demás procedimientos, la migración de los consumidores y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería. Los demás procedimientos, la migración de los consumidores y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
 
 ## Trazabilidad
 
