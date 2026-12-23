@@ -42,11 +42,11 @@
 
 ## Inventario procedimiento–certificado–permisos
 
-Vacío: todavía no existe ningún procedimiento firmado. Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, con su certificado, la finalidad, el ámbito de confianza, el ciclo de rotación y los permisos efectivos del usuario del certificado por objeto y operación. `SUPUESTO:` la copia que lee el DbMigrator (su formato y su ubicación) la define el primer PR de código que cree un procedimiento; esta tabla sigue siendo la referencia que se revisa.
+Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, con su certificado, la finalidad, el ámbito de confianza, el ciclo de rotación y los permisos efectivos del usuario del certificado por objeto y operación. Esta tabla es la referencia que se revisa. La copia que lee el DbMigrator es `db/retention/inventory.json` (definida por la parte 33g-1a, PR de `blk/f1-033-retencion-firmada`): una prueba (`RetentionInventoryTests`) exige que las dos digan lo mismo, fila por fila. `PerDeployment` quiere decir que el DbMigrator crea un certificado nuevo en cada despliegue, con una contraseña aleatoria que no sale del servidor, firma y desecha la clave privada.
 
 | Procedimiento | Certificado | Finalidad | Ámbito de confianza | Rotación | Permisos efectivos (objeto: operación) |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| `retention.usp_FindEmployeeAccount` | `retention_sign_account_read` | Leer la cuenta de un trabajador para la tubería de datos personales (PA-021-19) | Lectura de identity, sin RLS: el procedimiento coteja el contexto de tenant y filtra por él | `PerDeployment` | `identity.TenantMembership`: `SELECT` (`TenantId`, `EmployeeId`, `UserId`) |
 
 ## Alternativas
 
@@ -57,19 +57,23 @@ Vacío: todavía no existe ningún procedimiento firmado. Los PR de código de B
 
 ## Consecuencias
 
-- Pendiente de código, en los PR de BLK-F1-033 (partes 33g-1 y siguientes de la nota del bloque):
-  - los procedimientos firmados, el usuario `jornada_retention_owner` y los certificados;
-  - el paso del DbMigrator y la comprobación del inventario;
-  - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`;
-  - la migración de `AuditTrail`, `AuditChain`, `PersonalDataPipeline` y `LegalHoldQueries` a los procedimientos;
+- Hecho en la parte 33g-1a (nota de BLK-F1-033, §29):
+  - el usuario `jornada_retention_owner` y la propiedad del esquema (`db/security/080_retention.sql`);
+  - el paso de firma del DbMigrator (certificados generados y rotados en cada despliegue, clave privada desechada) y el de verificación de firmas, permisos e inventario;
+  - el primer procedimiento, `retention.usp_FindEmployeeAccount`, sin consumidor todavía;
   - la actualización de `CreateSignedPurgeProceduresAsync`;
-  - TST-119 (a)–(k).
+  - TST-119 (a) (fuera de las Suppressible), (b), (c), (d), (g), (h) e (i) sobre ese procedimiento.
+- Pendiente de código, en las partes 33g-1b a 33g-1f de la nota del bloque (§29):
+  - los demás procedimientos firmados;
+  - la migración de `AuditTrail`, `AuditChain`, `PersonalDataPipeline` y `LegalHoldQueries` a los procedimientos;
+  - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`, al final;
+  - TST-119 (e), (f), (j), (k) y los casos de (a), (b) y (h) sin la diferencia transitoria.
 - El *host* operativo queda deshabilitado hasta que se cumpla el punto 3.
 - Nada de esto acredita los requisitos de ARCO y legal hold de D56, la prueba en staging real ni el piloto.
 
 ## Estado
 
-Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo y el inventario no están implementados: los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento. Los demás procedimientos, la migración de los consumidores y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
 
 ## Trazabilidad
 

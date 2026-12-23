@@ -1,0 +1,16 @@
+{
+  "$comment": "Copia que lee Jornada.DbMigrator del inventario procedimiento–certificado–permisos de ADR-IMP-015 (06 §8, §9.1; resolución del dueño del 22-dic-2026). La referencia que se revisa es la tabla del ADR; una prueba compara las dos. Cada certificado lleva su finalidad, su ámbito de confianza, su rotación y los permisos efectivos de su usuario por objeto y operación (columnas, cuando la concesión es por columna). Un certificado solo se comparte entre procedimientos con permisos idénticos, la misma finalidad, el mismo ámbito y la misma rotación: aquí los permisos son del certificado, así que comparten todo por construcción; si divergen, se separan los certificados antes de ampliar privilegios. Cada procedimiento es db/retention/<nombre>.sql. El DbMigrator crea los procedimientos, genera cada certificado con una contraseña aleatoria que no sale del servidor, firma, desecha la clave privada, concede EXECUTE a jornada_retention_role procedimiento por procedimiento y después verifica todo contra este archivo; una discrepancia detiene el despliegue.",
+  "certificates": {
+    "retention_sign_account_read": {
+      "purpose": "Leer la cuenta de un trabajador para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de identity, sin RLS: el procedimiento coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "identity.TenantMembership", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "UserId" ] }
+      ]
+    }
+  },
+  "procedures": {
+    "retention.usp_FindEmployeeAccount": { "certificate": "retention_sign_account_read" }
+  }
+}

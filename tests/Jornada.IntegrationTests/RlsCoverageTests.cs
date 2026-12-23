@@ -250,7 +250,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         return path;
     }
 
-    private static async Task<(int ExitCode, string Output)> RunMigratorAsync(string connectionString)
+    internal static async Task<(int ExitCode, string Output)> RunMigratorAsync(string connectionString)
     {
         var start = new ProcessStartInfo("dotnet", [MigratorAssembly()])
         {
