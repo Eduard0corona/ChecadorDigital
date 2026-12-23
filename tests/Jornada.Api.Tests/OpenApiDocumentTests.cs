@@ -130,6 +130,24 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task SEC_029_HR_and_the_administration_take_and_close_a_case_of_objection_with_its_key_of_idempotency()
+    {
+        // 07 API-Timesheets: /assign and /resolve, "HR, ADM", Idem. K; Timesheet.Manage of the matrix (BLK-F1-028 part 28f-1b-2).
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;
+        foreach (var (verb, id) in new[] { ("assign", "TimesheetObjectionCases_Assign"), ("resolve", "TimesheetObjectionCases_Resolve") })
+        {
+            var operation = document["paths"]![$"/api/v1/timesheet-objection-cases/{{caseId}}/{verb}"]!["post"]!;
+            ((string?)operation["operationId"]).ShouldBe(id);
+            ((string?)operation["x-permission"]).ShouldBe("Timesheet.Manage", id);
+            operation["x-roles"]!.AsArray().Select(static role => (string?)role).ShouldBe(["HR", "ADM"], id);
+            operation["x-rf"]!.AsArray().Select(static rf => (string?)rf).ShouldBe(["RF-COR-009"], id);
+            operation["x-sec"]!.AsArray().Select(static sec => (string?)sec).ShouldBe(["SEC-002", "SEC-003", "SEC-028", "SEC-029"], id);
+            var key = operation["parameters"]!.AsArray().Single(static parameter => (string?)parameter!["name"] == "Idempotency-Key")!;
+            ((bool?)key["required"]).ShouldBe(true, id);
+        }
+    }
+
+    [Fact]
     public async Task The_online_punch_declares_its_rate_limit_policy_and_every_policy_its_429()
     {
         // 07 fragment, POST /api/v1/punches: "x-rate-limit-policy: punch-online" and "'429': RateLimited", whose Retry-After is an integer of at least 1
