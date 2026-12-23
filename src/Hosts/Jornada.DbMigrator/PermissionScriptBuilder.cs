@@ -10,11 +10,13 @@ namespace Jornada.DbMigrator;
 /// <c>GRANT</c> of the same permission (in SQL Server the column grant would win).
 /// </summary>
 /// <remarks>
-/// The retention role gets direct <c>UPDATE</c> and <c>DELETE</c> only on the suppressible tables (06 §5.1, 05 §4.4). Everywhere else, append-only tables included,
-/// it acts only through the procedures of the <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on 2026-11-29): each
-/// procedure is signed with a certificate whose user gets just the DML that procedure needs, and the role gets <c>EXECUTE</c>. Those procedures, their certificate
-/// and its grants arrive with the retention block; this builder grants the retention role nothing on an append-only table. Inside a signed procedure the trigger
-/// still decides: <c>IS_MEMBER</c> looks at the caller, the purge flag must be set, and an <c>UPDATE</c> never passes (06 §5.2).
+/// The retention role gets direct <c>SELECT</c>, <c>UPDATE</c> and <c>DELETE</c> only on the suppressible tables: the transitional difference of 06 §8, which the
+/// resolutions of the owner of 19 and 22-dic-2026 keep until the consumers that suppress with direct DML move to signed procedures (ADR-IMP-015, point 3; no real
+/// purge is enabled while it lasts), and which the verification of the migrator expects exactly (<see cref="RetentionSignatureReader"/>). Everywhere else, append-only
+/// tables included, it acts only through the procedures of the <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on
+/// 2026-11-29): each procedure is signed with a certificate whose user gets just what that procedure needs, and the role gets <c>EXECUTE</c>
+/// (<see cref="RetentionProceduresReader"/>). This builder grants the retention role nothing on an append-only table. Inside a signed procedure the trigger still
+/// decides: <c>IS_MEMBER</c> looks at the caller, the purge flag must be set, and an <c>UPDATE</c> never passes (06 §5.2).
 /// </remarks>
 internal static class PermissionScriptBuilder
 {

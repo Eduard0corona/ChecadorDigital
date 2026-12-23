@@ -6,20 +6,25 @@ namespace Jornada.DbMigrator;
 /// <summary>
 /// The whole run of 06 §9.1 against one database: the module migrations in order; snapshot isolation allowed (05 §11.4, <see cref="SnapshotIsolationReader"/>);
 /// the security scripts and the permissions and triggers generated from the classification of the tables, in one transaction; the SQL audit of the
-/// append-only tables; the gates of row-level security coverage and of table classification; and, only when the gates pass, the seeds of the global
-/// catalogues (<c>db/seed</c>), in one transaction.
+/// append-only tables; the gates of row-level security coverage and of table classification; only when the gates pass, the seeds of the global
+/// catalogues (<c>db/seed</c>), in one transaction; and last, after the last change of modules, the signed procedures of <c>retention</c> signed again
+/// (<see cref="RetentionProceduresReader"/>, one transaction) and the verification of their signatures (<see cref="RetentionSignatureReader"/>).
 /// </summary>
 /// <param name="migrations">The module migrations (none yet).</param>
 /// <param name="classification">The classification of the tables (default: <c>db/security/table-classes.json</c>; the tests pass their own).</param>
-public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, TableClassification? classification = null)
+/// <param name="retention">The inventory of the signed procedures (default: <c>db/retention</c>; the tests pass their own).</param>
+public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, TableClassification? classification = null, RetentionInventory? retention = null)
 {
     private readonly TableClassification _classification = classification ?? TableClassification.Embedded;
+
+    private readonly RetentionInventory _retention = retention ?? RetentionInventory.Embedded;
 
     /// <summary>Runs the migrations, the security, the audit and the gates.</summary>
     /// <param name="connectionString">The connection string of the migrator.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>What was applied.</returns>
     /// <exception cref="SecurityGateException">The database has a table that row-level security or the classification does not cover.</exception>
+    /// <exception cref="RetentionSignatureException">The signatures or the permissions of <c>retention</c> do not match the inventory of ADR-IMP-015.</exception>
     public async Task<MigrationReport> MigrateAsync(string connectionString, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
@@ -57,7 +62,12 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
         }
 
         var seeds = await SeedScriptsReader.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
-        return new MigrationReport(ordered.Count, scripts, audited, seeds);
+
+        // 06 §9.1: after the last change of modules and before declaring the deployment ready. Signing again needs nothing but the catalog; the
+        // verification reads it again from scratch, so a failure of either stops the deployment.
+        var signed = await RetentionProceduresReader.ApplyAsync(connection, _retention, catalog, cancellationToken).ConfigureAwait(false);
+        await RetentionSignatureReader.VerifyAsync(connection, _retention, _classification, catalog, cancellationToken).ConfigureAwait(false);
+        return new MigrationReport(ordered.Count, scripts, audited, seeds, signed.Count);
     }
 
     // <schema>.__EFMigrationsHistory of each module context: the migrator writes it, the application gets no permission on it, so it is not classified.
@@ -73,4 +83,5 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
 /// <param name="SecurityScripts">Embedded security scripts run (the generated permissions and triggers run with them).</param>
 /// <param name="AuditApplied">Whether the SQL audit specification was applied (not on Azure SQL Database, where the infrastructure configures it).</param>
 /// <param name="Seeds">Embedded seeds run (<c>db/seed</c>).</param>
-public sealed record MigrationReport(int ModuleMigrations, int SecurityScripts, bool AuditApplied, int Seeds);
+/// <param name="SignedProcedures">Procedures of <c>retention</c> signed again and verified.</param>
+public sealed record MigrationReport(int ModuleMigrations, int SecurityScripts, bool AuditApplied, int Seeds, int SignedProcedures);
