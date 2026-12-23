@@ -533,7 +533,7 @@ La evaluación real ocurre en el servidor al recibir el marcaje; la evaluación 
 | POST | `/corrections/{correctionId}/resolve` | `EmployerResolved` desde `Rejected`/`NoResponse` con justificación y evidencia (queda **en disputa**) | HR, ADM (reauth; ≠ trabajador) | K | D14, RN-164 |
 | POST | `/correction-batches` · GET `/correction-batches/{id}` | Corrección masiva: una individual por trabajador, sin aceptación masiva | HR, ADM | K | RF-COR-006, RN-167 |
 
-La aprobación de una corrección **solicitada por el trabajador** se hace desde la bandeja (`/approvals/{stepId}/approve`, con `changes` = contrapropuesta → nueva `PendingEmployee`, RN-187).
+La aprobación de una corrección **solicitada por el trabajador** se hace desde la bandeja (`/approvals/{stepId}/approve`, con `changes` = contrapropuesta → nueva `PendingEmployee`, RN-187). La aprobación sin cambios aplica la corrección (`ApplyCorrectionApproval`) con las mismas comprobaciones que `/accept`, en la misma operación bajo `PunchLocks.Worker`: si quitaría el único separador firme entre dos `AddPunch` aplicadas de casos distintos con la misma clave (`InvalidatePunch`, `ChangeType`, `ChangeTime` o `ReassignWorkdayDate`), no se aplica y pasa a la revisión explícita de RH; no es un `409`, salvo una `AddPunch` duplicada (`409 CorrectionAlreadyOpen`) (ADR-IMP-014 paso 6.2; `SUPUESTO`, `PREGUNTA ABIERTA` `PA-028-50`).
 
 `POST /corrections` (propuesta de RH):
 ```json
@@ -669,7 +669,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 |---|---|---|---|---|---|
 | GET | `/approvals/inbox?subjectType=&dueToday=&escalated=` | Pendientes del usuario (propios y por delegación), con contexto para decidir en ≤ 2 toques; soporta `If-None-Match` | MGR, HR, ADM | — | RF-INC-012, UX-051 |
 | GET | `/approvals/{stepId}` | Detalle y contexto por tipo (saldo, calendario, incidencias en 90 días, acumulado de extra) | Asignado, HR | — | UX-052 |
-| POST | `/approvals/{stepId}/approve` | Aprobar; `changes` opcional según tipo | Asignado, delegado, HR (A-4) | K | RN-200..204 |
+| POST | `/approvals/{stepId}/approve` | Aprobar; `changes` opcional según tipo; en una corrección aprobada sin cambios, las comprobaciones al aplicar de ADR-IMP-014 paso 6.2 (orden inverso: no se aplica y pasa a revisión de RH, `PA-028-50`) | Asignado, delegado, HR (A-4) | K | RN-200..204 |
 | POST | `/approvals/{stepId}/reject` | Rechazar con comentario obligatorio | Asignado, delegado, HR | K | RN-182, RN-184 |
 | POST | `/approvals/batch-approve` | Aprobación masiva (solo permisos, vacaciones sin conflicto y extra; **nunca** correcciones ni justificaciones médicas); resultado por elemento | MGR, HR | K | RN-206 |
 | POST | `/approvals/{stepId}/reassign` | Reasignar a otro aprobador con motivo | HR, ADM | K | A-4, RN-205 |
