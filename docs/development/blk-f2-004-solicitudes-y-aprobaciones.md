@@ -1780,6 +1780,13 @@ Las preguntas 13 a 15 son de 4d.
 
     **Pendiente de código (4h):** `ApprovalRoute` y su validación (4a) no conocen `mode`; 4h lo agrega con la siembra de los doce `SubjectKind`, el rechazo de `NoticeOnly` fuera de `MedicalLeave` y de una ventana nula, cero o negativa, y `DueAtUtc` nula para el paso `NoticeOnly`: en `main` ya existe no nula (`Persistence/ApprovalStep.cs`, migración `20261207165004_ApprovalSteps`), así que 4h la relaja con `ALTER COLUMN … NULL`; el mismo PR de código hace `dueAt` anulable en `openapi/v1.json` (raíz del repositorio) en los tres esquemas de aprobaciones que hoy lo exigen y regenera los clientes, con `dueToday` sin los nulos y los nulos al final de la bandeja (07 API-Approvals; `SUPUESTO`, revisión 5025860833). Las solicitudes de incapacidad llegan con BLK-F2-010.
 
+51. `PREGUNTA ABIERTA (PA-F2-004-51):` (para 4i, de la revisión del PR #497, comentario 5025961797) **¿Qué RTO tiene un despliegue defectuoso después de la marca del corte de aprobaciones?** ADR-018 §4 (*Aceptado*) compromete «Despliegue defectuoso: RTO ≤ 15 min» con el *swap* inverso de slots (05 §18). Registrada la marca `ApprovalsV2CutoverCompletedAtUtc`, el *swap* inverso a una versión anterior a 4i está prohibido (06 ENT-ApprovalRoute, «Corte de 19h a 4i»), y corregir hacia adelante no tiene un tiempo acotado. Cambiar un ADR aceptado es decisión del dueño, así que ADR-018 no se toca en este PR. Opciones:
+    - (a) aceptar la excepción y modificar ADR-018 §4 en un PR de documentación posterior;
+    - (b) conservar los 15 min con una vía de vuelta dentro de 4i: un *swap* a la versión 4i anterior (después de la marca solo se permiten versiones 4i o posteriores, así que el *swap* inverso habitual conserva los 15 min mientras el defecto no esté en la única versión 4i disponible), o un *feature flag* que desactive la apertura de flujos de varios niveles;
+    - (c) retrasar la marca hasta que 4i tenga una segunda versión estable, para que siempre exista un *swap* inverso de 4i a 4i.
+
+    **Recomendada: (c) junto con (b).** Después de la marca, el *swap* inverso a la versión anterior que ya es 4i o posterior sigue permitido y el RTO queda en ≤ 15 min; solo un defecto presente en todas las versiones 4i o posteriores disponibles obliga a corregir hacia adelante. `SUPUESTO` mientras el dueño decide: lo que dice 05 §18 («≤ 15 min, salvo un defecto de 4i descubierto después de la marca sin una versión 4i o posterior anterior disponible»), sin cambiar ADR-018 **[dueño]**.
+
 ## 15. Trazabilidad por parte
 
 | Parte | RF y CA | RN, A, D | Entidades y API | Pruebas |
