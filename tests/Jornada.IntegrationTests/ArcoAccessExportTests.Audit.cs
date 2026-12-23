@@ -27,9 +27,11 @@ public sealed partial class ArcoAccessExportTests
 
     private const string BrunoScope = """{"team":"team-bruno"}""";
 
-    private const string OnBrunoChanges = """[{"field":"note","changed":true,"digest":"b2b2"}]""";
+    // The digests of a colleague's changes are markers with letters that are not hexadecimal, so that no GUID or SHA-256 of the package can contain them
+    // by chance (a four-digit hexadecimal marker appears in about 1.4% of the packages; CI of #518).
+    private const string OnBrunoChanges = """[{"field":"note","changed":true,"digest":"huella-sobre-colega"}]""";
 
-    private const string BrunoChanges = """[{"field":"Email","changed":true,"digest":"c3c3"}]""";
+    private const string BrunoChanges = """[{"field":"Email","changed":true,"digest":"huella-de-colega"}]""";
 
     private const string EmptySummary = "{}";
 
@@ -107,7 +109,7 @@ public sealed partial class ArcoAccessExportTests
         foreach (var withheld in new[]
         {
             "Bruno", "JL-777", "JL-100", "Demanda", "Inspecci", "Laudo", "198.51.100.9", "Navegador de RH", "Navegador de Bruno", "Navegador en B", "192.0.2.1",
-            "b2b2", "c3c3", "team-bruno", "radiusM", "HrAdmin", "Caso en B", "Motivo en B", Convert.ToHexStringLower(a.HrCommitment), Convert.ToHexStringLower(a.AnaSalt), Convert.ToHexStringLower(a.HrSalt),
+            "huella-sobre-colega", "huella-de-colega", "team-bruno", "radiusM", "HrAdmin", "Caso en B", "Motivo en B", Convert.ToHexStringLower(a.HrCommitment), Convert.ToHexStringLower(a.AnaSalt), Convert.ToHexStringLower(a.HrSalt),
         })
         {
             text.ShouldNotContain(withheld, Case.Insensitive);
