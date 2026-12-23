@@ -215,7 +215,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
     }
 
     // A cancellation of the coordinates of the worker, answered, with its authorized resolution in canonical form (JCS) and its SHA-256.
-    private static async Task<(Guid Request, byte[] Sha)> AnsweredRequestAsync(TestDatabase database, Guid subject)
+    internal static async Task<(Guid Request, byte[] Sha)> AnsweredRequestAsync(TestDatabase database, Guid subject)
     {
         var (request, user) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var json = $$"""{"controller":"Employer","decidedAt":"2027-07-15T17:00:00.000Z","decidedBy":"{{user}}","decisions":[{"admissibility":"Admissible","category":"Location","grounds":[],"measure":"Suppress"}],"folio":"A-0001","requestId":"{{request}}","right":"Cancellation","v":1}""";
@@ -232,7 +232,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
     }
 
     // The run of tenant A of December 14, 2026, open and with nothing counted yet.
-    private static async Task<Guid> RunningRunAsync(TestDatabase database)
+    internal static async Task<Guid> RunningRunAsync(TestDatabase database)
     {
         var run = Guid.CreateVersion7();
         await ExecuteAsync(

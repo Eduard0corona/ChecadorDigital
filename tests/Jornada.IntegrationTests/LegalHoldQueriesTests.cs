@@ -214,7 +214,7 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
     internal sealed record Structure(Guid Alfa, Guid Merida, Guid Cancun);
 
     /// <summary>The members of the tenant this test knows: a user and their worker, or a user who is not one.</summary>
-    private sealed class Members(IReadOnlyDictionary<UserId, EmployeeId?> users) : ITenantMembers
+    internal sealed class Members(IReadOnlyDictionary<UserId, EmployeeId?> users) : ITenantMembers
     {
         public ValueTask<TenantMemberStatus> GetStatusAsync(UserId user, CancellationToken cancellationToken) =>
             ValueTask.FromResult(users.ContainsKey(user) ? TenantMemberStatus.Active : TenantMemberStatus.None);

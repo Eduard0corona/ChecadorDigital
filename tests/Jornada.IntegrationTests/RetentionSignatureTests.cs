@@ -369,7 +369,8 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
 
         // The inventory is the other side: a certificate whose inventory lists fewer columns than its user holds does not pass.
         var narrower = new RetentionInventory(
-            [RetentionInventory.Embedded.Certificates[Certificate] with { Permissions = [new RetentionGrant("identity.TenantMembership", "SELECT", ["TenantId", "EmployeeId"])] }],
+            RetentionInventory.Embedded.Certificates.Values.Select(static certificate => certificate.Name != Certificate ? certificate
+                : certificate with { Permissions = [new RetentionGrant("identity.TenantMembership", "SELECT", ["TenantId", "EmployeeId"])] }),
             RetentionInventory.Embedded.Procedures.Values,
             RetentionInventory.Embedded.Definitions);
         (await FindingsAsync(connection, narrower)).ShouldBe(
@@ -809,7 +810,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         var broken = new RetentionInventory(
             RetentionInventory.Embedded.Certificates.Values,
             RetentionInventory.Embedded.Procedures.Values,
-            new Dictionary<string, string> { [Procedure] = $"CREATE OR ALTER PROCEDURE {Procedure} AS SELECT FROM nowhere;" });
+            new Dictionary<string, string>(RetentionInventory.Embedded.Definitions) { [Procedure] = $"CREATE OR ALTER PROCEDURE {Procedure} AS SELECT FROM nowhere;" });
 
         await Should.ThrowAsync<SqlException>(() => new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification, broken)
             .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
