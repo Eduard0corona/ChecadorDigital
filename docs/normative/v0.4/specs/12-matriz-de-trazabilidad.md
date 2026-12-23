@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-23 00:37 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-23 00:51 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1106 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D63. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
@@ -27,7 +27,7 @@
 | NRM-007 | MVP | RF-AUS-006, RF-COR-004, RF-MAR-004, RF-MAR-010 | RN-022, RN-025 | ENT-MissingPunch, ENT-MissingPunchEscalationNotice, ENT-MissingPunchReconciliation, ENT-Punch, ENT-WorkdayRecord · API-Corrections | BLK-F1-006, BLK-F1-012, BLK-F1-016, BLK-F1-017, BLK-F1-019, BLK-F1-021 (+2) | TST-031, TST-099 |
 | NRM-008 | MVP | RF-MAR-012, RF-MAR-013, RF-MAR-014 | — | ENT-ExportFile, ENT-ExportJob, ENT-Punch · API-Exports, API-Me, API-Metrics (+2) | BLK-F1-006, BLK-F1-027, BLK-F1-031 | TST-090 |
 | NRM-009 | MVP | RF-COR-001, RF-MAR-017 | — | ENT-Punch · API-Corrections, API-Punches | BLK-F1-003, BLK-F1-006, BLK-F1-019 | TST-041, TST-046 |
-| NRM-010 | MVP | RF-AUT-002, RF-COR-001, RF-COR-002, RF-COR-003, RF-COR-004, RF-COR-005 (+2) | RN-020, RN-160, RN-162 | ENT-CorrectionBatch, ENT-ExportFile, ENT-ExportJob, ENT-PunchCorrection, ENT-PunchCorrectionOperationOutcome (+1) · API-Corrections, API-Exports | BLK-F1-016, BLK-F1-019, BLK-F1-022, BLK-F1-029, BLK-F1-030, BLK-F2-012 (+1) | TST-026, TST-067, TST-068, TST-080, TST-089, TST-090 |
+| NRM-010 | MVP | RF-AUT-002, RF-COR-001, RF-COR-002, RF-COR-003, RF-COR-004, RF-COR-005 (+2) | RN-020, RN-160, RN-162 | ENT-CorrectionBatch, ENT-ExportFile, ENT-ExportJob, ENT-PunchCorrection, ENT-PunchCorrectionOperationOutcome (+1) · API-Corrections, API-Exports, API-Timesheets | BLK-F1-016, BLK-F1-019, BLK-F1-022, BLK-F1-029, BLK-F1-030, BLK-F2-012 (+1) | TST-026, TST-067, TST-068, TST-070, TST-080, TST-089 (+1) |
 | NRM-011 | MVP | RF-ADM-017, RF-COR-007 | — | ENT-AuditEntry · API-Admin-Policies, API-Corrections, API-Me | BLK-F1-003, BLK-F1-019, BLK-F1-022, BLK-F1-029 | TST-090 |
 | NRM-012 | MVP | RF-AUT-003, RF-AUT-004, RF-MAR-012, RF-MAR-017 | — | ENT-ExportFile, ENT-ExportJob, ENT-PublicVerificationRecord, ENT-Punch · API-Exports, API-Integrity, API-PublicVerify (+1) | BLK-F1-003, BLK-F1-006, BLK-F1-015, BLK-F1-027, BLK-F1-030, BLK-F1-031 | TST-041, TST-044, TST-045, TST-090 |
 | NRM-013 | Fase 2 | RF-AUT-003 | — | ENT-ExportFile, ENT-ExportJob · API-Exports | BLK-F1-030, BLK-F4-002 | TST-045 |
