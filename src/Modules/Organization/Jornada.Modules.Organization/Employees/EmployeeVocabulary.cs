@@ -55,6 +55,12 @@ internal static partial class EmployeeVocabulary
     /// <summary>A worker whose last labour relation ended before today, with no other in sight (RF-ADM-015).</summary>
     public const string EmployeeTerminated = "Terminated";
 
+    /// <summary>
+    /// The <c>DataLifecycleState</c> of a worker whose data is in ordinary use (06 ENT-Employee, <c>CK_Employee_DataLifecycleState</c>): neither blocked nor
+    /// dissociated (PRV-023, PRV-024).
+    /// </summary>
+    public const string DataInUse = "Active";
+
     /// <summary>The values of <c>status</c> in the list of workers.</summary>
     public static IReadOnlyList<string> EmployeeStatuses { get; } = [EmployeeActive, EmployeeTerminated];
 

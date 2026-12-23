@@ -29,6 +29,7 @@ internal sealed class ExportSources
         TimeTracking = new TimeTrackingDouble();
         Corrections = new CorrectionsDouble();
         Ledger = new LedgerDouble();
+        Agreements = new AgreementsDouble();
     }
 
     public OrganizationDouble Organization { get; }
@@ -40,6 +41,8 @@ internal sealed class ExportSources
     public CorrectionsDouble Corrections { get; }
 
     public LedgerDouble Ledger { get; }
+
+    public AgreementsDouble Agreements { get; }
 
     /// <summary>
     /// The references to the chain (<c>punch.entryHash</c>, <c>workday.entryHashes</c>; BLK-F1-031 part 31c-1), which <see cref="File"/> leaves out unless
@@ -311,7 +314,14 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
     public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+        EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
     public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
@@ -376,6 +386,13 @@ internal sealed class AttendanceDouble : IAttendanceQueries
     public ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
+        Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public void Add(EmployeeId employee, WorkdayForExport workday)
     {
         if (!Workdays.TryGetValue(employee, out var workdays))
@@ -435,6 +452,13 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
         LocalDate day,
         Instant asOf,
         CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+        EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<DayRecord> GetDayRecordAsync(
+        EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public void Add(EmployeeId employee, PunchForExport punch)
     {
@@ -534,6 +558,40 @@ internal sealed class LedgerDouble : IIntegrityLedger
         throw new NotSupportedException();
 
     public Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+/// <summary>
+/// The acts on the agreement as the package reads them from the chains (BLK-F1-030 part 30f): those chained with the employer asked for, of the workers
+/// asked for (at most 200, each with its cut) and not after their cut, by the canonical text of the worker id and then by <c>seq</c>; and every call,
+/// recorded. Without acts, every worker of the export has the row <c>sin_convenio</c>.
+/// </summary>
+/// <summary>
+/// The acts on the agreement as Integrity gives them (<see cref="IAgreementEvidence"/>, BLK-F1-030 part 30f), for the tests of the job that are not about
+/// them: the acts of the employer asked for, up to the cut of each chain asked for, by worker and then by <c>seq</c>; none unless a test adds them.
+/// <c>EvidencePackageTests.Agreements.cs</c> reads the real ones.
+/// </summary>
+internal sealed class AgreementsDouble : IAgreementEvidence
+{
+    /// <summary>The acts, each with the employer of its agreement.</summary>
+    public List<(Guid Employer, ChainedAgreementAct Act)> Acts { get; } = [];
+
+    /// <summary>The pages asked for.</summary>
+    public List<(Guid Employer, IReadOnlyDictionary<EmployeeId, ChainCut> Chains)> Asked { get; } = [];
+
+    public Task<IReadOnlyList<ChainedAgreementAct>> GetAgreementActsAsync(
+        Guid employer, IReadOnlyDictionary<EmployeeId, ChainCut> chains, CancellationToken cancellationToken)
+    {
+        chains.Count.ShouldBeLessThanOrEqualTo(IAgreementEvidence.MaxEmployees);
+        Asked.Add((employer, chains));
+        var byId = Comparer<Guid>.Create(Jornada.Verifier.AnchorV1.CompareIds);
+        return Task.FromResult<IReadOnlyList<ChainedAgreementAct>>(
+        [
+            .. Acts.Where(act => act.Employer == employer && chains.TryGetValue(act.Act.Employee, out var cut) && act.Act.Seq <= cut.LastSeq)
+                .Select(static act => act.Act)
+                .OrderBy(static act => act.Employee.Value, byId)
+                .ThenBy(static act => act.Seq),
+        ]);
+    }
 }
 
 /// <summary>

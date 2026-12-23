@@ -4,13 +4,16 @@ import {
   getEmployeesListQueryKey,
   getEmployersListQueryKey,
   getPolicyGroupsListQueryKey,
+  getShiftRotationsListQueryKey,
   getTeamsListQueryKey,
   getWorkSchedulesListQueryKey,
   getWorkSitesListQueryKey,
   policyGroupsList,
+  shiftRotationsList,
   teamsList,
   workSchedulesList,
   workSitesList,
+  type ShiftRotationView,
   type WorkScheduleSummary,
 } from '@jornada/api-client';
 import type { useTranslation } from 'react-i18next';
@@ -156,6 +159,19 @@ export function useEveryWorkSchedule() {
   return usePages<WorkScheduleSummary>({
     queryKey: [...getWorkSchedulesListQueryKey({ limit: PAGE_SIZE }), 'every'],
     fetchPage: (cursor, signal) => workSchedulesList(pageParams({}, cursor), { signal }),
+  });
+}
+
+/**
+ * Every rotation of the tenant, or those of a status (07: GET /shift-rotations, by name), for the choices of a new assignment. Its key starts with the
+ * key of the list, so saving a rotation, which invalidates that key, reads them again.
+ */
+export function useEveryShiftRotation(options: { status?: 'Active'; enabled?: boolean } = {}) {
+  const params = options.status === undefined ? {} : { status: options.status };
+  return usePages<ShiftRotationView>({
+    queryKey: [...getShiftRotationsListQueryKey({ ...params, limit: PAGE_SIZE }), 'every'],
+    fetchPage: (cursor, signal) => shiftRotationsList(pageParams(params, cursor), { signal }),
+    enabled: options.enabled,
   });
 }
 

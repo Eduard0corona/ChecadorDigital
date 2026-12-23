@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Exports;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Notifications.Email;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
@@ -20,8 +21,9 @@ namespace Jornada.IntegrationTests.Tst050;
 /// every operation has a fixture (a new endpoint without one breaks CI), every role outside the <c>x-roles</c> of an operation gets 403 and every role in
 /// them gets through (SEC-029), and every operation with ids (in its path, query or body, 07 §2.4) answers 404 to the ids of another tenant, called with
 /// the credentials of this one by a person who holds the same role in both, and with several ids, to each one of another tenant among the others
-/// (SEC-003). Each call is made with every credential the contract accepts (the
-/// access token and the session of the BFF). Real tokens of Jornada.Identity, roles of <c>org.RoleAssignment</c> and RLS in SQL Server.
+/// (SEC-003); and the empty UUID in place of each of those ids, which names nothing, is a 404 or a 400 and never a 500. Each call is made with every
+/// credential the contract accepts (the access token and the session of the BFF), except the empty UUID, with one. Real tokens of Jornada.Identity, roles
+/// of <c>org.RoleAssignment</c> and RLS in SQL Server.
 /// </summary>
 public sealed class Tst050Tests(SqlServerFixture sql)
 {
@@ -135,7 +137,8 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create", "Punches_Get",
                 "Punches_GetReceipt", "Punches_List", "PunchAnnotations_Create", "PunchAnnotations_List", "PunchReviews_Validate", "PunchReviews_Reopen",
                 "PunchReviews_RequestInvalidation", "PunchReviews_List", "PunchReviews_ValidateBatch", "Corrections_Get", "Corrections_List", "Corrections_Simulate", "Corrections_Create", "Corrections_Reject",
-                "Corrections_Withdraw", "Corrections_Accept", "Corrections_Resolve", "Approvals_Approve", "Approvals_Reject", "RegulatoryParameterSets_Approve",
+                "Corrections_Withdraw", "Corrections_Accept", "Corrections_Resolve", "Timesheets_Acknowledge", "Timesheets_Object", "Timesheets_GetMine", "Timesheets_Progress", "TimesheetObjectionCases_Get", "TimesheetObjectionCases_Assign", "TimesheetObjectionCases_Resolve", "Approvals_Get", "Approvals_Approve", "Approvals_Reject", "Approvals_Reassign",
+                "ApprovalDelegations_Create", "ApprovalDelegations_End", "Requests_List", "Requests_Get", "Requests_Cancel", "Requests_Revoke", "RegulatoryParameterSets_Approve",
                 "RegulatoryParameterSets_Get",
                 "RegulatoryParameterSets_Publish", "Tenants_Get", "AuthorityExportTemplates_Get", "AuthorityExportTemplates_Create",
                 "AuthorityExportTemplates_Publish",
@@ -143,24 +146,27 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Employers_Update", "WorkSites_Create", "WorkSites_Deactivate", "WorkSites_Get", "WorkSites_List", "WorkSites_Update",
                 "Departments_Create", "Departments_Deactivate", "Departments_Get", "Departments_Move", "Departments_Update", "Teams_Create", "Teams_Get",
                 "Teams_Update", "TeamMembers_List", "TeamMembers_Add", "TeamMembers_End",
-                "Employees_List", "Employees_Create", "Employees_Get", "Employees_Update", "EmployeeAssignments_List", "EmployeeAssignments_Create",
+                "Employees_List", "Employees_Create", "Employees_Get", "Employees_Update", "Employees_ListWorkdays", "Employees_GetWorkday", "EmployeeAssignments_List", "EmployeeAssignments_Create",
                 "EmployeeManager_List", "EmployeeManager_Assign", "Employees_Terminate", "Employees_Rehire", "Employees_Transfer",
                 "RoleAssignments_List", "RoleAssignments_Create", "RoleAssignments_Revoke",
                 "IntegrityLedger_List", "IntegrityProofs_Get", "AuditEntries_List", "WorkSchedules_Get", "WorkScheduleVersions_Create",
                 "HolidayCalendars_Create", "HolidayCalendars_Get", "HolidayCalendars_Update", "HolidayCalendarEntries_Replace", "Holidays_List",
                 "ScheduleAssignments_List", "ScheduleAssignments_Create", "ScheduleAssignments_Get", "ScheduleAssignments_End",
-                "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
+                "ShiftRotations_Get", "ShiftRotations_Update", "ShiftOverrides_List", "ShiftOverrides_Create", "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
                 "VerificationRules_Get", "VerificationRules_Update",
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
                 "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate", "Users_Get", "Invitations_Print",
+                "Invitations_Invite", "Invitations_Resend",
                 "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions", "Geofences_Evaluate",
                 "Agreements_List", "Agreements_Create", "Agreements_Get", "AgreementVersions_Get", "Agreements_SaveDraft", "Agreements_Publish",
                 "Agreements_Retire", "Agreements_AcceptanceProgress", "PrivacyNotices_List", "PrivacyNotices_Create", "PrivacyNotices_Get",
                 "PrivacyNoticeVersions_Get", "PrivacyNotices_Save", "PrivacyNotices_Publish", "MyAgreement_Accept", "MyAgreement_Decline",
                 "MyAgreement_GetDocument", "MyPrivacyNotice_Acknowledge", "MyPrivacyNotice_GetDocument", "MyConsents_Grant",
-                "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_Get", "Exports_Cancel", "Exports_IssueDownloadLink", "Exports_DownloadFile",
+                "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_RequestReports", "Exports_Get", "Exports_Cancel",
+                "Exports_IssueDownloadLink", "Exports_DownloadFile",
                 "Dashboards_Today", "Reports_Get", "Reports_Export", "MyNotifications_Get", "MyNotifications_MarkRead",
+                "LegalHolds_List", "LegalHolds_Create", "LegalHolds_Release",
             ],
             ignoreOrder: true);
 
@@ -204,29 +210,34 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             failures.AddRange(BodyIdsMissing(operation, fixture, foreignIds).Select(name => $"{operation.Id}: its body does not carry the {name} it was given"));
             foreach (var (credential, credentialClient) in caller.For(operation))
             {
-                var own = await SendAsync(credentialClient, operation, ownIds, TenantA);
-                var foreign = await SendAsync(credentialClient, operation, foreignIds, TenantA);
-                if ((int)own is < 200 or >= 300)
+                // Each body of the operation (OperationFixture.OtherBodies), with the ids it carries.
+                foreach (var body in Bodies(fixture))
                 {
-                    failures.Add($"{operation.Id} with the {credential}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
-                }
-
-                // A reference of another tenant does not exist here (404). A key of another tenant is free here: a new resource (201), or this one again on
-                // the second credential (200 with the resource the first one created here); a 409 would say the key exists elsewhere.
-                if (fixture.MintedIn is null ? foreign != HttpStatusCode.NotFound : foreign is not (HttpStatusCode.Created or HttpStatusCode.OK))
-                {
-                    failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
-                }
-
-                // With several ids, each one of another tenant among those of this one (the usual BOLA: the resource of the path is ours, the id of the
-                // body or the query is not, and a plain foreign key does not go through RLS).
-                foreach (var id in operation.Ids.Count > 1 ? operation.Ids : [])
-                {
-                    var mixed = new Dictionary<string, string>(ownIds, StringComparer.Ordinal) { [id.Name] = foreignIds[id.Name] };
-                    var status = await SendAsync(credentialClient, operation, mixed, TenantA);
-                    if (status != HttpStatusCode.NotFound)
+                    var own = await SendAsync(credentialClient, operation, ownIds, TenantA, body);
+                    var foreign = await SendAsync(credentialClient, operation, foreignIds, TenantA, body);
+                    if ((int)own is < 200 or >= 300)
                     {
-                        failures.Add($"{operation.Id} with the {credential}: only the {id.Name} of another tenant answers {(int)status}");
+                        failures.Add($"{operation.Id} with the {credential}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
+                    }
+
+                    // A reference of another tenant does not exist here (404). A key of another tenant is free here: a new resource (201), or this one again
+                    // on the second credential (200 with the resource the first one created here); a 409 would say the key exists elsewhere.
+                    if (fixture.MintedIn is null ? foreign != HttpStatusCode.NotFound : foreign is not (HttpStatusCode.Created or HttpStatusCode.OK))
+                    {
+                        failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
+                    }
+
+                    // With several ids, each one of another tenant among those of this one (the usual BOLA: the resource of the path is ours, the id of the
+                    // body or the query is not, and a plain foreign key does not go through RLS).
+                    var carried = Carried(operation, body, ownIds);
+                    foreach (var id in carried.Count > 1 ? carried : [])
+                    {
+                        var mixed = new Dictionary<string, string>(ownIds, StringComparer.Ordinal) { [id.Name] = foreignIds[id.Name] };
+                        var status = await SendAsync(credentialClient, operation, mixed, TenantA, body);
+                        if (status != HttpStatusCode.NotFound)
+                        {
+                            failures.Add($"{operation.Id} with the {credential}: only the {id.Name} of another tenant answers {(int)status}");
+                        }
                     }
                 }
             }
@@ -235,9 +246,79 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         failures.ShouldBeEmpty();
     }
 
-    /// <summary>The ids of the body that the body of the fixture does not carry with the values it was given (it would test nothing).</summary>
+    [Fact]
+    public async Task SEC_003_the_empty_uuid_in_place_of_each_id_names_nothing_and_is_never_a_server_error()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var client = api.CreateClient();
+        var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
+        var empty = Guid.Empty.ToString("D");
+        List<string> failures = [];
+        var called = 0;
+        foreach (var operation in operations)
+        {
+            // The same caller as the suite of isolation: the widest role of a tenant that may call it. The data of the platform has no tenant, and an
+            // operation no role of a tenant may call already fails that suite.
+            var fixture = OperationFixtures.All[operation.Id];
+            var role = TenantRoles.OrderBy(static role => role == Roles.TenantAdmin ? 0 : 1).FirstOrDefault(role => operation.Roles.Contains(role.Abbreviation));
+            if (fixture.PlatformData || role is null)
+            {
+                continue;
+            }
+
+            using var caller = await CallerAsync(identity, api, role, [TenantA], fixture.CallerIsAWorker);
+            var ids = fixture.SeedOwned is { } owned
+                ? await owned(identity.Database, TestDatabase.TenantA, caller.Employees[TenantA])
+                : await fixture.Seed!(identity.Database, TestDatabase.TenantA);
+            var (credential, credentialClient) = caller.For(operation).First();
+            foreach (var body in Bodies(fixture))
+            {
+                // Each id in turn, among the real ones of the others: the empty UUID is never the id of anything (the strongly typed ids refuse it), so it is
+                // a 404 like an id that does not exist, or a 400 of the field; never a 500 of an id that reached EmployeeId.From or UserId.From.
+                foreach (var id in Carried(operation, body, ids))
+                {
+                    var status = await SendAsync(credentialClient, operation, new Dictionary<string, string>(ids, StringComparer.Ordinal) { [id.Name] = empty }, TenantA, body);
+                    called++;
+                    if (status is not (HttpStatusCode.NotFound or HttpStatusCode.BadRequest))
+                    {
+                        failures.Add($"{operation.Id} with the {credential}: the empty UUID as its {id.Name} answers {(int)status}");
+                    }
+                }
+            }
+        }
+
+        failures.ShouldBeEmpty();
+        called.ShouldBeGreaterThan(operations.Count);
+    }
+
+    /// <summary>
+    /// The ids of the body that no body of the fixture carries with the values it was given (it would test nothing): with several bodies
+    /// (<see cref="OperationFixture.OtherBodies"/>), an id is carried when one of them carries it.
+    /// </summary>
     private static IEnumerable<string> BodyIdsMissing(ApiOperation operation, OperationFixture fixture, IReadOnlyDictionary<string, string> ids) =>
-        operation.MissingBodyIds(fixture.Body?.Invoke(TenantA, ids) is { } body ? JsonSerializer.SerializeToNode(body) : null, ids);
+        Bodies(fixture)
+            .Select(body => operation.MissingBodyIds(Node(body, ids), ids).ToHashSet(StringComparer.Ordinal))
+            .Aggregate(static (missing, next) =>
+            {
+                missing.IntersectWith(next);
+                return missing;
+            })
+            .Order(StringComparer.Ordinal);
+
+    /// <summary>The bodies the isolation suite sends: <see cref="OperationFixture.Body"/> (none for an operation without one) and its other bodies.</summary>
+    private static List<Func<Guid, IReadOnlyDictionary<string, string>, object?>?> Bodies(OperationFixture fixture) =>
+        [fixture.Body, .. fixture.OtherBodies];
+
+    /// <summary>The ids of the path and the query, and those of the body that <paramref name="body"/> carries.</summary>
+    private static List<ApiId> Carried(ApiOperation operation, Func<Guid, IReadOnlyDictionary<string, string>, object?>? body, IReadOnlyDictionary<string, string> ids)
+    {
+        var missing = operation.MissingBodyIds(Node(body, ids), ids).ToHashSet(StringComparer.Ordinal);
+        return [.. operation.Ids.Where(id => id.Location != ApiIdLocation.Body || !missing.Contains(id.Name))];
+    }
+
+    private static JsonNode? Node(Func<Guid, IReadOnlyDictionary<string, string>, object?>? body, IReadOnlyDictionary<string, string> ids) =>
+        body?.Invoke(TenantA, ids) is { } value ? JsonSerializer.SerializeToNode(value) : null;
 
     private static Task<ApiServer> StartAsync(IdentityServer identity) => ApiServer.StartAsync(identity, static services =>
     {
@@ -247,9 +328,14 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         // The fixtures sign the tokens of their download links with this key, and every file they create opens as one byte (part 29i-2).
         services.PostConfigure<ExportDownloadOptions>(static options => options.DownloadLinkKey = OperationFixtures.DownloadLinkKey);
         services.Replace(ServiceDescriptor.Scoped<IExportBlobStore, OneByteExportStore>());
+
+        // E-mail on (D58), so an invitation by e-mail goes through to its rules and its ids (BLK-F1-009 part 9e): with it off it is refused before them.
+        services.PostConfigure<EmailDeliveryOptions>(static options => options.Enabled = true);
     });
 
-    private static async Task<HttpStatusCode> SendAsync(HttpClient client, ApiOperation operation, IReadOnlyDictionary<string, string> path, Guid tenant)
+    /// <summary>One call of <paramref name="operation"/> with the ids of <paramref name="path"/>; its body is <paramref name="body"/>, or that of its fixture.</summary>
+    private static async Task<HttpStatusCode> SendAsync(
+        HttpClient client, ApiOperation operation, IReadOnlyDictionary<string, string> path, Guid tenant, Func<Guid, IReadOnlyDictionary<string, string>, object?>? body = null)
     {
         var fixture = OperationFixtures.All[operation.Id];
         var uri = operation.PathWith(path);
@@ -265,9 +351,9 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             request.Headers.Add("X-CSRF", "1");
         }
 
-        if (fixture.Body?.Invoke(tenant, path) is { } body)
+        if ((body ?? fixture.Body)?.Invoke(tenant, path) is { } content)
         {
-            request.Content = JsonContent.Create(body);
+            request.Content = JsonContent.Create(content);
         }
 
         foreach (var (name, value) in fixture.Headers?.Invoke(path) ?? new Dictionary<string, string>())

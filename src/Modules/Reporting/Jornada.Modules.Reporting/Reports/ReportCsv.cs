@@ -1,4 +1,7 @@
 using System.Globalization;
+using Jornada.Modules.Reporting.Domain.Exports;
+using NodaTime;
+using NodaTime.Text;
 
 namespace Jornada.Modules.Reporting.Reports;
 
@@ -17,69 +20,73 @@ namespace Jornada.Modules.Reporting.Reports;
 /// abbreviation of the legend and its flags; its totals are the ones of the screen and are not repeated.
 /// </para>
 /// <para>Numbers with a point and without thousands separators (invariant culture); dates <c>yyyy-MM-dd</c>; yes and no as <c>Sí</c> and <c>No</c>.</para>
+/// <para>
+/// The table is built once with typed values (<see cref="Sheet"/>: a number, a date or a text of a <see cref="TableCellKind"/>), which the XLSX writes as
+/// they are (part 32j-1) and the CSV as their text (<see cref="Table"/>), so both files of the same report say the same (TST-091).
+/// </para>
 /// </remarks>
 internal static class ReportCsv
 {
     private static readonly IReadOnlyList<Column> AttendanceColumns =
     [
-        new("Días programados", static figures => Value(figures.Attendance?.ScheduledDays)),
-        new("Días esperados", static figures => Value(figures.Attendance?.ExpectedDays)),
-        new("Tasa de asistencia", static figures => Value(figures.Attendance?.AttendanceRate)),
-        new("Días sin registro", static figures => Value(figures.Attendance?.DaysWithoutRecord)),
-        new("Tasa de días trabajados", static figures => Value(figures.Attendance?.WorkedDayRate)),
-        new("Días con marcajes huérfanos", static figures => Value(figures.Attendance?.OrphanDays)),
-        new("Tasa de huérfanos", static figures => Value(figures.Attendance?.OrphanRate)),
+        Metric("Días programados", static figures => figures.Attendance?.ScheduledDays),
+        Metric("Días esperados", static figures => figures.Attendance?.ExpectedDays),
+        Metric("Tasa de asistencia", static figures => figures.Attendance?.AttendanceRate),
+        Metric("Días sin registro", static figures => figures.Attendance?.DaysWithoutRecord),
+        Metric("Tasa de días trabajados", static figures => figures.Attendance?.WorkedDayRate),
+        Metric("Días con marcajes huérfanos", static figures => figures.Attendance?.OrphanDays),
+        Metric("Tasa de huérfanos", static figures => figures.Attendance?.OrphanRate),
     ];
 
     private static readonly IReadOnlyList<Column> WorkedTimeColumns =
     [
-        new("Horas programadas", static figures => Value(figures.WorkedTime?.ScheduledHours)),
-        new("Horas esperadas", static figures => Value(figures.WorkedTime?.ExpectedHours)),
-        new("Horas trabajadas", static figures => Value(figures.WorkedTime?.WorkedHours)),
-        new("Horas provisionales", static figures => Value(figures.WorkedTime?.ProvisionalHours)),
-        new("Horas en disputa", static figures => Value(figures.WorkedTime?.DisputedHours)),
-        new("Horas por día trabajado", static figures => Value(figures.WorkedTime?.HoursPerWorkedDay)),
-        new("Diferencia de horas (trabajadas menos programadas)", static figures => Number(figures.WorkedTime?.DifferenceHours)),
-        new("Jornadas incompletas", static figures => Value(figures.WorkedTime?.IncompleteWorkdays)),
+        Metric("Horas programadas", static figures => figures.WorkedTime?.ScheduledHours),
+        Metric("Horas esperadas", static figures => figures.WorkedTime?.ExpectedHours),
+        Metric("Horas trabajadas", static figures => figures.WorkedTime?.WorkedHours),
+        Metric("Horas provisionales", static figures => figures.WorkedTime?.ProvisionalHours),
+        Metric("Horas en disputa", static figures => figures.WorkedTime?.DisputedHours),
+        Metric("Horas por día trabajado", static figures => figures.WorkedTime?.HoursPerWorkedDay),
+        new("Diferencia de horas (trabajadas menos programadas)", TableCellKind.Number, static figures => figures.WorkedTime?.DifferenceHours),
+        Metric("Jornadas incompletas", static figures => figures.WorkedTime?.IncompleteWorkdays),
     ];
 
     private static readonly IReadOnlyList<Column> RecordQualityColumns =
     [
-        new("Jornadas incompletas", static figures => Value(figures.RecordQuality?.IncompleteWorkdays)),
-        new("Días con marcaje", static figures => Value(figures.RecordQuality?.DaysWithPunches)),
-        new("Tasa de jornadas incompletas", static figures => Value(figures.RecordQuality?.IncompleteRate)),
-        new("Jornadas incompletas vencidas", static figures => Value(figures.RecordQuality?.OverdueIncomplete)),
-        new("Marcajes", static figures => Value(figures.RecordQuality?.Punches)),
-        new("Tasa de marcajes válidos", static figures => Value(figures.RecordQuality?.ValidRate)),
-        new("Tasa de marcajes en revisión", static figures => Value(figures.RecordQuality?.UnderReviewRate)),
-        new("Tasa de ingreso a revisión", static figures => Value(figures.RecordQuality?.EnteredUnderReviewRate)),
-        new("Tasa de marcajes anulados", static figures => Value(figures.RecordQuality?.InvalidatedRate)),
-        new("Tasa de marcajes por corrección", static figures => Value(figures.RecordQuality?.ByCorrectionRate)),
-        new("Intentos rechazados", static figures => Value(figures.RecordQuality?.RejectedAttempts)),
-        new("Tasa de jornadas corregidas", static figures => Value(figures.RecordQuality?.CorrectedWorkdayRate)),
-        new("Jornadas en disputa", static figures => Value(figures.RecordQuality?.DisputedWorkdays)),
-        new("Tasa de jornadas en disputa", static figures => Value(figures.RecordQuality?.DisputedRate)),
-        new("Minutos en disputa", static figures => Value(figures.RecordQuality?.DisputedMinutes)),
-        new("Correcciones sin consentimiento", static figures => Value(figures.RecordQuality?.WithoutConsent)),
-        new("Corte del convenio", static figures => figures.RecordQuality?.AgreementCut ?? string.Empty),
-        new("Tasa de convenio aceptado", static figures => Value(figures.RecordQuality?.AgreementRate)),
-        new("Pendientes de reaceptación", static figures => Value(figures.RecordQuality?.PendingReacceptance)),
-        new("Sin convenio", static figures => Value(figures.RecordQuality?.WithoutAgreement)),
-        new("Tasa de jornadas sin convenio", static figures => Value(figures.RecordQuality?.NoAgreementWorkdayRate)),
-        new("Tasa de días trabajados", static figures => Value(figures.RecordQuality?.WorkedDayRate)),
-        new("Días con marcajes huérfanos", static figures => Value(figures.RecordQuality?.OrphanDays)),
-        new("Tasa de huérfanos", static figures => Value(figures.RecordQuality?.OrphanRate)),
-        new("Huérfanos abiertos", static figures => Value(figures.RecordQuality?.OrphansOpen)),
-        new("Huérfanos cerrados sin resolver", static figures => Value(figures.RecordQuality?.OrphansClosedUnresolved)),
-        new("Huérfanos resueltos", static figures => Value(figures.RecordQuality?.OrphansResolved)),
+        Metric("Jornadas incompletas", static figures => figures.RecordQuality?.IncompleteWorkdays),
+        Metric("Días con marcaje", static figures => figures.RecordQuality?.DaysWithPunches),
+        Metric("Tasa de jornadas incompletas", static figures => figures.RecordQuality?.IncompleteRate),
+        Metric("Jornadas incompletas vencidas", static figures => figures.RecordQuality?.OverdueIncomplete),
+        Metric("Marcajes", static figures => figures.RecordQuality?.Punches),
+        Metric("Tasa de marcajes válidos", static figures => figures.RecordQuality?.ValidRate),
+        Metric("Tasa de marcajes en revisión", static figures => figures.RecordQuality?.UnderReviewRate),
+        Metric("Tasa de ingreso a revisión", static figures => figures.RecordQuality?.EnteredUnderReviewRate),
+        Metric("Tasa de marcajes anulados", static figures => figures.RecordQuality?.InvalidatedRate),
+        Metric("Tasa de marcajes por corrección", static figures => figures.RecordQuality?.ByCorrectionRate),
+        Metric("Intentos rechazados", static figures => figures.RecordQuality?.RejectedAttempts),
+        Metric("Tasa de jornadas corregidas", static figures => figures.RecordQuality?.CorrectedWorkdayRate),
+        Metric("Jornadas en disputa", static figures => figures.RecordQuality?.DisputedWorkdays),
+        Metric("Tasa de jornadas en disputa", static figures => figures.RecordQuality?.DisputedRate),
+        Metric("Minutos en disputa", static figures => figures.RecordQuality?.DisputedMinutes),
+        Metric("Correcciones sin consentimiento", static figures => figures.RecordQuality?.WithoutConsent),
+        new("Corte del convenio", TableCellKind.Date, static figures => Date(figures.RecordQuality?.AgreementCut)),
+        Metric("Tasa de convenio aceptado", static figures => figures.RecordQuality?.AgreementRate),
+        Metric("Pendientes de reaceptación", static figures => figures.RecordQuality?.PendingReacceptance),
+        Metric("Sin convenio", static figures => figures.RecordQuality?.WithoutAgreement),
+        Metric("Tasa de jornadas sin convenio", static figures => figures.RecordQuality?.NoAgreementWorkdayRate),
+        Metric("Tasa de días trabajados", static figures => figures.RecordQuality?.WorkedDayRate),
+        Metric("Días con marcajes huérfanos", static figures => figures.RecordQuality?.OrphanDays),
+        Metric("Tasa de huérfanos", static figures => figures.RecordQuality?.OrphanRate),
+        Metric("Huérfanos abiertos", static figures => figures.RecordQuality?.OrphansOpen),
+        Metric("Huérfanos cerrados sin resolver", static figures => figures.RecordQuality?.OrphansClosedUnresolved),
+        Metric("Huérfanos resueltos", static figures => figures.RecordQuality?.OrphansResolved),
     ];
 
     private static readonly IReadOnlyList<Column> FlagColumns =
     [
-        new("Días provisionales", static figures => Number(figures.Flags.Provisional)),
-        new("Días corregidos", static figures => Number(figures.Flags.Corrected)),
-        new("Días en disputa", static figures => Number(figures.Flags.Disputed)),
-        new("Días sin convenio", static figures => Number(figures.Flags.NoAgreement)),
+        new("Días provisionales", TableCellKind.Number, static figures => figures.Flags.Provisional),
+        new("Días corregidos", TableCellKind.Number, static figures => figures.Flags.Corrected),
+        new("Días en disputa", TableCellKind.Number, static figures => figures.Flags.Disputed),
+        new("Días sin convenio", TableCellKind.Number, static figures => figures.Flags.NoAgreement),
     ];
 
     private static readonly IReadOnlyList<string> MatrixHeaders =
@@ -87,8 +94,24 @@ internal static class ReportCsv
         "Id del trabajador", "Trabajador", "Fecha", "Estado", "Abreviatura", "Trabajó", "Provisional", "Corregido", "En disputa", "Sin convenio",
     ];
 
-    /// <summary>The table of <paramref name="report"/>, which carries every row (<see cref="GetReportQuery.EveryRow"/>).</summary>
+    /// <summary>
+    /// The table of the CSV of <paramref name="report"/>, which carries every row (<see cref="GetReportQuery.EveryRow"/>): the text of
+    /// <see cref="Sheet"/>.
+    /// </summary>
     public static ReportTable Table(ReportView report)
+    {
+        var sheet = Sheet(report);
+        return new ReportTable(
+            sheet.Headers,
+            [.. sheet.Kinds.Select(static kind => kind == TableCellKind.PersonText)],
+            [.. sheet.Rows.Select(static row => (IReadOnlyList<string>)[.. row.Select(CsvText)])]);
+    }
+
+    /// <summary>
+    /// The table of <paramref name="report"/> with typed values (BLK-F1-032 part 32j-1): its headers, the kind of each column and its rows, read one at a time
+    /// as they are written. The same lines, columns and figures as <see cref="Table"/>.
+    /// </summary>
+    public static ReportSheet Sheet(ReportView report)
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.View == "matrix" ? Matrix(report) : Summary(report);
@@ -102,6 +125,16 @@ internal static class ReportCsv
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.View == "matrix" ? report.Rows.Sum(static row => (long)(row.Matrix?.Cells.Count ?? 0)) : report.Rows.Count;
+    }
+
+    /// <summary>
+    /// How many lines the file of <paramref name="report"/> has after its header, before writing it: <see cref="Lines"/>, and the line <c>Total</c> that a
+    /// summary always writes (the matrix has none). What a sheet of a spreadsheet has to hold (<c>ReportExportRequest.MaxLines</c>).
+    /// </summary>
+    public static long FileLines(ReportView report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.View == "matrix" ? Lines(report) : Lines(report) + 1;
     }
 
     /// <summary>The status of a cell in es-MX with its abbreviation of the legend of 04 REP-004 (RNF-014: never only a color).</summary>
@@ -121,13 +154,13 @@ internal static class ReportCsv
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Not a status of the matrix."),
     };
 
-    private static ReportTable Summary(ReportView report)
+    private static ReportSheet Summary(ReportView report)
     {
         var (idHeader, nameHeader) = GroupHeaders(report.GroupBy);
         IReadOnlyList<Column> columns =
         [
-            new("Trabajadores", static figures => Number(figures.Workers)),
-            new("Días-trabajador", static figures => Number(figures.WorkerDays)),
+            new("Trabajadores", TableCellKind.Number, static figures => figures.Workers),
+            new("Días-trabajador", TableCellKind.Number, static figures => figures.WorkerDays),
             .. report.Totals.Attendance is not null ? AttendanceColumns : [],
             .. report.Totals.WorkedTime is not null ? WorkedTimeColumns : [],
             .. report.Totals.RecordQuality is not null ? RecordQualityColumns : [],
@@ -135,36 +168,50 @@ internal static class ReportCsv
         ];
 
         List<string> headers = [idHeader, nameHeader, "Desde", "Hasta", .. columns.Select(static column => column.Header)];
-        List<bool> text = [false, true, .. Enumerable.Repeat(false, headers.Count - 2)];
-        List<IReadOnlyList<string>> lines =
-        [
-            .. report.Rows.Select(row => Line(row.GroupId?.ToString("D") ?? string.Empty, row.GroupName ?? string.Empty, row.PeriodStart, row.PeriodEnd, row.Figures)),
-            Line(string.Empty, "Total", report.From, report.To, report.Totals),
-        ];
-        return new ReportTable(headers, text, lines);
+        List<TableCellKind> kinds =
+            [TableCellKind.Text, TableCellKind.PersonText, TableCellKind.Date, TableCellKind.Date, .. columns.Select(static column => column.Kind)];
+        return new ReportSheet(headers, kinds, Lines());
 
-        IReadOnlyList<string> Line(string id, string name, string from, string to, ReportFiguresView figures) =>
-            [id, name, from, to, .. columns.Select(column => column.Cell(figures))];
-    }
-
-    private static ReportTable Matrix(ReportView report)
-    {
-        List<bool> text = [false, true, .. Enumerable.Repeat(false, MatrixHeaders.Count - 2)];
-        List<IReadOnlyList<string>> lines = [];
-        foreach (var row in report.Rows)
+        IEnumerable<IReadOnlyList<object?>> Lines()
         {
-            foreach (var cell in row.Matrix?.Cells ?? [])
+            foreach (var row in report.Rows)
             {
-                var (label, abbreviation) = cell.Status is { } status ? Text(status) : (string.Empty, string.Empty);
-                lines.Add(
-                [
-                    row.GroupId?.ToString("D") ?? string.Empty, row.GroupName ?? string.Empty, cell.Date, label, abbreviation, YesNo(cell.Worked),
-                    YesNo(cell.Provisional), YesNo(cell.Corrected), YesNo(cell.Disputed), cell.NoAgreement is { } none ? YesNo(none) : string.Empty,
-                ]);
+                yield return Line(row.GroupId?.ToString("D"), row.GroupName, row.PeriodStart, row.PeriodEnd, row.Figures);
             }
+
+            yield return Line(null, "Total", report.From, report.To, report.Totals);
         }
 
-        return new ReportTable(MatrixHeaders, text, lines);
+        IReadOnlyList<object?> Line(string? id, string? name, string from, string to, ReportFiguresView figures) =>
+            [id, name, Date(from), Date(to), .. columns.Select(column => column.Cell(figures))];
+    }
+
+    private static ReportSheet Matrix(ReportView report)
+    {
+        List<TableCellKind> kinds =
+            [TableCellKind.Text, TableCellKind.PersonText, TableCellKind.Date, .. Enumerable.Repeat(TableCellKind.Text, MatrixHeaders.Count - 3)];
+        return new ReportSheet(MatrixHeaders, kinds, Lines());
+
+        IEnumerable<IReadOnlyList<object?>> Lines()
+        {
+            foreach (var row in report.Rows)
+            {
+                foreach (var cell in row.Matrix?.Cells ?? [])
+                {
+                    string? label = null, abbreviation = null;
+                    if (cell.Status is { } status)
+                    {
+                        (label, abbreviation) = Text(status);
+                    }
+
+                    yield return
+                    [
+                        row.GroupId?.ToString("D"), row.GroupName, Date(cell.Date), label, abbreviation, YesNo(cell.Worked), YesNo(cell.Provisional),
+                        YesNo(cell.Corrected), YesNo(cell.Disputed), cell.NoAgreement is { } none ? YesNo(none) : null,
+                    ];
+                }
+            }
+        }
     }
 
     private static (string Id, string Name) GroupHeaders(string? groupBy) => groupBy switch
@@ -178,16 +225,34 @@ internal static class ReportCsv
         _ => ("Id del grupo", "Grupo"),
     };
 
-    private static string Value(ReportMetricView? metric) => metric?.Value is { } value ? value.ToString(CultureInfo.InvariantCulture) : string.Empty;
+    /// <summary>The text of a value of <see cref="Sheet"/> in the CSV: none is empty, a number in the invariant culture, a date <c>yyyy-MM-dd</c>.</summary>
+    private static string CsvText(object? value) => value switch
+    {
+        null => string.Empty,
+        string text => text,
+        LocalDate date => LocalDatePattern.Iso.Format(date),
+        IFormattable number => number.ToString(null, CultureInfo.InvariantCulture),
+        _ => throw new InvalidOperationException($"A value of type {value.GetType().Name} is not of a cell of a report."),
+    };
 
-    private static string Number(decimal? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+    private static Column Metric(string header, Func<ReportFiguresView, ReportMetricView?> metric) =>
+        new(header, TableCellKind.Number, figures => metric(figures)?.Value);
 
-    private static string Number(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+    private static LocalDate? Date(string? date) => date is null ? null : LocalDatePattern.Iso.Parse(date).GetValueOrThrow();
 
     private static string YesNo(bool value) => value ? "Sí" : "No";
 
-    private sealed record Column(string Header, Func<ReportFiguresView, string> Cell);
+    private sealed record Column(string Header, TableCellKind Kind, Func<ReportFiguresView, object?> Cell);
 }
+
+/// <summary>
+/// A table of a report with typed values (BLK-F1-032 part 32j-1): its headers, the kind of the cells of each column and its rows, each with a value for
+/// each header (null for none; a number, a <see cref="LocalDate"/> or a text otherwise).
+/// </summary>
+/// <param name="Headers">The header row.</param>
+/// <param name="Kinds">For each column, the kind of its cells.</param>
+/// <param name="Rows">The rows, built as they are read.</param>
+internal sealed record ReportSheet(IReadOnlyList<string> Headers, IReadOnlyList<TableCellKind> Kinds, IEnumerable<IReadOnlyList<object?>> Rows);
 
 /// <summary>A table of a CSV: its headers, which columns are text a person wrote, and its lines.</summary>
 /// <param name="Headers">The header line.</param>

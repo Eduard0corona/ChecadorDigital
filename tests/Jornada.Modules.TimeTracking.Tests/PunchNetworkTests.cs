@@ -160,7 +160,14 @@ public sealed class PunchNetworkTests
         public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+            EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken) => throw new NotSupportedException();

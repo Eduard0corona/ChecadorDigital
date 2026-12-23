@@ -285,10 +285,13 @@ internal static class ArcoVocabulary
 
     /// <summary>
     /// <c>CK_ArcoRequestEvent_Actor</c>: a person acts, with their user (<see cref="ActingActorKinds"/>; every act of <see cref="ArcoRequests"/> asks for
-    /// one); never the system nor a kiosk.
+    /// one); never the system nor a kiosk. A person acts in their own name, and support always says on whose behalf (<c>OnBehalfOfUserId</c>): an
+    /// append-only event that cannot say who support acted for would stay that way forever.
     /// </summary>
     public static string ActorCheck { get; } =
-        $"[ActorKind] NOT IN ({Quoted(ActorKinds)}) OR ([ActorKind] IN ({Quoted(ActingActorKinds)}) AND [ActorUserId] IS NOT NULL)";
+        $"[ActorKind] NOT IN ({Quoted(ActorKinds)}) "
+        + $"OR ([ActorKind] = '{ComplianceVocabulary.UserActor}' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL) "
+        + $"OR ([ActorKind] = '{SupportActor}' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NOT NULL)";
 
     /// <summary><c>CK_ArcoResolution_CanonicalVersion</c>: a version of the canonical form this code knows (<see cref="ArcoResolutions.CanonicalVersion"/>).</summary>
     public static string CanonicalVersionCheck { get; } = $"[CanonicalVersion] BETWEEN 1 AND {ArcoResolutions.CanonicalVersion}";

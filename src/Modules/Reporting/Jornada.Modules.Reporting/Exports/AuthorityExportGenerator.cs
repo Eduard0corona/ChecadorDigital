@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Attendance.Contracts;
@@ -13,7 +14,8 @@ using NodaTime;
 namespace Jornada.Modules.Reporting.Exports;
 
 /// <summary>A file of an export as it was written (06 ENT-ExportFile): its name, its type, its rows, the SHA-256 of its bytes and its size.</summary>
-/// <param name="FileName">The name of the file in the export (<c>jornadas.csv</c>): the name of the template file and its extension.</param>
+/// <param name="FileName">The name of the file in the export (<c>jornadas.csv</c>, <c>jornadas.xlsx</c>): the name of the template file and the extension
+/// of its format.</param>
 /// <param name="ContentType">Its media type.</param>
 /// <param name="RowCount">Its rows, without the header.</param>
 /// <param name="Sha256">The SHA-256 of the bytes written (RF-AUT-003).</param>
@@ -63,7 +65,7 @@ internal static class ExportGenerationErrors
     /// <summary>The template version the request chose is no longer in the catalogue.</summary>
     public const string TemplateNotFound = "ExportTemplateNotFound";
 
-    /// <summary>A file of the template is in a format this deployment does not write yet (XLSX and PDF arrive with 29h).</summary>
+    /// <summary>A file of the template is in a format this deployment does not write yet: the PDF (part 29h-2, D62). The XLSX is written since 29h-1.</summary>
     public const string FormatNotSupported = "ExportFormatNotSupported";
 
     /// <summary>The employer of the request is no longer an employer of the tenant.</summary>
@@ -82,10 +84,33 @@ internal static class ExportGenerationErrors
     public const string EvidenceIntegrity = "ExportEvidenceIntegrity";
 
     /// <summary>
-    /// A file of the template has the name of a file the package writes itself (<c>datos/correcciones.csv</c>, BLK-F1-030 part 30e): the package would
-    /// hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
+    /// A file of the template has the name of a file the package writes itself (<c>datos/correcciones.csv</c>, BLK-F1-030 part 30e;
+    /// <c>datos/convenios.csv</c>, part 30f): the package would hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
     /// </summary>
     public const string TemplateFileReserved = "ExportTemplateFileReserved";
+
+    /// <summary>
+    /// The requester of the export of a report is no longer an active member of the tenant, or no valid role of theirs holds <c>Report.Export</c> for
+    /// that report (D54, revalidated when it is generated; BLK-F1-032 part 32i-1).
+    /// </summary>
+    public const string AccessRevoked = "ExportAccessRevoked";
+
+    /// <summary>The scope of the requester of the export of a report reaches nobody when it is generated (D54; BLK-F1-032 part 32i-1).</summary>
+    public const string ScopeEmpty = "ExportScopeEmpty";
+
+    /// <summary>
+    /// The report of the export is refused when it is generated as its request asks for it: a filter the tenant no longer has (BLK-F1-032 part 32i-1).
+    /// </summary>
+    public const string ReportRefused = "ExportReportRefused";
+
+    /// <summary>The file of the report would pass the lines a spreadsheet opens (<see cref="ReportExportRequest.MaxLines"/>; BLK-F1-032 part 32i-1).</summary>
+    public const string ReportTooLarge = "ExportReportTooLarge";
+
+    /// <summary>
+    /// An XLSX file of the template has more rows than a sheet holds (<see cref="XlsxExportWriter.MaxRows"/>; BLK-F1-029 part 29h-1). Generating it again
+    /// fails again: the export asks for less (a shorter period, fewer work sites or workers), or the template writes that file as a CSV.
+    /// </summary>
+    public const string FileTooLarge = "ExportFileTooLarge";
 }
 
 /// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>
@@ -154,6 +179,9 @@ internal sealed class AuthorityExportGenerator(
     /// <summary>The media type of a CSV file of the export (UTF-8 with BOM, 05 §11.4).</summary>
     public const string CsvContentType = "text/csv; charset=utf-8";
 
+    /// <summary>The media type of an XLSX file of the export (part 29h-1).</summary>
+    public const string XlsxContentType = XlsxExportWriter.ContentType;
+
     /// <summary>
     /// The days read around the period: a punch whose workday is in the period can be from the day before (a night shift, a zone behind UTC) or two days
     /// after, and the workdays around it say which punches are of a date outside it.
@@ -164,7 +192,8 @@ internal sealed class AuthorityExportGenerator(
     /// <param name="plan">What the export generates.</param>
     /// <param name="open">Opens where each file is written.</param>
     /// <param name="cancellationToken">Cancels the generation.</param>
-    /// <exception cref="ExportGenerationException">The export cannot be generated (its code says why); nothing was opened.</exception>
+    /// <exception cref="ExportGenerationException">The export cannot be generated (its code says why). Nothing was opened, but for an XLSX file with more
+    /// rows than a sheet holds (<see cref="ExportGenerationErrors.FileTooLarge"/>), which is left without committing.</exception>
     /// <exception cref="EvidenceIntegrityException">A row references an entry its chain does not have (SEC-006).</exception>
     /// <exception cref="InvalidOperationException">A workday has a punch that the read of its punches does not have, so its references cannot be written.</exception>
     /// <remarks>
@@ -175,10 +204,11 @@ internal sealed class AuthorityExportGenerator(
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(open);
-        if (plan.Template.Files.FirstOrDefault(static file => file.Format != ExportFileFormat.Csv) is { } unsupported)
+        if (plan.Template.Files.FirstOrDefault(static file => file.Format is not (ExportFileFormat.Csv or ExportFileFormat.Xlsx)) is { } unsupported)
         {
             throw new ExportGenerationException(
-                ExportGenerationErrors.FormatNotSupported, $"The export file {unsupported.Name} is a {unsupported.Format}; this deployment writes CSV files only.");
+                ExportGenerationErrors.FormatNotSupported,
+                $"The export file {unsupported.Name} is a {unsupported.Format}; this deployment writes CSV and XLSX files only.");
         }
 
         var employer = await organization.GetEmployerProfileAsync(plan.EmployerId, cancellationToken).ConfigureAwait(false)
@@ -192,17 +222,17 @@ internal sealed class AuthorityExportGenerator(
         foreach (var file in plan.Template.Files)
         {
             var layout = ExportLayout.For(file, plan.IncludeCoordinates);
-            var name = $"{file.Name}.csv";
-            var upload = open(name, CsvContentType);
+            var (name, contentType) = file.Format == ExportFileFormat.Xlsx ? ($"{file.Name}.xlsx", XlsxContentType) : ($"{file.Name}.csv", CsvContentType);
+            var upload = open(name, contentType);
             await using (upload.ConfigureAwait(false))
             {
                 using var hashed = new ExportFileStream(upload.Content);
                 var rows = files.Count == 0
                     ? Rows(plan, employer, layout, labels, ruleSets, references, new FirstPass(cut, population), cancellationToken)
                     : Rows(plan, employer, layout, labels, ruleSets, references, null, cancellationToken);
-                var count = await CsvExportWriter.WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
+                var count = await WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
                 await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
-                var written = new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length);
+                var written = new GeneratedExportFile(name, contentType, checked((int)count), hashed.Sha256(), hashed.Length);
 
                 // Only a complete file goes into the container: the writer of the CSV flushes what it has even when a read fails half-way.
                 await upload.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -213,6 +243,9 @@ internal sealed class AuthorityExportGenerator(
         return new GeneratedAuthorityExport(
             files, cut, employer, [.. ruleSets], population, references.ToDictionary(static pair => pair.Key, static pair => (IReadOnlyCollection<long>)pair.Value));
     }
+
+    /// <summary>The rows of an XLSX file this generator writes at most: those of a sheet, unless a test lowers them.</summary>
+    internal long MaxSheetRows { get; init; } = XlsxExportWriter.MaxRows;
 
     /// <summary>
     /// The workers of a page of relations that the export reaches, with their relations in the order of the page: those it names (all when it names
@@ -232,6 +265,26 @@ internal sealed class AuthorityExportGenerator(
     /// <param name="dates">The period.</param>
     internal static Interval Window(DateInterval dates) =>
         new(dates.Start.PlusDays(-MarginDays).AtMidnight().InUtc().ToInstant(), dates.End.PlusDays(MarginDays + 1).AtMidnight().InUtc().ToInstant());
+
+    // Writes a file with the writer of its format: a CSV, or an XLSX whose rows fit in a sheet.
+    private async Task<long> WriteAsync(Stream output, ExportLayout layout, IAsyncEnumerable<IExportRow> rows, CancellationToken cancellationToken)
+    {
+        if (layout.File.Format != ExportFileFormat.Xlsx)
+        {
+            return await CsvExportWriter.WriteAsync(output, layout, rows, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await XlsxExportWriter.WriteAsync(output, layout, rows, MaxSheetRows, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ExportFileTooLargeException)
+        {
+            throw new ExportGenerationException(
+                ExportGenerationErrors.FileTooLarge,
+                string.Create(CultureInfo.InvariantCulture, $"The export file {layout.File.Name} has more than the {MaxSheetRows} rows a sheet holds."));
+        }
+    }
 
     private static bool Holds(AuthorityExportPlan plan, AdscriptionPeriod adscription) =>
         plan.Reaches(adscription.WorkSiteId) && adscription.ValidFrom <= plan.Dates.End && (adscription.ValidTo is not { } to || plan.Dates.Start < to);

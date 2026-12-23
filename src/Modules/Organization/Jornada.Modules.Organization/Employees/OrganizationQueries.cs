@@ -18,8 +18,11 @@ namespace Jornada.Modules.Organization.Employees;
 /// </summary>
 internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrganizationQueries
 {
-    /// <summary>The zone of reference of the country, for a value of the tenant without a work site to give its zone (as the normative catalogue reads it).</summary>
-    private static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
+    /// <summary>
+    /// The zone of reference of the country, for a value of the tenant without a work site to give its zone (as the normative catalogue reads it), and whose
+    /// date says which labour relations are in force (also for the recipients of a notification, BLK-F1-021 part 21e-2).
+    /// </summary>
+    internal static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
 
     /// <summary>The status of a registration with the IMSS that is in use (06 ENT-EmployerRegistration <c>Status</c>).</summary>
     private const string ActiveRegistration = "Active";
@@ -105,7 +108,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     /// <summary>
     /// The placement of the worker on the date (the relation and the adscription in force, the teams and the groups; <see cref="PolicyPlacements.LoadAsync"/>),
-    /// then one read of the values of the nine keys at those levels.
+    /// then one read of the values of the ten keys at those levels.
     /// </summary>
     public async ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {
@@ -153,6 +156,25 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return manager is { } managerId ? EmployeeId.From(managerId) : null;
     }
 
+    /// <summary>The direct manager now (<see cref="GetDirectManagerAsync"/>) and, only when there is one, the one of the date: two reads at most.</summary>
+    public async ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+        EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken)
+    {
+        if (await GetDirectManagerAsync(employee, instant, cancellationToken).ConfigureAwait(false) is not { } managerNow)
+        {
+            return EscalationRecipient.Hr;
+        }
+
+        var id = employee.Value;
+        var day = workdayDate.ToDateOnly();
+        var managerOfDate = await context.ManagerAssignments.AsNoTracking()
+            .Where(row => row.EmployeeId == id && row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo > day))
+            .Select(static row => (Guid?)row.ManagerEmployeeId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return EscalationRecipients.Of(managerNow, managerOfDate is { } managerId ? EmployeeId.From(managerId) : null);
+    }
+
     /// <summary>The placement of the worker on the date, as <see cref="GetWorkdayPoliciesAsync"/>, then one read of the values of the six keys at those levels.</summary>
     public async ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {
@@ -166,6 +188,21 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
         var candidates = await PolicyPlacements.CandidatesAsync(context, placement, workdayDate, CorrectionPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
         return CorrectionPolicyValues.Resolve(candidates, placement, workdayDate);
+    }
+
+    /// <summary>The placement of the worker on the date, as <see cref="GetCorrectionPoliciesAsync"/>, then one read of the values of the three keys.</summary>
+    public async ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        var placements = await PolicyPlacements.LoadAsync(context, context.Employees.Where(row => row.Id == id).Select(static row => row.Id), day, cancellationToken)
+            .ConfigureAwait(false);
+        if (placements is not [var placement])
+        {
+            return null;
+        }
+
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, day, TimesheetPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        return TimesheetPolicyValues.Resolve(candidates, placement, day);
     }
 
     public async ValueTask<IReadOnlyDictionary<EmployeeId, string>> GetEmployeeDisplayNamesAsync(

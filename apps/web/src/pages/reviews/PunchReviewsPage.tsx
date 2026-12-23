@@ -16,6 +16,7 @@ import {
 } from './BatchValidation';
 import { EvidencePanel, useValidation } from './EvidencePanel';
 import { FolioSearch } from './FolioSearch';
+import { useInvalidation } from './Invalidation';
 import {
   EMPTY_FILTERS,
   FILTER_SEVERITIES,
@@ -52,10 +53,11 @@ const filterIds = {
 } satisfies Record<keyof ReviewFilters, string>;
 
 /**
- * UX-071 "Revisión de marcajes" (09 §3.5; RF-VER-014; BLK-F1-026 parts 26a, 26b and 26f): on the left, the punches under review the person reaches (07
+ * UX-071 "Revisión de marcajes" (09 §3.5; RF-VER-014; BLK-F1-026 parts 26a, 26b, 26f and 26g): on the left, the punches under review the person reaches (07
  * `GET /punch-reviews`, PunchReview.View, within their scope: 05 §4.6), the highest risk first and, in each level, the oldest first, with the filters of
  * RF-VER-014 (centro, motivo, fecha y riesgo), the search by folio and "Cargar más" over the cursor of the API, and, for whoever validates, a box per row
- * and "Validar seleccionados (N)" (RN-206, `BatchBar`); on the right, the `EvidencePanel` of the punch open, with "Validar", "Siguiente" and "Anterior".
+ * and "Validar seleccionados (N)" (RN-206, `BatchBar`); on the right, the `EvidencePanel` of the punch open, with "Validar", "Proponer invalidación",
+ * "Siguiente" and "Anterior".
  * The list is not read again by itself while the person reviews (a row that moved under them would lose their place): a punch validated or found in
  * another state keeps its row, which says its new state, until the filters are applied again. No coordinates and no selfie reach this page (D31): the
  * API does not answer them here.
@@ -100,10 +102,12 @@ export function PunchReviewsPage() {
   const onStatus = useCallback((punchId: string, status: string) => {
     setStatuses((known) => (known[punchId] === status ? known : { ...known, [punchId]: status }));
   }, []);
-  // The choice of "Usar atajos de teclado" and a validation on its way belong to the page: the panel unmounts while the inbox is empty (applying or
-  // clearing the filters reads it again from nothing), and must not turn the shortcuts back on, nor lose the answer of "Validar", when it returns.
+  // The choice of "Usar atajos de teclado" and a validation or a proposal on its way belong to the page: the panel unmounts while the inbox is empty
+  // (applying or clearing the filters reads it again from nothing), and must not turn the shortcuts back on, nor lose the answer of "Validar" or of
+  // "Proponer invalidación", when it returns.
   const [shortcuts, setShortcuts] = useState(true);
   const validation = useValidation(onStatus);
+  const invalidation = useInvalidation(onStatus);
   const batch = useBatchValidation({ onStatus, onKeep: setSelected, readsDetail: readsPunches });
   // The boxes and the batch, only for whoever validates (PunchReview.Resolve); the API decides anyway (07 §2.3).
   const selection: Selection | null = resolves
@@ -137,6 +141,7 @@ export function PunchReviewsPage() {
         {items.length > 0 && (
           <EvidencePanel
             focusRequest={focusRequest}
+            invalidation={invalidation}
             items={items}
             onSelect={setSelectedId}
             onShortcutsChange={setShortcuts}

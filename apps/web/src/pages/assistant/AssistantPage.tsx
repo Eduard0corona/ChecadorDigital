@@ -15,6 +15,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
+import { LEGAL_HOLDS, VIEW_PERMISSION } from '../privacy/legalHolds';
 import { pageParams, usePages } from '../schedules/paging';
 
 /** What the list knows of an item that the API answers: it is done, it is not, the API is being asked, or it could not be asked. */
@@ -147,12 +148,15 @@ function Step({
  * UX-090, minimal (10 BLK-F1-008: "razón social → centro → horario base → invitar"; RF-ADM-001 CA2): the steps to operate and the list "Listo para
  * operar" with its percentage. The list is read from what the API already holds, so the progress is kept where each step saves it and any step is
  * taken up again from its own screen. The agreement (BLK-F1-020) and the invitations (BLK-F1-009) have no API yet: they stay pending,
- * and the list warns what a record without an agreement loses as evidence (art. 132 fr. XXXIV).
+ * and the list warns what a record without an agreement loses as evidence (art. 132 fr. XXXIV). Below the steps, the control of the legal hold (UX-090
+ * notes; D28), which leads to its tab of UX-099.
  */
 export function AssistantPage() {
   const { t } = useTranslation();
   const readyId = useId();
+  const legalHoldsId = useId();
   const canCapture = useHoldsOverOthers('Organization.Manage');
+  const readsLegalHolds = useHoldsOverOthers(VIEW_PERMISSION);
   const employer = useAnyActive(getEmployersListQueryKey(ONE_ACTIVE), (signal) =>
     employersList(ONE_ACTIVE, { signal }),
   );
@@ -248,6 +252,21 @@ export function AssistantPage() {
           title={t(($) => $.page.assistant.invite.title)}
         />
       </ol>
+      {/* UX-090 "Incluye el control de retención por litigio" (D28; BLK-F1-033 part 33j-3): the way to UX-099, not a step to operate, so it is not counted. */}
+      {readsLegalHolds && (
+        <section
+          aria-labelledby={legalHoldsId}
+          className="mt-6 flex max-w-prose flex-col gap-2 rounded-card border border-border p-4"
+        >
+          <h2 className="font-semibold" id={legalHoldsId}>
+            {t(($) => $.page.assistant.legalHolds.title)}
+          </h2>
+          <p>{t(($) => $.page.assistant.legalHolds.body)}</p>
+          <Link className="text-primary underline underline-offset-4" to={LEGAL_HOLDS}>
+            {t(($) => $.page.assistant.legalHolds.link)}
+          </Link>
+        </section>
+      )}
     </>
   );
 }

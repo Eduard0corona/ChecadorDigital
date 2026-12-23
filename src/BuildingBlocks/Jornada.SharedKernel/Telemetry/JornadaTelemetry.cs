@@ -21,12 +21,12 @@ namespace Jornada.SharedKernel.Telemetry;
 /// <para>
 /// SUPUESTO (what the list does NOT guarantee): it restricts tag NAMES, not tag VALUES. On <b>metrics</b> the pipeline cannot look at
 /// a value at all (a view keeps or drops a key; there is no processor for metrics), so <c>status</c>, <c>channel</c>, <c>method</c>,
-/// <c>risk.code</c>, <c>command.type</c>, <c>query.type</c> and even <c>outcome</c> accept any string, and <c>tenant.id</c> accepts any
+/// <c>risk.code</c>, <c>notification.event</c>, <c>command.type</c>, <c>query.type</c> and even <c>outcome</c> accept any string, and <c>tenant.id</c> accepts any
 /// UUID (it is a valid dimension, 05 §16, so a worker id placed there is indistinguishable from a tenant id). Keeping personal data
 /// out of the VALUES of a tag is the emitter's job, enforced by code review and by the architecture rule that bans creating
 /// meters outside SharedKernel (a second <c>new Meter("Jornada")</c> would not even pass through this class). On <b>spans</b> the pipeline
 /// does check the closed-value tags with <see cref="IsValidTagValue"/> (<c>outcome</c> must be one of <see cref="Outcomes"/>,
-/// <c>tenant.id</c> a UUID, <c>error.code</c> a stable code) and drops the tag otherwise; the free-text ones (<c>channel</c>,
+/// <c>tenant.id</c> a UUID, <c>error.code</c> and <c>notification.event</c> stable codes) and drops the tag otherwise; the free-text ones (<c>channel</c>,
 /// <c>method</c>, <c>status</c>, <c>risk.code</c>, <c>command.type</c>, <c>query.type</c>) are not checked. The approved way to emit spans is
 /// <see cref="JornadaSpans"/>, which only accepts constant names and these tags (see its remarks for what the pipeline cannot remove).
 /// </para>
@@ -79,7 +79,9 @@ public static class JornadaTelemetry
         /// <summary>Stable error code of a failed operation (never the error message).</summary>
         public const string ErrorCode = "error.code";
 
-        /// <summary>Capture channel of a punch (for example <c>mobile</c>, <c>kiosk</c>, <c>web</c>).</summary>
+        /// <summary>
+        /// Capture channel of a punch (for example <c>mobile</c>, <c>kiosk</c>, <c>web</c>), or channel of a notification (<c>email</c>; BLK-F1-021 part 21f).
+        /// </summary>
         public const string Channel = "channel";
 
         /// <summary>Verification method of a punch (for example <c>gps</c>, <c>qr</c>).</summary>
@@ -90,6 +92,12 @@ public static class JornadaTelemetry
 
         /// <summary>Stable code of a risk signal.</summary>
         public const string RiskCode = "risk.code";
+
+        /// <summary>
+        /// Event of the catalog of notifications a delivery belongs to (09 §7.2: <c>CorrectionProposed</c>, <c>MissingPunchDetected</c>; BLK-F1-021 part
+        /// 21f): a stable code of the catalog, never what the notification says nor whom it is for.
+        /// </summary>
+        public const string NotificationEvent = "notification.event";
     }
 
     /// <summary>Values of the <see cref="Tags.Outcome"/> tag.</summary>
@@ -119,8 +127,8 @@ public static class JornadaTelemetry
 
     /// <summary>
     /// Whether <paramref name="value"/> has the shape that the closed-value tags promise: <see cref="Tags.Outcome"/> is one of
-    /// <see cref="Outcomes"/>, <see cref="Tags.TenantId"/> is a UUID, <see cref="Tags.ErrorCode"/> is a stable code (PascalCase made of
-    /// ASCII letters and digits, as <see cref="Error"/> requires). Free-text tags are always valid here: this is a shape check,
+    /// <see cref="Outcomes"/>, <see cref="Tags.TenantId"/> is a UUID, <see cref="Tags.ErrorCode"/> and <see cref="Tags.NotificationEvent"/> are stable codes
+    /// (PascalCase made of ASCII letters and digits, as <see cref="Error"/> requires). Free-text tags are always valid here: this is a shape check,
     /// not a privacy guarantee (a worker UUID in <c>tenant.id</c> passes it, and a CURP is a perfectly valid stable code), see the
     /// remarks of the class.
     /// </summary>
@@ -147,6 +155,7 @@ public static class JornadaTelemetry
             Tags.Outcome => ClosedOutcomes.Contains(text),
             Tags.TenantId => Guid.TryParseExact(text, "D", out _),
             Tags.ErrorCode => Error.IsStableCode(text),
+            Tags.NotificationEvent => Error.IsStableCode(text),
             _ => true,
         };
     }
@@ -163,5 +172,6 @@ public static class JornadaTelemetry
         Tags.Method,
         Tags.Status,
         Tags.RiskCode,
+        Tags.NotificationEvent,
     }.ToFrozenSet(StringComparer.Ordinal);
 }

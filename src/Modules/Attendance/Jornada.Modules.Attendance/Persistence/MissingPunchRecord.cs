@@ -27,6 +27,15 @@ internal sealed class MissingPunchRecord : ITenantOwned
     /// <summary>When it was escalated (<c>missing_punch_escalation_days</c>); null until then.</summary>
     public DateTime? EscalatedAtUtc { get; set; }
 
+    /// <summary>
+    /// The occurrence of the missing punch (06 ENT-MissingPunch; RN-025, D59; BLK-F1-017 part 17d-3a): the key of its escalation notice, which the
+    /// <see cref="Id"/> cannot be because a move of the row changes it. A new row and a row that opens again take a new one; a row that only moved to
+    /// another punch keeps the one of the row it replaces (<c>Workdays/MissingPunches</c>). Null only on a row written before the column or by the code of
+    /// the previous version while both run (expand, 06 §9.1); the backfill of the migrator sets those to <see cref="Id"/>
+    /// (<c>MissingPunchOccurrenceBackfill</c>). The <c>NOT NULL</c> is a later contract.
+    /// </summary>
+    public Guid? OccurrenceId { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public UserId? CreatedByUserId { get; set; }

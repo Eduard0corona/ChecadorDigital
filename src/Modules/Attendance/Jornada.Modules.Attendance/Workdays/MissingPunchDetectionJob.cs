@@ -26,11 +26,16 @@ namespace Jornada.Modules.Attendance.Workdays;
 /// net of the dates whose job could not be enqueued after their commit (part 17c-2, §6 of the note).
 /// </para>
 /// <para>
+/// Last, while the switch of the platform is on (<see cref="MissingPunchEscalationOptions"/>, off by default), it escalates the open missing punches whose
+/// deadline passed (<c>missing_punch_escalation_days</c> × 24 h after their detection): it revalidates each one and publishes <c>MissingPunchEscalatedV1</c>
+/// once per occurrence (<see cref="MissingPunchEscalator"/>; RN-025, D59; BLK-F1-017 part 17d-3b). Off, it escalates nothing and publishes nothing.
+/// </para>
+/// <para>
 /// It is not retried by Hangfire: the next run, 5 minutes later, does the same, and a failed run is not kept (it is logged by Hangfire).
 /// </para>
 /// </remarks>
 internal sealed partial class MissingPunchDetectionJob(
-    AttendanceDbContext context, IWorkdayRecalculationJobs jobs, IClock clock, ILogger<MissingPunchDetectionJob> logger)
+    AttendanceDbContext context, IWorkdayRecalculationJobs jobs, IClock clock, ILogger<MissingPunchDetectionJob> logger, MissingPunchEscalator escalator)
 {
     /// <summary>The reason of the dates it queues (<c>LastRecalcReason</c> of their workdays; 1 to 48 ASCII letters or digits).</summary>
     public const string Reason = "OpenWorkdayExpired";
@@ -44,12 +49,15 @@ internal sealed partial class MissingPunchDetectionJob(
     [AutomaticRetry(Attempts = 0, OnAttemptsExceeded = AttemptsExceededAction.Delete)]
     public async Task RunAsync(TenantId tenant, CancellationToken cancellationToken)
     {
-        var nowUtc = WorkdayRecords.Utc(clock.GetCurrentInstant());
+        var now = clock.GetCurrentInstant();
+        var nowUtc = WorkdayRecords.Utc(now);
         var entered = await QueueExpiredAsync(nowUtc, cancellationToken).ConfigureAwait(false);
         if (entered > 0 || await HasTakeableAsync(nowUtc, cancellationToken).ConfigureAwait(false))
         {
             jobs.Enqueue(tenant);
         }
+
+        await escalator.RunAsync(now, cancellationToken).ConfigureAwait(false);
     }
 
     // Queues the expired open workdays that are not queued yet, in batches, and returns how many dates entered. An open workday without its deadline

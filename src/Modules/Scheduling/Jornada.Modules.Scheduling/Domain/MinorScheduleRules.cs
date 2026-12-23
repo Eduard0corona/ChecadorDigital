@@ -244,9 +244,13 @@ internal static class MinorScheduleRules
         return period is { } last ? Duration.Max(longest, last.Duration) : longest;
     }
 
-    /// <summary>The local dates of the segments of a day in its zone, in order (a segment that ends at midnight does not touch the next date).</summary>
+    /// <summary>
+    /// The local dates of the segments of a day in its zone, in order (a segment that ends at midnight does not touch the next date), up to its
+    /// <see cref="ScheduledDay.LatestEnd"/> when it has one (a flexible day whose entry may come later, part 3i).
+    /// </summary>
     private static IEnumerable<LocalDate> DatesTouched(ScheduledDay day) =>
         day.Segments
+            .Concat(day.LatestEnd is { } latest && latest > day.ExpectedStart ? [new Interval(day.ExpectedStart, latest)] : [])
             .Where(static segment => segment.Duration > Duration.Zero)
             .SelectMany(segment =>
             {
@@ -265,7 +269,7 @@ internal static class MinorScheduleRules
     private static ScheduleWarning Finding(string code, string legalBasis, LocalDate date, MinorLimits limits, string message) =>
         new(code, legalBasis, ScheduleWarnings.Code(date.DayOfWeek), limits.From, message, date);
 
-    /// <summary>A date in Spanish with its day of the week (<c>domingo 10-ene-2027</c>).</summary>
-    private static string Text(LocalDate date) =>
+    /// <summary>A date in Spanish with its day of the week (<c>domingo 10-ene-2027</c>); also of the warnings of a change of shift (BLK-F2-003 part 3f).</summary>
+    internal static string Text(LocalDate date) =>
         $"{ScheduleWarnings.Name(date.DayOfWeek)} {date.Day.ToString(CultureInfo.InvariantCulture)}-{MonthNames[date.Month - 1]}-{date.Year.ToString(CultureInfo.InvariantCulture)}";
 }

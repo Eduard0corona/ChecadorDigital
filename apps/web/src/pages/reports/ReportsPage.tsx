@@ -18,14 +18,16 @@ import {
 } from '@jornada/ui-web';
 import { useMutation, type UseQueryResult } from '@tanstack/react-query';
 import { Download, FunnelX, Lock, SearchX } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { browser } from '../../app/browser';
+import { useIdempotencyKey } from '../../app/idempotency';
 import { useHoldsOverOthers, useSession } from '../../app/session';
 import { countOf } from '../home/dashboard';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { BackgroundExport } from './BackgroundExport';
 import { ReportResults } from './ReportResults';
 import {
   GROUPS,
@@ -530,13 +532,20 @@ function ReportFailureView({
  * "Exportar CSV" (09 UX-111 "Exportar", RF-REP-012; 07 `GET /reports/{reportCode}/export`, part 32e-1): the report of the choice with every row, in a
  * CSV with the separator of the API (comma). The file arrives whole, untouched (its BOM included), and the browser saves it under the name the API gives
  * it (`REP-005_desde_hasta.csv`); nothing of a person is in the address. It needs a recent sign-in, which only the API decides: its 401 offers to
- * confirm the identity and come back here with the same filters. More than 10,000 lines is 422 `ReportTooLarge`: the page asks to narrow the report.
+ * confirm the identity and come back here with the same filters. More than 10,000 lines is 422 `ReportTooLarge`: the page offers to generate the same
+ * report in the background (`BackgroundExport`, part 32i-2), or to narrow it.
  */
 function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRange }) {
   const { t } = useTranslation();
   const helpId = useId();
   const [saved, setSaved] = useState<string | null>(null);
   const [failure, setFailure] = useState<ExportFailure | null>(null);
+  // The key of the request in the background lives with the choice (this block is keyed by it), not with the block that shows the 422.
+  const keyFor = useIdempotencyKey();
+  // And the key of each body asked for in the background, which outlives the block that shows the 422 (review of #495).
+  const [backgroundKeys] = useState(() => new Map<string, string>());
+  // While the request in the background has no answer, "Exportar CSV" waits: it would replace that block and let the same report be asked for twice.
+  const [backgroundPending, setBackgroundPending] = useState(false);
   const exporting = useMutation<
     ApiFile,
     ApiProblem,
@@ -570,7 +579,7 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
       <Button
         aria-busy={exporting.isPending}
         aria-describedby={helpId}
-        disabled={exporting.isPending}
+        disabled={exporting.isPending || backgroundPending}
         onClick={start}
         type="button"
         variant="outline"
@@ -587,12 +596,35 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
       <p className="text-note" role="status">
         {saved !== null && t(($) => $.page.reports.export.done, { name: saved })}
       </p>
-      {failure !== null && <ExportFailureView failure={failure} onRetry={start} />}
+      {failure !== null && (
+        <ExportFailureView
+          background={
+            <BackgroundExport
+              choice={choice}
+              keyFor={keyFor}
+              keys={backgroundKeys}
+              onPending={setBackgroundPending}
+              range={range}
+            />
+          }
+          failure={failure}
+          onRetry={start}
+        />
+      )}
     </div>
   );
 }
 
-function ExportFailureView({ failure, onRetry }: { failure: ExportFailure; onRetry: () => void }) {
+function ExportFailureView({
+  failure,
+  onRetry,
+  background,
+}: {
+  failure: ExportFailure;
+  onRetry: () => void;
+  /** What a report too large for the CSV on screen offers instead. */
+  background: ReactNode;
+}) {
   const { t } = useTranslation();
   switch (failure.kind) {
     case 'reauth':
@@ -609,13 +641,7 @@ function ExportFailureView({ failure, onRetry }: { failure: ExportFailure; onRet
         </div>
       );
     case 'tooLarge':
-      return (
-        <ErrorState
-          body={t(($) => $.page.reports.export.tooLarge.body)}
-          className="w-full"
-          title={t(($) => $.page.reports.export.tooLarge.title)}
-        />
-      );
+      return background;
     case 'rateLimited':
       return (
         <ErrorState

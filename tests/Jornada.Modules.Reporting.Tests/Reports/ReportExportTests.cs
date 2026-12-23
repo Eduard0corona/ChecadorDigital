@@ -5,6 +5,7 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Reporting.Domain.Exports;
+using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Reports;
 using Jornada.SharedKernel;
 
@@ -15,7 +16,7 @@ namespace Jornada.Modules.Reporting.Tests.Reports;
 /// headers in es-MX in UTF-8 with BOM (CA2), a line <c>Total</c> that adds up as the screen does (TST-091), the matrix in the long format of 04, and the
 /// audit entry of each export with its filters, its lines and the SHA-256 of the file. Synthetic ids and names, no personal data (11 §3.4).
 /// </summary>
-public sealed class ReportExportTests
+public sealed partial class ReportExportTests
 {
     private static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
 
@@ -50,6 +51,19 @@ public sealed class ReportExportTests
             + "5b000000-0000-0000-0000-000000000002,Planta Bajío,2027-03-01,2027-03-05,1,5,5,5,1,0,1,,,0,0,0,0\r\n"
             + ",Total,2027-03-01,2027-03-05,3,15,15,15,0.9333,1,0.9333,,,1,0,0,0\r\n");
         ReportCsv.Lines(report).ShouldBe(2, "the line Total is not a row of the report");
+    }
+
+    [Fact]
+    public void A_summary_counts_its_line_Total_so_a_file_at_the_limit_still_opens_whole_in_a_sheet()
+    {
+        var row = Row(Leon, "Planta León", Figures(1, 5, 1m, 0));
+        var fits = Summary(Figures(1, 5, 1m, 0), [.. Enumerable.Repeat(row, 1_048_574)]);
+        var over = fits with { Rows = [.. fits.Rows, row], RowCount = fits.RowCount + 1 };
+
+        (ReportCsv.Lines(fits), ReportCsv.FileLines(fits), ReportExportRequest.FitsASheet(fits)).ShouldBe((1_048_574L, 1_048_575L, true));
+        (ReportCsv.Lines(over), ReportCsv.FileLines(over), ReportExportRequest.FitsASheet(over))
+            .ShouldBe((1_048_575L, 1_048_576L, false), "the header, 1,048,575 rows and Total are one line more than a sheet holds");
+        ReportCsv.FileLines(Matrix()).ShouldBe(ReportCsv.Lines(Matrix()), "a matrix has no line Total");
     }
 
     [Fact]
@@ -162,17 +176,17 @@ public sealed class ReportExportTests
     }
 
     [Theory]
-    [InlineData(null, true, false)]
-    [InlineData("", true, false)]
-    [InlineData("csv", true, false)]
-    [InlineData("xlsx", true, true)]
-    [InlineData("pdf", true, true)]
-    [InlineData("CSV", false, false)]
-    [InlineData("json", false, false)]
-    public void The_formats_of_07_are_csv_now_and_xlsx_and_pdf_later(string? format, bool valid, bool later)
+    [InlineData(null, true, "Csv")]
+    [InlineData("", true, "Csv")]
+    [InlineData("csv", true, "Csv")]
+    [InlineData("xlsx", true, "Xlsx")]
+    [InlineData("pdf", true, "Pdf")]
+    [InlineData("CSV", false, "Csv")]
+    [InlineData("json", false, "Csv")]
+    public void The_formats_of_07_are_csv_by_default_xlsx_and_pdf(string? format, bool valid, string value)
     {
-        ReportExports.TryParseFormat(format, out var isLater).ShouldBe(valid);
-        isLater.ShouldBe(later);
+        ReportExports.TryParseFormat(format, out var parsed).ShouldBe(valid);
+        parsed.ToString().ShouldBe(value);
     }
 
     [Theory]
@@ -266,7 +280,7 @@ public sealed class ReportExportTests
     [Theory]
     [InlineData("xlsx")]
     [InlineData("pdf")]
-    public async Task XLSX_and_PDF_are_422_until_they_exist(string format)
+    public async Task The_export_on_screen_is_in_CSV_only_XLSX_and_PDF_are_422(string format)
     {
         var reports = new AnsweringReports(Summary(Figures(0, 0, null, 0)));
 

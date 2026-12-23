@@ -63,6 +63,45 @@ internal static class InvitationRules
     /// </summary>
     public const string EmployeeReference = "employeeId";
 
+    /// <summary>The extension of the problem of a refused resend that names the invitation which stopped it, by id (BLK-F1-009 part 9e).</summary>
+    public const string InvitationReference = "invitationId";
+
+    /// <summary>The most invitations sent again at once (<c>POST /invitations/resend</c>), as many as a print.</summary>
+    public const int MaxResent = MaxPrinted;
+
+    /// <summary>422: the channel asked for is off in this environment (e-mail until ACS is provisioned, D58; SMS until its provider, 05 Q-02).</summary>
+    public const string ChannelUnavailableCode = "InvitationChannelUnavailable";
+
+    /// <summary>422: a worker without e-mail cannot be invited by e-mail (06 ENT-Employee <c>Email</c>).</summary>
+    public const string WithoutEmailCode = "EmployeeWithoutEmail";
+
+    /// <summary>The reason of the 409 <c>InvalidStateTransition</c> of a resend of an invitation that is no longer open (revoked).</summary>
+    public const string RevokedReason = "InvitationRevoked";
+
+    /// <summary>The reason of the 409 <c>InvalidStateTransition</c> of a resend of an invitation that did not go by e-mail (a printed one is printed again).</summary>
+    public const string NotByEmailReason = "InvitationNotByEmail";
+
+    /// <summary>
+    /// The minutes between two e-mails of the invitation of a worker (<c>SUPUESTO</c>: 08 fixes no limit of the invitations; SEC-027 limits the attempts of
+    /// the person who activates). Sooner, 422 <c>InvitationSentRecently</c> (<see cref="SentRecentlyCode"/>).
+    /// </summary>
+    public const int EmailIntervalMinutes = 15;
+
+    /// <summary>
+    /// 422: the worker got their invitation by e-mail less than <see cref="EmailIntervalMinutes"/> minutes ago. <c>SUPUESTO</c>: not a 429, which 07 §1.7
+    /// keeps for its quotas (<c>x-rate-limit-policy</c>); this is a rule of the invitation of one worker, not a quota of the tenant.
+    /// </summary>
+    public const string SentRecentlyCode = "InvitationSentRecently";
+
+    /// <summary><see cref="EmailIntervalMinutes"/> as a span.</summary>
+    public static readonly TimeSpan EmailInterval = TimeSpan.FromMinutes(EmailIntervalMinutes);
+
+    /// <summary>The failure of the e-mail of an invitation that the provider refused: the worker host does not retry it.</summary>
+    public const string EmailRejectedCode = "InvitationEmailRejected";
+
+    /// <summary>The failure of the e-mail of an invitation that the provider did not take for now: the worker host retries it.</summary>
+    public const string EmailNotSentCode = "InvitationEmailNotSent";
+
     private static readonly InstantPattern Rfc3339 = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     /// <summary>The states, as the API names them.</summary>
@@ -201,7 +240,7 @@ internal sealed class PrintInvitationsHandler(
                 .WithReference(InvitationRules.EmployeeReference, activated);
         }
 
-        var today = await TodayOfAsync(ids, cancellationToken).ConfigureAwait(false);
+        var today = await TodayOfAsync(context, clock, ids, cancellationToken).ConfigureAwait(false);
         var now = timeProvider.GetUtcNow();
         var printed = new List<PrintedInvitation>(ids.Count);
         var rows = new List<Invitation>(ids.Count);
@@ -278,7 +317,7 @@ internal sealed class PrintInvitationsHandler(
             ?? employments.MaxBy(static row => row.HireDate)!).EmployeeNumber;
 
     /// <summary>Today for each worker in the zone of the work site of their adscription of today, as their view shows it, with one instant for all.</summary>
-    private async Task<Dictionary<Guid, DateOnly>> TodayOfAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    internal static async Task<Dictionary<Guid, DateOnly>> TodayOfAsync(OrganizationDbContext context, IClock clock, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
     {
         var instant = new EmployeeData.FixedClock(clock.GetCurrentInstant());
         var snapshots = await EmployeeData.TodayAsync(context, instant, ids, cancellationToken).ConfigureAwait(false);

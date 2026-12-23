@@ -50,7 +50,8 @@ internal sealed record EvidencePackageRequest(
 /// <summary>An evidence package as it was written.</summary>
 /// <param name="TakenAt">When the cut was taken: the <c>cutoff.takenAt</c> and the <c>generatedAt</c> of the manifest.</param>
 /// <param name="Cut">The head of each chain of the export (06 ENT-ExportJob <c>CutoffJson</c>).</param>
-/// <param name="RowCount">The rows of the files of <c>datos/</c>, <c>correcciones.csv</c> included (06 ENT-ExportJob <c>RowCount</c>).</param>
+/// <param name="RowCount">The rows of the files of <c>datos/</c>, <c>correcciones.csv</c> and <c>convenios.csv</c> included (06 ENT-ExportJob
+/// <c>RowCount</c>).</param>
 /// <param name="ManifestSha256">The SHA-256 of <c>manifest.json</c> (06 ENT-ExportJob <c>ManifestSha256</c>).</param>
 /// <param name="ManifestKid">The key that signed it (06 ENT-ExportJob <c>ManifestKid</c>).</param>
 /// <param name="VerificationCode">The code of verification the manifest declares.</param>
@@ -74,9 +75,9 @@ internal sealed record WrittenEvidencePackage(
     string? EmployerLegalName);
 
 /// <summary>
-/// Writes the evidence package of an authority export (05 §5.7, 04 REP-028, RF-AUT-002, RF-AUT-003; BLK-F1-030 parts 30d-1 and 30e) as one ZIP to a
-/// stream that may not seek: the notes, the template, the files of the template, the proofs, the chain of each worker, the corrections, the anchors, the
-/// manifest and its signature.
+/// Writes the evidence package of an authority export (05 §5.7, 04 REP-028, RF-AUT-002, RF-AUT-003; BLK-F1-030 parts 30d-1, 30e and 30f) as one ZIP to a
+/// stream that may not seek: the notes, the template, the files of the template, the proofs, the chain of each worker, the corrections, the acts on the
+/// agreement, the anchors, the manifest and its signature.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -84,17 +85,20 @@ internal sealed record WrittenEvidencePackage(
 /// (<see cref="AuthorityExportGenerator"/>, which also reads the cut and the population), the corrections of the population
 /// (<see cref="ICorrectionExportQueries"/>, one read per section and page of <see cref="ICorrectionExportQueries.MaxEmployees"/> workers, held in memory
 /// until their file is written) with the entry <c>CorrectionProposed</c> of each <c>AddPunch</c> not applied (<see cref="IIntegrityLedger.GetFactAsync"/>:
-/// its employer says whose it is), and the evidence of Integrity (<see cref="IIntegrityEvidence"/>): <see cref="IIntegrityEvidence.GetChainsAsync"/> for each
+/// its employer says whose it is), the acts on the agreement of the employer of the population as their chains record them (<see cref="IAgreementEvidence"/>,
+/// one read per page of <see cref="IAgreementEvidence.MaxEmployees"/> workers with a chain, held in memory until their file is written), and the evidence
+/// of Integrity (<see cref="IIntegrityEvidence"/>): <see cref="IIntegrityEvidence.GetChainsAsync"/> for each
 /// page of <see cref="IIntegrityEvidence.MaxChains"/> chains of the cut, by the canonical text of the worker id;
 /// <see cref="IIntegrityEvidence.ReadProofsAsync"/> with every chain; <see cref="IIntegrityEvidence.ReadLedgerAsync"/> for each chain with segments;
 /// <see cref="IIntegrityEvidence.GetAnchorsAsync"/> with every chain. The proofs go before the ledger because the leaf of the base day of a segment is
-/// the hash its lines chain from, which the rows of the corrections need. The days of the evidence are the period with one UTC day of margin on each
-/// side. The manifest is signed after the read.
+/// the hash its lines chain from, which the rows of the corrections and of the agreements need. The days of the evidence are the period with one UTC day of
+/// margin on each side. The manifest is signed after the read.
 /// </para>
 /// <para>
 /// The entries go in this order: <c>LEEME.txt</c>; <c>plantilla/{id}.json</c>; <c>datos/</c> in the order of the template; <c>pruebas/</c> (by day, then
 /// by worker) and <c>ledger/</c> (by worker) in the order Integrity gives them; <c>datos/correcciones.csv</c> (<see cref="CorrectionsExportFile"/>), written
-/// even without a correction; <c>anclajes/</c> (by day); <c>manifest.json</c>; <c>manifest.jws</c>. Every entry has
+/// even without a correction; <c>datos/convenios.csv</c> (<see cref="AgreementsExportFile"/>), with a row for each worker of the export; <c>anclajes/</c>
+/// (by day); <c>manifest.json</c>; <c>manifest.jws</c>. Every entry has
 /// the instant of the cut (UTC, as MS-DOS date and time): one reading of the clock gives the <c>cutoff.takenAt</c>, the <c>generatedAt</c> and the
 /// date of the entries. So the same facts, cut, request and instant give the same bytes of every entry and of the ZIP (TST-080), but for
 /// <c>manifest.jws</c>: ECDSA signs with a random nonce, so two signatures of the same manifest differ (both verify).
@@ -112,7 +116,13 @@ internal sealed record WrittenEvidencePackage(
 /// hash, a proof of a base day that is not of the entry before its segment, or a chain that does not end at the hash of its cut is an
 /// <see cref="InvalidOperationException"/>, as any other broken invariant of the package. A worker of the cut without entries in those days nor
 /// referenced ones is in <c>cutoff.chains</c> but not in <c>ledger</c> (a chain of the ledger has at least one segment) and has no <c>ledger/</c> file.
-/// The agreements (30f) will add theirs.
+/// </para>
+/// <para>
+/// The rows of <c>datos/convenios.csv</c> reference the entry <c>AgreementAccepted</c> of each act they write (BLK-F1-030 part 30f): its <c>seq</c> joins
+/// the <see cref="ChainEvidenceRequest.ReferencedSeqs"/> of its worker and the same checks, so the whole UTC day of an act before the period is in
+/// <c>ledger/</c> too, and its <c>entryHash</c> is recomputed from the lines of <c>ledger/</c> as those of the corrections are. The row writes the hash
+/// Integrity read with the act (<see cref="ChainedAgreementAct.EntryHash"/>) only when it is the recomputed one; otherwise, or when the act is of a worker
+/// that was not asked for, it is an <see cref="InvalidOperationException"/>.
 /// </para>
 /// <para>
 /// The columns <c>punch.entryHash</c> and <c>workday.entryHashes</c> of the files of the template (BLK-F1-031 part 31c-1) reference entries too: the
@@ -128,6 +138,7 @@ internal sealed record WrittenEvidencePackage(
 /// <param name="generator">The files of <c>datos/</c>, the cut and the population.</param>
 /// <param name="corrections">The corrections of <c>datos/correcciones.csv</c>.</param>
 /// <param name="ledger">The employer each <c>AddPunch</c> not applied was proposed under.</param>
+/// <param name="agreements">The acts on the agreement of <c>datos/convenios.csv</c>.</param>
 /// <param name="evidence">The chains, proofs and anchors.</param>
 /// <param name="snapshot">The read of one point in time.</param>
 /// <param name="signer">The signature of the manifest.</param>
@@ -137,6 +148,7 @@ internal sealed class EvidencePackageWriter(
     AuthorityExportGenerator generator,
     ICorrectionExportQueries corrections,
     IIntegrityLedger ledger,
+    IAgreementEvidence agreements,
     IIntegrityEvidence evidence,
     ISnapshotReader snapshot,
     IManifestSigner signer,
@@ -163,9 +175,9 @@ internal sealed class EvidencePackageWriter(
     /// <exception cref="ArgumentException">The code of verification is not one.</exception>
     /// <exception cref="InvalidOperationException">There is no tenant scope, or an invariant of the package is broken: a row references an entry
     /// after the cut or outside the segments Integrity gave, the proof of a base day is not of the entry before its segment, a chain recomputed from its
-    /// lines does not end at its cut, or a referenced entry has no hash.</exception>
+    /// lines does not end at its cut, a referenced entry has no hash, or the hash of an act on the agreement is not the one its line gives.</exception>
     /// <exception cref="ExportGenerationException">The export cannot be generated (the generator says why), or a file of its template has the name of
-    /// <c>datos/correcciones.csv</c> (<see cref="ExportGenerationErrors.TemplateFileReserved"/>); nothing was written.</exception>
+    /// <c>datos/correcciones.csv</c> or <c>datos/convenios.csv</c> (<see cref="ExportGenerationErrors.TemplateFileReserved"/>); nothing was written.</exception>
     /// <exception cref="EvidenceIntegrityException">The evidence of a chain, a proof or an anchor does not verify (SEC-006, SEC-007).</exception>
     /// <exception cref="CryptographicException">The signer refused (<see cref="IManifestSigner.SignAsync"/>).</exception>
     public async Task<WrittenEvidencePackage> WriteAsync(EvidencePackageRequest request, Stream output, CancellationToken cancellationToken)
@@ -177,10 +189,11 @@ internal sealed class EvidencePackageWriter(
             throw new ArgumentException("The code of verification of a package is 12 characters of Crockford's base32 in three groups of 4.", nameof(request));
         }
 
-        if (request.Plan.Template.Files.Any(static file => file.Name == CorrectionsExportFile.ReservedTemplateName))
+        if (request.Plan.Template.Files.Any(static file => file.Name is CorrectionsExportFile.ReservedTemplateName or AgreementsExportFile.ReservedTemplateName))
         {
             throw new ExportGenerationException(
-                ExportGenerationErrors.TemplateFileReserved, "A file of the template has the name of the file of the corrections the package writes itself.");
+                ExportGenerationErrors.TemplateFileReserved,
+                "A file of the template has the name of the file of the corrections or of the agreements the package writes itself.");
         }
 
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The package of an export needs a tenant scope and there is none (05 §4.3).");
@@ -195,7 +208,7 @@ internal sealed class EvidencePackageWriter(
             return new WrittenEvidencePackage(
                 read.TakenAt,
                 read.Generated.Cut,
-                DataRows(read.Files),
+                DataRows(read),
                 SHA256.HashData(manifest),
                 signature.Kid,
                 request.VerificationCode,
@@ -290,20 +303,28 @@ internal sealed class EvidencePackageWriter(
             var generated = await generator.GenerateAsync(plan, (fileName, _) => zip.Open(EvidencePackageContent.DataPath(fileName)), cancellationToken)
                 .ConfigureAwait(false);
             files.AddRange(generated.Files.Select(static file =>
-                new ManifestFileV1(EvidencePackageContent.DataPath(file.FileName), file.Sha256, file.SizeBytes, file.RowCount)));
+                new ManifestFileV1(EvidencePackageContent.DataPath(file.FileName), file.Sha256, file.SizeBytes, EvidencePackageContent.ManifestRows(file))));
 
-            // The corrections, read before the chains: their rows say which entries outside the period the package carries, and write the hash of each one.
+            // The corrections and the acts on the agreement (30f), read before the chains: their rows say which entries outside the period the package
+            // carries, and write the hash of each one, which the writer recomputes from the lines of ledger/.
             var found = await ReadCorrectionsAsync(plan, generated.Workers, cancellationToken).ConfigureAwait(false);
-            Dictionary<EmployeeId, SortedSet<long>> corrected = [];
+            var agreed = await ReadAgreementsAsync(plan, generated, cancellationToken).ConfigureAwait(false);
+            Dictionary<EmployeeId, SortedSet<long>> recomputed = [];
             foreach (var row in found)
             {
-                Add(corrected, row.Correction.Employee, CorrectionsExportFile.ReferencedSeqs(row.Correction));
+                Add(recomputed, row.Correction.Employee, CorrectionsExportFile.ReferencedSeqs(row.Correction));
             }
 
-            // Every entry a row of the package references: those of the corrections and those whose stored hash the files of datos/ wrote (31c-1). The read
-            // of the ledger checks each stored hash against its bytes (IIntegrityEvidence.ReadLedgerAsync), so all of them must be inside its segments.
+            foreach (var (worker, rows) in agreed.Where(static worker => worker.Rows.Count > 0))
+            {
+                Add(recomputed, worker.Employee, rows.Select(static row => row.Act.Seq));
+            }
+
+            // Every entry a row of the package references: those of the corrections, of the agreements and those whose stored hash the files of datos/
+            // wrote (31c-1). The read of the ledger checks each stored hash against its bytes (IIntegrityEvidence.ReadLedgerAsync), so all of them must be
+            // inside its segments.
             Dictionary<EmployeeId, SortedSet<long>> referenced = [];
-            foreach (var (employee, seqs) in corrected)
+            foreach (var (employee, seqs) in recomputed)
             {
                 Add(referenced, employee, seqs);
             }
@@ -343,7 +364,7 @@ internal sealed class EvidencePackageWriter(
             }
 
             // The proofs before the ledger: the leaf of the base day of a segment is the hash its lines chain from.
-            var bases = Bases(chains, corrected);
+            var bases = Bases(chains, recomputed);
             Dictionary<(EmployeeId Employee, long Seq), byte[]> leaves = [];
             await foreach (var proof in evidence.ReadProofsAsync(chains, cancellationToken).ConfigureAwait(false))
             {
@@ -361,7 +382,7 @@ internal sealed class EvidencePackageWriter(
             foreach (var chain in chains.Where(static chain => chain.Segments.Count > 0))
             {
                 Dictionary<long, byte[]>? captured = null;
-                if (corrected.TryGetValue(chain.Employee, out var seqs) && seqs.Count > 0)
+                if (recomputed.TryGetValue(chain.Employee, out var seqs) && seqs.Count > 0)
                 {
                     hashes[chain.Employee] = captured = [];
                 }
@@ -369,8 +390,9 @@ internal sealed class EvidencePackageWriter(
                 files.Add(await WriteLedgerAsync(zip, tenant, chain, seqs, leaves, captured, cancellationToken).ConfigureAwait(false));
             }
 
-            // The corrections after the ledger, with the hash of each entry their rows reference as the lines of ledger/ recompute it.
+            // The corrections and the agreements after the ledger, with the hash of each entry their rows reference as the lines of ledger/ recompute it.
             files.Add(await WriteCorrectionsAsync(zip, found, hashes, cancellationToken).ConfigureAwait(false));
+            files.Add(await WriteAgreementsAsync(zip, plan, agreed, hashes, cancellationToken).ConfigureAwait(false));
 
             var anchors = await evidence.GetAnchorsAsync(days, chains, cancellationToken).ConfigureAwait(false);
             foreach (var anchor in anchors?.Days ?? [])
@@ -397,11 +419,18 @@ internal sealed class EvidencePackageWriter(
         set.UnionWith(seqs);
     }
 
-    // The rows of the files of datos/: those of the template and the corrections.
-    private static int DataRows(IReadOnlyList<ManifestFileV1> files) =>
-        checked((int)files.Where(static file => file.Path.StartsWith(EvidencePackageContent.DataFolder, StringComparison.Ordinal)).Sum(static file => file.Rows ?? 0));
+    // The rows of the files of datos/: those of the template as the generator wrote them, in any format (a sheet has no rows in the manifest, part
+    // 29h-1), and those the manifest declares of the corrections and the agreements.
+    private static int DataRows(PackageRead read)
+    {
+        var template = read.Generated.Files.Select(static file => EvidencePackageContent.DataPath(file.FileName)).ToHashSet(StringComparer.Ordinal);
+        var others = read.Files
+            .Where(file => file.Path.StartsWith(EvidencePackageContent.DataFolder, StringComparison.Ordinal) && !template.Contains(file.Path))
+            .Sum(static file => file.Rows ?? 0);
+        return checked(read.Generated.RowCount + (int)others);
+    }
 
-    // The base day of each segment of a chain whose entries a correction references, with the seq of its leaf: the entry before the segment.
+    // The base day of each segment of a chain whose entries a correction or an agreement references, with the seq of its leaf: the entry before the segment.
     private static Dictionary<(EmployeeId Employee, LocalDate Date), long> Bases(
         IReadOnlyList<ChainEvidence> chains, Dictionary<EmployeeId, SortedSet<long>> referenced)
     {
@@ -465,6 +494,74 @@ internal sealed class EvidencePackageWriter(
             : throw new InvalidOperationException("The first event of a correction is chained as its proposal.");
     }
 
+    // The acts on the agreement of the employer of each worker of the population that datos/convenios.csv holds (AgreementsExportFile.Select), in the order
+    // of the population: one read per page of workers with a chain (a worker without one has no act), each act of a worker asked for.
+    private async Task<List<(AuthorityExportGenerator.ExportWorker Worker, IReadOnlyList<AgreementRow> Rows)>> ReadAgreementsAsync(
+        AuthorityExportPlan plan, GeneratedAuthorityExport generated, CancellationToken cancellationToken)
+    {
+        Dictionary<EmployeeId, List<ChainedAgreementAct>> acts = [];
+        foreach (var page in generated.Workers.Where(worker => generated.Cut.ContainsKey(worker.Employee)).Chunk(IAgreementEvidence.MaxEmployees))
+        {
+            var chains = page.ToDictionary(static worker => worker.Employee, worker => generated.Cut[worker.Employee]);
+            foreach (var act in await agreements.GetAgreementActsAsync(plan.EmployerId, chains, cancellationToken).ConfigureAwait(false))
+            {
+                if (!chains.ContainsKey(act.Employee))
+                {
+                    throw new InvalidOperationException("Integrity gave an act on the agreement of a worker the export did not ask for.");
+                }
+
+                if (!acts.TryGetValue(act.Employee, out var list))
+                {
+                    acts[act.Employee] = list = [];
+                }
+
+                list.Add(act);
+            }
+        }
+
+        return [.. generated.Workers.Select(worker => (worker, AgreementsExportFile.Select(plan, worker, acts.TryGetValue(worker.Employee, out var list) ? list : [])))];
+    }
+
+    // datos/convenios.csv, hashed on the way to the ZIP: the acts of each worker, or a row without an act. The hash each row writes is the one Integrity
+    // read with the act, and only when it is the one the lines of ledger/ recompute.
+    private static async Task<ManifestFileV1> WriteAgreementsAsync(
+        PackageZipWriter zip,
+        AuthorityExportPlan plan,
+        IReadOnlyList<(AuthorityExportGenerator.ExportWorker Worker, IReadOnlyList<AgreementRow> Rows)> agreed,
+        Dictionary<EmployeeId, Dictionary<long, byte[]>> hashes,
+        CancellationToken cancellationToken)
+    {
+        foreach (var (worker, rows) in agreed)
+        {
+            foreach (var row in rows)
+            {
+                if (!hashes.TryGetValue(worker.Employee, out var chain) || !chain.TryGetValue(row.Act.Seq, out var hash)
+                    || !hash.AsSpan().SequenceEqual(row.Act.EntryHash.Span))
+                {
+                    throw new InvalidOperationException("The hash of an act on the agreement is not the one the ledger of the package gives for its entry.");
+                }
+            }
+        }
+
+        var path = EvidencePackageContent.DataPath(AgreementsExportFile.FileName);
+        var entry = zip.Open(path);
+        await using (entry.ConfigureAwait(false))
+        {
+            using var hashed = new ExportFileStream(entry.Content);
+            var rows = await CsvExportWriter.WriteAsync(
+                hashed,
+                AgreementsExportFile.Separator,
+                AgreementsExportFile.Headers,
+                AgreementsExportFile.Guarded,
+                agreed.SelectMany(worker => AgreementsExportFile.Rows(plan, worker.Worker, worker.Rows)),
+                cancellationToken).ConfigureAwait(false);
+            await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
+            var file = new ManifestFileV1(path, hashed.Sha256(), hashed.Length, rows);
+            await entry.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return file;
+        }
+    }
+
     // datos/correcciones.csv, hashed on the way to the ZIP; written even without a correction (its header).
     private static async Task<ManifestFileV1> WriteCorrectionsAsync(
         PackageZipWriter zip, IReadOnlyList<CorrectionRow> found, Dictionary<EmployeeId, Dictionary<long, byte[]>> hashes, CancellationToken cancellationToken)
@@ -506,8 +603,8 @@ internal sealed class EvidencePackageWriter(
     }
 
     // ledger/{employeeId}.jsonl: the lines as Integrity gives them, each one as PackageV1.LedgerLines writes it, hashed on the way to the ZIP. For a chain
-    // whose entries a correction references, the entryHash of each line is recomputed as jornada-verify does (from the genesis, or from the leaf of the base
-    // day of its segment) and kept for the referenced ones; a segment that ends at the cut ends at its hash.
+    // whose entries a correction or an agreement references, the entryHash of each line is recomputed as jornada-verify does (from the genesis, or from the
+    // leaf of the base day of its segment) and kept for the referenced ones; a segment that ends at the cut ends at its hash.
     private async Task<ManifestFileV1> WriteLedgerAsync(
         PackageZipWriter zip,
         TenantId tenant,
@@ -544,7 +641,8 @@ internal sealed class EvidencePackageWriter(
                         ? LedgerV1.Genesis(tenant.Value, chain.Employee.Value)
                         : leaves.TryGetValue((chain.Employee, seq - 1), out var leaf)
                             ? leaf
-                            : throw new InvalidOperationException("The package has no proof of the base day of a segment whose entries a correction references.");
+                            : throw new InvalidOperationException(
+                                "The package has no proof of the base day of a segment whose entries a correction or an agreement references.");
                 }
                 else
                 {

@@ -16,7 +16,11 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75).</param>
 /// <param name="ScheduleVersionId">The version of the template that governs the day (<c>ScheduleVersionId</c>); null without one.</param>
 /// <param name="WorkMode">Its work mode (RN-140).</param>
-/// <param name="UnderSixteen">Whether the worker is under 16 on that date (RN-046).</param>
+/// <param name="UnderSixteen">Whether the worker is under 16 on that date (RN-046, RN-051): <c>L_d</c> is at most <c>minors_u16_daily_max_hours</c>.</param>
+/// <param name="UnderEighteen">
+/// Whether the worker is under 18 on that date (RN-051; every worker under 16 is): known to the engine for the overtime of a minor (RN-084,
+/// <c>MinorOvertime</c>), which BLK-F2-011 classifies.
+/// </param>
 /// <param name="Exempt">Whether a total exemption from the register applies to the worker on that date (RN-241).</param>
 /// <param name="Agreement">
 /// The acceptances by the worker of the agreement of register of the employer of their labour relation in force on that date (RN-168): a workday of the
@@ -34,6 +38,7 @@ internal sealed record WorkdayDay(
     Guid? ScheduleVersionId,
     DayMode WorkMode,
     bool UnderSixteen,
+    bool UnderEighteen,
     bool Exempt,
     AgreementAcceptanceHistory Agreement,
     IReadOnlyList<Interval> PreauthorizedOvertime);
@@ -100,7 +105,10 @@ internal enum WorkdayFlags
     Exempt = 128,
 }
 
-/// <summary>A workday as the engine calculates it: the columns of 06 ENT-WorkdayRecord that do not depend on lateness, absences or overtime.</summary>
+/// <summary>
+/// A workday as the engine calculates it: the columns of 06 ENT-WorkdayRecord that do not depend on lateness, absences or overtime, the flags of
+/// Sunday, rest day and holiday of RN-049 included (BLK-F2-003 part 3j).
+/// </summary>
 /// <param name="WorkdayDate">Its date (RN-004).</param>
 /// <param name="Ordinal">Its place among the workdays of its date; above 1, <c>DoubleShift</c> (RN-005).</param>
 /// <param name="ReferenceZone">Its zone, fixed by its first punch (RN-002, RN-003).</param>
@@ -161,8 +169,8 @@ internal sealed record WorkdayResult(
     /// <summary><c>ExpectedStartUtc</c>.</summary>
     public Instant? ExpectedStart => Scheduled?.ExpectedStart;
 
-    /// <summary><c>ExpectedEndOrdinaryUtc</c>: the end of the last scheduled segment.</summary>
-    public Instant? ExpectedEndOrdinary => Scheduled?.ExpectedEnd;
+    /// <summary><c>ExpectedEndOrdinaryUtc</c>: the end of the last scheduled segment; none for a flexible day, which has no early exit (RN-060).</summary>
+    public Instant? ExpectedEndOrdinary => Scheduled?.ExpectedEndOrdinary;
 
     /// <summary><c>FirstClockInUtc</c>: the entry of its first segment.</summary>
     public Instant? FirstClockIn => Segments.Count == 0 ? null : Segments[0].Start.At;
@@ -175,12 +183,42 @@ internal sealed record WorkdayResult(
 
     /// <summary><c>L_d</c> in minutes.</summary>
     public int DailyLimitMinutes => WorkdayMinutes.Of(DailyLimit);
+
+    /// <summary>
+    /// <c>SundayWork</c> (RN-049; 06 <c>IsSundayWork</c>; BLK-F2-003 part 3j): the workday has <c>W_d &gt; 0</c> and its <see cref="WorkdayDate"/> is a
+    /// Sunday, whatever its kind: a Sunday of the schedule too (RF-HEX-007 CA2). The premium goes to the date of the workday
+    /// (<c>premium_day_attribution = workday_date</c>, the only value the catalogue admits; <c>SUPUESTO</c> 98 of the note): a night workday of Saturday
+    /// that ends on Sunday is not one, and one of Sunday that ends on Monday is. The minutes by calendar date stay in <c>CalendarSplitJson</c>.
+    /// </summary>
+    public bool IsSundayWork => Worked && WorkdayDate.DayOfWeek == IsoDayOfWeek.Sunday;
+
+    /// <summary>
+    /// <c>RestDayWorkMinutes = min(W_d, L_d)</c> on a <see cref="DayKind.RestDay"/> (RN-049; art. 73), a holiday that falls on it included (RN-041:
+    /// it stays a rest day with <see cref="IsHoliday"/>; <c>SUPUESTO</c> 100); zero on any other kind. What exceeds <c>L_d</c> is overtime (RN-080,
+    /// BLK-F2-011).
+    /// </summary>
+    public int RestDayWorkMinutes => DayKind == DayKind.RestDay ? PremiumMinutes : 0;
+
+    /// <summary>
+    /// <c>HolidayWorkMinutes = min(W_d, L_d)</c> on a <see cref="DayKind.Holiday"/> (RN-049; art. 75), designated to work or not (CP-19 (a)); zero on any
+    /// other kind. Work on a holiday without designation is also the alert <c>HolidayWorkWithoutDesignation</c>, which BLK-F2-011 keeps.
+    /// </summary>
+    public int HolidayWorkMinutes => DayKind == DayKind.Holiday ? PremiumMinutes : 0;
+
+    /// <summary>
+    /// <c>W_d &gt; 0</c> in whole minutes (03 §0.1; <c>SUPUESTO</c> 99): a workday with less than a minute of effective time carries no premium.
+    /// </summary>
+    private bool Worked => Time.EffectiveMinutes > 0;
+
+    /// <summary><c>min(W_d, L_d)</c> in whole minutes: the floor of each is taken once, and the floor of the smaller is the smaller of the floors.</summary>
+    private int PremiumMinutes => Math.Min(Time.EffectiveMinutes, DailyLimitMinutes);
 }
 
 /// <summary>
 /// The calculation of the workdays of a worker (10 BLK-F1-016): pure, without I/O, clock or database. Groups the punches into workdays (RN-004, RN-005),
-/// pairs them (RN-020…RN-024), computes their hours worked (RN-026, RN-027), classifies them (RN-045), gives their daily limit (RN-046) and their flags
-/// (RN-030, RN-031, RN-241). It does not calculate lateness, absences or overtime (BLK-F2-005, BLK-F2-010, BLK-F2-011).
+/// pairs them (RN-020…RN-024), computes their hours worked (RN-026, RN-027), classifies them (RN-045), gives their daily limit (RN-046), their flags
+/// (RN-030, RN-031, RN-241) and those of Sunday, rest day and holiday (RN-049, BLK-F2-003 part 3j). It does not calculate lateness, absences or overtime
+/// (BLK-F2-005, BLK-F2-010, BLK-F2-011).
 /// </summary>
 internal static class WorkdayCalculator
 {
@@ -250,8 +288,11 @@ internal static class WorkdayCalculator
 
     private static WorkdayResult Result(WorkdayGroup group, List<WorkdayPunch> invalidated, WorkdayDay day, Instant asOf, WorkdayRuleSet ruleSet)
     {
-        // Only the workday that took the shift of its date has its breaks, its expected start and its preauthorized overtime (RN-026, RN-027).
-        var plan = group.Scheduled is { } shift ? new WorkedTimePlan(day.PlannedBreaks, shift.ExpectedStart, day.PreauthorizedOvertime) : WorkedTimePlan.Unscheduled;
+        // Only the workday that took the shift of its date has its breaks, its expected start and its preauthorized overtime (RN-026, RN-027). The start of
+        // its scheduled hours: the band of a flexible day, whose ExpectedStart is LateRef (BLK-F2-003 part 3g, SUPUESTO 45; RF-TUR-004 CA1).
+        var plan = group.Scheduled is { } shift
+            ? new WorkedTimePlan(day.PlannedBreaks, shift.Segments[0].Start, day.PreauthorizedOvertime)
+            : WorkedTimePlan.Unscheduled;
         var time = WorkedTimeCalculator.Compute(group.Pairing, plan, ruleSet.WorkedTime);
 
         // RN-045: the real classification of what counts, in the zone of the workday; the schedule governs when the workday has one (RN-149: in the zone

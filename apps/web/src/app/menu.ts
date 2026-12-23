@@ -5,9 +5,12 @@ import {
   ChartColumn,
   ClipboardCheck,
   Download,
+  FilePenLine,
   FileText,
+  History,
   House,
   Landmark,
+  ListChecks,
   ScrollText,
   Settings,
   Timer,
@@ -45,6 +48,9 @@ export interface MenuItem {
 /** The path of UX-050 "Mi equipo hoy" (09 §3.4), the start page of a manager. */
 export const TEAM_TODAY_PATH = '/equipo';
 
+/** The path of UX-051 "Bandeja de aprobaciones" (09 §3.4: "Aprobaciones"). */
+export const APPROVALS_PATH = '/aprobaciones';
+
 /**
  * 09 §3.5: "el menú se arma por permiso". A section is for the people who manage others, so it counts only a permission held over others
  * (`permissionsOverOthers` of the session): a worker holds Report.View for their own reports, and that never opens the reports of HR. The API refuses
@@ -60,6 +66,14 @@ export const menu: readonly MenuItem[] = [
     icon: UsersRound,
     permission: 'Team.View',
   },
+  // UX-051 "Bandeja de aprobaciones" (09 §3.4: "Aprobaciones", after "Mi equipo hoy"; BLK-F2-004 part 4f-1): with the permission the API reads it and
+  // decides with (07 GET /approvals/inbox, Approval.Decide over others: the manager over the team, HR and the administrator).
+  {
+    path: APPROVALS_PATH,
+    label: keyFromSelector(($) => $.nav.approvals),
+    icon: ListChecks,
+    permission: 'Approval.Decide',
+  },
   // The portal of the worker in the web (09 §3.4 `[WT]`, UX-010; BLK-F1-007 part 7e-1): whoever records their own punches (Punch.Record, the role of
   // worker) registers their day here, whatever else the session may do.
   {
@@ -67,6 +81,15 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.myDay),
     icon: Timer,
     ownPermission: 'Punch.Record',
+  },
+  // The history of the worker (`/mi/historial`, 09 §3.2 `[WT]`; BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): their calculated workdays by week or by
+  // month, each day with its detail (UX-021). With the permission the API reads them with (07 GET /me/workdays, Punch.ViewOwn, the person over
+  // themselves); the summary of the period needs Report.View over themselves too, and the page goes without it when the session lacks it.
+  {
+    path: '/mi/historial',
+    label: keyFromSelector(($) => $.nav.myHistory),
+    icon: History,
+    ownPermission: 'Punch.ViewOwn',
   },
   // UX-042 of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 part 20j-1): their privacy notice, read again whenever they want. It goes with the
   // permission the API reads it with (Agreement.AcceptOwn, the person over themselves): a session that records its punch without it would open a
@@ -82,6 +105,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.attendance),
     icon: ClipboardCheck,
     permission: 'PunchReview.View',
+  },
+  // UX-072 "Correcciones y disputas" (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c): with the permission the API
+  // reads them with (07 GET /corrections, Correction.View over others); its actions only for whoever the API lets resolve (Correction.Resolve).
+  {
+    path: '/asistencia/correcciones',
+    label: keyFromSelector(($) => $.nav.corrections),
+    icon: FilePenLine,
+    permission: 'Correction.View',
   },
   // The workers (UX-077): GET /employees asks for Organization.Manage (HR and the administrator), so the auditor and support, who read the structure
   // with Organization.View, would open an empty section that answers 403 (BLK-F1-008 part 8b).

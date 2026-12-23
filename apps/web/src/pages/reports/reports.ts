@@ -11,6 +11,7 @@ import {
   workSitesList,
   type ApiProblem,
   type ReportAttendanceView,
+  type ReportExportDraft,
   type ReportFiguresView,
   type ReportMetricView,
   type ReportRecordQualityView,
@@ -847,4 +848,92 @@ export function exportFailure(error: ApiProblem): ExportFailure {
   }
 
   return { kind: 'other', problem: error };
+}
+
+/**
+ * The formats of a report in the background (07 `POST /exports/reports`: "CSV (UTF-8 con BOM), XLSX o PDF"; BLK-F1-032 part 32j-2). The PDF waits for
+ * QuestPDF (D62) and the API answers it with 422, so it is not offered. CSV comes first: it is what the page exported before this part.
+ */
+export const BACKGROUND_FORMATS = ['csv', 'xlsx'] as const;
+export type BackgroundFormat = (typeof BACKGROUND_FORMATS)[number];
+
+/**
+ * The body of `POST /exports/reports` for a choice and its dates (07 API-Exports, BLK-F1-032 part 32i-1): the same report as "Exportar CSV", by its
+ * alias, with the same parameters and every row, in the format chosen (part 32j-2; CSV unless said) and the separator of the API (comma), which the
+ * XLSX keeps but does not use. Ids and codes only, never a name (SEC-047). Every field is written, null when not chosen, so the same choice in the same
+ * format is the same body and keeps its `Idempotency-Key`, and another format is another body with its own key: another file.
+ */
+export function backgroundDraft(
+  choice: ReportChoice,
+  range: ReportRange,
+  format: BackgroundFormat = 'csv',
+): ReportExportDraft {
+  const params = reportParams(choice, range);
+  return {
+    reportCode: choice.report,
+    from: params.from ?? null,
+    to: params.to ?? null,
+    granularity: params.granularity ?? null,
+    groupBy: params.groupBy ?? null,
+    mode: null,
+    view: params.view ?? null,
+    employerId: params.employerId ?? null,
+    workSiteId: params.workSiteId ?? null,
+    departmentId: params.departmentId ?? null,
+    teamId: params.teamId ?? null,
+    managerId: null,
+    managerReach: null,
+    employeeId: null,
+    workMode: params.workMode ?? null,
+    format,
+    separator: 'comma',
+  };
+}
+
+/** What the API answered to the request of a report in the background instead of `202 ExportAccepted`. */
+export type BackgroundFailure =
+  | { kind: 'reauth' }
+  | {
+      kind: 'offline' | 'optionNotAvailable' | 'forbidden' | 'notFound' | 'conflict' | 'applied';
+    }
+  | { kind: 'rateLimited'; seconds: number | null }
+  | { kind: 'other'; problem: ApiProblem };
+
+/**
+ * The failure of the request of a report in the background by the answer of the API (07 `POST /exports/reports`, part 32i-1): 401 for a sign-in that
+ * is not recent; no answer; 422 `ReportOptionNotAvailable` (an option that the file in the background does not have yet); 403; 404 for a report or a
+ * filter the person no longer reaches; 409 of the same `Idempotency-Key`, still running with `Retry-After` and done without it (its answer was lost);
+ * 429 of the quota of exports of the tenant; anything else with its code. A 5xx may have queued it: the same body keeps its key, so asking again never
+ * queues it twice (07 §1.4).
+ */
+export function backgroundFailure(error: ApiProblem): BackgroundFailure {
+  if (error.status === 401) {
+    return { kind: 'reauth' };
+  }
+
+  if (error.isNetworkError) {
+    return { kind: 'offline' };
+  }
+
+  if (error.code === 'ReportOptionNotAvailable') {
+    return { kind: 'optionNotAvailable' };
+  }
+
+  switch (error.status) {
+    case 403:
+      return { kind: 'forbidden' };
+    case 404:
+      return { kind: 'notFound' };
+    case 409:
+      return { kind: error.retryAfter === null ? 'applied' : 'conflict' };
+    case 429: {
+      const seconds = Number(error.retryAfter);
+      return {
+        kind: 'rateLimited',
+        seconds: Number.isInteger(seconds) && seconds > 0 ? seconds : null,
+      };
+    }
+    default:
+      return { kind: 'other', problem: error };
+  }
 }

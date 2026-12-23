@@ -5,7 +5,8 @@
     Un proyecto con tipos internal; lo único público es OrganizationModule. Desde BLK-F0-007 tiene los roles con alcance (org.RoleAssignment) y su lectura
     por solicitud con HybridCache (IAssignedRoles); desde BLK-F1-002, la estructura (razones sociales, registros patronales y centros) con sus endpoints.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia) y proyectos .Contracts: el propio y Platform.Contracts
-    (la fila de Organization en la tabla de 05 §3.4 consume Platform; desde BLK-F1-005 parte 5d, RN-221 con ILegalImprovements al guardar un valor).
+    (la fila de Organization en la tabla de 05 §3.4 consume Platform; desde BLK-F1-005 parte 5d, RN-221 con ILegalImprovements al guardar un valor) y,
+    desde BLK-F1-009 parte 9e, el puerto NotificationRequests de Notifications.Contracts (el correo de la invitación).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (OrganizationModule.MapOrganizationEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -32,11 +33,17 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+    <!-- Solo el puerto NotificationRequests (05 §3.4: "nadie depende de él salvo por INotificationRequests"): el correo de la invitación, BLK-F1-009 parte 9e. -->
+    <ProjectReference Include="..\..\Notifications\Jornada.Modules.Notifications.Contracts\Jornada.Modules.Notifications.Contracts.csproj" />
+    <!-- Solo la parte de retención (05 §3.4, "consumible por todos"): los handlers de los datos personales de org (BLK-F1-033 parte 33i-1c-1). -->
+    <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its internal rules directly. -->
     <InternalsVisibleTo Include="Jornada.Modules.Organization.Tests" />
+    <!-- The integration tests run the locked lookup of the short code of a kiosk (internal, BLK-F1-024 part 24b) over SQL Server, in a tenant scope. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

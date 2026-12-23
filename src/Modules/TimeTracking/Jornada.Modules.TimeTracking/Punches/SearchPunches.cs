@@ -107,6 +107,12 @@ internal sealed class SearchPunchesHandler(
         IReadOnlyList<EmployeeId>? reached;
         if (query.EmployeeId is { } id)
         {
+            if (id == Guid.Empty)
+            {
+                // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404 as one that does not exist, never a 500.
+                return Error.NotFound(ErrorCodes.NotFound, "No hay un trabajador con ese id a tu alcance.");
+            }
+
             var employee = EmployeeId.From(id);
             if (!await query.Scope.IncludesAsync(employee, scopeFilter, cancellationToken).ConfigureAwait(false)
                 || !await organization.EmployeeExistsAsync(employee, cancellationToken).ConfigureAwait(false))

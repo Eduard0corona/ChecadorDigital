@@ -95,6 +95,13 @@ public sealed class EvidencePackageContentTests
         text.ShouldContain("La sal de los compromisos no va en el paquete", Case.Sensitive);
         text.ShouldContain("apóstrofo (') para que una hoja de cálculo no lo ejecute como fórmula. En datos/correcciones.csv también lo lleva un valor en base64url", Case.Sensitive);
         text.ShouldContain("Ese apóstrofo no es parte del\r\nvalor: para comparar un compromiso con la cadena, se quita el apóstrofo inicial.", Case.Sensitive);
+        text.ShouldContain("y convenios.csv, los actos de cada persona trabajadora sobre el convenio de", Case.Sensitive);
+        text.ShouldContain("Igual, cada seq de datos/convenios.csv\r\n   está en un tramo de ledger/{trabajador_id}.jsonl, su entry_hash es el de esa entrada", Case.Sensitive);
+        text.ShouldContain("el paso 5 se hace con los archivos de\r\ndatos/correcciones.csv, datos/convenios.csv y ledger/.", Case.Sensitive);
+        text.ShouldContain("CONVENIOS DE REGISTRO");
+        text.ShouldContain("en la sección anterior_al_periodo, su último acto anterior al primer día del periodo", Case.Sensitive);
+        text.ShouldContain("lleva una sola fila en la sección sin_convenio", Case.Sensitive);
+        text.ShouldContain("El paquete no lleva el número de la versión, si después se publicó otra, ni la\r\nreferencia que RH registró con un papel", Case.Sensitive);
 
         // The same request, the same bytes.
         EvidencePackageContent.Readme(
@@ -111,4 +118,14 @@ public sealed class EvidencePackageContentTests
     [InlineData("Arbitration", "Arbitration")]
     [InlineData("7", "7")]
     public void Each_reason_has_the_name_the_web_gives_it(string code, string label) => EvidencePackageContent.ReasonLabel(code).ShouldBe(label);
+
+    [Fact]
+    public void The_manifest_declares_the_rows_of_a_csv_of_the_template_and_none_of_an_xlsx_as_jornada_manifest_v1_asks()
+    {
+        var csv = new GeneratedExportFile("jornadas.csv", AuthorityExportGenerator.CsvContentType, 4, new byte[32], 120);
+        var xlsx = new GeneratedExportFile("jornadas.xlsx", AuthorityExportGenerator.XlsxContentType, 4, new byte[32], 4_096);
+
+        (EvidencePackageContent.ManifestRows(csv), EvidencePackageContent.ManifestRows(xlsx)).ShouldBe((4L, (long?)null));
+        EvidencePackageContent.DataPath(xlsx.FileName).ShouldBe("datos/jornadas.xlsx");
+    }
 }

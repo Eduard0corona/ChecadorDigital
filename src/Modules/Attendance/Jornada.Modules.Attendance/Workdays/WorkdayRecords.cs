@@ -13,18 +13,20 @@ namespace Jornada.Modules.Attendance.Workdays;
 
 /// <summary>
 /// The row of <c>att.WorkdayRecord</c> of a workday the engine calculated (06 ENT-WorkdayRecord, BLK-F1-017 part 17c-1): pure, without I/O or clock. The
-/// columns of the blocks to come (lateness, permissions, absences, overtime, premiums, period and its close) are not written: they keep their value, zero,
-/// false or null until those blocks write them. The version of the agreement it is tied to is written since BLK-F1-020 part 20h.
+/// columns of the blocks to come (lateness, permissions, absences, overtime, emergency, period and its close) are not written: they keep their value,
+/// zero, false or null until those blocks write them. The version of the agreement it is tied to is written since BLK-F1-020 part 20h, and the flags of
+/// Sunday, rest day and holiday of RN-049 since BLK-F2-003 part 3j.
 /// </summary>
 internal static class WorkdayRecords
 {
     /// <summary>
     /// The version of the calculation (06 <c>CalculationVersion</c>): it grows when the engine changes what it calculates from the same inputs, so a row of
     /// an older version can be told apart and recalculated. 2 since BLK-F1-020 part 20h: a row of version 1 carries <c>NoAgreement</c> whatever the worker
-    /// accepted, and no <c>AgreementVersionId</c>. <c>SUPUESTO:</c> no sweep recalculates the rows of version 1 (there are no productive data yet): each
-    /// one is fixed by the next recalculation of its date.
+    /// accepted, and no <c>AgreementVersionId</c>. 3 since BLK-F2-003 part 3j: a row of an older version has <c>IsSundayWork</c> false and
+    /// <c>RestDayWorkMinutes</c> and <c>HolidayWorkMinutes</c> zero, whatever the day (RN-049). <c>SUPUESTO:</c> no sweep recalculates the rows of an
+    /// older version (there are no productive data yet): each one is fixed by the next recalculation of its date (<c>SUPUESTO</c> 104 of BLK-F2-003).
     /// </summary>
-    public const int CalculationVersion = 2;
+    public const int CalculationVersion = 3;
 
     /// <summary>The length of <c>RuleSetVersion</c> (06: <c>vc(32)</c>): the first 128 bits of the SHA-256 of <c>PolicyVersionsJson</c>, in hexadecimal.</summary>
     public const int RuleSetVersionLength = 32;
@@ -79,6 +81,9 @@ internal static class WorkdayRecords
         record.EffectiveMinutes = time.EffectiveMinutes;
         record.ProvisionalMinutes = time.ProvisionalMinutes;
         record.DisputedMinutes = time.DisputedMinutes;
+        record.RestDayWorkMinutes = workday.RestDayWorkMinutes;
+        record.HolidayWorkMinutes = workday.HolidayWorkMinutes;
+        record.IsSundayWork = workday.IsSundayWork;
         record.IsOpen = workday.Flags.HasFlag(WorkdayFlags.Open);
         record.OpenUntilUtc = Utc(workday.OpenUntil);
         record.IsIncomplete = workday.Flags.HasFlag(WorkdayFlags.Incomplete);
@@ -151,8 +156,13 @@ internal static class WorkdayRecords
     /// <summary>
     /// The segments with their breaks and punches, the breaks of the schedule deducted, the alerts of the breaks, the anomalies, the punches of the
     /// workday (to link them, P-4) and the invalidated ones, and the night time of the real classification (INV-07). Identifiers, types, instants and
-    /// minutes only.
+    /// minutes only, and the marks of each punch (since BLK-F1-022 part 22a-2).
     /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (BLK-F1-022 part 22a-2): the marks <c>corrected</c> and <c>disputed</c> do not change <see cref="CalculationVersion"/>: the engine
+    /// calculates the same from the same inputs, and a row written before them answers the marks of TimeTracking until its date is recalculated
+    /// (<see cref="WorkdayViews"/>). The first recalculation of such a row rewrites this JSON, and so writes a new revision with its event, as any change.
+    /// </remarks>
     private static string SegmentsJson(WorkdayResult workday) => Json(writer =>
     {
         writer.WriteStartObject();
@@ -301,6 +311,11 @@ internal static class WorkdayRecords
         writer.WriteString("type", punch.Type.ToString());
         writer.WriteString("at", InstantFormat.Format(punch.At));
         writer.WriteString("status", punch.Status.ToString());
+
+        // The marks the calculation read with the time and the status (RN-162, RN-164; BLK-F1-022 part 22a-2): the workday answers them as calculated, so
+        // a punch never contradicts the times it gave while a recalculation is pending.
+        writer.WriteBoolean("corrected", punch.Corrected);
+        writer.WriteBoolean("disputed", punch.Disputed);
         if (punch.BreakType is { } breakType)
         {
             writer.WriteString("breakType", breakType.ToString());

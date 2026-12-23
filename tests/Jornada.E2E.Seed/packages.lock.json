@@ -534,6 +534,7 @@
           "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Reporting.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
@@ -554,6 +555,9 @@
         "dependencies": {
           "Jornada.SharedKernel": "[1.0.0, )"
         }
+      },
+      "jornada.modules.reporting.contracts": {
+        "type": "Project"
       },
       "jornada.sharedkernel": {
         "type": "Project",

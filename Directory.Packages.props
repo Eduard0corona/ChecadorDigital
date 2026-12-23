@@ -21,7 +21,7 @@
       Solo pruebas: lee los fixtures YAML de casos legales (tests/fixtures/legal/CP-xx.yaml, 11 §3.2) en Jornada.Modules.Attendance.Tests
       (BLK-F1-016 parte 16e). Sin dependencias en net10.0. MIT.
     -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup Label="Analizadores">
@@ -51,6 +51,25 @@
       12.29.0. MIT.
     -->
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="XLSX de las exportaciones (BLK-F1-029 parte 29h-1)">
+    <!--
+      El escritor XLSX del motor de exportación (05 §11.4, D62: MiniExcel como primera opción; RF-REP-012: tipos reales): escribe la hoja en
+      streaming a la subida, sin cargar las filas ni buscar en el flujo. Solo el paquete OpenXml, sin el de CSV (el CSV es propio). Depende solo de
+      MiniExcel.Core 2.0.1 (Apache-2.0) en net10.0. Apache-2.0, fila «Permitidas» de 05 §3.4.1; publicado el 29-nov-2026 desde
+      github.com/mini-software/MiniExcel.
+    -->
+    <PackageVersion Include="MiniExcel.OpenXml" Version="2.0.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Correo por ACS (BLK-F1-021 parte 21f)">
+    <!--
+      El adaptador de correo de Notifications (IEmailSender, 05 §10.2 paso 5; ADR-013 decisión 3; D42, D58): el SDK oficial de Azure Communication
+      Services Email, que entra con la identidad administrada de la app (TokenCredential; sin cadena de conexión ni clave de acceso). Apagado por
+      bandera en todos los ambientes (Notifications:Email:Enabled). Solo depende de Azure.Core >= 1.49.0; el grafo ya fija 1.60.0. MIT.
+    -->
+    <PackageVersion Include="Azure.Communication.Email" Version="1.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="ServiceDefaults (BLK-F0-003)">

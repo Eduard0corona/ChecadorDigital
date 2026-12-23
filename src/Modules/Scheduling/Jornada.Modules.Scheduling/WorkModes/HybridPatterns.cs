@@ -144,8 +144,9 @@ internal static class HybridPatternRules
     public static async Task<Error?> OwnerErrorAsync(IOrganizationQueries organization, string ownerType, Guid ownerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(organization);
+        // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404, never a 500.
         var exists = ownerType == EmployeeOwner
-            ? await organization.EmployeeExistsAsync(EmployeeId.From(ownerId), cancellationToken).ConfigureAwait(false)
+            ? ownerId != Guid.Empty && await organization.EmployeeExistsAsync(EmployeeId.From(ownerId), cancellationToken).ConfigureAwait(false)
             : await organization.TeamExistsAsync(ownerId, cancellationToken).ConfigureAwait(false);
         return exists ? null : Error.NotFound(ErrorCodes.NotFound, ownerType == EmployeeOwner ? "El trabajador no existe." : "El equipo no existe.");
     }

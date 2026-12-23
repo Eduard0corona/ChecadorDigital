@@ -217,6 +217,7 @@ internal sealed class GetReportHandler(
     IEmployeeScopeFilter scopeFilter,
     IOrganizationQueries organization,
     IReportStructure structure,
+    ReportReaches reaches,
     ILegalParameters legal,
     IClock clock)
     : IQueryHandler<GetReportQuery, ReportView>
@@ -225,53 +226,42 @@ internal sealed class GetReportHandler(
 
     public async Task<Result<ReportView>> Handle(GetReportQuery query, CancellationToken cancellationToken)
     {
+        var answered = await AnswerAsync(query, ReportCatalog.MaxRows, cancellationToken).ConfigureAwait(false);
+        return answered.IsFailure ? answered.Error! : answered.Value!.View;
+    }
+
+    /// <summary>
+    /// What refuses <paramref name="query"/> before its rows are read, as <see cref="Handle"/> answers it: a report that does not exist (404), an option of 07
+    /// not available yet (422) or a filter the tenant does not have (404); null when it can be read. The asynchronous export checks its request with it
+    /// (BLK-F1-032 part 32i-1), so the request and the file refuse the same.
+    /// </summary>
+    internal async Task<Error?> RefusalAsync(GetReportQuery query, CancellationToken cancellationToken) =>
+        (await PrepareAsync(query, cancellationToken).ConfigureAwait(false)).Error;
+
+    /// <summary>
+    /// The report of <paramref name="query"/> and the workers its rows hold (BLK-F1-032 part 32i-1): those of the rows it sees, and the managers it names by
+    /// group. More than <paramref name="maxRows"/> rows is 422 <c>ReportTooLarge</c>; null bounds nothing (the asynchronous export bounds its file itself).
+    /// </summary>
+    internal async Task<Result<ReportAnswer>> AnswerAsync(GetReportQuery query, int? maxRows, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(query);
-        if (!ReportCatalog.TryFind(query.ReportCode, out var kind, out var reportCode, out var alias))
+        var (prepared, refusal) = await PrepareAsync(query, cancellationToken).ConfigureAwait(false);
+        if (refusal is not null)
         {
-            return ReportCatalog.Unknown();
+            return refusal;
         }
 
-        // The validator already checked the shapes and that the view goes with the report: these parse.
-        _ = ReportCatalog.TryParseView(query.View, query.ReportCode == alias ? alias : reportCode, out var matrix, out _);
-        _ = ReportCatalog.TryParseDate(query.From, out var from);
-        _ = ReportCatalog.TryParseDate(query.To, out var to);
-        _ = ReportCatalog.TryParseGranularity(query.Granularity, out var granularity, out var later);
-        _ = ReportCatalog.TryParseGroupBy(query.GroupBy, out var groupBy);
-        _ = ReportCatalog.TryParseMode(query.Mode, out var asClosed);
-        _ = ReportCatalog.TryParseManagerReach(query.ManagerReach, out var managerReach);
-        _ = ReportCatalog.TryParseWorkMode(query.WorkMode, out var workMode);
-        if (asClosed)
-        {
-            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "Los reportes de periodos cerrados (asClosed) aún no están disponibles; usa current.");
-        }
-
-        if (later)
-        {
-            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "Las granularidades year y payPeriod aún no están disponibles; usa day, week o month.");
-        }
-
-        // The matrix of REP-004: a row by worker over the whole range, and a cell by date in it.
-        if (matrix)
-        {
-            (reportCode, groupBy, granularity) = (ReportCatalog.MatrixCode, ReportGroupBy.Employee, ReportGranularity.Whole);
-        }
-
+        var (kind, reportCode, alias, matrix, from, to, granularity, groupBy, managerReach, filter) = prepared!;
         var dates = new DateInterval(from, to);
-        var (filter, notFound) = await FilterAsync(query, managerReach, workMode, cancellationToken).ConfigureAwait(false);
-        if (notFound is not null)
-        {
-            return notFound;
-        }
-
         var now = clock.GetCurrentInstant();
         var weekStart = granularity == ReportGranularity.Week
             ? await ReportCalendar.WeekStartAsync(legal, from, cancellationToken).ConfigureAwait(false)
             : (IsoDayOfWeek?)null;
         var periods = new ReportPeriods(from, to, granularity, weekStart ?? IsoDayOfWeek.Monday);
         var within = await query.Scope.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
-        var (rows, dataAsOf, memberships) = await ReadAsync(query.Scope, within, filter!, dates, groupBy, cancellationToken).ConfigureAwait(false);
-        var lines = ReportBuilder.Lines(rows, periods, groupBy, memberships, filter!.TeamId);
-        if (lines.Count > ReportCatalog.MaxRows)
+        var (rows, dataAsOf, memberships) = await ReadAsync(query.Scope, within, filter, dates, groupBy, cancellationToken).ConfigureAwait(false);
+        var lines = ReportBuilder.Lines(rows, periods, groupBy, memberships, filter.TeamId);
+        if (lines.Count > maxRows)
         {
             return Error.BusinessRule(ReportErrors.TooLarge, "El reporte pasa de 10,000 filas; acota el periodo, los filtros o la agrupación.");
         }
@@ -294,7 +284,7 @@ internal sealed class GetReportHandler(
         IReadOnlyList<ReportMatrixColumnView>? columns = matrix
             ? [.. AttendanceMatrix.Columns(rows, dates, closing!, now).Select(static column => ReportMatrixColumnView.Of(column))]
             : null;
-        return new ReportView(
+        var view = new ReportView(
             reportCode,
             alias,
             MetricVersion.Current,
@@ -328,6 +318,58 @@ internal sealed class GetReportHandler(
                     matrix ? Cells(line.Rows, dates, closing!, now) : null)),
             ],
             next?.Encode(filters));
+
+        // Whose data the report holds: the worker of each row it sees, and the managers named as a group (only those the scope reaches have a name).
+        HashSet<EmployeeId> employees = [.. rows.Select(static row => row.Employee)];
+        if (groupBy is ReportGroupBy.Employee or ReportGroupBy.Manager)
+        {
+            employees.UnionWith(names.Keys.Select(EmployeeId.From));
+        }
+
+        return new ReportAnswer(view, [.. employees]);
+    }
+
+    /// <summary>
+    /// The parameters of <paramref name="query"/> parsed, its report found and its filters checked against the tenant, or what refuses it (the start of
+    /// <see cref="Handle"/>).
+    /// </summary>
+    private async Task<(PreparedReport? Prepared, Error? Error)> PrepareAsync(GetReportQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!ReportCatalog.TryFind(query.ReportCode, out var kind, out var reportCode, out var alias))
+        {
+            return (null, ReportCatalog.Unknown());
+        }
+
+        // The validator already checked the shapes and that the view goes with the report: these parse.
+        _ = ReportCatalog.TryParseView(query.View, query.ReportCode == alias ? alias : reportCode, out var matrix, out _);
+        _ = ReportCatalog.TryParseDate(query.From, out var from);
+        _ = ReportCatalog.TryParseDate(query.To, out var to);
+        _ = ReportCatalog.TryParseGranularity(query.Granularity, out var granularity, out var later);
+        _ = ReportCatalog.TryParseGroupBy(query.GroupBy, out var groupBy);
+        _ = ReportCatalog.TryParseMode(query.Mode, out var asClosed);
+        _ = ReportCatalog.TryParseManagerReach(query.ManagerReach, out var managerReach);
+        _ = ReportCatalog.TryParseWorkMode(query.WorkMode, out var workMode);
+        if (asClosed)
+        {
+            return (null, Error.BusinessRule(ReportErrors.OptionNotAvailable, "Los reportes de periodos cerrados (asClosed) aún no están disponibles; usa current."));
+        }
+
+        if (later)
+        {
+            return (null, Error.BusinessRule(ReportErrors.OptionNotAvailable, "Las granularidades year y payPeriod aún no están disponibles; usa day, week o month."));
+        }
+
+        // The matrix of REP-004: a row by worker over the whole range, and a cell by date in it.
+        if (matrix)
+        {
+            (reportCode, groupBy, granularity) = (ReportCatalog.MatrixCode, ReportGroupBy.Employee, ReportGranularity.Whole);
+        }
+
+        var (filter, notFound) = await FilterAsync(query, managerReach, workMode, cancellationToken).ConfigureAwait(false);
+        return notFound is not null
+            ? (null, notFound)
+            : (new PreparedReport(kind, reportCode, alias, matrix, from, to, granularity, groupBy, managerReach, filter!), null);
     }
 
     private static string Reach(ManagerReach reach) => reach == ManagerReach.WholeChain ? "chain" : "direct";
@@ -383,17 +425,25 @@ internal sealed class GetReportHandler(
         HashSet<EmployeeId>? managers = null;
         if (query.ManagerId is { } managerId)
         {
-            var manager = EmployeeId.From(managerId);
-            if (!await organization.EmployeeExistsAsync(manager, cancellationToken).ConfigureAwait(false))
+            // The empty UUID names no one, and EmployeeId.From refuses it: the same 404 as a person that does not exist, never a 500.
+            if (managerId == Guid.Empty || !await organization.EmployeeExistsAsync(EmployeeId.From(managerId), cancellationToken).ConfigureAwait(false))
             {
                 return (null, NotFound("No encontramos a esa persona."));
             }
+
+            var manager = EmployeeId.From(managerId);
 
             managers = [manager];
             if (managerReach == ManagerReach.WholeChain)
             {
                 managers.UnionWith(await scopeFilter.EmployeesAsync(EmployeeScope.TeamOf(manager, ManagerReach.WholeChain), cancellationToken).ConfigureAwait(false));
             }
+        }
+
+        if (query.EmployeeId == Guid.Empty)
+        {
+            // The empty UUID names no one, and EmployeeId.From refuses it: the same 404 as a person that does not exist, never a 500.
+            return (null, NotFound("No encontramos a esa persona."));
         }
 
         EmployeeId? employee = query.EmployeeId is { } employeeId ? EmployeeId.From(employeeId) : null;
@@ -422,7 +472,9 @@ internal sealed class GetReportHandler(
             return ([], null, TeamMemberships.None);
         }
 
-        var reach = await ReachAsync(scope, within, dates, filter, groupBy, cancellationToken).ConfigureAwait(false);
+        // What the scope reaches on the date of each row: the managers of its team, its departments with those under them, and the memberships of the teams
+        // the scope, the filter and the groups need.
+        var reach = await reaches.OfAsync(scope, within, dates, filter.TeamId, groupBy == ReportGroupBy.Team, cancellationToken).ConfigureAwait(false);
         var read = DashboardRows.Between(context, dates.Start, dates.End, within);
         if (filter.EmployerId is { } employer)
         {
@@ -460,45 +512,6 @@ internal sealed class GetReportHandler(
 
         Instant? dataAsOf = latest is { } last ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(last, DateTimeKind.Utc)) : null;
         return (rows, dataAsOf, reach.Memberships);
-    }
-
-    /// <summary>What the scope reaches on the date of each row: the managers of its team, its departments with those under them, and the memberships.</summary>
-    private async Task<ReportReach> ReachAsync(
-        EmployeeScope scope,
-        IReadOnlyList<EmployeeId>? within,
-        DateInterval dates,
-        ReportFilter filter,
-        ReportGroupBy groupBy,
-        CancellationToken cancellationToken)
-    {
-        HashSet<EmployeeId> managers = [];
-        if (scope.IncludesTeam && scope.Employee is { } person)
-        {
-            managers.Add(person);
-            if (scope.TeamReach == ManagerReach.WholeChain)
-            {
-                managers.UnionWith(await scopeFilter.EmployeesAsync(EmployeeScope.TeamOf(person, ManagerReach.WholeChain), cancellationToken).ConfigureAwait(false));
-            }
-        }
-
-        HashSet<Guid> departments = [];
-        foreach (var unit in scope.Units.Where(static unit => unit.Type == AssignmentScope.Department))
-        {
-            departments.UnionWith(await structure.GetDepartmentSubtreeAsync(unit.Id, cancellationToken).ConfigureAwait(false));
-        }
-
-        // The memberships of the teams of the scope and of the filter; of every team to group by team.
-        List<Guid> teams = [.. scope.Units.Where(static unit => unit.Type == AssignmentScope.Team).Select(static unit => unit.Id)];
-        if (filter.TeamId is { } team)
-        {
-            teams.Add(team);
-        }
-
-        var memberships = groupBy == ReportGroupBy.Team || teams.Count > 0
-            ? new TeamMemberships(
-                await structure.ListTeamMembershipsAsync(groupBy == ReportGroupBy.Team ? null : teams, dates, cancellationToken).ConfigureAwait(false))
-            : TeamMemberships.None;
-        return new ReportReach(scope, within is null ? null : within.ToHashSet(), managers, departments, memberships);
     }
 
     /// <summary>
@@ -596,3 +609,21 @@ internal sealed class GetReportHandler(
         }
     }
 }
+
+/// <summary>A report and the workers whose data it holds (<see cref="GetReportHandler.AnswerAsync"/>).</summary>
+/// <param name="View">The report.</param>
+/// <param name="Employees">The workers of its rows and the managers it names by group, each once.</param>
+internal sealed record ReportAnswer(ReportView View, IReadOnlyList<EmployeeId> Employees);
+
+/// <summary>The parameters of a report, parsed and checked (<see cref="GetReportHandler"/>).</summary>
+internal sealed record PreparedReport(
+    ReportKind Kind,
+    string ReportCode,
+    string Alias,
+    bool Matrix,
+    LocalDate From,
+    LocalDate To,
+    ReportGranularity Granularity,
+    ReportGroupBy GroupBy,
+    ManagerReach ManagerReach,
+    ReportFilter Filter);

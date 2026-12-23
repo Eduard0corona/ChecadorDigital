@@ -3,14 +3,24 @@ using NodaTime;
 
 namespace Jornada.Modules.Scheduling.Domain;
 
-/// <summary>An assignment of a template (06 ENT-ScheduleAssignment) as the effective schedule reads it.</summary>
+/// <summary>An assignment of a template or of a rotation (06 ENT-ScheduleAssignment) as the effective schedule reads it.</summary>
 /// <param name="Id">The assignment.</param>
 /// <param name="Level">The level it applies to.</param>
 /// <param name="TargetId">The worker, group of policies, team, work site or employer; null for the whole tenant.</param>
-/// <param name="WorkScheduleId">The template.</param>
+/// <param name="WorkScheduleId">The template; null for an assignment of a rotation.</param>
 /// <param name="ValidFrom">The first day it covers.</param>
 /// <param name="ValidTo">The first day it no longer covers; null while it has no end.</param>
-internal sealed record AssignmentCandidate(Guid Id, ScheduleAssignmentTarget Level, Guid? TargetId, Guid WorkScheduleId, LocalDate ValidFrom, LocalDate? ValidTo)
+/// <param name="ShiftRotationId">The rotation (BLK-F2-003 part 3e); null for an assignment of a template.</param>
+/// <param name="CrewCode">The crew of the rotation the target follows; null for an assignment of a template.</param>
+internal sealed record AssignmentCandidate(
+    Guid Id,
+    ScheduleAssignmentTarget Level,
+    Guid? TargetId,
+    Guid? WorkScheduleId,
+    LocalDate ValidFrom,
+    LocalDate? ValidTo,
+    Guid? ShiftRotationId = null,
+    string? CrewCode = null)
 {
     /// <summary>Whether it covers <paramref name="date"/> (half-open period, as 4d-1 stores it).</summary>
     public bool Covers(LocalDate date) => ValidFrom <= date && (ValidTo is not { } to || date < to);

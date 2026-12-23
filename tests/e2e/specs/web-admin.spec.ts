@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expectAccessible } from '../support/axe';
 import { enrolAuthenticator, escape, required, signInWithPassword } from '../support/identity';
@@ -16,8 +17,10 @@ import { apiUrl, identityUrl } from '../support/urls';
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
  * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
  * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k), opens its start page, the board of HR (UX-070 basic,
- * BLK-F1-032 part 32g-1), "Mi equipo hoy" with its CSV (UX-050, part 32g-2) and "Reportes" with its CSV (UX-111 básicos, part 32g-3). Each screen
- * leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
+ * BLK-F1-032 part 32g-1), "Mi equipo hoy" with its CSV (UX-050, part 32g-2), "Reportes" with its CSV (UX-111 básicos, part 32g-3) and the tab
+ * "Retención por litigio" of "Privacidad" (UX-099, BLK-F1-033 part 33j-3), where it places a hold on its employer and releases it, and last
+ * "Correcciones y disputas" (UX-072) with "Nueva corrección" and the workdays of the worker of the seed (UX-055), with nothing calculated to show
+ * (BLK-F1-022 part 22e-1). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -37,7 +40,7 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Twenty-two screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  // More than thirty screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
   test.setTimeout(600_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
@@ -151,6 +154,62 @@ test('el administrador configura la organización desde la web: asistente, razó
   ).toBeVisible();
   await expectAccessible(page);
   await capture(page, 'admin-jefe-directo');
+
+  // The delegations of approvals (UX-094, RN-202; BLK-F2-004 part 4g): the administrator decides approvals over the whole organization and finds people
+  // (Organization.Manage), so it has the tab and "Nueva delegación". The list, then the form empty, with the errors of an empty submit and filled, each
+  // with axe: the new manager delegates the business trips of two days from tomorrow (Mexico City, the zone of its work site) to the worker of the seed,
+  // a kind nothing of these files asks for, so no later step changes once delegations apply (part 4c-2). Back at the list, the page says it.
+  await page
+    .getByRole('navigation', { name: 'Secciones de Estructura' })
+    .getByRole('link', { name: 'Delegaciones' })
+    .click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Delegaciones' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('heading', { name: 'No hay delegaciones activas ni programadas' })
+      .or(page.getByRole('table', { name: 'Delegaciones de aprobación' })),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-delegaciones');
+  await page.getByRole('link', { name: 'Nueva delegación' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva delegación' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/configuracion/estructura/delegaciones/nueva');
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Registrar delegación' }).click();
+  await expect(page.getByText('Revisa 4 campos:')).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-delegacion-errores');
+  await page.getByRole('radio', { name: 'Las de un jefe de mi alcance' }).check();
+  await page.getByRole('searchbox', { name: 'Buscar al jefe' }).fill(manager.family);
+  await page
+    .getByRole('group', { name: 'Jefe que delega' })
+    .getByRole('radio', { name: new RegExp(`^${escape(managerName)}, número `) })
+    .check();
+  await page
+    .getByRole('searchbox', { name: 'Buscar a quien aprueba en su lugar' })
+    .fill(employeeNumber);
+  await page
+    .getByRole('group', { name: 'Aprueba en su lugar' })
+    .getByRole('radio', { name: worker, exact: true })
+    .check();
+  const mexicoCity = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' });
+  await page.getByLabel(/^Primer día/).fill(mexicoCity.format(Date.now() + 86_400_000));
+  await page.getByLabel(/^Último día/).fill(mexicoCity.format(Date.now() + 2 * 86_400_000));
+  await page.getByRole('checkbox', { name: 'Viaje o comisión' }).check();
+  await expectAccessible(page);
+  await capture(page, 'admin-delegacion-nueva');
+  await page.getByRole('button', { name: 'Registrar delegación' }).click();
+  const delegated = page.getByRole('status', { name: 'Resultado del último cambio' });
+  await expect(delegated).toHaveText(
+    new RegExp(`^Se registró la delegación de ${escape(managerName)} en .+\\.$`),
+  );
+  await expect(delegated).toBeFocused();
+  expect(new URL(page.url()).pathname).toBe('/configuracion/estructura/delegaciones');
+  await expect(page.getByRole('row', { name: new RegExp(escape(managerName)) })).toContainText(
+    'Programada',
+  );
+  await expectAccessible(page);
+  await capture(page, 'admin-delegaciones-registrada');
 
   // 7. A worker with an e-mail, hired today, and their printed invitation (RF-ADM-008, BLK-F1-009 part 9c): chosen in the list by their whole number,
   // the page lists who and warns before issuing (new sheets replace the ones before), and the sheet carries the code, its QR and the number.
@@ -352,8 +411,9 @@ test('el administrador configura la organización desde la web: asistente, razó
 
   // 11. The export for the authority (UX-075; BLK-F1-029 part 29j-1), within the recent authentication of the second sign-in (05 §8.3): the four steps
   // with axe and their captures, for the employer, the work site and the worker of this run, from the first of this month to today in Mexico City (the
-  // employer operates at the work site from today), with the own format of the seed (JORNADA-PROPIA v1). The request is only queued: no Worker runs
-  // here, and the tenant is new on every run of CI, so its limit of exports in progress is never reached.
+  // employer operates at the work site from today), with the own format of the seed (JORNADA-PROPIA v1). The request is only queued: Jornada.Worker
+  // runs in this job (TST-026), but without the container of the exports (`Exports:ContainerUri`) it generates none and they wait in the queue
+  // (ReportingModule.AddReportingWorker); the tenant is new on every run of CI, so its limit of exports in progress is never reached.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(
     new Date(),
   );
@@ -409,8 +469,9 @@ test('el administrador configura la organización desde la web: asistente, razó
   await capture(page, 'admin-autoridad-pedida');
   const folio = (await done.locator('dd').first().textContent()) ?? '';
 
-  // 12. The downloads center (UX-113; BLK-F1-029 part 29j-2), from the confirmation: the page of the export by its id only, still in the queue (no Worker
-  // runs here) and without files yet, and the list with the export of this run, its requester and its folio, both with axe and their captures.
+  // 12. The downloads center (UX-113; BLK-F1-029 part 29j-2), from the confirmation: the page of the export by its id only, still in the queue (without
+  // the container of the exports nothing generates it) and without files yet, and the list with the export of this run, its requester and its folio,
+  // both with axe and their captures.
   await done.getByRole('link', { name: 'Seguirla en el centro de descargas' }).click();
   await expect(page).toHaveURL(new RegExp(`/reportes/descargas/${escape(folio)}$`));
   await expect(
@@ -512,9 +573,9 @@ test('el administrador configura la organización desde la web: asistente, razó
   await capture(page, 'admin-bitacora-exportaciones');
 
   // 14. The start page (UX-070 basic; BLK-F1-032 part 32g-1, S19), from the menu: the administrator holds Organization.View, so "Inicio" is the board of
-  // HR, which asks for the board of today and for REP-019 of the month in progress (nothing of a person in either address). This job does not run
-  // Jornada.Worker, so no daily fact is projected and a run in CI sees the way to the assistant; a local database with the Worker may already show the
-  // rows. With axe and its capture.
+  // HR, which asks for the board of today and for REP-019 of the month in progress (nothing of a person in either address). Jornada.Worker projects the
+  // daily facts, but nobody of the tenant of a run of CI has punched when this file runs (web-jornada and web-sign-in run later), so it sees the way to
+  // the assistant; a local database used before may already show the rows. With axe and its capture.
   const board = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/v1/dashboards/today',
   );
@@ -540,8 +601,8 @@ test('el administrador configura la organización desde la web: asistente, razó
   await capture(page, 'admin-inicio');
 
   // 15. "Mi equipo hoy" (UX-050; BLK-F1-032 part 32g-2), from the menu: the administrator reads the team of the whole organization (Team.View), so the
-  // entry sits next to "Inicio". The list of today goes without any choice and with nothing of a person in its address; without Jornada.Worker no daily
-  // fact is projected, so a run in CI sees the empty state, and a local database with the Worker may already show the counters. With axe and its
+  // entry sits next to "Inicio". The list of today goes without any choice and with nothing of a person in its address; nobody has punched yet when this
+  // file runs, so a run in CI sees the empty state, and a local database used before may already show the counters. With axe and its
   // capture. Then "Exportar lista (CSV)" (Team.Export, x-reauth): within the recent authentication of the second sign-in the CSV of the API downloads
   // whole, BOM included, under the name the API gives it; past it, the 401 ReauthenticationRequired (its code and its challenge, not any 401) offers
   // to confirm the identity and nothing is saved. Both depend only on the minutes the run took since step 10; the one that ran stays as an annotation.
@@ -603,8 +664,8 @@ test('el administrador configura la organización desde la web: asistente, razó
   });
 
   // 16. "Reportes" (UX-111 básicos; BLK-F1-032 part 32g-3), from the menu: attendance of the month in progress up to today, with nothing in the address
-  // of the page and only the dates and the size of the page in the one of the API; without Jornada.Worker no daily fact is projected, so a run in CI sees
-  // the empty state, and a local database with the Worker may already show the table. With axe and its capture. Then "Calidad y defendibilidad del
+  // of the page and only the dates and the size of the page in the one of the API; nobody has punched yet when this file runs, so a run in CI sees the
+  // empty state, and a local database used before may already show the table. With axe and its capture. Then "Calidad y defendibilidad del
   // registro", which the address carries as a code (`?reporte=calidad`), and "Exportar CSV" (Report.Export, x-reauth) as in step 15: within the recent
   // authentication of the second sign-in the CSV of the API downloads whole, BOM included, under the name the API gives it; past it, the 401
   // ReauthenticationRequired offers to confirm the identity and nothing is saved.
@@ -685,6 +746,224 @@ test('el administrador configura la organización desde la web: asistente, razó
     type: 'exportación de REP-019',
     description: reportCsv.status() === 200 ? 'se descargó' : 'pidió confirmar la identidad',
   });
+
+  // 17. "Retención por litigio" (UX-099; BLK-F1-033 part 33j-3), from the settings: "Privacidad" opens its tab, with the holds of earlier runs of a
+  // local database or none, with axe and its capture. "Nuevo congelamiento" (LegalHold.Manage, x-reauth): within the recent authentication of the
+  // second sign-in (10 minutes, 05 §8.3), a hold on the employer of this run for two categories, with its case and its reason; the list shows it
+  // active, placed by "Tú", and "Levantar" (Retention.Manage, x-reauth, If-Match) releases it with a reason, and it stays in the list as released.
+  // Nothing of the hold in the address of the page. Each screen with axe and its capture. Past the window, the form asks to confirm the identity and
+  // nothing is placed, as in steps 15 and 16; the one that ran stays as an annotation.
+  await page.goto('/configuracion');
+  await page
+    .getByRole('navigation', { name: 'Pantallas de configuración' })
+    .getByRole('link', { name: /^Privacidad/ })
+    .click();
+  await expect(page).toHaveURL(/\/configuracion\/privacidad\/retencion-por-litigio$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacidad' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Retención por litigio' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Todavía no hay congelamientos' }).or(
+      page.getByRole('table', {
+        name: 'Congelamientos por litigio, del más reciente al más antiguo',
+      }),
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-retencion-litigio');
+
+  await page.getByRole('link', { name: 'Nuevo congelamiento' }).first().click();
+  await expect(page).toHaveURL(/\/configuracion\/privacidad\/retencion-por-litigio\/nuevo$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Nuevo congelamiento' })).toBeVisible();
+  const caseReference = page.getByLabel(/^Expediente/);
+  await expect(
+    caseReference.or(page.getByRole('heading', { name: 'Confirma tu identidad' })),
+  ).toBeVisible();
+  const holdCase = `E2E-JL-${run}`;
+  const placing = await caseReference.isVisible();
+  if (placing) {
+    await page.getByLabel(/^Alcance/).selectOption({ label: 'Una razón social' });
+    await page.getByLabel(/^Razón social/).selectOption({ label: employer });
+    await page.getByRole('checkbox', { name: /^Registros de jornada/ }).check();
+    await page.getByRole('checkbox', { name: /^Ubicación de los registros/ }).check();
+    await caseReference.fill(holdCase);
+    await page.getByLabel(/^Motivo/).fill('Prueba E2E: demanda laboral ficticia.');
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-nuevo');
+    const placed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1/legal-holds' &&
+        response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Colocar congelamiento' }).click();
+    expect((await placed).status()).toBe(201);
+    await expect(page).toHaveURL(/\/configuracion\/privacidad\/retencion-por-litigio$/);
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: `Colocaste el congelamiento del expediente ${holdCase}.` }),
+    ).toBeVisible();
+    const holds = page.getByRole('table', {
+      name: 'Congelamientos por litigio, del más reciente al más antiguo',
+    });
+    const held = holds.getByRole('row').filter({ hasText: holdCase });
+    await expect(held).toContainText('Razón social');
+    await expect(held).toContainText(employer);
+    await expect(held).toContainText('Activo');
+    await expect(held).toContainText('Tú');
+    await held.click();
+    const detail = page.getByRole('region', { name: `Congelamiento del expediente ${holdCase}` });
+    await expect(detail).toContainText('Registros de jornada');
+    await expect(detail).toContainText('Ubicación de los registros');
+    await detail.getByRole('button', { name: 'Levantar' }).click();
+    const releasing = page.getByRole('region', {
+      name: `Levantar el congelamiento del expediente ${holdCase}`,
+    });
+    await releasing.getByLabel(/^Motivo del levantamiento/).fill('Prueba E2E: sentencia firme.');
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-levantar');
+    const released = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/release'),
+    );
+    await releasing.getByRole('button', { name: 'Levantar congelamiento' }).click();
+    const release = await released;
+    expect(release.status()).toBe(200);
+    expect(release.request().headers()['if-match'] ?? '').not.toBe('');
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: `Levantaste el congelamiento del expediente ${holdCase}.` }),
+    ).toBeVisible();
+    await expect(held).toContainText('Levantado');
+    expect(new URL(page.url()).search).toBe('');
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-levantado');
+  } else {
+    await expect(page.getByRole('button', { name: 'Confirmar mi identidad' })).toBeVisible();
+    await expect(page.getByLabel(/^Expediente/)).toHaveCount(0);
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-nuevo');
+  }
+  test.info().annotations.push({
+    type: 'retención por litigio',
+    description: placing ? 'se colocó y se levantó' : 'pidió confirmar la identidad',
+  });
+
+  // 18. "Correcciones y disputas" (UX-072; BLK-F1-022 parts 22c, 22d and 22e-1), from the menu: five tabs, each with its counter. The only correction of
+  // a run is the one of TST-026 (web-jornada.spec.ts), later, so a run in CI sees the empty state of the tab "En disputa" (RF-COR-005), and a local
+  // database used before may already show the table. Then "Nueva corrección": the worker of the seed, found by its whole number, and the day of
+  // yesterday lead to the sheet "Proponer corrección" of UX-055 (F-10) over that day. The worker of the seed is new and has not punched yet
+  // (web-sign-in.spec.ts runs later), so it has no calculated workday: the API answers 404 and the sheet says so and offers nothing to propose; so do its
+  // day and its week of UX-055. Last, a correction that does not exist. Only ids and dates in the addresses (SEC-047). Each screen with axe and its
+  // capture, the list and the week at 360 px and 1280 px. These screens with content are in TST-026 (web-jornada.spec.ts, part 22e-2).
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Correcciones y disputas' })
+    .click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Correcciones y disputas' }),
+  ).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/asistencia/correcciones');
+  const correctionTabs = page.getByRole('navigation', { name: 'Pestañas de correcciones' });
+  await expect(correctionTabs.getByRole('link')).toHaveCount(5);
+  const disputedTab = correctionTabs.getByRole('link', { name: /^En disputa / });
+  await disputedTab.click();
+  await expect(disputedTab).toHaveAttribute('aria-current', 'page');
+  const disputes = page
+    .getByRole('heading', { level: 2, name: 'No hay disputas.' })
+    .or(page.getByRole('table', { name: /^Correcciones: En disputa,/ }));
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(disputes).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-correcciones-en-disputa-${String(width)}`);
+  }
+
+  await page.getByRole('link', { name: 'Nueva corrección' }).click();
+  await expect(page).toHaveURL(/\/asistencia\/correcciones\/nueva$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva corrección' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Buscar trabajador' }).fill(employeeNumber);
+  await page
+    .getByRole('group', { name: 'Trabajadores encontrados' })
+    .getByRole('radio', { name: worker, exact: true })
+    .check();
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(
+    Date.now() - 86_400_000,
+  );
+  await page.getByLabel(/^Jornada/).fill(day);
+  await expectAccessible(page);
+  await capture(page, 'admin-nueva-correccion');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page).toHaveURL(new RegExp(`/personas/[0-9a-f-]{36}/jornada/${day}/proponer$`));
+  const employeeId = new URL(page.url()).pathname.split('/')[2] ?? '';
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^Proponer corrección · / }),
+  ).toBeVisible();
+  const outOfReach = page.getByRole('heading', {
+    level: 2,
+    name: 'No encontrada o fuera de tu alcance.',
+  });
+  await expect(outOfReach).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar propuesta' })).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, 'admin-proponer-sin-jornada');
+
+  await page.getByRole('link', { name: 'Volver a la jornada' }).click();
+  await expect(page).toHaveURL(new RegExp(`/personas/${employeeId}/jornada/${day}$`));
+  await expect(page.getByRole('heading', { level: 1, name: /^Jornada del / })).toBeVisible();
+  await expect(outOfReach).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Proponer corrección' })).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, 'admin-jornada-dia-sin-jornada');
+
+  await page.getByRole('link', { name: 'Ver la semana' }).click();
+  await expect(page).toHaveURL(new RegExp(`/personas/${employeeId}/jornada\\?semana=${day}$`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Jornada de un trabajador' }),
+  ).toBeVisible();
+  const emptyWeek = page.getByRole('heading', {
+    level: 2,
+    name: 'No hay jornadas calculadas en esta semana.',
+  });
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(emptyWeek).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-jornada-semana-${String(width)}`);
+  }
+
+  await page.goto(`/asistencia/correcciones/${randomUUID()}`);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'No encontrada o fuera de tu alcance' }),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-correccion-no-encontrada');
+
+  // 19. "Aprobaciones" (UX-051; BLK-F2-004 part 4f-1), from the menu: the administrator decides approvals over the whole organization (Approval.Decide),
+  // so the entry is there. Nothing of this file asks for an approval, so a run in CI sees "Todo al día", and a database used before may show cards. With
+  // axe and its capture at both widths. Deciding is covered by the tests of the page: this run leaves the inbox as it found it.
+  const inbox = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/approvals/inbox',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Aprobaciones' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Aprobaciones' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/aprobaciones');
+  expect((await inbox).status()).toBe(200);
+  const inboxShown = page
+    .getByRole('heading', { level: 2, name: 'Todo al día' })
+    .or(page.getByRole('group', { name: 'Filtrar por tipo' }));
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(inboxShown).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-aprobaciones-${String(width)}`);
+  }
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */

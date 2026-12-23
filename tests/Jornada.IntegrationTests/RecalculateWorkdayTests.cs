@@ -9,6 +9,7 @@ using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +25,8 @@ namespace Jornada.IntegrationTests;
 /// through their contracts: the first one keeps the workday and publishes <see cref="WorkdayRecalculatedV1"/> with the commit, one with the same inputs
 /// writes and publishes nothing, a change takes the next revision and a date whose worker is no longer placed on it is left without workdays; each tenant
 /// recalculates only its own rows (SEC-002). Since BLK-F1-020 part 20h, the workday keeps the version of the agreement of register in force at its first
-/// punch (RN-168), and carries <c>NoAgreement</c> only without one.
+/// punch (RN-168), and carries <c>NoAgreement</c> only without one. Since BLK-F2-003 part 3j, it writes the minutes of a rest day and of a holiday of
+/// RN-049.
 /// </summary>
 public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
 {
@@ -151,6 +153,61 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_049_the_minutes_of_a_rest_day_and_of_a_holiday_are_written_by_the_recalculation_of_each_tenant_and_refresh_a_row_of_an_older_version()
+    {
+        // Wednesday 10 March is the weekly rest of Ana (a rotation that rests on it), without hours: 09:00 to 18:00 is 9 h worked, all of it effective,
+        // and L_d of a day workday is 8 h (BLK-F2-003 part 3j).
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+            Calendar = (DayKind.RestDay, false, false),
+            WithHours = false,
+        };
+        await using var database = await CreateAsync(world);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var rest = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (rest.DayKind, rest.EffectiveMinutes, rest.RestDayWorkMinutes, rest.HolidayWorkMinutes, rest.IsSundayWork).ShouldBe(("RestDay", 540, 480, 0, false));
+        rest.CalculationVersion.ShouldBe(WorkdayRecords.CalculationVersion);
+
+        // The same worker and date in tenant B, where the date is a holiday without designation: B writes its own row and does not see or touch A's.
+        world.Calendar = (DayKind.Holiday, true, false);
+        world.Now = At(21, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantB, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var holiday = (await RowsAsync(database, TestDatabase.TenantB)).ShouldHaveSingleItem();
+        (holiday.TenantId, holiday.DayKind, holiday.IsHoliday, holiday.RestDayWorkMinutes, holiday.HolidayWorkMinutes)
+            .ShouldBe((TestDatabase.TenantB, "Holiday", true, 0, 480));
+        var untouched = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (untouched.Revision, untouched.DayKind, untouched.RestDayWorkMinutes, untouched.HolidayWorkMinutes).ShouldBe((1, "RestDay", 480, 0));
+
+        // The export of each tenant reads its own minutes (BLK-F1-029).
+        var dates = new DateInterval(Wednesday, Wednesday);
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, dates)).Select(static workday => (workday.RestDayWorkMinutes, workday.HolidayWorkMinutes))
+            .ShouldBe([(480, 0)]);
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantB, dates)).Select(static workday => (workday.RestDayWorkMinutes, workday.HolidayWorkMinutes))
+            .ShouldBe([(0, 480)]);
+
+        // A row of B as the calculation of version 2 wrote it, before part 3j: without the minutes of the holiday. The next recalculation of its date
+        // writes them and its version, though no input changed (SUPUESTO 104 of the note), and then nothing changes any more (RN-223).
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE att.WorkdayRecord SET CalculationVersion = 2, HolidayWorkMinutes = 0;")).ShouldBe(1);
+        }
+
+        world.Now = At(22, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantB, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(2, 1, Changed: true));
+        var refreshed = (await RowsAsync(database, TestDatabase.TenantB)).ShouldHaveSingleItem();
+        (refreshed.Revision, refreshed.CalculationVersion, refreshed.HolidayWorkMinutes).ShouldBe((2, WorkdayRecords.CalculationVersion, 480));
+        (await RecalculateAsync(database, TestDatabase.TenantB, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(2, 1, Changed: false));
+        (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().Revision.ShouldBe(1, "the row of A was never touched");
+        (await EventsAsync(database)).ShouldBe([
+            (TestDatabase.TenantA.Value, 1, (int)WorkdayStates.NoAgreement),
+            (TestDatabase.TenantB.Value, 1, (int)WorkdayStates.NoAgreement),
+            (TestDatabase.TenantB.Value, 2, (int)WorkdayStates.NoAgreement),
+        ]);
+    }
+
+    [Fact]
     public async Task RF_AUT_002_a_workday_for_the_export_is_what_the_calculation_recorded_by_date_and_place_with_its_punches_and_only_in_its_tenant()
     {
         var world = new WorkdayWorld
@@ -255,6 +312,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddMetrics();
         services.AddAttendanceModule();
+        services.AddUnusedWorkdayReadServices();
         world.Register(services);
     });
 

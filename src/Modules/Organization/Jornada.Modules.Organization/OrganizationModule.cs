@@ -1,11 +1,14 @@
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure;
 using Jornada.Infrastructure.Identity.Activation;
+using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Notifications.Contracts.NotificationRequests;
 using Jornada.Modules.Organization.Access;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
+using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Invitations;
@@ -13,6 +16,8 @@ using Jornada.Modules.Organization.Kiosks;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Network;
 using Jornada.Modules.Organization.Policies;
+using Jornada.Modules.Organization.Recipients;
+using Jornada.Modules.Organization.Retention;
 using Jornada.Modules.Organization.Structure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +41,7 @@ public static class OrganizationModule
     /// Registers the module in the container: the context of the <c>org</c> schema, the roles of a person with their cache (<see cref="IAssignedRoles"/>,
     /// 05 §8.5), the structure of the organization for the scope of a permission (<see cref="IEmployeeScopeFilter"/>, 05 §4.6) with the reach of a manager
     /// (<see cref="IManagerReachPolicy"/>), its queries for other modules
-    /// (<see cref="IOrganizationQueries"/>, 05 §3.4) and the command and query
+    /// (<see cref="IOrganizationQueries"/> and the recipients of a notification, <see cref="IRecipientQueries"/>, 05 §3.4) and the command and query
     /// handlers and validators of this assembly (the structure of BLK-F1-002). The host provides the persistence
     /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
@@ -47,10 +52,17 @@ public static class OrganizationModule
         services.AddTenantDbContext<OrganizationDbContext>(Schema);
         services.AddHybridCache();
         services.AddScoped<IAssignedRoles, AssignedRolesReader>();
+        services.AddScoped<IPersonAccess, PersonAccessReader>();
         services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IReportStructure, ReportStructureQueries>();
+        services.AddScoped<IMinorWorkers, MinorWorkerQueries>();
+
+        // The recipients of a notification (05 §3.4, BLK-F1-021 part 21e-1): the account of the worker comes from identity.TenantMembership, which the API
+        // and the worker may read (db/security/050_identity.sql), so every host that adds the module has it.
+        services.AddScoped<IRecipientQueries, RecipientQueries>();
+        services.AddEmployeeAccounts();
 
         // The people of the tenant come from the schema identity, which only the host that reads it provides (Jornada.Api). Elsewhere (the worker, whose
         // only grant is the role Employee of an activation, which needs no lookup) nobody is a member: it fails closed, and the container still resolves
@@ -64,9 +76,13 @@ public static class OrganizationModule
         // line.
         services.AddIntegrationEventWithoutConsumer<PolicyChangedV1>();
 
-        // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the host that issues them has (Jornada.Api,
-        // AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
+        // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the hosts that issue them have (Jornada.Api, and
+        // the worker with e-mail on, AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
         services.TryAddScoped<IActivationCodeIssuer, NoActivationCodeIssuer>();
+
+        // The e-mail of an invitation goes through Notifications (INotificationRequests, 05 §3.4; BLK-F1-009 part 9e), which replaces this answer. Without
+        // it e-mail is off: nobody is invited by e-mail, and the container still resolves the handlers of the module.
+        services.TryAddSingleton<INotificationRequests, NoNotificationRequests>();
 
         // Whether the tenant accepted the data processing agreement (PRV-001, BLK-F1-020 part 20c) comes from Compliance, which replaces this answer.
         // Without it nobody registers, rehires or invites workers: it fails closed, and the container still resolves the handlers of the module.
@@ -77,7 +93,41 @@ public static class OrganizationModule
 
         // An activation revokes the codes of the worker still open (a sheet printed after the redemption, before the worker delivered it): no pepper needed.
         services.AddActivationCodeRevoking();
+
+        // The personal data of the stores of org (BLK-F1-033 part 33i-1c-1, D56): one handler per pair category–store of the inventory of Compliance, which
+        // the pipeline and the package of the access resolve. They read only through the context of the module and the accounts of the workers.
+        services.AddScoped<IPersonalDataHandler, EmployeeIdentificationHandler>();
+        services.AddScoped<IPersonalDataHandler, EmployeeContactHandler>();
+        services.AddScoped<IPersonalDataHandler, EmploymentHandler>();
+        services.AddScoped<IPersonalDataHandler, EmployeeAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, ManagerAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, ManagerClosureHandler>();
+        services.AddScoped<IPersonalDataHandler, TeamMembershipHandler>();
+        services.AddScoped<IPersonalDataHandler, TeamLeaderHandler>();
+        services.AddScoped<IPersonalDataHandler, WorkSiteResponsibleHandler>();
+        services.AddScoped<IPersonalDataHandler, RoleAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, PolicyGroupMembershipHandler>();
+        services.AddScoped<IPersonalDataHandler, PolicyValueHandler>();
+        services.AddScoped<IPersonalDataHandler, InvitationHandler>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (after <see cref="AddOrganizationModule"/>, <c>AddOutboxDispatcher</c> and Hangfire): the invitations
+    /// by e-mail (D58; BLK-F1-009 part 9e), the consumer of <see cref="InvitationEmailRequestedV1"/> and the job of the queue <c>notifications</c> that issues
+    /// each code and sends it through Notifications. The worker issues codes only with e-mail on, when it also registers their pepper
+    /// (<c>AddActivationCodeIssuing</c>); with it off the job sends nothing and issues nothing.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddOrganizationWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddScoped<IInvitationEmailJobs, HangfireInvitationEmailJobs>();
+        services.TryAddScoped<SendInvitationEmailJob>();
+        services.AddIntegrationEventConsumer<InvitationEmailRequestedV1, InvitationEmailRequestedConsumer>();
+        return services;
     }
 
     /// <summary>Applies the migrations of the <c>org</c> schema (06 §9.1: after <c>plat</c> and <c>identity</c>). Called by the DbMigrator.</summary>

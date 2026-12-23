@@ -32,6 +32,13 @@ internal sealed record ScheduledDay(
     /// <summary><c>ExpectedEnd</c>: the end of the last segment.</summary>
     public Instant ExpectedEnd => Segments[^1].End;
 
+    /// <summary>
+    /// The latest instant the work of the day may end when it is later than <see cref="ExpectedEnd"/>: a day of a flexible schedule whose entry may come
+    /// at the end of its band (<see cref="FlexibleDay.LatestEnd"/>, BLK-F2-003 part 3i); null otherwise. The rules of minors look at the dates up to it
+    /// (<see cref="MinorScheduleRules.Of"/>).
+    /// </summary>
+    public Instant? LatestEnd { get; init; }
+
     /// <summary>The classification of the scheduled day (RN-045) with the parameters of the catalog in force on its date.</summary>
     public WorkdayClassification Classify(NightWindow night, Duration mixedNightThreshold) =>
         WorkdayClassifier.Classify(Effective, Zone, night, mixedNightThreshold);

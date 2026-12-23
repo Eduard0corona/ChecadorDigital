@@ -3,9 +3,11 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Scheduling.Auditing;
 using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Persistence;
+using Jornada.Modules.Scheduling.Rotations;
 using Jornada.Modules.Scheduling.Schedules;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +16,7 @@ using static Jornada.Modules.Scheduling.Assignments.AssignmentVocabulary;
 
 namespace Jornada.Modules.Scheduling.Assignments;
 
-/// <summary>A template assigned to a level of the organization from a date (RF-TUR-010).</summary>
+/// <summary>A template, or a rotation with one of its crews, assigned to a level of the organization from a date (RF-TUR-010).</summary>
 /// <param name="Author">Who assigns it.</param>
 /// <param name="Scope">The organizational scope of the caller with <c>Policy.Manage</c>.</param>
 /// <param name="Draft">The assignment.</param>
@@ -39,7 +41,9 @@ internal sealed record GetScheduleAssignmentQuery(Guid ScheduleAssignmentId) : I
 /// <param name="ActiveOn">Only those that cover this day (<c>yyyy-MM-dd</c>).</param>
 /// <param name="Limit">The size of the page: 1 to 200, 50 by default.</param>
 /// <param name="Cursor">The <c>nextCursor</c> of the previous page.</param>
-internal sealed record ListScheduleAssignmentsQuery(string? TargetType, Guid? TargetId, Guid? WorkScheduleId, string? ActiveOn, int? Limit, string? Cursor)
+/// <param name="ShiftRotationId">Only those of this rotation.</param>
+internal sealed record ListScheduleAssignmentsQuery(
+    string? TargetType, Guid? TargetId, Guid? WorkScheduleId, string? ActiveOn, int? Limit, string? Cursor, Guid? ShiftRotationId = null)
     : IQuery<ScheduleAssignmentPage>;
 
 /// <summary>The shape of an assignment, its target and its overlaps; never the values in the messages.</summary>
@@ -51,7 +55,7 @@ internal static class AssignmentRules
     {
         if (draft is null)
         {
-            return [Invalid("body", "Falta la asignación: el nivel, la plantilla y desde cuándo.")];
+            return [Invalid("body", "Falta la asignación: el nivel, la plantilla o la rotación, y desde cuándo.")];
         }
 
         List<Error> errors = [];
@@ -64,10 +68,7 @@ internal static class AssignmentRules
             TargetErrors(errors, draft.TargetType, draft.TargetId, targetRequired: true);
         }
 
-        if (draft.WorkScheduleId is null || draft.WorkScheduleId == Guid.Empty)
-        {
-            errors.Add(Invalid("workScheduleId", "Falta la plantilla de horario."));
-        }
+        ScheduleErrors(errors, draft);
 
         var validFrom = ScheduleRules.Date(draft.ValidFrom);
         if (validFrom is null)
@@ -130,6 +131,44 @@ internal static class AssignmentRules
     public static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "La asignación de horario no existe.");
 
     /// <summary>
+    /// What a draft assigns (06 <c>CK_ScheduleAssignment_Schedule</c>: exactly one of a template and a rotation): a template, or a rotation with the code of
+    /// one of its crews. <c>SUPUESTO</c> of BLK-F2-003 part 3e: an assignment of a rotation always names a crew, because 06 gives the assignment no offset
+    /// of its own; a worker with an offset of their own follows a crew of one (RF-TUR-003: "desfase por trabajador o cuadrilla").
+    /// </summary>
+    private static void ScheduleErrors(List<Error> errors, ScheduleAssignmentDraft draft)
+    {
+        var template = draft.WorkScheduleId is not null;
+        var rotation = draft.ShiftRotationId is not null;
+        if (template && rotation)
+        {
+            errors.Add(Invalid("shiftRotationId", "Una asignación lleva una plantilla o una rotación, no las dos."));
+        }
+        else if (!template && !rotation)
+        {
+            errors.Add(Invalid("workScheduleId", "Falta la plantilla de horario o la rotación."));
+        }
+
+        if (draft.WorkScheduleId == Guid.Empty)
+        {
+            errors.Add(Invalid("workScheduleId", "Falta la plantilla de horario."));
+        }
+
+        if (draft.ShiftRotationId == Guid.Empty)
+        {
+            errors.Add(Invalid("shiftRotationId", "Falta la rotación."));
+        }
+
+        if (rotation && (draft.CrewCode is null || !RotationRules.CrewCode().IsMatch(draft.CrewCode)))
+        {
+            errors.Add(Invalid("crewCode", "Falta la cuadrilla de la rotación: su clave, de 1 a 16 mayúsculas, dígitos o _."));
+        }
+        else if (!rotation && draft.CrewCode is not null)
+        {
+            errors.Add(Invalid("crewCode", "La cuadrilla va solo con una rotación."));
+        }
+    }
+
+    /// <summary>
     /// The 403 of a caller whose scope is smaller than the tenant. SUPUESTO: as with the templates (part 4b), only a scope over the whole tenant assigns
     /// a schedule or ends an assignment; a scoped human resources reads them.
     /// </summary>
@@ -163,7 +202,8 @@ internal static class AssignmentRules
 
         var exists = targetType switch
         {
-            Employee => await organization.EmployeeExistsAsync(EmployeeId.From(id), cancellationToken).ConfigureAwait(false),
+            // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404, never a 500.
+            Employee => id != Guid.Empty && await organization.EmployeeExistsAsync(EmployeeId.From(id), cancellationToken).ConfigureAwait(false),
             PolicyGroup => await organization.PolicyGroupExistsAsync(id, cancellationToken).ConfigureAwait(false),
             Team => await organization.TeamExistsAsync(id, cancellationToken).ConfigureAwait(false),
             WorkSite => await organization.GetWorkSiteEmployersAsync(id, cancellationToken).ConfigureAwait(false) is not null,
@@ -204,17 +244,62 @@ internal static class AssignmentRules
     public static string Resource(TenantId tenant, string targetType, Guid? targetId) =>
         $"sched.ScheduleAssignment/{tenant.Value:N}/{targetType}/{(targetId is { } id ? id.ToString("N") : "-")}";
 
+    /// <summary>
+    /// What an assignment of a rotation needs before it is written (BLK-F2-003 part 3e): the rotation in the tenant (404 otherwise, 07 §2.4), active (400:
+    /// an inactive one is not assigned again), with the crew named (400), and its warnings of RN-047 over the days from <paramref name="validFrom"/>
+    /// (<c>SUPUESTO</c> 11 of the block) accepted (400 <c>ScheduleWarningsNotAccepted</c> otherwise; <see cref="RotationRules.EvaluateAsync"/>).
+    /// </summary>
+    public static async Task<Result<RotationEvaluation>> RotationAsync(
+        SchedulingDbContext context, ILegalParameters legal, ScheduleAssignmentDraft draft, LocalDate validFrom, LocalDate today, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var rotationId = draft.ShiftRotationId!.Value;
+        var rotation = await context.ShiftRotations.AsNoTracking().SingleOrDefaultAsync(row => row.Id == rotationId, cancellationToken).ConfigureAwait(false);
+        if (rotation is null)
+        {
+            return RotationRules.NotFound();
+        }
+
+        if (rotation.Status != RotationVocabulary.Active)
+        {
+            return Invalid("shiftRotationId", "La rotación está inactiva: asigna una activa.");
+        }
+
+        var crewCode = draft.CrewCode!;
+        if (!await context.ShiftRotationCrews.AnyAsync(crew => crew.ShiftRotationId == rotationId && crew.CrewCode == crewCode, cancellationToken).ConfigureAwait(false))
+        {
+            return Invalid("crewCode", "La rotación no tiene esa cuadrilla: agrégala antes (PUT /shift-rotations/{id}).");
+        }
+
+        var cycle = RotationRules.Cycle(rotation);
+        var versions = RotationRules.Definitions(await RotationRules.VersionsAsync(context, cycle.Positions, cancellationToken).ConfigureAwait(false));
+        var evaluation = await RotationRules.EvaluateAsync(legal, cycle, versions, validFrom, today, ScheduleRules.CatalogueGap("validFrom"), cancellationToken)
+            .ConfigureAwait(false);
+        if (evaluation.IsFailure)
+        {
+            return evaluation.Error!;
+        }
+
+        return evaluation.Value.Warnings.Count > 0 && draft.AcceptWarnings != true ? ScheduleRules.WarningsNotAccepted(evaluation.Value.Warnings) : evaluation;
+    }
+
     /// <summary>The event of a change of an assignment from <paramref name="from"/>, the first day whose schedule may change.</summary>
     public static ScheduleAssignmentChangedV1 Changed(ScheduleAssignment assignment, DateOnly from) =>
         new(assignment.Id, LocalDate.FromDateOnly(from), Enum.Parse<ScheduleAssignmentTarget>(assignment.TargetType), assignment.TargetId);
 
-    public static ScheduleAssignmentView View(ScheduleAssignment assignment) => new(
-        assignment.Id,
-        assignment.TargetType,
-        assignment.TargetId,
-        assignment.WorkScheduleId ?? throw new InvalidOperationException("An assignment of BLK-F1-004 always has a template: the rotations come with BLK-F2-003."),
-        ScheduleRules.Text(LocalDate.FromDateOnly(assignment.ValidFrom)),
-        assignment.ValidTo is { } validTo ? ScheduleRules.Text(LocalDate.FromDateOnly(validTo)) : null);
+    public static ScheduleAssignmentView View(ScheduleAssignment assignment)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        return new ScheduleAssignmentView(
+            assignment.Id,
+            assignment.TargetType,
+            assignment.TargetId,
+            assignment.WorkScheduleId,
+            assignment.ShiftRotationId,
+            assignment.CrewCode,
+            ScheduleRules.Text(LocalDate.FromDateOnly(assignment.ValidFrom)),
+            assignment.ValidTo is { } validTo ? ScheduleRules.Text(LocalDate.FromDateOnly(validTo)) : null);
+    }
 
     private static void TargetErrors(List<Error> errors, string targetType, Guid? targetId, bool targetRequired)
     {
@@ -279,13 +364,23 @@ internal sealed class ListScheduleAssignmentsValidator : IValidator<ListSchedule
 }
 
 /// <summary>
-/// Writes an assignment after checking its target and its template, and that no other assignment of the same level and target overlaps it (under the
-/// lock of that target, so two at once do not both pass); publishes <see cref="ScheduleAssignmentChangedV1"/> in the same transaction and audits it.
-/// SUPUESTO: the first day may be in the past (RN-223 recalculates from a change of schedule); the closed periods of RF-TUR-010 CA2 and RN-224 come with
-/// the pay periods, and nothing is calculated from the assignments yet.
+/// Writes an assignment after checking its target and its template or rotation, and that no other assignment of the same level and target overlaps it
+/// (under the lock of that target, so two at once do not both pass); publishes <see cref="ScheduleAssignmentChangedV1"/> in the same transaction and
+/// audits it. An assignment of a rotation is evaluated against RN-047 from its first day (<see cref="AssignmentRules.RotationAsync"/>), and its audit
+/// entry keeps that validation. An assignment that programs for a minor it reaches what art. 177 and 178 forbid is refused (422
+/// <c>ScheduleViolatesLaw</c>, <see cref="MinorChecks.AssignmentAsync"/>, part 3i), whatever <c>acceptWarnings</c> says. SUPUESTO: the first day may be in
+/// the past (RN-223 recalculates from a change of schedule); the closed periods of RF-TUR-010 CA2 and RN-224 come with the pay periods.
 /// </summary>
 internal sealed class CreateScheduleAssignmentHandler(
-    SchedulingDbContext context, IOrganizationQueries organization, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider)
+    SchedulingDbContext context,
+    IOrganizationQueries organization,
+    ITenantContext tenantContext,
+    ILegalParameters legal,
+    MinorChecks minorChecks,
+    IOutbox outbox,
+    IAuditTrail audit,
+    TimeProvider timeProvider,
+    IClock clock)
     : ICommandHandler<CreateScheduleAssignmentCommand, ScheduleAssignmentView>
 {
     public async Task<Result<ScheduleAssignmentView>> Handle(CreateScheduleAssignmentCommand command, CancellationToken cancellationToken)
@@ -304,26 +399,43 @@ internal sealed class CreateScheduleAssignmentHandler(
             return missing;
         }
 
-        var scheduleId = draft.WorkScheduleId!.Value;
-        var schedule = await context.WorkSchedules.AsNoTracking().SingleOrDefaultAsync(row => row.Id == scheduleId, cancellationToken).ConfigureAwait(false);
-        if (schedule is null)
-        {
-            return ScheduleRules.NotFound();
-        }
-
-        if (schedule.Status != ScheduleVocabulary.Active)
-        {
-            return AssignmentRules.Invalid("workScheduleId", "La plantilla de horario está inactiva: asigna una activa.");
-        }
-
-        // RN-040 reads the version of the template in force on each day: the assignment starts once the template does (its versions have no gap after).
         var validFrom = ScheduleRules.Date(draft.ValidFrom)!.Value.ToDateOnly();
         DateOnly? validTo = draft.ValidTo is null ? null : ScheduleRules.Date(draft.ValidTo)!.Value.ToDateOnly();
-        var templateStart = await context.WorkScheduleVersions.Where(version => version.WorkScheduleId == scheduleId).MinAsync(static version => version.ValidFrom, cancellationToken)
-            .ConfigureAwait(false);
-        if (validFrom < templateStart)
+        RotationEvaluation? evaluation = null;
+        if (draft.WorkScheduleId is { } scheduleId)
         {
-            return AssignmentRules.Invalid("validFrom", "La asignación empieza antes que la primera versión de la plantilla: elige un día en que la plantilla ya rija.");
+            var schedule = await context.WorkSchedules.AsNoTracking().SingleOrDefaultAsync(row => row.Id == scheduleId, cancellationToken).ConfigureAwait(false);
+            if (schedule is null)
+            {
+                return ScheduleRules.NotFound();
+            }
+
+            if (schedule.Status != ScheduleVocabulary.Active)
+            {
+                return AssignmentRules.Invalid("workScheduleId", "La plantilla de horario está inactiva: asigna una activa.");
+            }
+
+            // RN-040 reads the version of the template in force on each day: the assignment starts once the template does (its versions have no gap after).
+            var templateStart = await context.WorkScheduleVersions.Where(version => version.WorkScheduleId == scheduleId)
+                .MinAsync(static version => version.ValidFrom, cancellationToken)
+                .ConfigureAwait(false);
+            if (validFrom < templateStart)
+            {
+                return AssignmentRules.Invalid("validFrom", "La asignación empieza antes que la primera versión de la plantilla: elige un día en que la plantilla ya rija.");
+            }
+        }
+        else
+        {
+            // A rotation names its versions, not the templates in force (SUPUESTO of part 3e), and its cycle goes on before its anchor (SUPUESTO 3): it may
+            // start on any day.
+            var rotation = await AssignmentRules.RotationAsync(context, legal, draft, LocalDate.FromDateOnly(validFrom), ScheduleRules.Today(clock), cancellationToken)
+                .ConfigureAwait(false);
+            if (rotation.IsFailure)
+            {
+                return rotation.Error!;
+            }
+
+            evaluation = rotation.Value;
         }
 
         if (await AssignmentRules.LockAsync(context, tenantContext, targetType, targetId, cancellationToken).ConfigureAwait(false) is { } busy)
@@ -348,7 +460,9 @@ internal sealed class CreateScheduleAssignmentHandler(
             Id = Guid.CreateVersion7(now),
             TargetType = targetType,
             TargetId = targetId,
-            WorkScheduleId = scheduleId,
+            WorkScheduleId = draft.WorkScheduleId,
+            ShiftRotationId = draft.ShiftRotationId,
+            CrewCode = draft.ShiftRotationId is null ? null : draft.CrewCode,
             ValidFrom = validFrom,
             ValidTo = validTo,
             CreatedAtUtc = now.UtcDateTime,
@@ -356,7 +470,19 @@ internal sealed class CreateScheduleAssignmentHandler(
         };
         context.ScheduleAssignments.Add(assignment);
         var changes = SchedulingAudit.ScheduleAssignment.Changes(context.Entry(assignment));
+        if (evaluation is not null)
+        {
+            changes.AddRange(SchedulingAudit.Validation(evaluation.From, evaluation.To, evaluation.Warnings, command.Author));
+        }
+
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Part 3i: written first, so that the effective schedule of each minor it reaches reads it; a refusal rolls the transaction back (05 §3.5).
+        if (await minorChecks.AssignmentAsync(assignment, ScheduleRules.Today(clock), cancellationToken).ConfigureAwait(false) is { } forbidden)
+        {
+            return forbidden;
+        }
+
         outbox.Add(AssignmentRules.Changed(assignment, validFrom));
         await audit.RecordAsync(SchedulingAudit.Actions.ScheduleAssignmentCreated, SchedulingAudit.Entities.ScheduleAssignment, assignment.Id, changes, cancellationToken)
             .ConfigureAwait(false);
@@ -429,8 +555,8 @@ internal sealed class GetScheduleAssignmentHandler(SchedulingDbContext context) 
 }
 
 /// <summary>
-/// The assignments by first day and id. A filter by a target or a template of another tenant answers 404 (07 §2.4), as the other lists filtered by an
-/// id. SUPUESTO: whoever has <c>Policy.View</c> reads them all, as the templates: an assignment carries ids and dates only, and the schedule of each
+/// The assignments by first day and id. A filter by a target, a template or a rotation of another tenant answers 404 (07 §2.4), as the other lists
+/// filtered by an id. SUPUESTO: whoever has <c>Policy.View</c> reads them all, as the templates: an assignment carries ids and dates only, and the schedule of each
 /// worker within a scope comes with the effective schedule (part 4d-2).
 /// </summary>
 internal sealed class ListScheduleAssignmentsHandler(SchedulingDbContext context, IOrganizationQueries organization)
@@ -444,6 +570,7 @@ internal sealed class ListScheduleAssignmentsHandler(SchedulingDbContext context
                 ("targetType", query.TargetType),
                 ("targetId", query.TargetId?.ToString("N")),
                 ("workScheduleId", query.WorkScheduleId?.ToString("N")),
+                ("shiftRotationId", query.ShiftRotationId?.ToString("N")),
                 ("activeOn", query.ActiveOn),
             }
             .Where(static filter => filter.Value is not null)
@@ -479,6 +606,16 @@ internal sealed class ListScheduleAssignmentsHandler(SchedulingDbContext context
             }
 
             rows = rows.Where(row => row.WorkScheduleId == scheduleId);
+        }
+
+        if (query.ShiftRotationId is { } rotationId)
+        {
+            if (!await context.ShiftRotations.AnyAsync(rotation => rotation.Id == rotationId, cancellationToken).ConfigureAwait(false))
+            {
+                return RotationRules.NotFound();
+            }
+
+            rows = rows.Where(row => row.ShiftRotationId == rotationId);
         }
 
         if (query.ActiveOn is not null)

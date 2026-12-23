@@ -98,8 +98,9 @@ internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand
 }
 
 /// <summary>
-/// Decides a pending step of one level (ADR-020; RN-200, RN-201, A-4): whoever it is assigned to (the direct manager of a <c>DirectManager</c> step) or HR
-/// whose scope reaches its worker, whatever its assignee (A-4: "RH puede resolver"); never the worker it is about (RN-201: 403 <c>ConflictOfInterest</c>).
+/// Decides a pending step of one level (ADR-020; RN-200, RN-201, A-4): whoever it is assigned to (the direct manager of a <c>DirectManager</c> step, the
+/// user of a <c>SpecificUser</c> step) or HR whose scope reaches its worker, whatever its assignee (A-4: "RH puede resolver"); never the worker it is about
+/// (RN-201: 403 <c>ConflictOfInterest</c>).
 /// The module of the subject checks first that it still waits and that the <c>changes</c> are valid (<see cref="IApprovalSubjectValidator"/>). Then, in one
 /// transaction: the step <c>Approved</c> or <c>Rejected</c> with who, when, the <c>changes</c> and the comment (<c>req.RequestNote</c>, apart, with its
 /// commitment), <see cref="ApprovalDecidedV1"/> for the module of the subject (final: one level) and the entry of the audit log, last.
@@ -243,9 +244,15 @@ internal sealed class DecideApprovalHandler(
     private static Error AlreadyResolved() =>
         Error.Conflict(RequestAlreadyResolved, "Esta solicitud ya se resolvió o ya no espera una decisión.");
 
-    // The direct manager decides the steps assigned to them (T); HR decides any step whose worker its units reach (O), or the whole tenant (A), as A-4 says.
+    // The direct manager decides the steps assigned to them (T); a specific user, the steps reassigned to them (part 4d-2), whatever their scope; HR
+    // decides any step whose worker its units reach (O), or the whole tenant (A), as A-4 says.
     private async ValueTask<bool> ReachesAsync(DecideApprovalCommand command, ApprovalStep step, CancellationToken cancellationToken)
     {
+        if (step.AssigneeKind == RequestsVocabulary.SpecificUser && step.AssigneeUserId == command.Person)
+        {
+            return true;
+        }
+
         var scope = command.Scope;
         var managerKinds = new[] { RequestsVocabulary.DirectManager, RequestsVocabulary.ManagerOfManager };
         if (scope.IncludesTeam && scope.Employee is { } manager && managerKinds.Contains(step.AssigneeKind) && step.AssigneeEmployeeId == manager)

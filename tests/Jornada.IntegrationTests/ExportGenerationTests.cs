@@ -94,7 +94,9 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
 
         var export = await ExportAsync(world.Database, job);
         (export.Status, export.StartedAtUtc, export.CompletedAtUtc, export.ExpiresAtUtc, export.RowCount, export.ErrorCode)
-            .ShouldBe((nameof(ExportJobStatus.Completed), NowInRow, NowInRow, NowInRow.AddDays(7), 6, null), "two workdays, two punches and two workers");
+            .ShouldBe(
+                (nameof(ExportJobStatus.Completed), NowInRow, NowInRow, NowInRow.AddDays(7), 8, null),
+                "two workdays, two punches, two workers and a row without agreement per worker");
         export.CutoffJson.ShouldBe(ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut> { [Ana] = AnaHead, [Beto] = BetoHead }));
 
         // One file, the package, whose row names its blob under the prefix of its tenant and export, and the blob has exactly the bytes the row describes
@@ -129,6 +131,11 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             .ShouldBe(("2027-03-03T09:00:00-06:00", "2027-03-03T18:00:00-06:00", "2027-03-03T07:00:00-08:00", "2027-03-03T18:00:00-06:00"));
         Csv.Read(package["datos/marcajes.csv"]).ShouldAllBe(static row => row["punch.latitude"] == string.Empty && row["punch.longitude"] == string.Empty);
 
+        // datos/convenios.csv (part 30f): neither chain has an act on the agreement, so a row without agreement per worker, read in one page.
+        Csv.Read(package["datos/convenios.csv"]).Select(static row => (row["seccion"], row["numero_trabajador"]))
+            .ShouldBe([("sin_convenio", "001"), ("sin_convenio", "002")]);
+        world.Sources.Agreements.Asked.Select(static asked => asked.Chains.Count).ShouldBe([2]);
+
         var ended = (await PunchPipelineTests.EventsAsync(world.Database)).Where(static message => message.Type == nameof(ExportCompletedV1)).ToList();
         PunchPipelineTests.Read<ExportCompletedV1>(ended.ShouldHaveSingleItem())
             .ShouldBe(new ExportCompletedV1(job, ExportJobKind.Authority, ExportJobOutcome.Completed));
@@ -140,7 +147,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         registered.ShouldHaveSingleItem().TenantId.ShouldBe(TestDatabase.TenantA.Value);
         var registration = PunchPipelineTests.Read<RegisterPublicVerificationV1>(registered[0]);
         (registration.Code, registration.ExportJobId, registration.Kind, registration.EmployerLegalName, registration.RecordCount, registration.GeneratedAt)
-            .ShouldBe((export.VerificationCode, job, PublicVerificationKind.AuthorityExport, "Comercial del Norte, S.A. de C.V.", 6, Now));
+            .ShouldBe((export.VerificationCode, job, PublicVerificationKind.AuthorityExport, "Comercial del Norte, S.A. de C.V.", 8, Now));
         Convert.ToHexString(registration.ManifestSha256.Span).ShouldBe(Convert.ToHexString(export.ManifestSha256.ShouldNotBeNull()));
         registered[0].PayloadJson.ShouldNotContain("CNO010101AB1", Case.Sensitive, "the RFC stays in the package");
 
@@ -168,6 +175,65 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         var punches = Csv.Read(Data(blobs, await FilesAsync(world.Database, job), "marcajes.csv"));
         (punches[0]["punch.latitude"], punches[0]["punch.longitude"]).ShouldBe(("25.6866", "-100.3161"));
         world.Sources.TimeTracking.Asked.ShouldContain(static asked => asked.WithCoordinates);
+    }
+
+    [Fact]
+    public async Task A_template_with_xlsx_files_is_generated_by_the_job_into_the_package_with_typed_cells_and_their_hashes_without_rows()
+    {
+        // BLK-F1-029 part 29h-1: the workdays and the workers as XLSX, the punches as CSV.
+        await using var world = await WorldAsync();
+        world.Templates.Versions[Template] = new AuthorityExportTemplate(Template, "STPS-JORNADAS", 1, new ExportTemplateDefinition(
+        [
+            ExportSources.File("jornadas", ExportVocabulary.Workdays, ExportFileFormat.Xlsx),
+            ExportSources.File("marcajes", ExportVocabulary.Punches),
+            ExportSources.File("trabajadores", ExportVocabulary.Employees, ExportFileFormat.Xlsx),
+        ]));
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        await RunAsync(world.Database, job);
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.RowCount, export.ErrorCode).ShouldBe((nameof(ExportJobStatus.Completed), 8, null), "the rows of the sheets count");
+        var file = (await FilesAsync(world.Database, job)).ShouldHaveSingleItem();
+        var package = Package((await BlobsAsync(world.Container))[file.BlobPath].Content);
+        var manifest = ManifestV1.Parse(package[PackageV1.ManifestPath]);
+        ManifestSignatureV1.Verify(package[PackageV1.SignaturePath], package[PackageV1.ManifestPath], await world.Keys.GetAsync(Token))
+            .ShouldBe(new SignatureVerification(null, "export-signing-v1"));
+
+        // jornada-manifest/v1 gives rows only to a .csv or a .jsonl: each sheet is declared by its SHA-256 and its size.
+        var data = manifest.Files.Where(static entry => entry.Path.StartsWith("datos/", StringComparison.Ordinal)).ToList();
+        data.Select(static entry => (entry.Path, entry.Rows)).ShouldBe(
+        [
+            ("datos/convenios.csv", 2L), ("datos/correcciones.csv", 0L), ("datos/jornadas.xlsx", null), ("datos/marcajes.csv", 2L),
+            ("datos/trabajadores.xlsx", null),
+        ]);
+        foreach (var entry in data)
+        {
+            Convert.ToHexString(entry.Sha256.Span).ShouldBe(Convert.ToHexString(SHA256.HashData(package[entry.Path])), entry.Path);
+            entry.Bytes.ShouldBe(package[entry.Path].LongLength, entry.Path);
+        }
+
+        // RF-AUT-002 CA1 in a sheet: each start and end with its offset, as text; the date of the workday as a date and its minutes as numbers.
+        var workdays = Xlsx.Read(package["datos/jornadas.xlsx"]);
+        workdays.Name.ShouldBe("jornadas");
+        var headers = workdays.Rows[0].Select(static cell => cell.Value).ToList();
+        headers.ShouldBe(ExportSources.EveryField.Files[0].Columns.Select(static column => (string?)column.Header));
+        workdays.Rows.Count.ShouldBe(3);
+        var ana = workdays.Rows[1];
+        string Text(string key) => ana[headers.IndexOf(key)].AsCsvText();
+        (Text("workday.start"), Text("workday.end"), Text("workday.startLocal"), Text("workday.endLocal"))
+            .ShouldBe(("2027-03-03T09:00:00-06:00", "2027-03-03T18:00:00-06:00", "2027-03-03T07:00:00-08:00", "2027-03-03T18:00:00-06:00"));
+        ana[headers.IndexOf("workday.start")].IsText.ShouldBeTrue();
+        (ana[headers.IndexOf("workday.date")].IsNumber, Text("workday.date")).ShouldBe((true, "2027-03-03"));
+        ana[headers.IndexOf("workday.effectiveMinutes")].IsNumber.ShouldBeTrue();
+        Xlsx.ReadWithMiniExcel(package["datos/jornadas.xlsx"])[1][Column(headers.IndexOf("workday.date"))].ShouldBe(new DateTime(2027, 3, 3));
+
+        var workers = Xlsx.Read(package["datos/trabajadores.xlsx"]);
+        var workerHeaders = workers.Rows[0].Select(static cell => cell.Value).ToList();
+        workers.Rows.Skip(1).Select(row => (row[workerHeaders.IndexOf("employee.number")].Value, row[workerHeaders.IndexOf("employment.end")].AsCsvText()))
+            .ShouldBe([("001", ""), ("002", "2027-03-15")], "Beto left on 15 March (RF-AUT-001 CA1)");
+        workers.Rows[2][workerHeaders.IndexOf("employment.end")].IsNumber.ShouldBeTrue();
+        Csv.Read(package["datos/marcajes.csv"]).Count.ShouldBe(2);
     }
 
     [Fact]
@@ -471,6 +537,24 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     }
 
     [Fact]
+    public async Task A_worker_whose_clock_is_behind_the_request_completes_the_export_at_the_request_and_keeps_its_files_7_days_from_it()
+    {
+        // The worker reads a minute before the request: the start is the request (as SQL gives it back) and the completion is not before the start.
+        var clock = new FieldEncryptionTests.MutableClock(Now - Duration.FromMinutes(1));
+        await using var world = await WorldAsync(clock: clock);
+
+        // Seeded with another expiry, so the 7 days from the request are only there if the completion writes them (review of #427).
+        var job = await RequestAsync(world.Database, coordinates: false, expires: RequestedAt.AddDays(1));
+
+        await RunAsync(world.Database, job);
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.StartedAtUtc, export.CompletedAtUtc, export.ExpiresAtUtc)
+            .ShouldBe((nameof(ExportJobStatus.Completed), RequestedAt, RequestedAt, RequestedAt.AddDays(7)));
+        (await BlobsAsync(world.Container)).Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_cancelled_export_is_not_generated()
     {
         await using var world = await WorldAsync();
@@ -647,7 +731,8 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         var took = Stopwatch.GetElapsedTime(started);
 
         var export = await ExportAsync(world.Database, job);
-        (export.Status, export.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), (3 * workdays) + 1), "each workday, its two punches and the worker");
+        (export.Status, export.RowCount).ShouldBe(
+            (nameof(ExportJobStatus.Completed), (3 * workdays) + 2), "each workday, its two punches, the worker and their row without agreement");
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"RNF-012 authority export of 1 worker × 1 year: {workdays} workdays, {2 * workdays} punches, {export.RowCount} rows in "
             + $"{took.TotalMilliseconds:F0} ms (budget 30 s, informative)");
@@ -701,6 +786,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             services.AddSingleton<ICorrectionExportQueries>(sources.Corrections);
             services.AddSingleton<IIntegrityLedger>(sources.Ledger);
             services.AddSingleton<IIntegrityEvidence>(evidence);
+            services.AddSingleton<IAgreementEvidence>(sources.Agreements);
             services.AddSingleton<IManifestSigner>(signer);
             services.AddSingleton<IAuthorityExportTemplates>(templates);
             services.AddUnusedExportServices();
@@ -739,7 +825,8 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         TenantId? tenant = null,
         LocalDate? from = null,
         LocalDate? to = null,
-        Guid[]? employees = null)
+        Guid[]? employees = null,
+        DateTime? expires = null)
     {
         var justification = coordinates ? "La inspección pide dónde se marcó" : null;
         var request = new AuthorityExportRequest(
@@ -758,7 +845,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             SensitiveJustification = justification,
             RequestedByUserId = Requester,
             RequestedAtUtc = RequestedAt,
-            ExpiresAtUtc = RequestedAt.AddDays(7),
+            ExpiresAtUtc = expires ?? RequestedAt.AddDays(7),
             CreatedAtUtc = RequestedAt,
             CreatedByUserId = Requester,
         };
@@ -819,6 +906,9 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     // A file of datos/ in the package, the single file of the export.
     private static byte[] Data(Dictionary<string, (byte[] Content, string ContentType)> blobs, List<ExportFile> files, string fileName) =>
         Package(blobs[files.ShouldHaveSingleItem().BlobPath].Content)[$"datos/{fileName}"];
+
+    // The letter of the column at an index (the keys of a row MiniExcel reads back), up to Z.
+    private static string Column(int index) => ((char)('A' + index)).ToString();
 
     // Every entry of a package with its bytes, as System.IO.Compression reads them.
     private static Dictionary<string, byte[]> Package(byte[] zip)

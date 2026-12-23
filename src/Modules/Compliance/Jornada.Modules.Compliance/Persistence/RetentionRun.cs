@@ -72,8 +72,8 @@ internal sealed class PurgeLogEntry : ITenantOwned
     public int ItemCount { get; set; }
 
     /// <summary>
-    /// The SHA-256 of the ids of those items in their canonical form (note of BLK-F1-033 §2, the verifiable result; the form is fixed by part 33c), so the
-    /// entry proves which items without naming anyone.
+    /// The SHA-256 of the ids of those items in their canonical form (note of BLK-F1-033 §2, the verifiable result; the form is
+    /// <see cref="Contracts.Retention.PersonalDataItems"/>, part 33c-2a), so the entry proves which items without naming anyone.
     /// </summary>
     public byte[] ItemsSha256 { get; set; } = [];
 

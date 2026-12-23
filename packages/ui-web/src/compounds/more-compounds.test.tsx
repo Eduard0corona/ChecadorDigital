@@ -183,6 +183,205 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });
+
+  describe('with a catalogue of reasons, a bound and a reason to send again (09 §2.4: reasonCatalog)', () => {
+    const catalog = [
+      { value: 'NoSignal', label: 'No tenía señal' },
+      { value: 'Other', label: 'Otro' },
+    ];
+
+    function CatalogHarness({
+      onConfirm,
+      initialReason,
+    }: {
+      onConfirm: (reason: string, catalogValue?: string) => void | Promise<void>;
+      initialReason?: { text: string; catalogValue?: string };
+    }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button
+            onClick={() => {
+              setOpen(true);
+            }}
+            type="button"
+          >
+            Abrir
+          </button>
+          <ConfirmWithReasonDialog
+            confirmLabel="Proponer"
+            initialReason={initialReason}
+            maxChars={1000}
+            minChars={10}
+            onConfirm={onConfirm}
+            onOpenChange={setOpen}
+            open={open}
+            reasonCatalog={catalog}
+            title="Proponer la invalidación"
+          />
+        </>
+      );
+    }
+
+    it('asks for one reason of the catalogue before confirming and gives its value with the text', async () => {
+      const user = userEvent.setup();
+      const confirm = vi.fn();
+      renderWithI18n(<CatalogHarness onConfirm={confirm} />);
+      const dialog = screen.getByRole('dialog', { name: 'Proponer la invalidación' });
+      const kind = within(dialog).getByRole('combobox', { name: 'Tipo de motivo (obligatorio)' });
+      expect(kind).toBeRequired();
+      expect(kind).toHaveValue('');
+      expect(
+        within(kind)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Elige uno', 'No tenía señal', 'Otro']);
+
+      await user.type(within(dialog).getByLabelText(/^Motivo/), 'Un motivo suficiente');
+      expect(within(dialog).getByRole('button', { name: 'Proponer' })).toBeDisabled();
+      await user.selectOptions(kind, 'NoSignal');
+      await user.click(within(dialog).getByRole('button', { name: 'Proponer' }));
+
+      expect(confirm).toHaveBeenCalledWith('Un motivo suficiente', 'NoSignal');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('bounds the text where its API does and says the bound in the counter', async () => {
+      const user = userEvent.setup();
+      renderWithI18n(<CatalogHarness onConfirm={vi.fn()} />);
+      const field = within(screen.getByRole('dialog')).getByLabelText(/^Motivo/);
+      expect(field).toHaveAttribute('maxLength', '1000');
+
+      await user.type(field, 'Corto');
+
+      expect(
+        within(screen.getByRole('dialog')).getByText('5 de al menos 10 caracteres y hasta 1,000'),
+      ).toBeInTheDocument();
+    });
+
+    it('opens each time with the reason given to send again, and empty without it', async () => {
+      const user = userEvent.setup();
+      const { unmount } = renderWithI18n(
+        <CatalogHarness
+          initialReason={{ text: 'La red se cayó', catalogValue: 'Other' }}
+          onConfirm={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('combobox', { name: /Tipo de motivo/ })).toHaveValue('Other');
+      expect(screen.getByLabelText(/^Motivo/)).toHaveValue('La red se cayó');
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Abrir' }));
+      expect(screen.getByLabelText(/^Motivo/)).toHaveValue('La red se cayó');
+      unmount();
+
+      renderWithI18n(<CatalogHarness onConfirm={vi.fn()} />);
+      expect(screen.getByRole('combobox', { name: /Tipo de motivo/ })).toHaveValue('');
+      expect(screen.getByLabelText(/^Motivo/)).toHaveValue('');
+    });
+  });
+
+  describe('with evidence and "Entiendo las consecuencias" (09 UX-072, RN-164)', () => {
+    function ResolveHarness({
+      onConfirm,
+      initialReason,
+    }: {
+      onConfirm: (reason: string, catalogValue?: string, evidence?: string) => void | Promise<void>;
+      initialReason?: { text: string; evidence?: string };
+    }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button
+            onClick={() => {
+              setOpen(true);
+            }}
+            type="button"
+          >
+            Abrir
+          </button>
+          <ConfirmWithReasonDialog
+            acknowledgeLabel="Entiendo las consecuencias"
+            confirmLabel="Aplicar sin acuerdo"
+            evidenceDescription="Qué documento o hecho la respalda."
+            evidenceLabel="Evidencia"
+            evidenceMaxChars={1000}
+            evidenceMinChars={10}
+            initialReason={initialReason}
+            maxChars={1000}
+            minChars={30}
+            onConfirm={onConfirm}
+            onOpenChange={setOpen}
+            open={open}
+            reasonLabel="Justificación"
+            title="Aplicar sin acuerdo"
+            warningText="Quedará marcada como en disputa."
+          />
+        </>
+      );
+    }
+
+    const justification = 'El registro de la caseta muestra otra hora';
+
+    it('works only with the justification, the evidence and the box, and gives the three', async () => {
+      const user = userEvent.setup();
+      const confirm = vi.fn();
+      renderWithI18n(<ResolveHarness onConfirm={confirm} />);
+      const dialog = screen.getByRole('dialog', { name: 'Aplicar sin acuerdo' });
+      const button = within(dialog).getByRole('button', { name: 'Aplicar sin acuerdo' });
+      const box = within(dialog).getByRole('checkbox', { name: 'Entiendo las consecuencias' });
+      expect(within(dialog).getByLabelText('Justificación (obligatorio)')).toBeRequired();
+      expect(within(dialog).getByLabelText('Evidencia (obligatorio)')).toHaveAccessibleDescription(
+        /Qué documento o hecho la respalda\./,
+      );
+      expect(box).not.toBeChecked();
+      expect(box).toBeRequired();
+
+      await user.type(within(dialog).getByLabelText(/^Justificación/), 'Menos de treinta letras');
+      await user.type(within(dialog).getByLabelText(/^Evidencia/), 'Bitácora de la caseta');
+      await user.click(box);
+      expect(button).toBeDisabled();
+      await user.clear(within(dialog).getByLabelText(/^Justificación/));
+      await user.type(within(dialog).getByLabelText(/^Justificación/), justification);
+      expect(button).toBeEnabled();
+      await user.click(box);
+      expect(button).toBeDisabled();
+      await user.click(box);
+      await user.clear(within(dialog).getByLabelText(/^Evidencia/));
+      await user.type(within(dialog).getByLabelText(/^Evidencia/), 'Corta');
+      expect(within(dialog).getByText('5 de al menos 10 caracteres y hasta 1,000')).toBeVisible();
+      expect(button).toBeDisabled();
+      await user.type(within(dialog).getByLabelText(/^Evidencia/), ' y suficiente');
+
+      await user.click(button);
+
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirm).toHaveBeenCalledWith(justification, undefined, 'Corta y suficiente');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('opens again with the texts of an attempt but never with the box ticked', async () => {
+      const user = userEvent.setup();
+      renderWithI18n(
+        <ResolveHarness
+          initialReason={{ text: justification, evidence: 'Bitácora de la caseta' }}
+          onConfirm={vi.fn()}
+        />,
+      );
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByLabelText(/^Justificación/)).toHaveValue(justification);
+      expect(within(dialog).getByLabelText(/^Evidencia/)).toHaveValue('Bitácora de la caseta');
+      expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+      expect(within(dialog).getByRole('button', { name: 'Aplicar sin acuerdo' })).toBeDisabled();
+      await user.click(within(dialog).getByRole('checkbox'));
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+      await user.click(screen.getByRole('button', { name: 'Abrir' }));
+
+      expect(within(screen.getByRole('dialog')).getByRole('checkbox')).not.toBeChecked();
+    });
+  });
 });
 
 describe('ConfirmDialog (09 §2.5; UX-071 "con confirmación que muestra el conteo y los motivos incluidos")', () => {

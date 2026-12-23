@@ -1,4 +1,5 @@
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Domain.Requests;
 
 namespace Jornada.Modules.Requests.Persistence;
 
@@ -41,8 +42,14 @@ internal static class RequestsVocabulary
     /// <summary>A step whose subject no longer waits for it (<c>CancelApprovalV1</c>; BLK-F1-019 part 19h-2): nobody decided it.</summary>
     public const string Cancelled = "Cancelled";
 
-    /// <summary><c>Status</c> vc(16): also <c>Skipped</c> and <c>Superseded</c> (BLK-F2-004).</summary>
-    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", Cancelled, "Superseded"];
+    /// <summary>
+    /// A step replaced by another one of the same level for another approver (RN-205: a change of manager; BLK-F2-004 part 4d): nobody decided it, and
+    /// the new step keeps its date of escalation and its level of escalation.
+    /// </summary>
+    public const string Superseded = "Superseded";
+
+    /// <summary><c>Status</c> vc(16): also <c>Skipped</c> (BLK-F2-004).</summary>
+    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", Cancelled, Superseded];
 
     /// <summary>The comment of a decision about a step (07 API-Approvals: <c>comment</c> of <c>approve</c>, mandatory in <c>reject</c>), through <c>ApprovalStep.NoteId</c>.</summary>
     public const string DecisionComment = "DecisionComment";
@@ -52,4 +59,55 @@ internal static class RequestsVocabulary
 
     /// <summary>The longest text a note keeps (06: nvc(1000), as <c>time.PunchNote</c>).</summary>
     public const int NoteMaxLength = 1000;
+
+    /// <summary>
+    /// A delegation that covers the days between its dates (RN-202): in force, or scheduled when its first day has not come (UX-094, "activas y
+    /// programadas"), which the dates say, not the status (BLK-F2-004 part 4b).
+    /// </summary>
+    public const string DelegationActive = "Active";
+
+    /// <summary>A delegation ended before its last day (07 <c>POST /approval-delegations/{id}/end</c>, part 4c): it covers no day any more.</summary>
+    public const string DelegationEnded = "Ended";
+
+    /// <summary>
+    /// <c>Status</c> of <c>req.ApprovalDelegation</c> vc(16). SUPUESTO (part 4b): 06 names the column without its values; these two are the ones the
+    /// core of part 4a reads (<c>ApprovalDelegation.Ended</c>).
+    /// </summary>
+    public static IReadOnlyList<string> DelegationStatuses { get; } = [DelegationActive, DelegationEnded];
+
+    /// <summary>
+    /// The actor of an escalation (block <c>[E]</c> of 06 §1.4, <c>ActorKind</c> vc(16)): always the system, when the time to decide ran out (RN-203).
+    /// A person never escalates a step; HR reassigns it (A-4, RN-205), which is another act.
+    /// </summary>
+    public const string SystemActor = "System";
+
+    /// <summary>A person who acts with their user (block <c>[E]</c> of 06 §1.4).</summary>
+    public const string UserActor = "User";
+
+    /// <summary>06 ENT-Request <c>RequestType</c> vc(32) (<see cref="RequestType"/>).</summary>
+    public static IReadOnlyList<string> RequestTypes { get; } = Enum.GetNames<RequestType>();
+
+    /// <summary>
+    /// 06 ENT-Request <c>Origin</c> (<see cref="RequestOrigin"/>). SUPUESTO 57 of the note: vc(24), not the vc(16) of 06, which does not hold
+    /// <c>NoticeClassification</c> (20 characters).
+    /// </summary>
+    public static IReadOnlyList<string> RequestOrigins { get; } = Enum.GetNames<RequestOrigin>();
+
+    /// <summary>06 ENT-Request <c>Status</c> vc(24) (<see cref="RequestStatus"/>), also the <c>FromStatus</c> and <c>ToStatus</c> of its events.</summary>
+    public static IReadOnlyList<string> RequestStatuses { get; } = Enum.GetNames<RequestStatus>();
+
+    /// <summary>06 ENT-RequestEvent <c>EventType</c> vc(32) (<see cref="RequestEventType"/>).</summary>
+    public static IReadOnlyList<string> RequestEventTypes { get; } = Enum.GetNames<RequestEventType>();
+
+    /// <summary>
+    /// The kinds of actor of a request event (block <c>[E]</c>): a person or the system. Never a kiosk, and never support, whose access to API-Requests
+    /// is read only (07 §2.3, SUP R).
+    /// </summary>
+    public static IReadOnlyList<string> RequestActorKinds { get; } = [UserActor, SystemActor];
+
+    /// <summary>06 ENT-Request <c>Origin</c>: 24, the length SUPUESTO 57 gives it.</summary>
+    public const int RequestOriginLength = 24;
+
+    /// <summary>06 ENT-Request <c>ReasonCode</c> vc(48).</summary>
+    public const int ReasonCodeLength = 48;
 }

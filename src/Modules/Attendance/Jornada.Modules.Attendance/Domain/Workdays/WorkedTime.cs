@@ -6,7 +6,10 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// What the day planned for the hours worked (RN-026, RN-027): its breaks, its expected start and the time of overtime authorized before it.
 /// </summary>
 /// <param name="Breaks">The breaks of the schedule of the day, placed in instants; none without a schedule (RN-044).</param>
-/// <param name="ExpectedStart">The start of the first scheduled segment (<c>ExpectedStart</c>); null without a schedule.</param>
+/// <param name="ExpectedStart">
+/// The start of the first scheduled segment (<c>ExpectedStart</c>); null without a schedule. For a flexible day, the start of its band and not its
+/// <c>LateRef</c> (<c>SUPUESTO</c> 45 of BLK-F2-003: RF-TUR-004 CA1 counts the time worked inside the band).
+/// </param>
 /// <param name="PreauthorizedOvertime">
 /// The time covered by overtime authorized beforehand (RN-027 <c>EarlyExcl_d</c>: "no cubierto por extra preautorizada"). Empty until overtime exists
 /// (BLK-F2-011).

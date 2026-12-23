@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Jornada.Application;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Domain.Workdays;
 using Jornada.Modules.Attendance.Persistence;
@@ -16,14 +17,20 @@ namespace Jornada.Modules.Attendance;
 /// The attendance of a worker by date (<see cref="IAttendanceQueries"/>, BLK-F1-017 part 17f-2): the placement and the manager of the date from
 /// Organization, its calendar and its schedule from Scheduling, the standing of the worker before the agreement of register at its end from Compliance
 /// (BLK-F1-032 part 32b-1) and its calculated workdays, with the ids of their punches (part 32b-3), and missing punches from <c>att</c>, inside the
-/// tenant of the caller (the filter of EF and RLS).
+/// tenant of the caller (the filter of EF and RLS). The open and escalated occurrences of missing punches (part 17d-3c) are read by
+/// <see cref="EscalatedOccurrenceQueries"/>.
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> the placement and the calendar of every date come from Organization and Scheduling, also on a date with workdays, and not from the copy
 /// that <c>att.WorkdayRecord</c> keeps of them: a date without workdays has nothing to copy from, and one source for every date keeps the dense fact
 /// consistent (04 S-01). <c>S_d</c> is the one of the date (RN-040), not the sum of its workdays: only one workday of a date takes its shift (RN-004).
 /// </remarks>
-internal sealed class AttendanceQueries(AttendanceDbContext context, IOrganizationQueries organization, ISchedulingQueries scheduling, IComplianceQueries compliance)
+internal sealed class AttendanceQueries(
+    AttendanceDbContext context,
+    IOrganizationQueries organization,
+    ISchedulingQueries scheduling,
+    IComplianceQueries compliance,
+    ITenantContext tenantContext)
     : IAttendanceQueries
 {
     public async ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken)
@@ -99,7 +106,7 @@ internal sealed class AttendanceQueries(AttendanceDbContext context, IOrganizati
                 missing.GetValueOrDefault(key),
                 placements.ManagerOn(date),
                 AttendanceDays.ScheduleKind(day.Schedule),
-                day.Schedule.Assignment?.WorkScheduleId,
+                day.Schedule.WorkScheduleId,
                 scheduled is null ? null : AttendanceDays.LocalMinute(scheduled.ExpectedStart, zone),
                 scheduled?.ExpectedStart,
                 grace,
@@ -154,6 +161,16 @@ internal sealed class AttendanceQueries(AttendanceDbContext context, IOrganizati
             record.RuleSetVersion,
             PunchIds(record.SegmentsJson)))];
     }
+
+    public ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
+        Interval escalated,
+        EscalatedOccurrenceCursor? after,
+        int limit,
+        CancellationToken cancellationToken) =>
+        EscalatedOccurrenceQueries.ListAsync(context, tenantContext.TenantId, escalated, after, limit, cancellationToken);
+
+    public ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken) =>
+        EscalatedOccurrenceQueries.GetAsync(context, tenantContext.TenantId, occurrence, cancellationToken);
 
     /// <summary>The ids of <c>punches</c> and then of <c>invalidated</c> in the segments of a workday (<see cref="WorkdayRecords"/>).</summary>
     private static Guid[] PunchIds(string segmentsJson)

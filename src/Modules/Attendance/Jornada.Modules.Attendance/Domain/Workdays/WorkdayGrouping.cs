@@ -199,7 +199,8 @@ internal static class WorkdayGrouping
     /// RN-004 for an instant: the shift of the day before, the day or the day after its local date whose start is within the window (the nearest; on a
     /// tie, the earliest, because the days go in order of date); if none, the shift that contains it (a big lateness); if none, no shift and its local
     /// date. A punch that is not an entry opens a workday only without its entry, so it looks for the shift that contains it up to
-    /// <c>missing_clockout_grace_hours</c> after its end.
+    /// <c>missing_clockout_grace_hours</c> after its end. The start of a shift is that of its first segment: for a flexible day, the start of its band, not
+    /// its <c>LateRef</c> (BLK-F2-003 part 3g, <c>SUPUESTO</c> 44).
     /// </summary>
     internal static (CalendarDay Day, ScheduledHours? Shift, DateTimeZone Zone) Associate(
         WorkdayPunch punch, WorkdayCalendar calendar, WorkdayGroupingRules rules)
@@ -218,7 +219,8 @@ internal static class WorkdayGrouping
                 continue;
             }
 
-            var distance = punch.At >= shift.ExpectedStart ? punch.At - shift.ExpectedStart : shift.ExpectedStart - punch.At;
+            var start = shift.Segments[0].Start;
+            var distance = punch.At >= start ? punch.At - start : start - punch.At;
             if (punch.Type == PunchTypeCode.ClockIn && distance <= rules.AssociationWindow && distance < nearestDistance)
             {
                 nearest = day;
@@ -226,7 +228,7 @@ internal static class WorkdayGrouping
             }
 
             var end = punch.Type == PunchTypeCode.ClockIn ? shift.ExpectedEnd : shift.ExpectedEnd + rules.MissingClockOutGrace;
-            if (containing is null && shift.ExpectedStart <= punch.At && punch.At < end)
+            if (containing is null && start <= punch.At && punch.At < end)
             {
                 containing = day;
             }

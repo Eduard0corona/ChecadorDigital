@@ -18,7 +18,7 @@ internal sealed class WorkSchedule : ITenantOwned
 
     public string Name { get; set; } = "";
 
-    /// <summary><c>Fixed</c>, <c>WeeklyVariable</c> or <c>Unscheduled</c> (<c>Flexible</c> comes with BLK-F2-003).</summary>
+    /// <summary><c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> (since BLK-F2-003 part 3g) or <c>Unscheduled</c>.</summary>
     public string Kind { get; set; } = "";
 
     /// <summary><c>Active</c> (BLK-F1-004 has no route that deactivates a template).</summary>

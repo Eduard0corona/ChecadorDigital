@@ -176,6 +176,81 @@ public sealed class MissingPunchTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_025_each_occurrence_has_its_own_key_a_recalculation_or_a_move_keeps_it_and_a_reopening_or_a_return_with_the_same_id_takes_another()
+    {
+        var earlier = Guid.Parse("0199c000-0000-7000-8000-000000000104");
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(20, 30) };
+        await using var database = await CreateAsync(world);
+
+        // A new row is a new occurrence (06 ENT-MissingPunch, D59): never its Id, which a move changes.
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        var occurrence = row.OccurrenceId.ShouldNotBeNull();
+        occurrence.ShouldNotBe(row.Id);
+
+        // The same facts later: the row is not written, the occurrence stays.
+        world.Now = At(21, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var same = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        same.OccurrenceId.ShouldBe(occurrence);
+        same.RowVersion.ShouldBe(row.RowVersion, "the row was not written");
+
+        // Escalated; then an earlier entry syncs late and the row moves to it: the same occurrence, detection and escalation on a row of another Id.
+        await EscalateAsync(database, TestDatabase.TenantA, At(21, 0));
+        world.Punches = [Punch(earlier, PunchTypeCode.ClockIn, 8), Punch(ClockIn, PunchTypeCode.ClockIn, 9)];
+        world.Now = At(21, 30);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var moved = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        moved.Id.ShouldBe(MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockOut, earlier));
+        (moved.OccurrenceId, moved.DetectedAtUtc, moved.EscalatedAtUtc)
+            .ShouldBe(((Guid?)occurrence, At(20, 30).ToDateTimeUtc(), (DateTime?)At(21, 0).ToDateTimeUtc()));
+
+        // Its exit syncs and then no longer counts: the row opens again as another occurrence, detected then and not escalated.
+        world.Punches = [Punch(earlier, PunchTypeCode.ClockIn, 8), Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
+        world.Now = At(22, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().OccurrenceId.ShouldBe(occurrence, "a resolution keeps the occurrence that ended");
+        world.Punches = [Punch(earlier, PunchTypeCode.ClockIn, 8), Punch(ClockIn, PunchTypeCode.ClockIn, 9)];
+        world.Now = At(22, 30);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var reopened = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        var again = reopened.OccurrenceId.ShouldNotBeNull();
+        again.ShouldNotBeOneOf(occurrence, reopened.Id);
+        (reopened.Status, reopened.DetectedAtUtc, reopened.EscalatedAtUtc).ShouldBe((AttendanceVocabulary.Open, At(22, 30).ToDateTimeUtc(), (DateTime?)null));
+
+        // The backfill gives OccurrenceId = Id to a row written before the column. Its workday is open again (its deadline moved later), so the row goes;
+        // then it lacks its exit again and comes back with the same Id: another occurrence, never its Id, the key of its first life.
+        await SetOccurrenceToIdAsync(database, TestDatabase.TenantA);
+        world.Now = At(19, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        (await RowsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        world.Now = At(23, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var back = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        back.Id.ShouldBe(reopened.Id);
+        back.OccurrenceId.ShouldNotBeNull().ShouldNotBeOneOf(back.Id, occurrence, again);
+        (back.Status, back.DetectedAtUtc, back.EscalatedAtUtc).ShouldBe((AttendanceVocabulary.Open, At(23, 0).ToDateTimeUtc(), (DateTime?)null));
+        (await DetectedAsync(database)).Count.ShouldBe(3, "the first detection, the reopening and the return; never the move");
+    }
+
+    [Fact]
+    public async Task RN_025_two_missing_punches_of_the_same_type_and_day_are_two_occurrences()
+    {
+        var evening = Guid.Parse("0199c000-0000-7000-8000-000000000105");
+        var world = new WorkdayWorld { Punches = [Punch(ClockOut, PunchTypeCode.ClockOut, 12), Punch(evening, PunchTypeCode.ClockOut, 18)], Now = At(19, 0) };
+        await using var database = await CreateAsync(world);
+
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var rows = await RowsAsync(database, TestDatabase.TenantA);
+        rows.Select(static row => (row.Id, row.MissingType)).ShouldBe([
+            (MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockIn, ClockOut), "ClockIn"),
+            (MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockIn, evening), "ClockIn"),
+        ], ignoreOrder: true);
+        rows.Select(static row => row.OccurrenceId).Distinct().Count().ShouldBe(2);
+        rows.ShouldAllBe(static row => row.OccurrenceId != null && row.OccurrenceId != row.Id);
+    }
+
+    [Fact]
     public async Task RN_025_an_open_row_whose_punch_left_the_date_or_whose_workday_is_open_again_is_deleted_and_a_resolved_one_stays()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(21, 0) };
@@ -246,6 +321,7 @@ public sealed class MissingPunchTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddMetrics();
         services.AddAttendanceModule();
+        services.AddUnusedWorkdayReadServices();
         world.Register(services);
     });
 
@@ -271,6 +347,15 @@ public sealed class MissingPunchTests(SqlServerFixture sql)
         await using var scope = database.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AttendanceDbContext>();
         (await context.MissingPunches.ExecuteUpdateAsync(setters => setters.SetProperty(static row => row.EscalatedAtUtc, at.ToDateTimeUtc()), Token)).ShouldBe(1);
+    }
+
+    /// <summary>What the backfill leaves on a row written before the column: its occurrence is its Id.</summary>
+    private static async Task SetOccurrenceToIdAsync(TestDatabase database, TenantId tenant)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AttendanceDbContext>();
+        (await context.MissingPunches.ExecuteUpdateAsync(static setters => setters.SetProperty(static row => row.OccurrenceId, static row => (Guid?)row.Id), Token)).ShouldBe(1);
     }
 
     private static async Task DeleteRowsAsync(TestDatabase database, TenantId tenant)

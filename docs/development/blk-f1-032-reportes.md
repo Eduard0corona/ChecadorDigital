@@ -1,6 +1,8 @@
 # BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
 
-> **Estado (13-dic-2026):** cerrado parcialmente por D54 (resolución del dueño del 10-dic-2026, ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)); parte 32h (el cierre, §15) fusionada en [#372](https://github.com/Eduard0corona/ChecadorDigital/pull/372), sus tres MINOR en [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374), el MINOR 4901429229 de #374 en [#380](https://github.com/Eduard0corona/ChecadorDigital/pull/380) y el MINOR 4901677040 de #380 (un `<summary>` repetido sobre `MatrixCsvLine`) en este PR. Quedan pendientes, y adónde van: RF-REP-001 CA1 (retardo avisado, BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas, BLK-F2-011) y RF-REP-012 CA1 (la exportación asíncrona `POST /exports/reports`, parte pendiente de este bloque después de BLK-F1-021), sin acreditar ni registrar; RNF-011, pendiente (TST-103 con k6, BLK-F3-003); XLSX y PDF (D62, 29h); `ExecutiveViewer` y la parte 32f (BLK-F3-003, D55); API-Timesheets (BLK-F1-028, DD-4). Historia: parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) fusionado en [#331](https://github.com/Eduard0corona/ChecadorDigital/pull/331).
+> **Estado (19-dic-2026):** cerrado parcialmente por D54 (resolución del dueño del 10-dic-2026, ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)); parte 32h (el cierre, §15) fusionada en [#372](https://github.com/Eduard0corona/ChecadorDigital/pull/372), sus tres MINOR en [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374), el MINOR 4901429229 de #374 en [#380](https://github.com/Eduard0corona/ChecadorDigital/pull/380) y el MINOR 4901677040 de #380 (un `<summary>` repetido sobre `MatrixCsvLine`) en [#389](https://github.com/Eduard0corona/ChecadorDigital/pull/389). La exportación asíncrona, la parte pendiente del bloque (D54), va en dos: la parte 32i-1 (§16) en el PR [#426](https://github.com/Eduard0corona/ChecadorDigital/pull/426), con `POST /exports/reports`, su generación en la cola `exports` y su descarga con el alcance revalidado, y la parte 32i-2 (§17) fusionada en [#430](https://github.com/Eduard0corona/ChecadorDigital/pull/430), con el botón en el reporte, los reportes en UX-113 y N-29 en el catálogo de notificaciones, sin consumidor; sus dos MINOR van en la parte 32i-3 (§18), fusionada en [#432](https://github.com/Eduard0corona/ChecadorDigital/pull/432). La parte 32j-1 (§19), el XLSX de los reportes en segundo plano (`POST /exports/reports` con `format=xlsx`), con cada celda de su tipo y las mismas líneas, columnas y totales que el CSV, fusionada en [#494](https://github.com/Eduard0corona/ChecadorDigital/pull/494) (`66bed52`); la exportación síncrona sigue solo en CSV, como pide 07. En este PR: la parte 32j-2 (§20), "Generar en segundo plano" ofrece CSV o XLSX. Quedan pendientes, y adónde van: RF-REP-001 CA1 (retardo avisado, BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas, BLK-F2-011) y RF-REP-012 CA1 (el aviso web N-29, que espera la PREGUNTA ABIERTA 9, §17), sin acreditar ni registrar; RNF-011, pendiente (TST-103 con k6, BLK-F3-003); el PDF de los reportes (29h-2, D62); el encabezado de 04 §4.0 en el XLSX (preguntas 12 a 15, §19) y el XLSX de un reporte pequeño (pregunta 16, §20); `ExecutiveViewer` y la parte 32f (BLK-F3-003, D55); API-Timesheets (BLK-F1-028, DD-4). Historia: parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) fusionado en [#331](https://github.com/Eduard0corona/ChecadorDigital/pull/331).
+>
+> **Corrección posterior al cierre (14-dic-2026):** `GET /team/today?date=` de ayer y su CSV `GET /team/today/export?date=` mostraban las filas de ayer con el alcance de hoy solo; ahora cruzan el alcance de hoy con la estructura de la fecha de cada fila (D54 DD-1, reglas en D63), con el mismo `ReportReach` de los reportes (§6, "Alcance de un día pasado"). No acredita ni registra ningún RF nuevo.
 >
 > El bloque (10 BLK-F1-032) da los reportes básicos y los tableros del día sobre el hecho diario: RF-REP-001, 003, 006, 010, 011 y 012 (parcial), D23, UX-050 (web), UX-070 básico y UX-111 básicos, con ENT-DailyEmployeeFact y ENT-WorkdayRecord y las API de 07 API-Reports, API-Team y API-Exports. Terminado cuando se cumplan los CA de esos RF, el tablero del día responda con p95 ≤ 2 s para 2,000 trabajadores sintéticos (RNF-011, escala piloto) y las fórmulas de 04 estén probadas con datos dorados (TST-091 en su parte de 032 y TST-099). Ya existen: `rep.DailyEmployeeFact` denso con su proyección, su consumidor y su barrido nocturno (BLK-F1-017 partes 17f-1…3), los permisos `Report.View` y `Team.View` sin ningún endpoint que los use, la política `Reports.min_cell_size` en el catálogo y, de BLK-F1-029, el escritor CSV con BOM. Las métricas `met/v1` que se pueden calcular con lo construido son MET-002, MET-004 (sin ausencias), MET-005 (solo los contadores con fuente), MET-017 (solo `HP`), MET-018, MET-020 (sin `JI_vencidas`), MET-041, MET-043 (solo `%JornadasCorregidas`), MET-044, MET-045, MET-058 y MET-059; las de ausencias, retardos, cumplimiento de jornada, resúmenes y latencia offline esperan a sus bloques. Plan de partes:
 >
@@ -19,7 +21,7 @@
 > 13. **32g-3 — web: UX-111 básicos en `/reportes`** (§14): Asistencia con su matriz, horas trabajadas vs. programadas y calidad del registro, con los filtros en la dirección, filtros guardados en el navegador y "Exportar CSV".
 > 14. **32h — cierre parcial** (§15, D54): TST-091 de punta a punta, registro de los RF, trazabilidad, evidencia de RNF-011 y cambios a docs consolidados.
 >
-> Parte pendiente del bloque (D54): `POST /exports/reports` asíncrono (`202` con `Location` → cola `exports` → Blob privado → centro de descargas → aviso web), sobre `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` de BLK-F1-029 con una estrategia de reportes, después de BLK-F1-021; ahí se acredita RF-REP-012 CA1 (§15).
+> Parte pendiente del bloque (D54): `POST /exports/reports` asíncrono (`202` con `Location` → cola `exports` → Blob privado → centro de descargas → aviso web), sobre `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` de BLK-F1-029 con una estrategia de reportes, en dos partes. **32i-1** (§16) está hecha: el `POST`, la generación con el alcance de ese momento y la descarga revisada contra los trabajadores del archivo (D54, D63). **32i-2** (§17) pone el botón en el reporte, los reportes en UX-113 y N-29 en el catálogo de notificaciones. Queda pendiente el consumidor N-29 de `ExportCompletedV1` (el aviso web de BLK-F1-021), y con él el crédito de RF-REP-012 CA1 (§15): espera la PREGUNTA ABIERTA 9 (§17), cómo sabe Notifications quién pidió una exportación. **32j-1** (§19) agrega el XLSX a esta exportación (la síncrona sigue en CSV, 07); el PDF espera a 29h-2 (D62).
 >
 > **Decisiones del dueño (D54, D55 y D63, resolución del 10-dic-2026 ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)).** Eran las `PREGUNTA ABIERTA` DD-1…DD-6 de este plan; quedan así:
 >
@@ -263,7 +265,7 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TodayBoard.cs`:
 ### Decisiones y `SUPUESTO:`
 
 - `SUPUESTO:` **"Hoy" es la fecha de hoy en la zona de referencia de cada fila (S7 refinado)**, leída entre `d−1..d+1` de CDMX (la zona por defecto de un tenant, 06 §10.1). Un tenant con centros en dos zonas ve a cada quien con su propio hoy; la fecha de la respuesta es la que comparten más filas (empate: la posterior). Evita leer la zona del tenant, que no está en ningún contrato.
-- `SUPUESTO:` **S6 para hoy:** el alcance es el de hoy (`IEmployeeScopeFilter`) y la estructura de la fecha también, así que la intersección de 04 es el alcance mismo. `workSiteId` y `departmentId` filtran por el centro y el área de la fila del hecho; el área es exacta, sin su subárbol, hasta que el subárbol llegue a Reporting (32d-1).
+- `SUPUESTO:` **S6 para hoy:** en una fila de hoy (su fecha es la de hoy en su zona de referencia, la de su centro, que es también el hoy con el que `IEmployeeScopeFilter` lee la adscripción de cada trabajador) el alcance es el de hoy y la estructura de la fecha también, así que la intersección de 04 es el alcance mismo; además, una fila de hoy escrita antes de un traslado de hoy no le oculta el trabajador a su jefe nuevo. Los dos tableros sin `date` solo conservan filas de hoy (`TodayBoard.Today`), así que no necesitan la intersección. Una fila de un día pasado sí (D54 DD-1): `/team/today?date=` de ayer y su CSV la aplican desde la corrección de §6 ("Alcance de un día pasado"). `workSiteId` y `departmentId` filtran por el centro y el área de la fila del hecho; el área es exacta, sin su subárbol, hasta que el subárbol llegue a Reporting (32d-1).
 - `SUPUESTO:` **`scope=direct|chain` estrecha el alcance con el equipo de quien pregunta**, por su registro de empleado; sin registro, el tablero queda vacío. Un jefe cuyo `Team.View` llega a sus reportes directos ve lo mismo con `chain`.
 - `SUPUESTO:` **`DepartmentExistsAsync` es un contrato nuevo de Organization** para el 404 de un área de otro tenant (SEC-003); un área inactiva existe. El centro usa `GetWorkSiteNamesAsync`, que ya existía.
 - `SUPUESTO:` **Quien está en el alcance sin fila de hoy no aparece** (S8): el barrido crea las filas de hoy y mañana, y un alta del día aparece con el barrido o su primer marcaje.
@@ -323,7 +325,7 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TeamToday.cs`:
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` (S7) **Sin `date`, "hoy" es el de cada fila en su zona**, como en el tablero del día. **`date` acepta hoy y ayer en la zona por defecto del tenant** (CDMX, 06 §10.1), para seguir el turno de 22:00 después de medianoche, y lee las filas de esa fecha.
+- `SUPUESTO:` (S7) **Sin `date`, "hoy" es el de cada fila en su zona**, como en el tablero del día. **`date` acepta hoy y ayer en la zona por defecto del tenant** (CDMX, 06 §10.1), para seguir el turno de 22:00 después de medianoche, y lee las filas de esa fecha. Una fila de un día ya pasado en su zona se ve con la intersección de D54 DD-1 (ver "Alcance de un día pasado", abajo).
 - `SUPUESTO:` (S16) **Una página tiene hasta 200 personas y `limit` vale 200 por defecto** (lo que Organization lee de nombres a la vez), no los 50 de 07 §1.5. Los contadores y los turnos son de todo el alcance.
 - `SUPUESTO:` **El cursor va por llave en el orden de urgencia**: alguien cuyo estado cambia entre dos páginas puede salir dos veces o ninguna, y el siguiente sondeo lo pone en su lugar. Un cursor de otros filtros da 400.
 - Decisión (D54 DD-3; era `SUPUESTO:`): **`notice` no va en la respuesta hasta BLK-F2-005**, y las banderas son solo las que tienen fuente (sin `Late`).
@@ -342,6 +344,7 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TeamToday.cs`:
 | RF-REP-001 CA1 provisional (turno de 22:00; sin acreditar, D54) | `TeamToday.Board` (turno elegido), `GetTeamTodayHandler` (`date`) | `TeamTodayTests.RF_REP_001_D54_interim_…`, `StructureEndpointsTests.RF_REP_001_D54_interim_…` |
 | RF-REP-001 CA2 (alcance del jefe, urgencia); UX-050 | `DashboardEndpoints`, `GetTeamTodayHandler`, `TeamTodayReader`, `TeamToday.Page`/`View` | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TeamTodayTests` |
 | RF-REP-011 CA1 (alcance en el servidor) | `DashboardRows.Between` (OPENJSON) | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TodayBoardPerformanceTests` |
+| D54 DD-1, reglas en D63 (RF-REP-011: en un día pasado, la intersección del alcance de hoy y el de la fecha; sin acreditar nada nuevo) | `ReportReaches`, `DashboardRows.IsPast`/`OnTheirDate`/`OnTheirDateAsync`, `TeamTodayReader` (lista y CSV) | `TeamTodayOfAPastDateTests` (8), `StructureEndpointsTests.RF_REP_011_D54_DD_1_…` (2: lista y CSV) |
 | SEC-002 | RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTests.SEC_002_…` |
 | SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Team.View)` | `Tst050Tests` (matriz de x-roles) |
 | RNF-011 (TST-103) | `DashboardRows`, `TeamTodayReader`, `TodayBoardReader` | `TodayBoardPerformanceTests` |
@@ -356,6 +359,38 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TeamToday.cs`:
 | Ninguna prueba ejercía la presencia viva de `TodayBoardReader` (la lectura por fecha y la mezcla) | `tests/Jornada.Modules.Reporting.Tests/Dashboards/DashboardRowsTests.cs`; `StructureEndpointsTests.MET_005_the_board_counts_who_is_working_or_on_a_break_now_…`; `WorkingAsync` con `onBreak` | Unitaria: con un `ITimeTrackingQueries` falso que registra cada llamada, filas de dos fechas (hoy en CDMX y ayer en Tijuana) dan una lectura por fecha con sus trabajadores y el mismo instante, y las respuestas se mezclan; sin filas no se lee. De integración: con dos trabajando y una en pausa en `time.EmployeePunchState`, el tablero de las 12:00 da 4 programados, 3 presentes (2 trabajando, 1 en pausa), 1 sin registrar, 0 en revisión y tasa 3/4. |
 | La nota decía que la caché era la que registra Organization, "sin paquetes nuevos" | §5 (fila "Caché" y su `SUPUESTO:`) | Dice que Reporting llama a `AddHybridCache` (idempotente, como Organization) y referencia el paquete ya fijado en `Directory.Packages.props`. |
 
+### Alcance de un día pasado (D54 DD-1)
+
+`GET /team/today?date=` y su CSV `GET /team/today/export?date=` aceptan ayer (`TeamToday.IsTodayOrYesterday`), pero `TeamTodayReader` filtraba las filas solo con el alcance de **hoy** (`DashboardRows.WithinAsync`: `scope.EmployeesAsync` y, con `scope=`, el equipo de hoy de quien pregunta); ninguna regla miraba la estructura de la fecha de la fila. Si un trabajador pasaba hoy del equipo del jefe A al del jefe B (efectivo hoy), B veía con `date=` de ayer la fila de ayer del trasladado (estado, entrada y banderas) aunque ayer no era de su equipo. D54 DD-1 (reglas en D63) dice que en un día pasado, tras un traslado o un cambio de jefe, se ve la **intersección** del alcance de hoy y el de esa fecha; `GET /reports/{reportCode}` ya lo hacía con `ReportReach` (§7). Sin migraciones, contratos nuevos, permisos ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El alcance de una fecha, compartido | `Reports/ReportReaches.cs` (nuevo), `GetReportHandler.ReadAsync`, `ReportingModule` | El armado de `ReportReach` sale de `GetReportHandler.ReachAsync`, sin cambios, a un servicio con alcance de petición (`ReportReaches.OfAsync`): los jefes del equipo del alcance (con la cadena de hoy si es `chain`), las áreas con su subárbol y las membresías de los equipos del alcance (y del filtro `teamId`, o de todos para agrupar por equipo). El reporte en pantalla lo usa igual que antes. |
+| Qué fila es de un día pasado | `DashboardRows.IsPast` | Su fecha es anterior a hoy en su zona de referencia (RN-002, S7), la de su centro: el mismo hoy con el que `IEmployeeScopeFilter` lee la adscripción de cada trabajador. |
+| Qué filas ve quien pregunta | `DashboardRows.OnTheirDate`, `OnTheirDateAsync` | Una fila de hoy, con el alcance de hoy solo (S6 para hoy). Una de un día pasado, solo si además la toma `ReportReach` del alcance del permiso en su fecha (razón social, centro, área con subárbol, equipo vigente en la fecha o el jefe de la fecha) y, con `scope=direct\|chain`, el `ReportReach` de `EmployeeScope.TeamOf(…)` en su fecha (el jefe de la fecha, o alguien bajo quien pregunta en la cadena de hoy). Un filtro estrecha, nunca amplía. Sin filas pasadas no lee nada; con ellas arma los dos alcances una sola vez para el rango de sus fechas. |
+| Lista y CSV | `TeamTodayReader.ReadAsync` | Con `date`, las filas leídas pasan por `OnTheirDateAsync` antes de la presencia y del tablero. El CSV lee el mismo tablero (`ITeamTodayBoards`, §11), así que la lista y el archivo ven lo mismo. Sigue habiendo una sola lectura de filas (OPENJSON con los ids del alcance de hoy, sin un parámetro por trabajador, así que el límite de 2,100 parámetros sigue sin alcanzarse); el alcance de la fecha agrega a lo más una lectura de la cadena por alcance, una del subárbol por área del alcance y una de membresías, nunca una por trabajador o por fila. |
+| Caché de 30 s | `TeamToday.CacheKey` (solo su `<summary>`) | La llave no cambia: lo que el alcance y el equipo alcanzan en la fecha de una fila pasada depende solo del alcance (`ScopeKey` de `Describe`, con el expediente de quien pregunta), del equipo (también con ese expediente y su `chain`) y de la fecha, que ya están en ella. Como todo el tablero, una entrada vale hasta 30 s (`asOf`). |
+
+Los tableros sin `date` (`GET /dashboards/today` y `GET /team/today`) **no necesitan la intersección**. Leen `d−1..d+1` de CDMX, pero `TodayBoard.Today` solo conserva la fila cuya fecha es hoy en su zona de referencia; una fila con fecha de ayer en CDMX sobrevive solo si en su zona todavía es ese día (Tijuana a las 00:30 de CDMX), es decir, si es el hoy de ese trabajador, que es también el hoy con el que `OrganizationScopeFilter` lee su adscripción en ese centro. Un turno de noche de ayer, aunque siga abierto después de medianoche, no entra al tablero de hoy (`TodayBoardTests`: "a las 00:30 de CDMX, Tijuana sigue en el día anterior"; `StructureEndpointsTests.RF_REP_001_D54_interim_…`: a las 00:30, sin `date`, el turno de 22:00 de ayer da 0). Así, en esos tableros toda fila es de hoy y vale S6 para hoy; `TodayBoardReader` no cambia.
+
+`SUPUESTO:` **"Un día pasado" se mide en la zona de referencia de cada fila**, no en la de CDMX: con `date=` de ayer, a las 00:30 de CDMX, la fila de ayer de un trabajador de Tijuana es su hoy y se ve con el alcance de hoy solo, igual que en el tablero sin `date`; con `date=` de hoy, a las 23:30 de CDMX, la fila de hoy de un trabajador de Cancún ya es de un día pasado y se ve con la intersección. Así una misma fila se ve igual por las dos rutas.
+
+Pruebas:
+
+- Unitarias, `tests/Jornada.Modules.Reporting.Tests/Dashboards/TeamTodayOfAPastDateTests.cs` (8): ayer el jefe nuevo solo ve a quien tenía como jefe de esa fecha; una fila de hoy escrita antes del traslado no oculta al trasladado; RH de todo el tenant ve todo, RH de la razón social A solo las filas de A en su fecha y RH de Ventas las de Ventas y su subárbol; el equipo al que se estrecha se compara con el jefe de la fecha; qué fila es pasada según su zona (Tijuana a las 00:30); sin filas pasadas no se lee nada; la cadena de hoy y las membresías se leen una vez para el rango de fechas de las filas pasadas; con `scope=`, el alcance y el equipo se arman por separado.
+- De integración (SQL Server 2022 en Testcontainers), en `StructureEndpointsTests.TeamToday.cs`, con Carla trasladada hoy del equipo de Ana al de Bruno (y su fila de hoy escrita antes del traslado, con Ana como jefa): `RF_REP_011_D54_DD_1_yesterday_on_my_team_today_shows_only_the_workers_on_the_team_on_that_date` (Bruno, con `date=` de ayer, solo ve a Darío, también con `scope=direct`; sin `date` y con la fecha de hoy ve a Carla y a Darío; Ana ve a Elena ayer y hoy; RH de todo el tenant y el administrador ven a los tres ayer) y `RF_REP_011_D54_DD_1_the_csv_of_my_team_today_of_yesterday_holds_only_the_workers_on_the_team_on_that_date` (lo mismo en el CSV, con el reloj real por la autenticación reciente; el archivo de Bruno de ayer no tiene el id ni el nombre de Carla).
+- Mutación: con la línea de `TeamTodayReader` como estaba (`rows = … : read`), las dos de integración fallan (la lista y el CSV de ayer de Bruno traen a Carla); con tres mutantes de `DashboardRows.OnTheirDate` (conservar toda fila pasada, aplicar la intersección también a las de hoy, ignorar el equipo) fallan 5, 4 y 2 de las 8 unitarias.
+
+Comandos corridos en local y su resultado:
+
+- `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` (con `-p:CreateHardLinksForCopyLocalIfPossible=true`, `-p:CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true` y `-p:CreateHardLinksForAdditionalFilesIfPossible=true`, solo para que quepa en el disco del contenedor; no cambia lo que se compila): 0 errores, 0 advertencias.
+- `dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build`: 532 de 532.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 225 de 225.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build -- --filter-class Jornada.Api.Tests.HostsSmokeTests --filter-class Jornada.Api.Tests.ModuleCompositionTests` (el grafo de DI completo del Worker en Development): 14 de 14.
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-method …`: las 2 nuevas más las 19 de reportes, tableros, CSV, TST-091 y RNF-011 (`RF_REP_*`, los tres `SEC_002_…` de tablero, equipo y reporte, `MET_005_the_board_…`, `The_board_is_never_…`, `The_options_without_a_source_…`, `TST_091_…` y `TodayBoardPerformanceTests`): 21 de 21. El proyecto completo corre en el job `backend` de CI.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include <los .cs cambiados>`: sin cambios. `pnpm exec prettier --check docs/development/blk-f1-032-reportes.md`: sin cambios.
+- `python3 tools/check_rf_tests.py` (24 RF), `python3 tools/check_sec_tests.py` (24 requisitos), `python3 tools/check_banned_packages.py` y `python3 .github/scripts/check-pins.py`: en verde. `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-032] Mi equipo hoy de ayer cruza el alcance con la estructura de la fecha (D54 DD-1)"`: en verde.
+
 ## 7. Reportes en pantalla (parte 32d-1)
 
 `GET /api/v1/reports/{reportCode}?from=&to=&granularity=&groupBy=&mode=&employerId=&workSiteId=&departmentId=&teamId=&managerId=&managerReach=&employeeId=&workMode=&limit=&cursor=` (API-Reports, `Reports_Get`): asistencia (REP-005, alias `attendance`) y trabajado contra programado (REP-010, alias `worked-vs-scheduled`) con las métricas `met/v1` de 32a sobre `rep.DailyEmployeeFact`. Reutiliza `DailyFactRows.ToFactRow`, `DashboardRows.Between` (alcance en SQL con un parámetro OPENJSON) y `TodayBoard.InstantText` de 32c, y `NameCursor` de 29. Sin migraciones ni logs nuevos. La vista de matriz trabajador × día (`view=matrix`, REP-004) se separa en la parte 32d-1b para no pasar de ~1,500 líneas.
@@ -366,7 +401,7 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TeamToday.cs`:
 | Catálogo y vocabularios | `Reports/ReportDefinitions.cs` | `REP-005`/`attendance` y `REP-010`/`worked-vs-scheduled`; cualquier otro código (también `record-quality`, que llega en 32d-2) es 404. Rango de 92 días a lo más y 10,000 filas a lo más. Granularidad `day`, `week`, `month` o ninguna (el periodo completo, `"period"` en la respuesta); `year` y `payPeriod` son válidas pero 422 `ReportOptionNotAvailable`; `mode=current` o ninguno, `asClosed` es 422 (S13). |
 | Validación | `Reports/GetReport.cs` (`GetReportValidator`) | Fechas ISO obligatorias, `to ≥ from`, rango ≤ 92 días, vocabularios de 07, `managerReach` solo con `managerId`, `limit` de 1 a 200 (50 sin él) y un cursor de esta misma consulta (los filtros van en el cursor). Mensajes en es-MX sin repetir la entrada. |
 | Filtros | `GetReportHandler.FilterAsync`, `ReportFilter` | Cada id se comprueba en el tenant (RLS de Organization): uno que no existe es 404 (SEC-003); uno del tenant fuera del alcance solo deja el reporte vacío. Área con su subárbol de hoy (S15); equipo por la vigencia de la membresía en la fecha de cada fila (D38); jefe con `direct` (jefe de la fecha de la fila) o `chain` (él y todos bajo él hoy); razón social, centro, trabajador y modalidad efectiva (RN-140) van a SQL. |
-| Alcance | `ReportReach` | Intersección (S6; D54 DD-1, D63): el trabajador debe estar en el alcance de hoy (`IEmployeeScopeFilter`) **y** su estructura de la fecha de la fila también: la razón social, el centro, el área (con su subárbol) o el equipo vigente de la fecha, o el jefe de la fecha para el alcance de equipo. Un traslado hacia el alcance muestra solo las fechas desde el traslado; hacia fuera, ninguna. |
+| Alcance | `ReportReach` | Intersección (S6; D54 DD-1, D63): el trabajador debe estar en el alcance de hoy (`IEmployeeScopeFilter`) **y** su estructura de la fecha de la fila también: la razón social, el centro, el área (con su subárbol) o el equipo vigente de la fecha, o el jefe de la fecha para el alcance de equipo. Un traslado hacia el alcance muestra solo las fechas desde el traslado; hacia fuera, ninguna. Lo arma `ReportReaches` (desde la corrección "Alcance de un día pasado" de §6), el mismo que usa "Mi equipo hoy" de ayer. |
 | Agrupación y periodos | `ReportPeriods`, `ReportBuilder.Lines` | Periodos recortados al rango; la semana empieza en el `week_start_day` del catálogo vigente en `from` (RN-006). `groupBy` por la unidad de la fecha de cada fila; con `team`, un trabajador en dos equipos cuenta en los dos y una sola vez en los totales; las filas sin la unidad van a un grupo con `groupId` nulo. Orden por id del grupo y fecha del periodo. |
 | Cifras | `ReportBuilder.Figures` | Trabajadores distintos y días-trabajador; asistencia con `AttendanceMetrics` (programados, tasa de asistencia, sin registro, tasa de días trabajados, huérfanos) y el cierre de evaluación (`CERR`) de las políticas más largas del rango (S5); horas con `WorkedTimeMetrics` (programadas, trabajadas, provisionales, en disputa, por día trabajado; esperadas en `null`, S3) más `differenceHours` = trabajadas − programadas y las jornadas incompletas (MET-020). Cada métrica lleva valor, numerador, denominador, provisionales y en disputa; una métrica sin fuente es `null` (S2). Banderas: días-trabajador provisionales, corregidos, en disputa y sin convenio (`null` si alguna fila no tiene la columna). |
 | Respuesta | `Reports/ReportViews.cs` | `reportCode`, `alias`, `metricVersion`, `asOf`, `dataAsOf` (la última actualización de las filas leídas), `from`, `to`, `granularity`, `groupBy`, `mode`, `weekStart`, `filters`, `notices` (`AuthorizedAbsencesNotRecorded`, y `AuthorizedOvertimeNotRecorded` en REP-010), `provisional` y `disputed` (n_prov, n_disp), `totals`, `rowCount`, `rows` (grupo, nombre, periodo y cifras) y `nextCursor`. |
@@ -583,7 +618,7 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.ReportExport.cs`, 
 - `SUPUESTO:` **Permiso `Report.Export` con los roles de `POST /exports/reports` en 07** (MGR, HR, ADM, PAY, AUD), no `Report.View`: el trabajador (S propios) y `ExecutiveViewer` (G, D40: "nunca exportación para EXE") tienen `Report.View` pero no exportan, y la matriz de SEC-029 exige que un rol dentro de `x-roles` no reciba 403. Se propone agregar la fila "API-Exports (reportes)" a 07 §2.3.
 - `SUPUESTO:` **REP-019 se exporta solo con la audiencia de 04 §4** ("RH · Dir (agregado) · Aud", más el administrador; 32d-2): de quienes tienen `Report.Export`, RH, el administrador y el auditor; el jefe y nómina reciben 404, igual que al leerlo. Dirección no exporta (D40). Los otros reportes siguen con todos los roles de `Report.Export` mientras el dueño no fije sus audiencias (PREGUNTA ABIERTA de 32d-2).
 - `SUPUESTO:` **10,000 líneas de datos como tope síncrono** (10 BLK-F1-032, "exportación síncrona ≤ 10,000 filas"); la matriz cuenta una por trabajador y fecha. Más es 422 `ReportTooLarge`: el `POST /exports/reports` asíncrono (07) llega cuando existan las piezas de 029 que necesita.
-- `SUPUESTO:` **XLSX y PDF son 422 `ReportOptionNotAvailable`** hasta que entren MiniExcel y QuestPDF (29h, revisión G2b pendiente).
+- `SUPUESTO:` **XLSX y PDF son 422 `ReportOptionNotAvailable`** hasta que entren MiniExcel y QuestPDF (29h, revisión G2b pendiente). Desde 32j-1 (§19) el XLSX se pide en segundo plano; esta exportación síncrona sigue en 422 para los dos, como pide 07, y el PDF espera a 29h-2 (D62).
 - `SUPUESTO:` **Un resumen lleva una última línea `Total`** con los totales del rango tal como los muestra la pantalla (cada trabajador-día una vez), y **la matriz va en formato largo** (04: "trabajador–fecha–estado") sin repetir sus totales.
 - `SUPUESTO:` **Una métrica va como su valor** (tasa de 0 a 1, horas o conteo) y una métrica sin fuente como celda vacía; numerador, denominador, `n_prov` y `n_disp` de cada métrica no van en el archivo (sí los días de cada bandera).
 - `SUPUESTO:` **El archivo se escribe en memoria** (10,000 líneas son unos pocos megabytes) para que su SHA-256 vaya en la bitácora antes de responder; el archivo no se guarda.
@@ -719,7 +754,7 @@ La web tiene ahora UX-050 "Mi equipo hoy" en `/equipo`. Es la página de inicio 
 | Lista | `apps/web/src/pages/team/team.ts` (`useTeamToday`, `nextTeamPage`, `previousPage`, `peopleOf`), `TeamTodayPage.tsx` | `useInfiniteQuery` con páginas de hasta 200 personas; "Cargar más personas" sigue `nextCursor`. Cada 30 s (09 §6.5, la caché de 32c-2) se releen las páginas cargadas, cada una con el ETag de su respuesta anterior (`apiFetchConditional` de 32g-1). Un 304 conserva la página y solo mueve "Actualizado hace…". Una persona que llega dos veces entre páginas se muestra una sola vez. Al cambiar de turno o de alcance, la lista anterior se queda en pantalla ("Actualizando…") hasta que llega la nueva, así que los selectores no se desmontan bajo el foco. |
 | Turno y alcance | `ChoiceForm` | El turno aparece solo si la fecha tiene turnos ("Todo el día", "Turno 22:00 · 2 personas"). El alcance ofrece "Todas las personas que alcanzas", "Solo tu equipo directo" y "Toda tu cadena de mando". Van a la API como `shift` y `scope`, y no hay nada más en la dirección. |
 | Contadores | `teamTiles`, `KpiTile` (`onToggle`, `pressed`, `detail`) | En el orden de UX-050 y solo los que tienen fuente (S2). Presentes ("1 trabajando · 1 en pausa"), Sin registrar y En revisión filtran la lista al tocarlos: la tarjeta es un botón de alternar (`aria-pressed`) que dice "Filtro aplicado" con una palomita. La lista dice "Solo «Sin registrar»: 1 de 6 personas cargadas." y ofrece "Quitar el filtro", que devuelve el foco al encabezado "Personas". Cada contador tiene su nombre completo: "Sin registrar: 3 personas. Filtrar la lista", y "Sin registrar: 3 personas. Filtro aplicado. Filtrar la lista" cuando está activo. El botón no lleva `aria-label`: su nombre es su propio texto, la frase entera solo para el lector de pantalla y las partes dibujadas ocultas a él, porque un `aria-label` debe contener el texto visible como una sola frase (WCAG 2.5.3, regla `label-content-name-mismatch` de axe) y "3 personas, 1 trabajando" no contiene "3 1 trabajando". |
-| Personas | `PeopleTable`, `PresenceBadge`, `PersonTime`, `WorkMode`, `Flags` | Una tabla con encabezados, en el orden de urgencia de la API. Las iniciales son decorativas y el nombre no es enlace (S17). El estado va con ícono y la palabra de UX-050 (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy; nunca "Falta"). La hora es "Entrada 08:57" o "Entrada programada 08:30", con `TimeWithZone` en la zona del centro de cada persona. La modalidad va con ícono y palabra, y las banderas como palabras (En revisión, Marcaje faltante, Sin convenio aceptado) o "Ninguna". |
+| Personas | `PeopleTable`, `PresenceBadge`, `PersonTime`, `WorkMode`, `Flags` | Una tabla con encabezados, en el orden de urgencia de la API. Las iniciales son decorativas. El nombre no era enlace (S17) porque UX-055 no existía; desde la parte 22b de BLK-F1-022 (PR #453) enlaza a la semana de la persona en UX-055 para quien tiene `Punch.View`, y sin ese permiso sigue sin enlace. El estado va con ícono y la palabra de UX-050 (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy; nunca "Falta"). La hora es "Entrada 08:57" o "Entrada programada 08:30", con `TimeWithZone` en la zona del centro de cada persona. La modalidad va con ícono y palabra, y las banderas como palabras (En revisión, Marcaje faltante, Sin convenio aceptado) o "Ninguna". |
 | Región viva | `useNotRegisteredAnnouncement` | Una sola región `aria-live="polite"`, siempre en la página. Dice "Sin registrar: ahora 2 personas" cuando ese contador cambia entre dos lecturas del mismo turno y alcance (UX-050 A11y). No se anuncian la primera lectura, otro turno o alcance, los demás contadores, "Actualizado hace…" ni la nota de relectura fallida. |
 | Exportar | `ExportList`, `ExportFailureView`; `packages/api-client/src/mutator/fetch.ts` (`apiFetchFile`, `fileNameOf`, `ApiFile`), exportados en `index.ts` | "Exportar lista (CSV)" solo con `Team.Export` sobre otros, así que el soporte no lo ve. Pide el CSV del turno y el alcance elegidos con el separador por omisión de la API (coma). Lo guarda tal como llega, BOM incluido, con el nombre de `Content-Disposition` (`REP-003_2026-12-10_2200.csv`), y lo confirma en un `role="status"` propio. Errores: un 401 muestra el aviso de reautenticación existente (`ReauthNotice`, "Confirmar mi identidad", que vuelve a `/equipo`); un 422 `ReportTooLarge`, "La lista es demasiado grande"; un 429, "Espera un momento" con los segundos de `Retry-After`; sin red, un 403 o cualquier otro error, `ErrorState` (con código de soporte en el último caso). El `teamTodayExport` generado lee el cuerpo como texto y perdería el BOM; por eso existe `apiFetchFile`. |
 | Estados y textos | `TeamTodayPage`, `packages/i18n/src/es-MX.ts` (`nav.teamToday`, `kpi.filter`, `kpi.applied`, `page.teamToday.*`) | Carga con `LoadingRows`. Un error muestra "Reintentar" y el código de soporte (un 403, "Sin acceso"). El estado vacío dice "Hoy no hay nadie programado en tu equipo.". Si una relectura falla, la lista se queda con una nota. Todos los textos usan selectores tipados (RNF-015), y las cifras, `Intl.NumberFormat` de es-MX. |
@@ -808,7 +843,7 @@ El tiempo del test sube a 9 min. Corre en el job `e2e` de CI; no se corrió en l
 | UX-050 A11y (anuncia solo los cambios de Sin registrar; contador con nombre completo) | `useNotRegisteredAnnouncement`, `KpiTile` | `TeamToday.test.tsx`, `KpiTile.test.tsx` |
 | RF-REP-012 (CSV de la lista), 04 REP-003, 07 `GET /team/today/export` (x-reauth, `ReportTooLarge`, 429) | `ExportList`, `exportFailure`, `apiFetchFile`, `fileNameOf` | `TeamToday.test.tsx` (exportar), `web.test.ts`, `web-admin.spec.ts` (paso 15) |
 | 09 §2.4 `KpiTile` (filtro con `aria-pressed`, nunca solo color) | `KpiTile` (`onToggle`, `pressed`, `detail`) | `KpiTile.test.tsx`, `TeamToday.test.tsx` |
-| S17 (sin enlace a UX-055); S2 (sin fuente no es 0); "Sin registrar", nunca "Falta" | `PeopleTable`, `teamTiles` | `TeamToday.test.tsx`, `team.test.ts` |
+| S17 (el nombre enlaza a UX-055 solo con `Punch.View`, desde 22b de BLK-F1-022); S2 (sin fuente no es 0); "Sin registrar", nunca "Falta" | `PeopleTable`, `teamTiles` | `TeamToday.test.tsx`, `team.test.ts` |
 | SEC-047 (nada de la persona en las direcciones, que llegan a los registros) | `teamParams`, `ExportList` | `TeamToday.test.tsx` (consultas), `web-admin.spec.ts` (paso 15) |
 | RNF-014, RNF-015, TST-111 | `TeamTodayPage`, `es-MX.ts` | `jornada/no-literal-ui-text`, axe en `web-admin.spec.ts` (paso 15) |
 
@@ -956,7 +991,8 @@ TST-091 (11, niveles U e I; BLK-F1-032 · BLK-F3-003 · BLK-F3-004): "Dado el co
 |---|---|---|---|
 | Cada MET de `met/v1` que el bloque calcula coincide con su valor, con `n_prov` y `n_disp` | `LeonMarch2027Tests` (MET-002, 004, 017, 018, 020, 041, 043, 044, 045, 058 y 059); `RecordQualityReportTests.The_record_quality_of_Leon_March_2027_…`; `AttendanceMatrixTests` (los totales por fecha del conjunto dorado) | `TST_091_…` (REP-005, REP-010, REP-019 y REP-004 por la API, con las mismas cifras) | `reports.test.ts` (cifras: la web muestra lo que da la API) |
 | Los reportes en pantalla y su CSV muestran los mismos totales | `ReportExportTests.TST_091_the_line_Total_carries_the_totals_of_the_screen_…`, `ReportExportTests.RF_REP_012_CA2_…` | `TST_091_…` (la línea del centro y `Total`, celda por celda, de REP-005, REP-010 y REP-019; la matriz en formato largo, cada una de sus 2,635 líneas comparada en sus diez columnas con su celda de la pantalla: el id y el nombre del trabajador de su fila, la fecha, el estado, la abreviatura y las cinco banderas; MINOR 4901429229 de [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374)); `RF_REP_012_the_csv_of_a_report_…` | `Reports.test.tsx` (exportar: los mismos bytes con su BOM) |
-| … y en XLSX y PDF | — | `RF_REP_012_the_csv_of_a_report_…` (`format=xlsx` da 422 `ReportOptionNotAvailable`) | Pendiente: 29h, condicionado a la licencia de QuestPDF (D62) |
+| … y en XLSX | `ReportExportTests.The_xlsx_of_a_summary_has_the_cells_of_its_csv_…`, `…_of_hours_and_of_record_quality_…`, `…_of_the_matrix_…` (32j-1, §19: cada línea del XLSX igual a la del CSV, celda por celda) | `A_report_exported_in_the_background_as_xlsx_has_the_cells_of_its_csv_…` (REP-010 por centro y REP-004 en segundo plano: cada línea igual a la del CSV síncrono y la línea `Total` igual a la pantalla). La exportación síncrona sigue en 422 para `xlsx` (07) | La web lo pide en segundo plano (32j-2, §20): `Reports.test.tsx`, "offers CSV, as before, or XLSX…" |
+| … y en PDF | — | `format=pdf` da 422 `ReportOptionNotAvailable`, en la síncrona y en segundo plano | Pendiente: 29h-2, condicionado a la licencia de QuestPDF (D62) |
 | Un periodo cerrado "como se cerró" da siempre lo mismo | — | `The_options_without_a_source_…` (`mode=asClosed` da 422, S13) | Pendiente: BLK-F3-003 (snapshots de cierre y `rep.PeriodUnitFact`) |
 | El alcance por rol se aplica en el servidor | `ReportTests.RF_REP_011_CA1_…`, `ReportTests.A_unit_of_the_scope_is_matched_on_the_date_of_the_row` | `TST_091_…` (RH de otra razón social, `ExecutiveViewer`, otro tenant y un filtro: 0 trabajadores, sin filas ni destacados en REP-005, REP-010, REP-019 y REP-004, y sus CSV solo con el encabezado y un `Total` vacío; `ExecutiveViewer` no tiene `Report.Export` y recibe 403 en cada CSV); `RF_REP_011_CA1_…` (reporte y tablero); `RF_REP_001_CA2_…` (2); `SEC_002_…` (3); `RF_REP_011_human_resources_and_the_auditor_…` | `Reports.test.tsx` (`RF_REP_011 …`: la API decide, la página solo la sigue) |
 
@@ -989,7 +1025,7 @@ No se registran:
 
 - **RF-REP-001** (D54): su CA2 tiene pruebas (`StructureEndpointsTests.RF_REP_001_CA2_…`, 2), pero su CA1 ("2 con retardo avisado") necesita los avisos de BLK-F2-005, que lo registra. Mientras, 35 presentes y 5 sin registrar (`RF_REP_001_D54_interim_…`).
 - **RF-REP-006** (D54): su CA2 tiene prueba (`ReportTests.RF_REP_006_CA2_…`), pero su CA1 ("de las que 1 h autorizada") necesita las horas extra autorizadas de BLK-F2-011, que lo registra. Mientras, la diferencia es lo trabajado menos lo programado (`RF_REP_006_D54_interim_…`).
-- **RF-REP-012** (D54): su CA2 tiene pruebas (`ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`), pero su CA1 (50,000 filas en segundo plano con aviso web) es la exportación asíncrona, la parte pendiente de este bloque, que lo registra. Mientras, CSV síncrono de hasta 10,000 líneas.
+- **RF-REP-012** (D54): su CA2 tiene pruebas (`ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`), pero su CA1 (50,000 filas en segundo plano con aviso web) necesita el aviso N-29, que espera la PREGUNTA ABIERTA 9 (§17). La exportación en segundo plano ya se pide desde la web y se descarga en UX-113 (32i-1 y 32i-2), sin aviso; el CSV síncrono sigue hasta 10,000 líneas. El XLSX se pide en segundo plano desde 32j-1 (§19; la síncrona sigue en 422, 07), y el PDF espera a 29h-2 (D62).
 - **Ningún SEC ni PRV:** 10 no le asigna ninguno a este bloque. SEC-002, SEC-003, SEC-028 y SEC-029, que sus pruebas también ejercen, ya están registrados desde BLK-F0-004 y BLK-F0-007. PRV-034 ("registro no acordado" en el reporte de cumplimiento) sigue en BLK-F1-029 y BLK-F1-030 (20k); los días sin convenio de REP-019 no lo cumplen.
 
 ### RNF-011: evidencia parcial
@@ -1009,8 +1045,9 @@ Sí demuestra que una lectura no crece con el número de trabajadores (sin N+1, 
 | RF-REP-001 CA1 (retardo avisado; `notice`, `late` y `lateNotified` en la lista) | BLK-F2-005 |
 | RF-REP-006 CA1 (horas extra autorizadas) | BLK-F2-011 (adelantado con P0, H-002) |
 | Las ausencias autorizadas (`UNJ`, `PND`, `AUT`, `EXP ≠ PROG`), el fin de la leyenda de DD-2, G3 y G5 | BLK-F2-010 |
-| RF-REP-012 CA1: `POST /exports/reports` asíncrono, con `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` con una estrategia de reportes, el alcance revalidado al generar y al descargar, y el caso de 50,000 filas, los errores, la cancelación, los reintentos, los duplicados, los accesos revocados y el aislamiento de tenants | Parte pendiente de este bloque (D54), después de BLK-F1-021 (el aviso web) |
-| XLSX y PDF de los reportes | 29h, condicionado a D62 |
+| RF-REP-012 CA1: el consumidor N-29 de `ExportCompletedV1` (el aviso web) y el crédito del CA. `POST /exports/reports`, su generación y su descarga con el alcance revalidado, con el caso de 50,000 filas (32i-1, §16), el botón en el reporte, los reportes en UX-113 y la plantilla N-29 (32i-2, §17) ya están | Este bloque (D54), cuando el dueño responda la PREGUNTA ABIERTA 9 (§17), junto con `PA-021-3` |
+| XLSX de los reportes: en segundo plano está hecho (32j-1, §19) y la web lo pide (32j-2, §20); la exportación síncrona sigue en 422, como pide 07. Faltan el encabezado de 04 §4.0 y el XLSX de un reporte de hasta 10,000 filas | Preguntas 12 a 16 (§19 y §20) |
+| PDF de los reportes | 29h-2, condicionado a la licencia de QuestPDF (D62) |
 | `ExecutiveViewer` (la parte 32f), UX-110 y TST-081 de punta a punta; `mode=asClosed`, snapshots y `rep.PeriodUnitFact`; TST-103 con k6 | BLK-F3-003 (D55) |
 | API-Timesheets (`GET /timesheets`) y el porcentaje de resúmenes confirmados de REP-019 | BLK-F1-028 (D54 DD-4) |
 | G2 (viajeros en la zona del destino) | BLK-F2-006 |
@@ -1044,8 +1081,9 @@ Lo que 10 BLK-F1-032 pide para terminar y dónde quedó:
 | RF-REP-010 CA1 (el centro con 12 % sin convenio) | 32a, 32d-2, 32g-1, 32g-3 | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsTests.RF_REP_010_CA1_…`, `Reports.test.tsx` |
 | RF-REP-011 CA1 (RH de A ve solo a A) | 32c-1, 32c-2, 32d-1, 32d-2 | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` (2), `StructureEndpointsTests.TST_091_…` |
 | RF-REP-011 CA2 (el filtro guardado) | 32g-3 | `Reports.test.tsx`: `RF_REP_011_CA2_saves_Planta_turno_noche_…`, `savedFilters.test.ts` |
-| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso) | Pendiente de este bloque | Sin acreditar (D54): hoy, 422 `ReportTooLarge` sobre 10,000 líneas (`The_options_without_a_source_…`, `Reports.test.tsx`) |
+| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso) | 32i-1, 32i-2; el aviso espera la pregunta 9 (§17) | Sin acreditar (D54). La API, las 50,048 líneas y la descarga revalidada están en `StructureEndpointsTests.A_report_exported_in_the_background_…` (§16); el botón tras el 422 `ReportTooLarge` del CSV síncrono y UX-113, en `Reports.test.tsx` y `Downloads.test.tsx` (§17). Falta el aviso web N-29 |
 | RF-REP-012 CA2 (los acentos en Excel es-MX) | 32e-1, 32e-2, 32g-2, 32g-3 | `ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` (2) |
+| RF-REP-012 (los formatos de 04 §4.0: XLSX con tipos reales) | 32j-1 | Sin acreditar: el XLSX en segundo plano, en `ReportExportTests.The_xlsx_of_…` y `StructureEndpointsTests.A_report_exported_in_the_background_as_xlsx_…` (§19); el PDF espera a 29h-2 (D62) |
 | Tablero del día p95 ≤ 2 s con 2,000 trabajadores (RNF-011) | 32b-2, 32c-1, 32c-2 | Evidencia parcial (D54): `TodayBoardPerformanceTests.RNF_011_…` |
 | Fórmulas de 04 probadas con datos dorados (TST-091, TST-099) | 32a, 32d-1, 32d-2, 32e-1, 32h | `LeonMarch2027Tests`, `RecordQualityReportTests`, `ReportExportTests.TST_091_…`, `StructureEndpointsTests.TST_091_…`, `MetricSetsTests.TST_099_…`, `WorkdayEndToEndTests.TST_099_…` (2) |
 
@@ -1054,11 +1092,11 @@ Y lo que el bloque implementa (10, "Implementa"):
 | Requisito | Partes | Estado |
 |---|---|---|
 | RF-REP-003, RF-REP-010, RF-REP-011 | 32a–32e, 32g, 32h | CA probados; registrados en TST-090 |
-| RF-REP-001, RF-REP-006, RF-REP-012 | 32a–32e, 32g | Cierre parcial (D54): CA2 probados, CA1 pendientes (BLK-F2-005, BLK-F2-011 y la exportación asíncrona) |
+| RF-REP-001, RF-REP-006, RF-REP-012 | 32a–32e, 32g, 32i-1, 32i-2 | Cierre parcial (D54): CA2 probados, CA1 pendientes (BLK-F2-005, BLK-F2-011 y la pregunta 9, §17) |
 | D23 (sin Hyperscale ni réplica de lectura; sin N+1) | 32b-2, 32c-1, 32c-2, 32d-1 | Agregación al vuelo sobre `rep.DailyEmployeeFact` (S1); `OPENJSON` y conteo de comandos en `TodayBoardPerformanceTests` |
-| UX-050 (web), UX-070 básico, UX-111 básicos | 32g-1, 32g-2, 32g-3 | `TeamToday.test.tsx`, `HrDashboard.test.tsx`, `Reports.test.tsx`, `web-admin.spec.ts` (paso 16) |
+| UX-050 (web), UX-070 básico, UX-111 básicos; los reportes en UX-113 | 32g-1, 32g-2, 32g-3, 32i-2 | `TeamToday.test.tsx`, `HrDashboard.test.tsx`, `Reports.test.tsx`, `Downloads.test.tsx`, `web-admin.spec.ts` (paso 16) |
 | `ENT-DailyEmployeeFact`, `ENT-WorkdayRecord` | 32b-1, 32b-2, 32b-3 | `ReportingSchemaTests`, `ReportingDailyFactTests`, `DailyFactReconciliationTests` |
-| API-Reports, API-Team, API-Exports (síncrona) | 32c-1, 32c-2, 32d-1, 32d-2, 32d-1b, 32e-1, 32e-2 | `StructureEndpointsTests.*Report*`, `*TeamToday*`, `*TodayBoard*`; `POST /exports/reports`, pendiente |
+| API-Reports, API-Team, API-Exports | 32c-1, 32c-2, 32d-1, 32d-2, 32d-1b, 32e-1, 32e-2, 32i-1 | `StructureEndpointsTests.*Report*`, `*TeamToday*`, `*TodayBoard*`; `POST /exports/reports` en 32i-1 (§16) |
 | API-Timesheets | — | Pasa a BLK-F1-028 (D54 DD-4) |
 
 Queda fuera del cierre lo de la tabla "Fuera del bloque, y adónde va".
@@ -1084,3 +1122,497 @@ Nuevos, que [#334](https://github.com/Eduard0corona/ChecadorDigital/pull/334) no
 - 04 §4: las audiencias de REP-004, REP-005 y REP-010 frente a `Report.View`, según lo que decida el dueño (pregunta 2).
 - 06 `ENT-PunchView`: el índice `IX_PunchView_Effective` `(TenantId, EmployeeId, EffectiveOccurredAtUtc)` de la presencia y los marcajes vigentes; 06 no lista índices de la proyección (§3).
 - 11 §3.3: el conjunto dorado de métricas (`tests/Jornada.Modules.Reporting.Tests/Metrics/FactRows.cs`, en C#, no YAML; §1), y en TST-091 "MET-001…059" en lugar de "MET-001…057", porque MET-058 y MET-059 también tienen valor dorado.
+
+## 16. Exportación asíncrona de reportes: API y generación (parte 32i-1)
+
+`POST /api/v1/exports/reports` (API-Exports, `Exports_RequestReports`): el mismo reporte que `GET /reports/{reportCode}/export` (§10), pedido en segundo plano y sin el límite de 10,000 líneas. Responde `202` con `Location` a `GET /exports/{exportId}` y el cuerpo `ExportAccepted` del `POST /exports/authority`. La cola `exports` lo genera con el alcance que su solicitante tiene en ese momento, y el archivo se descarga por los endpoints de siempre solo mientras el alcance de quien lo baja alcance a todos los trabajadores que contiene (D54, D63). Agrega una tabla (`rep.ExportEmployee`, migración _expand_). No toca la web: el aviso N-29 de `ExportCompletedV1`, el botón y el crédito de RF-REP-012 CA1 son de 32i-2.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Exports/ExportEndpoints.cs` (`RequestReportAsync`) | `Report.Export` (07: MGR, HR, ADM, PAY, AUD), `RequireRecentAuthentication()`, `RequireIdempotencyKey()` y la cuota `exports`. El alcance es el de la exportación síncrona: `ReportEndpoints.ScopeForAsync` con la audiencia de REP-019, y 404 si el reporte no es para quien lo pide. `202` con `Location` y `ExportAccepted`; la cola llena es el 429 `RateLimited` de `ExportQueue`, como en autoridad |
+| Cuerpo | `Exports/RequestReportExport.cs` (`ReportExportDraft`) | `reportCode` (código `REP-###` o alias) y los parámetros de `GET /reports/{reportCode}/export` sin `limit` ni `cursor`: `from`, `to`, `granularity`, `groupBy`, `mode`, `view`, `employerId`, `workSiteId`, `departmentId`, `teamId`, `managerId`, `managerReach`, `employeeId`, `workMode`, `format` y `separator` |
+| Comando | `RequestReportExportCommand`, `RequestReportExportValidator`, `RequestReportExportHandler` | El validador es el del reporte más el formato, el separador y `reportCode` obligatorio (400). El handler responde 422 `ReportOptionNotAvailable` para `xlsx` y `pdf` y pide a `GetReportHandler.RefusalAsync` las mismas respuestas que la pantalla: 404 para un reporte que no existe o un filtro que el tenant no tiene, 422 para `asClosed`, `year` y `payPeriod`. Después revisa la cuota y escribe en una transacción tres cosas: la fila `ExportJob` (`Kind = Report`, `ReportCode` canónico, `REP-004` para la matriz), `ExportRequestedV1` en el outbox y la entrada `ExportRequested` en la bitácora |
+| La lectura del reporte | `Reports/GetReport.cs` | `RefusalAsync` (lo que el reporte rechaza, sin leerlo) y `AnswerAsync(query, maxRows)`, que devuelve la vista y los trabajadores de sus filas (y los grupos nombrados con `groupBy=employee` o `manager`). La pantalla, el CSV síncrono y la generación usan el mismo camino (`PrepareAsync`) |
+| Generación | `Exports/GenerateExportJob.cs`, `Exports/ReportExportGenerator.cs` | `ProduceAsync` elige la estrategia por `Kind`: autoridad como antes, reportes en un alcance de DI propio y lo demás `ExportKindNotSupported`. La de reportes lee los filtros, resuelve otra vez el alcance, pide el reporte con todas sus filas y escribe el CSV con `ReportCsv` y `CsvExportWriter`. El archivo lleva BOM, el separador pedido y el apóstrofo ante una fórmula, y va en _streaming_ a `IExportBlobStore` mientras se calcula su SHA-256 (`ExportFileStream`) |
+| Completar | `CompleteReportExportCommand` y su handler | En una transacción: el `ExportFile` (append-only), las filas de `rep.ExportEmployee`, `Completed`, las líneas, el corte (`basis = ReportAsOf`, `takenAt`, `dataAsOf`), los 7 días del archivo y `ExportCompletedV1` en el outbox. Solo la generación que tomó la exportación la completa: otra recibe el 409 de siempre y borra su archivo, así que un reintento deja un archivo y una completación |
+| El alcance en el job | `Jornada.Application/Authorization/PermissionReach.cs`, `IPersonAccess`; `Organization/Authorization/PersonAccessReader.cs`; `EmployeeAccounts.FindMembershipAsync` | Lo que `PermissionAuthorization` de la API hacía con un `ClaimsPrincipal` pasa a un núcleo común que toma las asignaciones. La API lo usa con las de la sesión, y el job con las que `IPersonAccess` lee sin caché del solicitante en el tenant de la exportación: su membresía, su expediente de trabajador y sus roles vigentes |
+| Fallas | `ExportGenerationErrors` | Cuatro códigos nuevos, sin datos personales: `ExportAccessRevoked` (el solicitante ya no es miembro activo o ya no tiene `Report.Export` para ese reporte), `ExportScopeEmpty` (su alcance ya no alcanza a nadie), `ExportReportRefused` (el reporte rechaza ahora lo que admitió al pedirse) y `ExportReportTooLarge` (más de 1,048,575 líneas). Los reintentos, `ExportFiltersUnreadable` y `ExportGenerationFailed` siguen como en 29 |
+| Descarga | `Exports/ReportExportAccess.cs`, `IssueDownloadLink.cs`, `DownloadExportFile.cs` | Además de quien ve la exportación (`ExportJobs.CanSee`: el solicitante y el administrador), el enlace y la descarga de un reporte resuelven el alcance de `Report.Export` de la sesión y piden que alcance a cada trabajador de `rep.ExportEmployee`. Si no, el 404 de una exportación que no se ve. El alcance de todo el tenant pasa sin leer las filas, y las otras clases de exportación no cambian |
+| Esquema | `Persistence/ExportJob.cs` (`ExportEmployee`), `ReportingDbContext`, migración `ReportingExportEmployee`, `db/security/table-classes.json` | `rep.ExportEmployee (TenantId, ExportJobId, EmployeeId)`: PK agrupada en ese orden y FK a `ExportJob` con el tenant. Es `ITenantOwned` (filtro de EF) y tiene RLS por introspección. Su clase es `Mutable` porque la expiración borra sus filas; el `ExportFile` se queda como bitácora |
+| Expiración | `Exports/ExportExpiry.cs` | Al expirar un archivo se borran sus filas de `rep.ExportEmployee` (`ExecuteDelete`) |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | `rep.ExportEmployee` entre los almacenes operativos, con su retención de 7 días en un `SUPUESTO` |
+| Cliente | `openapi/v1.json`, `packages/api-client` | La operación `Exports_RequestReports` (`x-permission: Report.Export`, `x-roles` de 07) y el esquema `ReportExportDraft`, con el cliente regenerado para el _hook_ de 32i-2 |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El archivo se genera con el alcance de ahora, no con el de la solicitud.** Si el alcance se angosta, el archivo trae menos filas: es lo que la pantalla muestra en ese momento, y D63 quiere que el jefe de antes deje de ver al trasladado. Fallar ante cada traslado haría frágil la exportación, y generar con el alcance de la solicitud metería trabajadores que el solicitante ya no alcanza. Si el alcance se ensancha, el archivo también crece (pregunta 5).
+- `SUPUESTO:` **Sin membresía activa, sin `Report.Export` para ese reporte o con un alcance vacío, la generación falla sin archivo.** El job lee la membresía, y un miembro suspendido falla con `ExportAccessRevoked`, aunque en la API sus roles sigan contando mientras su sesión vive. Un alcance vacío al pedir se acepta, como el CSV síncrono que exporta el reporte vacío, y falla al generar con `ExportScopeEmpty`.
+- `SUPUESTO:` **El segundo factor de SEC-024 (pregunta 4).** Un job no tiene sesión. La solicitud guarda en `FiltersJson` si su sesión pasó un segundo factor (`secondFactor`, `amr = mfa`). El job cuenta los roles que lo exigen solo si la solicitud lo pasó, así que nunca cuenta más que la solicitud. La descarga usa el segundo factor de su propia sesión, y la bitácora no lo guarda.
+- `SUPUESTO:` **La descarga se niega con 404** (pregunta 6). Es la convención de las exportaciones (`ExportReads.NotFound`): quien ya no puede tener un archivo no distingue si existe, y no se dice de quién son los datos. Se revisa en cada enlace y en cada descarga, también con un enlace emitido antes del traslado.
+- `SUPUESTO:` **Los trabajadores del archivo se guardan como ids en `rep.ExportEmployee`, no como un predicado del alcance.** "El equipo de M" es el mismo predicado aunque cambien sus miembros, y compararlo no niega el caso de D63. Las filas son solo ids, sin nombres; viven lo que vive el archivo (la expiración las borra a los 7 días) y no pasan por `IsHeld()`, porque son un control de acceso y los hechos de los que salen siguen en `rep.DailyEmployeeFact`.
+- `SUPUESTO:` **Un archivo sin trabajadores** (un filtro que no deja filas) se descarga con el permiso: solo trae el encabezado y `Total`.
+- `SUPUESTO:` **El tope es de 1,048,575 líneas después del encabezado** (pregunta 7), lo que cabe en una hoja de cálculo con su encabezado: RF-REP-012 CA2 abre el archivo en Excel. La línea `Total` de un resumen cuenta (`ReportCsv.FileLines`, `ReportExportRequest.FitsASheet`; MINOR de la revisión de #426, corregido en 32i-2): un resumen pasa con hasta 1,048,574 filas. Más falla con `ExportReportTooLarge`. 50,048 líneas pasan (las pruebas).
+- `SUPUESTO:` **El nombre del archivo va en minúsculas, `rep-005_2026-08-01_2026-10-31.csv`** (pregunta 8): `CK_ExportFile_FileName` (29d) solo admite minúsculas. El CSV síncrono sigue en `REP-005_…`, porque no se guarda.
+- `SUPUESTO:` **La solicitud pide autenticación reciente** (07 §2.2, "exportaciones"), como la síncrona y la de autoridad.
+- `SUPUESTO:` **La bitácora usa el vocabulario de las exportaciones:** `ExportRequested` sobre `ExportJob`, como autoridad. El alcance lleva el reporte, el rango, la forma, el formato, el separador y los ids de los filtros, como `ReportExported` (§10), sin nada personal ni el segundo factor. Los cambios llevan el estado y el código del reporte.
+- `SUPUESTO:` **`RowCount` no cuenta el encabezado ni la línea `Total`**, como las líneas de la exportación síncrona. La matriz no tiene `Total`.
+- `SUPUESTO:` **El `ReportCode` de la exportación es el código canónico de 04**, `REP-004` para la matriz: `CK_ExportJob` pide `REP-###` cuando `Kind = Report`. `FiltersJson` guarda lo que se pidió, alias incluido.
+- `SUPUESTO:` **El corte de un reporte es `{"basis":"ReportAsOf","takenAt":…,"dataAsOf":…}`**: cuándo leyó el reporte y hasta cuándo estaban actualizados sus hechos. `GET /exports/{id}` lo muestra como el de autoridad.
+- La cancelación (solo en cola, 409 `InvalidStateTransition` después) y la expiración (7 días, `ExpiredExportsJob`) son las de 29, sin cambios. Una exportación cancelada no se genera.
+
+### Preguntas abiertas de la parte
+
+4. **El segundo factor en el job (SEC-024).** ¿Basta con guardar en la solicitud si su sesión lo pasó y nunca contar más en el job, o los roles que lo exigen nunca deben contar en el job? Con la segunda opción, un jefe o RH con MFA no podría exportar en segundo plano. `SUPUESTO:` la primera.
+5. **Un alcance que se ensanchó entre la solicitud y la generación.** ¿El archivo crece con él, que es lo que la pantalla muestra en ese momento, o se acota a la intersección con el alcance de la solicitud? Acotarlo pediría guardar ese alcance. `SUPUESTO:` crece.
+6. **El estado de la negativa de descarga.** ¿Basta el 404 de las exportaciones, o se quiere un 403 que diga que el archivo ya no es para quien lo pide? Ese 403 diría que existe. `SUPUESTO:` 404.
+7. **El tope del archivo.** ¿1,048,575 líneas (una hoja de Excel), otro número, o ninguno? `SUPUESTO:` 1,048,575.
+8. **El nombre del archivo en mayúsculas.** ¿Se relaja `CK_ExportFile_FileName` para que el archivo asíncrono se llame `REP-005_…` como el síncrono, o se queda en minúsculas? Relajarlo es una migración _expand_ de un `CHECK`. `SUPUESTO:` minúsculas.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso): **en curso, sin acreditar** (D54). Falta el aviso web, que es de 32i-2 | `RequestReportExportHandler`, `ReportExportGenerator`, `CompleteReportExportHandler` | `StructureEndpointsTests.A_report_exported_in_the_background_writes_50000_lines_…` (50,048 líneas, BOM, encabezado, `;`, SHA-256, `ExportCompletedV1`), sin el id del CA en el nombre |
+| 07 `POST /exports/reports` (roles, K, `202` con `Location`), RF-REP-012 (las respuestas de la exportación síncrona) | `ExportEndpoints.RequestReportAsync`, `RequestReportExportValidator`, `GetReportHandler.RefusalAsync` | `StructureEndpointsTests.A_report_exported_in_the_background_answers_as_the_export_on_screen_…`, `RequestReportExportTests` |
+| D54 y D63 (el alcance al generar) | `ReportExportGenerator.ScopeAsync`, `PermissionReach`, `IPersonAccess` | `StructureEndpointsTests.A_report_exported_in_the_background_is_generated_with_the_scope_…` |
+| D54 y D63 (el alcance al descargar: el traslado y el permiso quitado) | `ReportExportAccess`, `IssueDownloadLinkHandler`, `DownloadExportFileHandler` | `StructureEndpointsTests.The_file_of_a_report_exported_in_the_background_is_downloaded_only_while_…` |
+| D39 (7 días del archivo), cancelación y reintentos de 29 | `ExportExpiry`, `CancelExport`, `GenerateExportJob` | Las dos pruebas anteriores; `ExportGenerationTests` (autoridad, sin cambios) |
+| SEC-002 (`rep.ExportEmployee` por tenant), SEC-003 (TST-050) | Migración `ReportingExportEmployee`, RLS, `ITenantOwned` | `ExportSchemaTests.SEC_002_the_workers_of_the_file_of_an_exported_report_…`, `Tst050Tests.SEC_003_…` (`Exports_RequestReports`), la prueba de aislamiento de `A_report_exported_in_the_background_answers_…` |
+| SEC-029 (TST-050), SEC-054 (reautenticación) | `RequiredPermissionMetadata(Report.Export)`, `RequireRecentAuthentication` | `Tst050Tests` (matriz de `x-roles`), `ExecutiveViewer` 403 |
+| 08 (protección de fórmulas en el CSV) | `CsvExportWriter` (29a, 32e-1) | El centro `=1+1` sale como `'=1+1` en `A_report_exported_in_the_background_answers_…` |
+| D56 (inventario de datos personales) | `PersonalDataInventory.Operational` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` |
+
+No se registra nada en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`.
+
+### Pruebas
+
+- **Unitarias**, en `tests/Jornada.Modules.Reporting.Tests/Exports/RequestReportExportTests.cs` (6 casos y una teoría de 6, 12 en total):
+  - la solicitud se lee de sus filtros como se escribió, con el segundo factor;
+  - unos filtros que no se leen así dan `null`;
+  - la bitácora lleva el reporte, los filtros, el formato y el separador, nunca el segundo factor;
+  - el nombre del archivo;
+  - la forma del cuerpo (código obligatorio, formato, separador, los 92 días del reporte);
+  - el corte, que `ExportReads.Cutoff` lee;
+  - el tope.
+
+  En Compliance, la lista de almacenes operativos incluye `rep.ExportEmployee`.
+- **De integración** (SQL Server y Azurite en Testcontainers), `StructureEndpointsTests.ReportExportsInBackground.cs`, con el reloj real y la generación y la expiración corridas por la prueba en la API, como Hangfire las corre en el worker:
+  1. **50,000 líneas.** Siembra con SQL 544 trabajadores en 92 días (50,048 hechos) y pide REP-005 por trabajador y día con `;`. Comprueba:
+     - la fila en cola con sus filtros y `secondFactor`;
+     - `Completed` con 50,048 líneas y 7 días;
+     - `rep-005_2026-08-01_2026-10-31.csv` con 544 trabajadores en `rep.ExportEmployee`;
+     - la descarga: BOM, `text/csv`, el SHA-256 en los bytes y en `Repr-Digest`, 50,048 + 3 líneas, el encabezado en es-MX y 92 líneas por trabajador;
+     - la línea `Total`;
+     - la entrada `ExportRequested` sin el segundo factor;
+     - un solo `ExportCompletedV1`.
+  2. **Las respuestas, la cola y el aislamiento.**
+     - `xlsx`, `pdf` y `asClosed` dan 422 `ReportOptionNotAvailable`.
+     - `REP-999`, `record-quality` para nómina y un `employerId` ajeno dan 404.
+     - `separator=pipe`, 120 días y sin `reportCode` dan 400. `ExecutiveViewer` recibe 403, y nada queda en cola.
+     - Un filtro fuera del alcance de RH de un centro da 200 en la síncrona y 202 en la asíncrona.
+     - La misma `Idempotency-Key` repetida da la misma exportación. Con otro cuerpo da 422 `IdempotencyKeyReused`.
+     - Cancelar en cola da 200. Después, cancelarla otra vez da 409 `InvalidStateTransition`, y no se genera.
+     - Un primer intento cuya completación falla deja la exportación en `Running` y sin blobs. El reintento deja un archivo y un `ExportCompletedV1`.
+     - El centro `=1+1` sale como `'=1+1`. Una exportación completa no se cancela (409).
+     - El administrador del tenant B recibe 404 al verla, cancelarla, pedir su enlace y descargarla.
+  3. **El alcance al generar.**
+     - RH sin su rol da `ExportAccessRevoked`, y RH suspendido también.
+     - RH de un centro sin nadie da `ExportScopeEmpty`.
+     - La jefa cuyo trabajador se trasladó después de pedir genera solo con el que le queda, y el CSV no trae al trasladado. Ninguno de los que fallan deja archivo.
+  4. **El alcance al descargar.**
+     - La jefa genera un archivo con Wendy, y Wendy se traslada. La jefa recibe 404 al pedir el enlace y con la URL que ya tenía; el administrador lo baja.
+     - RH pierde su rol después de generar y recibe 404 en el enlace y en la descarga.
+     - A los 7 días y un minuto, `ExpiredExportsJob` expira los archivos y borra sus trabajadores, y el enlace da 409 `ExportFileExpired`.
+- `ExportSchemaTests.SEC_002_the_workers_of_the_file_of_an_exported_report_…`:
+  - la PK y la FK;
+  - el filtro y el bloqueo de RLS desde otro tenant;
+  - el `DELETE` de la aplicación.
+- TST-050: el _fixture_ de `Exports_RequestReports` en `OperationFixtures` y la operación en la lista de SEC-003.
+
+### Comandos y evidencia
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                      0 Warning(s), 0 Error(s)
+dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release   544 correctas
+dotnet test --project tests/Jornada.ArchitectureTests -c Release         233 correctas
+dotnet test --project tests/Jornada.Api.Tests -c Release                 310 correctas (instantánea de OpenAPI)
+dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release  438 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-method "*report_exported_in_the_background*" …  4 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*ExportSchemaTests" …                     5 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*ExportGenerationTests"                   18 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*Tst050Tests"                             3 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*MigrationsModelTests" (y Reporting/Rls)  31 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-method … (17 de exportaciones y reportes)         17 correctas
+pnpm --filter @jornada/api-client generate && pnpm --filter @jornada/web typecheck                                       sin errores
+python3 tools/check_rf_tests.py · check_sec_tests.py · check_expand_contract.py · check_banned_packages.py              pasan
+```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 API-Exports, `POST /exports/reports`: el esquema del cuerpo, que ni 07 ni su fragmento OpenAPI tienen. Es `ReportExportDraft`:
+  - `reportCode` (obligatorio, `REP-###` o alias);
+  - `from` y `to` (`yyyy-MM-dd`, hasta 92 días);
+  - `granularity`, `groupBy`, `mode`, `view`;
+  - `employerId`, `workSiteId`, `departmentId`, `teamId`, `managerId`, `managerReach`, `employeeId`, `workMode`;
+  - `format` (`csv`; `xlsx` y `pdf` dan 422 hasta 29h);
+  - `separator` (`comma` por defecto, `semicolon`, `tab`).
+
+  La respuesta es `202 ExportAccepted` con `Location`. Los errores son los de `GET /reports/{reportCode}/export` más 401 `ReauthenticationRequired`, 422 `IdempotencyKeyReused` y 429 `RateLimited`. La reautenticación va en la fila y en §2.2.
+- 06 ENT-ExportJob y ENT-ExportFile: la entidad nueva `ENT-ExportEmployee` (`rep.ExportEmployee`) con su vida (la del archivo) y su clase. Los códigos de `ErrorCode` de un reporte: `ExportAccessRevoked`, `ExportScopeEmpty`, `ExportReportRefused` y `ExportReportTooLarge`. El corte `ReportAsOf` en `CutoffJson`.
+- 06 ENT-ExportFile frente a 04 y §10: el nombre `REP-###_desde_hasta.csv` en minúsculas (pregunta 8).
+- 08 §5 (inventario de datos personales, D56): `rep.ExportEmployee` como almacén operativo de 7 días.
+- 05 §11.4: la descarga de un reporte revalida el alcance contra los trabajadores del archivo (D54, D63).
+- 10 BLK-F1-032: la parte pendiente en dos, 32i-1 (esta) y 32i-2 (el aviso N-29, el botón en el reporte y en UX-113, y el crédito de RF-REP-012 CA1).
+
+### Rollback
+
+Revertir el _squash_ del PR. La migración `ReportingExportEmployee` es _expand_ (una tabla nueva) y se queda: el código anterior no la lee, y una corrección hacia adelante la borra si hiciera falta. Al revertir:
+
+- las exportaciones de reportes que estén en cola o en curso fallan con `ExportKindNotSupported` en el worker, como antes de esta parte;
+- las ya completas se siguen descargando hasta su expiración, sin la revisión del alcance;
+- `POST /exports/reports` vuelve a no existir (404) y el cliente generado pierde su _hook_, que la web aún no usa.
+
+## 17. Exportación asíncrona en la web y N-29 en el catálogo (parte 32i-2)
+
+La web pide en segundo plano un reporte que no cabe en el CSV síncrono, y UX-113 muestra los reportes como lo que son: sin folio, manifiesto firmado ni código de verificación. N-29 ("Tu archivo está listo") entra al catálogo de notificaciones, **sin consumidor**: `ExportCompletedV1` no dice quién pidió la exportación, y Notifications no puede preguntarlo (PREGUNTA ABIERTA 9). Por eso **RF-REP-012 CA1 sigue sin acreditar**: no hay prueba `RF_REP_012_CA1` ni cambio en `tools/gates/implemented-rf.txt`. Sin endpoints, eventos, permisos, paquetes ni reglas de arquitectura nuevos; la única migración es la _expand_ de los `CHECK` de `notif.Notification`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El botón | `apps/web/src/pages/reports/BackgroundExport.tsx`, `ReportsPage.tsx` | Cuando "Exportar CSV" responde 422 `ReportTooLarge`, el bloque dice que el reporte pasa de 10,000 filas y ofrece "Generar en segundo plano" (o acotarlo). El botón llama a `useExportsRequestReports` con su `mutationFn` propia, que agrega la `Idempotency-Key`. Con `202 ExportAccepted`, el bloque se cambia por la confirmación "Pedimos tu reporte" (con el foco en su título), el estado ("En cola") y el enlace "Seguirlo en el centro de descargas" a `/reportes/descargas/{exportId}` |
+| El cuerpo | `reports.ts` (`backgroundDraft`) | El `ReportExportDraft` del mismo reporte que el CSV: el alias (`attendance`, …), las fechas, el desglose, la agrupación, `view=matrix` para la matriz, los ids de los filtros y la modalidad (`reportParams`); `mode`, `managerId`, `managerReach` y `employeeId` en `null`, `format = csv` y `separator = comma`. Escribe todos los campos, así que la misma elección es el mismo cuerpo |
+| La llave | `ReportsPage.tsx` (`ExportReport`), `app/idempotency.ts` | `useIdempotencyKey` vive en el bloque de exportación, que se reinicia al cambiar la elección (está `key`-eado por ella), no en el bloque del 422. El mismo reporte pedido otra vez, desde el botón o tras un nuevo 422 de "Exportar CSV", conserva su llave; la llave se olvida al aceptarse (otra solicitud del mismo reporte es otra exportación) |
+| Las respuestas | `reports.ts` (`backgroundFailure`), `BackgroundExport.tsx` | 401 → confirmar la identidad (`ReauthNotice`) y volver con los mismos filtros; sin red → "No sabemos si la solicitud llegó", con la misma llave; 422 `ReportOptionNotAvailable` → la opción aún no existe en segundo plano; 403; 404 (el reporte o una unidad del filtro ya no se alcanza); 409 con `Retry-After` → "ya está en camino"; 409 sin él → "quizá ya quedó pedido", con el enlace al centro de descargas; 429 → el límite de exportaciones de la organización, con sus segundos; cualquier otra (un 5xx incluido) → "No pudimos pedir el reporte" con su código de soporte. Cada falla dice si se pidió algo, y el mismo botón vuelve a pedirlo |
+| La lista de UX-113 | `downloads/DownloadsPage.tsx`, `downloads/exports.ts` (`isReport`) | La fila de un reporte se nombra por su código ("Reporte REP-005") y su periodo, y en la columna "Folio" dice "Sin folio", sin botón de copiar ni hash. La cancelación de un reporte dice "Cancelamos el reporte pedido el …", sin folio (`cancelledText`) |
+| El detalle de UX-113 | `downloads/ExportDetailPage.tsx` | El id se llama "Identificador" (con "Copiar el identificador"), y una nota dice que un reporte no lleva folio, manifiesto firmado ni código de verificación, y que su archivo se comprueba con su SHA-256. En cola o generándose, dice que la página se actualiza sola, sin prometer aviso. Una falla de la generación (`ExportAccessRevoked`, `ExportScopeEmpty`, `ExportReportRefused`, `ExportReportTooLarge`, §16) se dice con palabras y su código para soporte; las demás, como antes |
+| El 404 del enlace | `ExportDetailPage.tsx` (`ExportFiles`) | En un reporte, el 404 de `POST …/download-links` dice que el archivo ya no existe o que el alcance de hoy ya no incluye a todas las personas que contiene (D54, D63, §16), y que se pida otra vez desde Reportes; la página vuelve a leer la exportación, como con cualquier 404 |
+| Textos | `packages/i18n/src/es-MX.ts` | `page.reports.export.background` (en lugar de `page.reports.export.tooLarge`, que ya nada usa) y, en `page.downloads`, `list.noFolio`, `detail.identifier`, `detail.copyIdentifier`, `detail.reportNote`, `detail.waitingReport`, `detail.failedReasons`, `detail.failedCode`, `files.notFoundReport` y `cancel.doneReport`. La ayuda de "Exportar CSV" agrega "uno más grande se genera en segundo plano" |
+| N-29 | `Notifications/Templates/NotificationCatalog.cs`, `Domain/Templating/NotificationEventDefinition.cs`, `Domain/NotificationSubject.cs` | `NotificationEventCode.ExportReady` (N-29), no obligatoria ni crítica, con in-app y correo por defecto y sin push (09 §7.2). In-app: "Archivo listo" / "Ya puedes descargar {{ tipo_archivo }}. El enlace de descarga caduca en 24 h; puedes generar otro mientras el archivo exista." Correo: "Tu archivo está listo", con el cuerpo genérico de 21a. `tipo_archivo` es una `Choice` `Personal` (`Authority` → "tu exportación para la autoridad", `Report` → "tu reporte"); el asunto es un `ExportJob` (`NotificationSubjectType.ExportJob`, el `exportId`). Va al final de `NotificationCatalog.All` |
+| Esquema | `Persistence/Migrations/20261214153231_NotificationExportReady.cs` | _Expand_: `CK_Notification_EventCode`, `CK_Notification_IsCritical`, `CK_Notification_Subject` y `CK_Notification_TitleKey` admiten `ExportReady`, `ExportJob` y `ExportReady.v1`, porque salen del catálogo (21b). Solo ensanchan; el `Down` deja los de antes |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El segundo plano se ofrece al 422, no como un segundo botón.** UX-111 (09 §6.6) tiene un solo "Exportar", que pasa a segundo plano con más de 10,000 filas, y D54 deja el CSV síncrono como el camino de hasta 10,000 líneas. La página no sabe cuántas líneas tendrá el CSV antes de que la API responda, así que el 422 `ReportTooLarge` es el momento en que el reporte "no cabe".
+- `SUPUESTO:` **La persona lo pide; nada se encola solo.** La cuota de exportaciones del tenant (20 por hora y 3 en curso, §16) es la misma de las exportaciones para la autoridad, y un reporte pedido sin querer ocuparía un lugar de una inspección. Por eso el 422 ofrece el botón y la opción de acotar el reporte.
+- `SUPUESTO:` **La confirmación no promete aviso.** 09 UX-111 dice "Generaremos el archivo en segundo plano y te avisaremos"; mientras N-29 no tenga consumidor (pregunta 9), la página dice que lo busque en el centro de descargas y enlaza la exportación. Lo mismo en el detalle de un reporte en cola. Los textos de autoridad y el genérico de UX-113 que sí prometen aviso ("Te avisaremos cuando esté lista") **no se tocan** en esta parte: no hay consumidor de `ExportCompletedV1` para ninguna clase, así que también prometen algo que no ocurre (pregunta 10).
+- `SUPUESTO:` **El cuerpo es el del CSV síncrono, con coma.** Mismo reporte, mismos filtros y el separador por omisión de la API, como el CSV que descarga "Exportar CSV". El separador configurable de RF-REP-012 no tiene control en la web todavía (ni para el síncrono).
+- `SUPUESTO:` **Un reporte en UX-113 dice "Sin folio" y su detalle lo llama "Identificador".** El `exportId` es el folio de una exportación para la autoridad (29j), que sí tiene manifiesto firmado, código de verificación y hash del paquete; un reporte no tiene nada de eso (§16), y llamar "folio" a su id haría pensar que se verifica como una de autoridad. El id sigue en el detalle, con su botón de copiar, para soporte.
+- `SUPUESTO:` **Las fallas de generación de un reporte se dicen con palabras.** Las cuatro de §16 dependen de lo que cambió entre la solicitud y la generación (el permiso, el alcance, el reporte, el tamaño), y la persona puede hacer algo distinto con cada una. Las demás siguen con el texto genérico y su código.
+- `SUPUESTO:` **N-29 cubre las dos clases que se completan hoy**, autoridad y reporte. Solo una exportación completa avisaría: 09 §7.2 no tiene aviso de una fallida, que UX-113 muestra con su código. Una clase sin etiqueta (`Payroll`, `EmployeeCertificate`, `ArcoAccess`, `TenantOffboarding`) no escribe nada; cada una tendrá su etiqueta con su bloque.
+- `SUPUESTO:` **`tipo_archivo` es `Personal`**, aunque la clase de un archivo no es un dato personal: "para la autoridad" dice que hay una inspección o un juicio, así que solo va in-app (D26) y la prueba de contrato de TST-075 la deja fuera del correo, que dice "Tu archivo está listo" sin más.
+- `SUPUESTO:` **El texto in-app no lleva el folio** del ejemplo de 09 ("J-EXP-0042"): la API no tiene un folio corto (el folio es el `exportId`, 29j), un reporte no tiene folio y las plantillas no tienen condiciones (`PA-021-1`). La pantalla que abre el aviso (la exportación en UX-113) lo muestra.
+- `SUPUESTO:` **N-29 entra al catálogo aunque nadie la escriba.** Así su plantilla pasa hoy la prueba de contrato de TST-075 y la de un evento por código, y el consumidor que decida la pregunta 9 solo agrega el escritor. Como el catálogo es el vocabulario de los `CHECK` de `notif.Notification` (21b), entrar al catálogo pide la migración _expand_; sin ella, `MigrationsModelTests` falla por un cambio de modelo pendiente.
+- Sin paso E2E nuevo. `web-admin.spec.ts` ya cubre los reportes (paso 16) y el centro de descargas (paso 12), pero el botón solo aparece tras un 422 `ReportTooLarge`, que pide más de 10,000 líneas de reporte; la base del E2E no proyecta hechos diarios (sin `Jornada.Worker`), y el spec habla con la API real sin reemplazar sus respuestas (su único `page.route` bloquea otros orígenes). Las pruebas de Vitest cubren el flujo con la API simulada. Opción para el dueño: un `page.route` acotado que responda 422 solo al CSV síncrono del paso 16 y deje el `POST /exports/reports` real (pregunta 11).
+
+### Preguntas abiertas de la parte
+
+9. **Cómo sabe Notifications quién pidió una exportación (bloquea N-29 y RF-REP-012 CA1; relacionada con `PA-021-3`).** 07 §5.2 pone a Notifications como consumidor de `ExportCompletedV1`, pero el evento solo trae `exportId`, `kind` y `status`; la regla R6 (05 §3.4, `ContractWhitelist.Official`, `RealSolutionTests.R6_…`) solo deja a Notifications leer los `IntegrationEvents` de Reporting, así que no puede leer `rep.ExportJob.RequestedBy`. Es el mismo caso que `PA-021-3` (N-09 y `CorrectionRespondedV1` sin quien propuso), y conviene decidirlos juntos. Opciones:
+   1. **Reporting pide el aviso con una `NotificationRequest` por el _outbox_.** Al completar, `CompleteReportExportHandler` (y su par de autoridad) escribe en la misma transacción una solicitud de N-29 para el solicitante, por `Notifications.Contracts.NotificationRequests`, que R6 ya permite de cualquier módulo hacia Notifications. Precedente: `RegisterPublicVerificationV1`, un comando que Reporting escribe en el _outbox_ para Platform. `ExportCompletedV1` no cambia y deja de tener a Notifications como consumidor. Pide el tipo `ExportReadyRequestedV1` (o un genérico) en `Notifications.Contracts`, su handler y su idempotencia. Cambios a docs propuestos: 07 §5.2, la fila de `ExportCompletedV1` con otros consumidores (o ninguno) y una fila nueva `ExportReadyRequestedV1 | Reporting | exportId, kind, requestedByUserId | Notifications`; 05 §3.4 y §10.2, que N-29 llega por `NotificationRequests`.
+   2. **El usuario solicitante en `ExportCompletedV1`.** Se agrega `RequestedByUserId` (un identificador, 05 §3.5) al evento, aditivo y con la misma versión o como `ExportCompletedV2`. Notifications consume el evento como dice 07 y resuelve al destinatario con `Organization.Contracts.Recipients` (su membresía activa en el tenant). Es la opción (a) de `PA-021-3` aplicada a este evento. Cambios a docs propuestos: 07 §5.2, la fila `ExportCompletedV1 | Reporting | exportId, kind, status, requestedByUserId | Notifications` (o `V2`); 06 ENT-ExportJob, que el evento lleva `RequestedBy`.
+   3. **Un puerto estrecho de Reporting para Notifications (MAJOR).** `Reporting.Contracts` expone una consulta (`IExportRequesters.FindRequesterAsync(exportId)`) y R6 la agrega a `ContractWhitelist.Official` como hoy `Recipients` y `Retention`. Cambia una regla de arquitectura, así que pide ADR o `D##`. Cambios a docs propuestos: 05 §3.4 (la excepción nueva) y 07 §5.2 sin cambio de campos, con una nota de que Notifications resuelve al solicitante por ese puerto.
+
+   `SUPUESTO:` ninguna mientras el dueño decide; la plantilla espera en el catálogo y la web no promete el aviso.
+10. **Los textos que ya prometen un aviso de exportación.** La confirmación de la exportación para la autoridad (`page.authority.done.body`, "Te avisaremos cuando esté lista") y el texto genérico de UX-113 en cola (`page.downloads.detail.waiting`) prometen un aviso que hoy no llega para ninguna clase de exportación. ¿Se cambian ahora por "búscala en el centro de descargas" (un cambio de texto en la web, con sus pruebas y el E2E del paso 12), o se dejan hasta que la pregunta 9 conecte N-29? `SUPUESTO:` se dejan; esta parte solo cuida los textos de reportes.
+11. **Un paso E2E del segundo plano.** ¿Se agrega al paso 16 con un `page.route` que responda 422 `ReportTooLarge` al CSV síncrono, o se espera a una siembra con más de 10,000 líneas? `SUPUESTO:` ninguno por ahora; Vitest cubre el flujo.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso): **sin acreditar** (D54). La web ya lo pide y lo descarga; falta el aviso (pregunta 9) | `BackgroundExport`, `backgroundDraft`, `backgroundFailure` | `Reports.test.tsx` ("Generar en segundo plano", 10 casos), sin el id del CA en el nombre |
+| 09 UX-111 ("> 10,000 filas → segundo plano"), 07 `POST /exports/reports`, 07 §1.4 (`Idempotency-Key`) | `BackgroundExport`, `ExportReport` | `Reports.test.tsx`: el cuerpo y la llave; la misma llave tras un 502 y sin red; otra llave tras aceptarse; 401, 422 `ReportOptionNotAvailable`, 403, 404, 409 con y sin `Retry-After`, 429; `reports.test.ts` (`backgroundDraft`, `backgroundFailure`) |
+| 09 UX-113, D39, D54 y D63 (un reporte sin folio ni manifiesto; el 404 del alcance) | `DownloadsPage`, `ExportDetailPage`, `isReport`, `isReportFailureCode`, `cancelledText` | `Downloads.test.tsx` (un reporte en segundo plano, 9 casos), `exports.test.ts` |
+| 09 §7.2 N-29, D26, TST-075 (plantillas sin `Personal` en correo), D22 | `NotificationCatalog.ExportReady`, `NotificationSubjects.Of` | `NotificationCatalogTests`: la teoría de cada evento (N-29), la de los ids del catálogo, las `Choice` (`tipo_archivo`), `N29_a_ready_file_names_its_kind_only_in_app_and_the_email_is_generic` (2), `N29_a_kind_of_export_without_a_label_writes_nothing` (4) y la prueba de contrato de TST-075 sobre todo el catálogo |
+| 06 ENT-Notification (`EventCode`, `SubjectType`, `TitleKey` del catálogo, 21b) | Migración `NotificationExportReady` | `MigrationsModelTests`, `NotificationSchemaTests` |
+
+No se registra nada en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`.
+
+### Pruebas
+
+- **Web (Vitest)**, sin E2E nuevo (en "Decisiones"):
+  - `Reports.test.tsx`, "Generar en segundo plano" (10 casos): el cuerpo y la `Idempotency-Key` con los filtros de un jefe; la misma llave tras un 502 y tras perder la conexión, y otra llave al pedir otra vez lo ya aceptado; el 401 con el regreso a los mismos filtros; 422 `ReportOptionNotAvailable`, 403, 404, 409 con `Retry-After` y 429 con sus segundos (5); el 409 sin `Retry-After` con el enlace al centro de descargas. Ninguno promete aviso. Cambian dos casos de "Exportar CSV": el 422 ofrece el botón y no pide nada solo, y cambiar los filtros quita el bloque.
+  - `reports.test.ts`: `backgroundDraft` y `backgroundFailure` (2).
+  - `Downloads.test.tsx`, "un reporte en segundo plano" (9 casos): la fila con "Sin folio" junto a una de autoridad con su folio; el detalle sin folio, manifiesto ni código de verificación, con su nota y la descarga; el 404 del enlace por el alcance; en cola sin promesa de aviso y la cancelación sin folio; las cuatro fallas con palabras (4) y otra con su código.
+  - `exports.test.ts`: `isReport` e `isReportFailureCode`.
+- **Unitarias de .NET**, en `NotificationCatalogTests`: N-29 en la teoría de los canales y el texto de 09, en la lista del catálogo (`The_catalog_has_each_event_of_F1_once_in_the_order_of_09`) y en las `Choice`; las pruebas de TST-075 la recorren con las demás (`checkedTemplates` pasa de 13 a 14); `N29_a_ready_file_names_its_kind_only_in_app_and_the_email_is_generic` (2) y `N29_a_kind_of_export_without_a_label_writes_nothing` (4).
+- **De integración:** `NotificationSchemaTests` inserta una notificación de cada evento del catálogo (N-29 con `ExportJob` y `ExportReady.v1` incluida) y `MigrationsModelTests` comprueba que no quedan cambios de modelo pendientes.
+
+### Comandos y evidencia
+
+Sobre `5f80026` (`main` con 21f y 3m-3), como en la §6 del PR [#430](https://github.com/Eduard0corona/ChecadorDigital/pull/430):
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                          0 Warning(s), 0 Error(s); openapi/v1.json sin cambios
+dotnet test --project tests/Jornada.Modules.Notifications.Tests -c Release   337 correctas (con el compositor de correo de 21f)
+dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release       545 correctas (con la del tope y la línea Total)
+dotnet test --project tests/Jornada.ArchitectureTests -c Release             233 correctas
+dotnet test --project tests/Jornada.Api.Tests -c Release                     311 correctas (instantánea de OpenAPI sin cambios)
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class …NotificationSchemaTests --filter-class …MigrationsModelTests --filter-class …EmailDeliveryJobTests   28 correctas (con el job de correo de 21f)
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class …ExportGenerationTests   19 correctas (con la siembra de la caducidad, MINOR de #427)
+pnpm --filter @jornada/api-client generate                                   sin diferencias
+pnpm --filter @jornada/web typecheck · lint                                  sin errores
+pnpm --filter @jornada/web test                                              70 archivos, 1,389 correctas
+pnpm --filter @jornada/i18n test · typecheck · lint                          12 correctas, sin errores
+prettier --check (archivos tocados)                                          sin cambios
+python3 tools/check_conventional_commits.py · check_rf_tests.py · check_sec_tests.py · check_expand_contract.py · check_banned_packages.py   pasan
+```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 §5.2, `ExportCompletedV1`: según la opción que se elija en la pregunta 9 (arriba, en cada opción).
+- 06 ENT-Notification: `EventCode` admite `ExportReady` (N-29) y `SubjectType` admite `ExportJob`.
+- 09 §7.2 N-29: el texto sin folio ("Ya puedes descargar tu reporte. El enlace de descarga caduca en 24 h; …"), con la clase del archivo solo in-app.
+- 09 UX-111: "Generaremos el archivo en segundo plano" con la confirmación explícita de la persona tras el 422, y "te avisaremos" solo cuando N-29 esté conectada.
+- 09 UX-113: los reportes sin folio, manifiesto ni código de verificación ("Sin folio"; el id como "Identificador"), y el texto del 404 del enlace cuando el alcance ya no cubre el archivo.
+
+### Rollback
+
+Revertir el _squash_ del PR. La migración `NotificationExportReady` es _expand_ (solo ensancha cuatro `CHECK`) y se queda: el código anterior no escribe `ExportReady`, y una corrección hacia adelante la estrecha si hiciera falta, cuando no haya filas con esos valores (hoy no puede haberlas: nada escribe N-29). Al revertir, la web vuelve al 422 que pide acotar el reporte, y UX-113 muestra el `exportId` de un reporte como folio. Las exportaciones de reportes ya pedidas siguen su curso.
+
+## 18. Correcciones de la revisión de 32i-2 (parte 32i-3)
+
+Los dos MINOR de la revisión de [#430](https://github.com/Eduard0corona/ChecadorDigital/pull/430), sin cambios de API, datos ni textos:
+
+- **4917502109, la misma exportación con otra llave.** Con `POST /exports/reports` sin respuesta, "Exportar CSV" seguía habilitado: su clic quitaba el bloque de "Generar en segundo plano", la respuesta que llegaba después olvidaba la llave (`onSuccess`) y el nuevo 422 ofrecía pedir el mismo reporte con otra llave, es decir, dos exportaciones en cola (07 §1.4). Ahora `BackgroundExport` avisa a `ExportReport` mientras su petición espera (`onPending`, en `onMutate` y `onSettled`) y "Exportar CSV" queda deshabilitado hasta la respuesta. No se sube `accepted` a `ExportReport`: las pruebas de 32i-2 fijan que, ya aceptada una petición, un nuevo "Exportar CSV" con su 422 ofrezca otra exportación con otra llave.
+- **4917494636, cifras de la §17.** "Comandos y evidencia" de la §17 lleva las cifras de la §6 del PR sobre `5f80026`.
+
+### Pruebas
+
+- **Web (Vitest)**, en `Reports.test.tsx`, "Generar en segundo plano": `keeps "Exportar CSV" disabled while the request in the background has no answer, …` retiene la respuesta del `POST`, comprueba que "Exportar CSV" está deshabilitado y que su clic no pide el CSV, y al responder muestra "Pedimos tu reporte" con "Exportar CSV" habilitado y una sola petición en segundo plano. Sin la corrección falla en `toBeDisabled()`.
+
+### Comandos y evidencia
+
+```text
+pnpm --filter @jornada/web typecheck · lint                                  sin errores
+pnpm --filter @jornada/web test                                              70 archivos, 1,390 correctas (sobre `main` con 32i-2)
+prettier --check (archivos tocados)                                          sin cambios
+python3 tools/check_conventional_commits.py · check_rf_tests.py · check_sec_tests.py · check_expand_contract.py · check_banned_packages.py   pasan
+```
+
+### Rollback
+
+Revertir el _squash_ del PR: "Exportar CSV" vuelve a quedar habilitado mientras la petición en segundo plano espera. Sin migraciones ni datos.
+
+## 19. XLSX de los reportes en segundo plano (parte 32j-1)
+
+`POST /api/v1/exports/reports` con `format=xlsx` genera en la cola `exports` un XLSX del reporte: una hoja con los mismos encabezados, líneas, columnas y línea `Total` que el CSV del mismo reporte (TST-091), con cada celda de su tipo. La solicitud, el alcance revalidado al generar y al descargar (D54, D63), la bitácora, el tope de líneas y la vida del archivo son los de 32i-1 (§16), sin cambios. El PDF sigue en 422 `ReportOptionNotAvailable` (29h-2, D62). La exportación síncrona `GET /reports/{reportCode}/export` también sigue en 422 para `xlsx` y `pdf`, porque 07 lo pide así (su fila y la tabla de errores, "`format=xlsx|pdf` en la exportación síncrona"). Responde la PREGUNTA ABIERTA 4 de 29h-1 (nota de BLK-F1-029, §25): el XLSX de los reportes va en BLK-F1-032 (S22). No toca la web, el esquema ni `docs/normative/`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La tabla con tipo | `Reports/ReportCsv.cs` (`Sheet`, `ReportSheet`), `Domain/Exports/TableCellKind.cs` | `Sheet` arma una sola vez los encabezados, el tipo de cada columna (`Text`, `PersonText`, `Number`, `Date`) y las líneas con valores con tipo (un `int` o un `decimal`, una `LocalDate`, un texto o `null`), una a la vez. `Table`, la del CSV, es el texto de esa misma tabla, así que los dos archivos tienen las mismas líneas y columnas por construcción. Las métricas, la diferencia de horas, las banderas, los trabajadores y los días-trabajador son números; `Desde`, `Hasta`, `Fecha` y `Corte del convenio`, fechas; el nombre del grupo o del trabajador, texto que escribe una persona; los ids, los estados, las abreviaturas y `Sí`/`No`, texto |
+| El escritor | `Domain/Exports/XlsxExportWriter.cs` (`WriteAsync` de una tabla, `TableCell`, `NumberFormat`) | El escritor de 29h-1 (MiniExcel, en _streaming_, un encabezado congelado con autofiltro) recibe ahora también una tabla que no es de una plantilla: el nombre de la hoja, los encabezados, el tipo de cada columna y las filas. Un número va como número en formato General, con los dígitos que escribe el CSV (el `decimal` tal cual: `0.6666666666666666666666666667`, `-0.5`). Una fecha va como fecha con formato `yyyy-mm-dd`; antes del 1 de marzo de 1900, como su texto ISO, la regla de 29h-1. El texto de una persona lleva el apóstrofo ante una fórmula (`FormulaGuard`, el del CSV), y `null` es una celda vacía. Un valor de otro tipo que su columna, o una fila con otro número de celdas, lanza. El tope por hoja (1,048,575 filas) es el de siempre, y la plantilla de autoridad pasa por el mismo camino |
+| El formato | `Reports/ExportReport.cs` (`ReportFileFormat`, `ReportExports.TryParseFormat`, `Name`, `ContentType`, `FileName`) | `csv` (o nada), `xlsx` y `pdf` son de 07; cualquier otro es 400. `ContentType` da `text/csv; charset=utf-8` o `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, y `FileName` pone la extensión del formato |
+| La solicitud | `Exports/RequestReportExport.cs` | El handler responde 422 `ReportOptionNotAvailable` solo a `pdf`, antes de leer nada; `xlsx` sigue el camino de `csv`. `ReportExportRequest.Format` lee el formato de `FiltersJson`, y la bitácora (`ExportRequested`) lo escribe: `"format": "xlsx"`. El nombre del archivo es `rep-010_2026-11-02_2026-11-06.xlsx`, en minúsculas (S26) |
+| La generación | `Exports/ReportExportGenerator.cs` (`ProduceAsync`, `WriteAsync`) | Lee el formato con los demás filtros; uno ilegible es `ExportFiltersUnreadable`, y un `pdf` de otra versión, `ExportFormatNotSupported`, como el PDF de una plantilla. `WriteAsync` escribe el CSV con su BOM y su separador, o el XLSX con una hoja que se llama como el código del reporte (`REP-010`; `REP-004` la matriz). El archivo va al Blob con su tipo y su SHA-256 (`ExportFileStream`). Si el escritor pasara el tope de la hoja, la falla es `ExportReportTooLarge`, la de `FitsASheet` antes de escribir |
+| La exportación síncrona | `ExportReportHandler` | Sin cambio de comportamiento: `xlsx` y `pdf` dan 422 (07). El mensaje dice ahora que el XLSX se pide en segundo plano |
+| Cliente | `ExportEndpoints.cs`, `ReportEndpoints.cs`, `openapi/v1.json`, `packages/api-client` | Solo cambian las descripciones: `format` es `csv` o `xlsx` en segundo plano, y la síncrona remite a `POST /exports/reports`. `format` ya era un texto en `ReportExportDraft`, así que los esquemas no cambian. El cliente se regeneró con Orval |
+
+### Contraste con 07 y 04
+
+- **07 `POST /exports/reports`** ("Reporte en CSV (UTF-8 con BOM), XLSX o PDF. Asíncrono…; el alcance se revalida al generar y al descargar"): CSV y XLSX, con el alcance de 32i-1. El PDF da 422 hasta 29h-2 (D62).
+- **07 `GET /reports/{reportCode}/export`** ("`format=xlsx|pdf` → `422 ReportOptionNotAvailable`") y la tabla de errores (`ReportOptionNotAvailable`, "`format=xlsx|pdf` en la exportación síncrona"): se cumplen sin cambios.
+- **04 §4.0, formatos** ("XLSX con tipos reales (minutos como número, fechas como fecha)"): sí. Los minutos en disputa de REP-019, las horas con decimales y los conteos son números; las fechas son fechas.
+- **04 §4.0, encabezado obligatorio** ("en pantalla, PDF y primera hoja de XLSX: empresa, filtros, periodo, modo, hora de datos, `MetricDefinitionVersion`, usuario y fecha de emisión; leyenda de provisionales (`n_prov`) y disputas (`n_disp`)"): **no** en 32j-1. La hoja trae los datos, como el CSV (pregunta 12).
+- **04 REP-004** ("XLSX, PDF horizontal imprimible, CSV (formato largo trabajador–fecha–estado)"): el XLSX de la matriz va en el formato largo del CSV, no en la cuadrícula de la pantalla (pregunta 13).
+- **04 §4.0** ("Hasta 10,000 filas → síncrono (≤ 10 s); más → asíncrono") frente a 07, que da 422 a la síncrona en XLSX: se sigue a 07 (pregunta 14).
+- **TST-091** ("sus exportaciones CSV/XLSX/PDF muestran los mismos totales"): el XLSX queda probado en U e I (§15, la tabla de cláusulas); el PDF, pendiente.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` (S22) **El XLSX de los reportes es de BLK-F1-032** (la PREGUNTA ABIERTA 4 de 29h-1). La biblioteca y la regla de tipos son de 29h-1, pero la tabla, la solicitud y el generador de reportes son de este bloque. RF-REP-012 no se acredita por esto: su CA1 espera el aviso N-29 (pregunta 9).
+- `SUPUESTO:` (S23) **El XLSX dice lo que dice el CSV, con su tipo** (como en 29h-1). Una tasa va de 0 a 1, sin formato de porcentaje, y las horas van con decimales, sin `[h]:mm`, porque el CSV y la pantalla las dan así y TST-091 pide los mismos totales. El valor del XML es el texto del CSV, así que un tercero compara los dos archivos sin redondeos.
+- `SUPUESTO:` (S24) **`Sí` y `No` son texto, no booleanos.** Un booleano se vería `VERDADERO` o `FALSO` en un Excel en español, y el CSV dice `Sí` y `No`. Los ids, los estados y las abreviaturas de la leyenda también son texto, sin el apóstrofo, como en el CSV. Solo el nombre que escribe una persona lo lleva.
+- `SUPUESTO:` (S25) **Una sola hoja, con el nombre del código del reporte**, sin hoja de encabezado ni las líneas de 04 §4.0 (pregunta 12). El encabezado queda congelado y con autofiltro, como en las plantillas.
+- `SUPUESTO:` (S26) **El archivo se llama `rep-010_desde_hasta.xlsx`, en minúsculas** (la pregunta 8 de 32i-1: `CK_ExportFile_FileName` solo admite `[a-z0-9._-]`), como el CSV en segundo plano. El CSV síncrono sigue en `REP-###_…`, porque no se guarda.
+- `SUPUESTO:` (S27) **`separator` se acepta y se guarda con un XLSX, pero no se usa.** Es del CSV. La bitácora lo escribe como antes (`comma` por defecto), para que la forma de la entrada no dependa del formato.
+- `SUPUESTO:` (S28) **El tope de líneas es el mismo para los dos formatos** (1,048,575 después del encabezado, `FitsASheet`). Una hoja de Excel lo impone para el XLSX, y RF-REP-012 CA2 abre el CSV en Excel.
+- `SUPUESTO:` (S29) **Un decimal de más de 15 cifras significativas va como número, no como texto**, a diferencia de las plantillas de 29h-1 (nota de BLK-F1-029, §25), que escriben como el texto del CSV "lo que una hoja de cálculo cambiaría". En un reporte casi toda tasa tiene 28 cifras (`MetricValue.Rate` divide en `decimal`: 1,792 / 1,870), así que esa regla dejaría como texto las tasas que 04 §4.0 pide con su tipo. El XML guarda todas las cifras, como el CSV, y una hoja de cálculo muestra 15, lo mismo que al abrir el CSV (pregunta 15).
+
+### Preguntas abiertas de la parte
+
+12. **El encabezado de 04 §4.0 en el XLSX.** 04 pide empresa, filtros, periodo, modo, hora de datos, `MetricDefinitionVersion`, usuario y fecha de emisión, con la leyenda de `n_prov` y `n_disp`, en la "primera hoja". Hay tres dudas:
+    - ¿Va encima de la tabla en la misma hoja, lo que mueve el encabezado de las columnas y su autofiltro, o en una primera hoja propia antes de la de datos?
+    - ¿"Usuario" es el nombre de quien lo emite (un dato personal más en un archivo que se comparte) o su id?
+    - ¿El CSV lo lleva también?
+
+    `SUPUESTO:` 32j-1 no lo escribe; va en 32j-2 con la respuesta.
+13. **La forma del XLSX de la matriz (REP-004).** ¿Va en el formato largo del CSV (una línea por trabajador y fecha), que es lo que permite comparar los dos archivos celda por celda, o en la cuadrícula de la pantalla (un trabajador por fila y una fecha por columna)? `SUPUESTO:` el formato largo.
+14. **El XLSX síncrono.** 04 §4.0 dice "hasta 10,000 filas → síncrono" para todos los formatos, y 07 da 422 a `format=xlsx` en la síncrona. ¿Se abre el XLSX en `GET /reports/{reportCode}/export`? `SUPUESTO:` no, se sigue a 07. Abrirlo sería un cambio a 07 y un `case` en `ExportReportHandler`.
+15. **Las cifras de más de 15 dígitos en el XLSX.** ¿Una tasa va como número con todas sus cifras en el XML (una hoja de cálculo la lee con 15, como al abrir el CSV), como el texto del CSV (la regla de 29h-1 para lo que una hoja cambiaría), o la API la redondea a un número fijo de decimales para la pantalla, el CSV y el XLSX? `SUPUESTO:` como número (S29).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-012 y 04 §4.0 (XLSX con tipos reales): **sin acreditar** | `ReportCsv.Sheet`, `XlsxExportWriter.WriteAsync` (tabla), `TableCell` | `ReportExportTests.The_xlsx_of_a_summary_has_the_cells_of_its_csv_…`, `…_of_hours_and_of_record_quality_…`, `…_of_the_matrix_…`, `A_value_goes_in_a_cell_of_its_kind_…` |
+| TST-091 (los mismos totales en CSV y XLSX) | `ReportCsv.Table` desde `Sheet`, `ReportExportGenerator.WriteAsync` | Las tres anteriores (cada línea del XLSX igual a la del CSV); `StructureEndpointsTests.A_report_exported_in_the_background_as_xlsx_has_the_cells_of_its_csv_…` (contra el CSV síncrono y la pantalla) |
+| 07 `POST /exports/reports` (CSV, XLSX o PDF; D54, D63) | `RequestReportExportHandler`, `ReportExportGenerator.ProduceAsync`, `ReportExports.ContentType` | `RequestReportExportTests` (el nombre, el tipo, la bitácora, el PDF en 422), la prueba de integración (el archivo, su tipo, su SHA-256, sus trabajadores y la bitácora) |
+| 07 `GET /reports/{reportCode}/export` y la tabla de errores (síncrona: `xlsx|pdf` → 422) | `ExportReportHandler` | `ReportExportTests.The_export_on_screen_is_in_CSV_only_XLSX_and_PDF_are_422`, `StructureEndpointsTests.ReportExport.cs` (XLSX 422, sin cambios) |
+| 08 (protección de fórmulas) | `FormulaGuard` en `TableCell` (`PersonText`) | El nombre `=HYPERLINK(…)` en la unitaria y el centro `=1+1` en la de integración salen como texto con su apóstrofo, sin fórmulas en la hoja |
+| D62 (el XLSX no espera a QuestPDF; el PDF sí) | `RequestReportExportHandler`, `ReportExportGenerator` | `RequestReportExportTests.A_report_in_PDF_is_422_…`, `ReportExportTests.The_file_of_a_report_in_csv_and_in_xlsx_…` |
+
+No se registra nada en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y ningún nombre de prueba nueva lleva el id de un CA.
+
+### Pruebas
+
+- **Unitarias**, en `tests/Jornada.Modules.Reporting.Tests`:
+  - `Reports/ReportExportTests.Xlsx.cs` (6 nuevas; la clase pasa a `partial` para usar sus mismos reportes). Leen el XLSX desde su XML con `Xlsx.Read`, como lo lee un tercero:
+    - un resumen: una hoja `REP-005`, el encabezado como texto y cada línea igual a la del CSV, guarda incluida; `Desde` y `Hasta` como fecha `yyyy-mm-dd`, las cifras como número General (la tasa con sus 28 decimales), una métrica sin valor vacía (nunca 0), el nombre `=HYPERLINK("x")` como texto con su apóstrofo y ninguna fórmula;
+    - REP-010 y REP-019: la diferencia `-0.5` es número, las horas esperadas sin fuente quedan vacías y el corte del convenio es fecha;
+    - la matriz: `REP-004`, la fecha como fecha y el estado, la abreviatura y las banderas como el texto del CSV, sin `Total`;
+    - `TableCell`: la fecha, la fecha anterior a marzo de 1900 como texto, el número, la guarda solo en `PersonText` (un `-` fijo no la lleva) y los tipos que no caben (un texto en un número, un `double`);
+    - el escritor rechaza una tabla con tipos o filas que no cuadran con sus encabezados, y una hoja que pasa su tope, con el mensaje de 29h-1;
+    - `ReportExportGenerator.WriteAsync` da las mismas líneas en CSV (con BOM) y en XLSX (un ZIP) y no escribe un PDF.
+  - `Reports/ReportExportTests.cs`: la teoría de formatos (`csv` por defecto, `xlsx`, `pdf`; `CSV` y `json` no) y la síncrona, que sigue en 422 para `xlsx` y `pdf` (renombrada `The_export_on_screen_is_in_CSV_only_XLSX_and_PDF_are_422`).
+  - `Exports/RequestReportExportTests.cs`: la bitácora con `"format": "xlsx"`; el nombre `rep-005_….xlsx`, el formato leído de la solicitud y los dos tipos de contenido; el validador admite `xlsx` y `pdf` (el 422 es del handler); un PDF da 422 antes de leer nada (1 nueva).
+- **De integración** (SQL Server y Azurite), `StructureEndpointsTests.ReportExportsInXlsx.cs`: Ana trabaja 450 de sus 480 minutos cada día y Bruno, en el centro `=1+1`, no marca. Se piden en segundo plano REP-010 por centro y REP-004 en XLSX, y se comprueba:
+  - `Completed` con 2 líneas, el archivo `rep-010_2026-11-02_2026-11-06.xlsx` con sus dos trabajadores en `rep.ExportEmployee`, y la descarga con su nombre, su tipo de XLSX y el SHA-256 de su fila;
+  - la hoja `REP-010`: cada línea igual a la del CSV síncrono del mismo reporte, sin fórmulas, y el centro `=1+1` como el texto `'=1+1`;
+  - la línea `Total`: el rango como fechas, y las horas trabajadas, la diferencia y los trabajadores como números iguales a los de la pantalla;
+  - la matriz `rep-004_….xlsx`: 11 líneas iguales a las del CSV síncrono, cada fecha como fecha y cada estado y bandera como texto;
+  - `ExportRequested` con `"format": "xlsx"`.
+
+  En `StructureEndpointsTests.ReportExportsInBackground.cs` se quita la línea que esperaba 422 para `xlsx` en segundo plano; `pdf` y `asClosed` siguen en 422.
+
+### Mutaciones manuales
+
+La nota no tenía una tabla numerada de mutaciones; esta empieza en 1. Cada mutación se aplicó sola, se corrieron las pruebas y se revirtió.
+
+| # | Mutación | Resultado |
+|---|---|---|
+| 1 | `TableCell` escribe toda fecha como texto ISO | Fallan 4 (las tres de XLSX y la de `TableCell`) |
+| 2 | Sin la guarda en `PersonText` | Fallan 2 (el resumen y `TableCell`) |
+| 3 | Un número se escribe como texto | Fallan 3 |
+| 4 | Sin el formato `yyyy-mm-dd` en las fechas (`NumberFormat` da `null`) | Fallan 3 (las fechas pierden su formato) |
+| 5 | La solicitud no rechaza `pdf` | Falla `A_report_in_PDF_is_422_…` |
+| 6 | La síncrona acepta `xlsx` | Falla `The_export_on_screen_is_in_CSV_only_…(xlsx)` |
+| 7 | El tipo de contenido del XLSX es el del CSV | Falla la del nombre y el tipo; en integración, la descarga (`ContentType`) |
+| 8 | La extensión de `xlsx` es `csv` | Fallan 2 (el nombre y la bitácora) |
+| 9 | La hoja se llama `Hoja1` | Fallan 3 |
+| 10 | La fecha de la matriz en una columna de texto | Falla la de la matriz (`TableCell` lanza) |
+| 11 | El generador escribe CSV cuando se pide XLSX | Fallan 4 |
+| 12 | La bitácora escribe siempre `"format": "csv"` | Falla la de la bitácora |
+| 13 | El escritor no revisa el número de celdas de una fila | Falla la de la tabla que no cuadra |
+| 14 | La guarda también en `Text` | Sobrevivió al principio, porque ningún texto fijo empieza como fórmula. Se agregó a `A_value_goes_in_a_cell_of_its_kind_…` que un `-` fijo no la lleva, y ahora falla |
+| 15 | El generador nombra el archivo sin su formato (`.csv`) | Falla la de integración (`file.FileName`); ninguna unitaria corre `ProduceAsync` |
+
+### Comandos y evidencia
+
+```text
+dotnet restore Jornada.slnx --locked-mode                                                     sin cambios
+dotnet build Jornada.slnx -c Release --no-restore -warnaserror                               0 Warning(s), 0 Error(s)
+dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release                       606 correctas
+dotnet test --project tests/Jornada.ArchitectureTests -c Release                             241 correctas
+dotnet test --project tests/Jornada.Api.Tests -c Release                                     313 correctas (instantánea de OpenAPI)
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*.StructureEndpointsTests"          163 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*.ExportGenerationTests"
+    --filter-class "*.EvidencePackageTests" --filter-class "*.Tst050Tests"                    53 correctas
+dotnet format whitespace Jornada.slnx --verify-no-changes --include <los .cs tocados>          sin cambios
+pnpm install --frozen-lockfile && pnpm --filter @jornada/api-client generate                  solo descripciones
+pnpm --filter @jornada/api-client typecheck                                                   sin errores
+npx --no-install prettier --check <la nota y el cliente generado>                             sin cambios
+python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "…"     pasa
+python3 tools/check_rf_tests.py · check_sec_tests.py · check_banned_packages.py               pasan
+python3 tools/check_expand_contract.py --base origin/main --head HEAD                         pasa
+```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 API-Exports, `POST /exports/reports` (con lo que ya propone §16 para su cuerpo): `format` es `csv` (por defecto) o `xlsx`, y `pdf` da 422 `ReportOptionNotAvailable` hasta 29h-2 (D62). `separator` es solo del CSV. El XLSX es una hoja con el código del reporte, las mismas líneas que el CSV y celdas con tipo.
+- 07 `GET /reports/{reportCode}/export`: sin cambio, salvo que el dueño abra el XLSX síncrono (pregunta 14).
+- 04 §4.0: dónde va el encabezado obligatorio en el XLSX y qué es "usuario" (pregunta 12); en REP-004, si el XLSX va en formato largo o en cuadrícula (pregunta 13).
+- 04 §3 o §4.0: con cuántas cifras van las tasas en los archivos (pregunta 15).
+- 06 ENT-ExportFile: `ContentType` del XLSX (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) y el nombre `rep-###_desde_hasta.xlsx` en minúsculas (con la pregunta 8 de 32i-1).
+- 10 BLK-F1-032 y BLK-F1-029: el XLSX de los reportes es de 032 (32j-1, S22); 29h queda con el PDF (29h-2).
+- 11 TST-091: el XLSX con evidencia U e I; el PDF pendiente.
+
+### Lo que sigue: 32j-2
+
+- En la web, "Generar en segundo plano" ofrece CSV o XLSX (hoy no manda `format`, y la API entiende `csv`), y UX-113 muestra el `.xlsx` con su nombre y su tamaño, como cualquier archivo. Hecho en 32j-2 (§20).
+- El encabezado de 04 §4.0 en el XLSX, según la respuesta a la pregunta 12.
+
+### Tamaño
+
+Tamaño, contra `main` (`0036cc60`; la rama salió de `1b0bfa05` y se rebasó sin conflictos, porque #492 solo tocó la web): 882 líneas agregadas sin generados (442 de código, 280 de pruebas y 160 de esta nota) y 177 borradas. Los generados (`openapi/v1.json` y el cliente de `packages/api-client`) agregan 15 y borran 15: solo descripciones.
+
+### Rollback
+
+Revertir el _squash_ del PR. Sin migraciones ni datos nuevos. Al revertir:
+
+- `POST /exports/reports` vuelve a dar 422 a `xlsx`;
+- un XLSX que esté en cola o en curso se genera como CSV (`rep-###_….csv`), porque el código anterior no lee el formato al generar;
+- los XLSX ya completos se siguen descargando hasta su expiración (7 días), con su tipo guardado en `ExportFile`;
+- el cliente regenerado vuelve a las descripciones anteriores.
+
+## 20. El formato de un reporte en segundo plano, en la web (parte 32j-2)
+
+Cuando "Exportar CSV" responde 422 `ReportTooLarge`, el bloque "Generar en segundo plano" de 32i-2 (§17) deja elegir el formato del archivo: CSV, como antes, o XLSX (Excel). Manda el `format` elegido en el cuerpo de `POST /exports/reports`, que 32j-1 (§19) ya genera. El PDF no se ofrece, porque la API lo responde con 422 hasta 29h-2 (D62). UX-113 no cambia: muestra el nombre y el tamaño que da la API (`rep-010_….xlsx`), como cualquier archivo. Sin cambios en la API, el cliente, el esquema ni `docs/normative/`. Sale de la rama de 32j-1 (#494).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Los formatos | `pages/reports/reports.ts` (`BACKGROUND_FORMATS`, `BackgroundFormat`, `backgroundDraft`) | `csv` y `xlsx`, en ese orden. `backgroundDraft` recibe el formato (`csv` si no se dice) y lo escribe en el cuerpo, con el mismo separador (`comma`), que el XLSX guarda pero no usa (S27) |
+| La elección | `pages/reports/BackgroundExport.tsx` | Un `fieldset` con la leyenda "Formato del archivo" y dos radios, "CSV" (marcado) y "XLSX (Excel)", antes del botón. Se deshabilita mientras la solicitud espera su respuesta, como "Exportar CSV" (revisión de #430) |
+| Las llaves | `pages/reports/BackgroundExport.tsx` (`keyOf`) | Otro formato es otro cuerpo, y por eso otra llave: otro archivo. La llave del bloque de exportación (`keyFor`) solo recuerda el último cuerpo. Por eso el bloque guarda la llave de cada cuerpo que pidió: si se vuelve a un formato cuya respuesta se perdió (CSV, un 502, XLSX, CSV otra vez), sale con su primera llave y no se pide dos veces (07 §1.4). Al aceptarse una, solo se olvida la llave de ese cuerpo: otro formato cuya respuesta se perdió pudo encolarse, y pedido otra vez sale con su primera llave (revisión de #495) |
+| Textos | `packages/i18n/src/es-MX.ts` (`page.reports.export.background.format`) | `legend`, `csv` y `xlsx` |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` (S30) **El XLSX se elige solo en "Generar en segundo plano"**, como dice el plan de §19, porque la exportación síncrona es solo CSV (07, pregunta 14). Un reporte de hasta 10,000 filas no tiene XLSX en la web (pregunta 16).
+- `SUPUESTO:` (S31) **CSV queda marcado.** Es lo que la página pedía antes de esta parte, y lo que pide "Exportar CSV".
+- `SUPUESTO:` (S32) **El formato no cambia mientras la solicitud espera.** Si cambiara, el clic siguiente pediría otro archivo con otra llave antes de saber si el primero llegó.
+- `SUPUESTO:` (S33) **La llave de cada cuerpo vive en el bloque de exportación** (`ExportReport`), junto a `keyFor`, y se reconstruye con la elección. Si el bloque del segundo plano se rehace ("Exportar CSV" y otro 422), cada formato cuya respuesta se perdió vuelve con su primera llave. `useIdempotencyKey` no cambia, así que los demás formularios de la web no se tocan (revisión de #495; prueba `keeps the first key of a format whose answer was lost when the block is rebuilt…`).
+- `SUPUESTO:` (S34) **La confirmación no repite el formato.** "Pedimos tu reporte" y el centro de descargas muestran el archivo con su nombre, que lleva la extensión.
+
+### Preguntas abiertas de la parte
+
+16. **El XLSX de un reporte pequeño.** 09 §6.6 y UX-111 ofrecen "Exportar → XLSX, CSV o PDF" desde cualquier reporte. 07 da 422 al XLSX síncrono, así que un reporte de hasta 10,000 filas no tiene XLSX en la web. ¿Se ofrece "Exportar XLSX" que siempre vaya a segundo plano (usa la cuota de 20 exportaciones por hora y pide reautenticación), o se espera a que se abra el XLSX síncrono (pregunta 14)? `SUPUESTO:` ninguna de las dos en 32j-2 **[docs]**.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 09 §6.6, UX-111 ("Exportar" → XLSX con tipos de dato reales), 07 `POST /exports/reports` ("CSV…, XLSX o PDF") | `BackgroundExport`, `BACKGROUND_FORMATS`, `backgroundDraft` | `Reports.test.tsx`: "offers CSV, as before, or XLSX, and asks for the same report in XLSX when it is chosen (32j-2)"; `reports.test.ts`: el cuerpo con `format: 'xlsx'` |
+| 07 §1.4 (`Idempotency-Key`: el mismo cuerpo, la misma llave) | `keyOf` | "asks for another format with its own key, and for a format whose answer was lost again with its first key, so it is never queued twice (32j-2)" |
+| Revisión de #430 (nada se pide dos veces mientras espera) | El `fieldset` deshabilitado | "keeps "Exportar CSV" disabled while…" (ahora también el radio de XLSX) |
+
+No se acredita nada: RF-REP-012 sigue esperando N-29 (pregunta 9), y la parte no tiene prueba con id de CA.
+
+### Pruebas
+
+- `apps/web/src/pages/reports/Reports.test.tsx`, cuatro pruebas nuevas en "Generar en segundo plano":
+  - los radios son `csv` y `xlsx`, en ese orden, sin PDF, y CSV está marcado; con XLSX, el cuerpo es el de la prueba de 32i-2 con `format: 'xlsx'`;
+  - CSV con 502, XLSX con 502 y CSV otra vez: los formatos son `csv`, `xlsx`, `csv`; la llave de XLSX es otra, y la del tercer intento es la del primero.
+  - lo mismo, pero el tercer intento sale de otro "Exportar CSV" y su 422, que rehacen el bloque: la llave del tercer intento sigue siendo la del primero (revisión de #495).
+  - CSV con 502, XLSX con 202 y, tras otro "Exportar CSV" y su 422, CSV otra vez: sale con la llave del primer CSV, porque al aceptarse XLSX solo se olvidó la suya (revisión de #495).
+- En la de "keeps "Exportar CSV" disabled…", el radio de XLSX también está deshabilitado mientras espera.
+- `apps/web/src/pages/reports/reports.test.ts`: `backgroundDraft(…, 'xlsx')` es el cuerpo de CSV con `format: 'xlsx'`.
+- `src/pages/reports/`: 79 de 79.
+
+### Mutaciones manuales
+
+Siguen la numeración de §19.
+
+| # | Mutación | Resultado |
+|---|---|---|
+| 16 | `backgroundDraft` escribe siempre `format: 'csv'` | Fallan 3 (la unitaria y las dos nuevas) |
+| 17 | Sin la llave de cada cuerpo (`keyOf` usa solo `keyFor`) | Falla la de las llaves: el tercer intento sale con otra |
+| 18 | El `fieldset` no se deshabilita mientras espera | Falla la de "Exportar CSV" deshabilitado |
+| 19 | `BACKGROUND_FORMATS` ofrece también `pdf` | Falla la de los radios |
+
+### Comandos y evidencia
+
+- `npx vitest run src/pages/reports/` en `apps/web`: 79 de 79.
+- `npx tsc --noEmit -p .` y `npx eslint src/pages/reports/` en `apps/web`: sin errores.
+- `npx prettier --check` sobre los archivos tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py` y `check_banned_packages.py`: OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **09 UX-111:** "Exportar (XLSX, CSV, PDF)" dice qué formato es síncrono y cuál va siempre en segundo plano, según la respuesta a las preguntas 14 y 16.
+
+### Tamaño
+
+Contra `main` después de 32j-1 (`66bed52d`): 229 líneas agregadas (63 de código, 90 de pruebas y 76 de esta nota) y 11 borradas (7 de código y 4 de esta nota).
+
+### Rollback
+
+Revertir el _squash_ del PR. Sin migraciones ni datos. Al revertir, "Generar en segundo plano" vuelve a pedir solo CSV, y los XLSX ya pedidos se siguen generando y descargando.

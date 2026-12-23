@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ArchUnitNET.Domain;
+using ArchUnitNET.Domain.Dependencies;
 using Jornada.ArchitectureTests.Rules;
 using Jornada.ArchitectureTests.Support;
 using Shouldly;
@@ -275,8 +276,16 @@ public class RealSolutionTests
 
             edge.Kind.ShouldBe(ContractEdgeKind.Port, $"{consumer} -> {provider}");
             edge.PortNamespaces.ShouldContain("IntegrationEvents", $"{consumer} -> {provider}");
-            var extra = provider switch { "Organization" => "Recipients", "Compliance" => "Retention", _ => null };
-            edge.PortNamespaces.ShouldBe(extra is null ? ["IntegrationEvents"] : ["IntegrationEvents", extra], ignoreOrder: true, $"{consumer} -> {provider}");
+            // Besides the events: the recipients of Organization, the retention part of Compliance, and the escalated occurrences of Attendance that the
+            // notice of an escalated missing punch revalidates (03 RN-025; BLK-F1-021 part 21g-1).
+            string[] extra = provider switch
+            {
+                "Organization" => ["Recipients"],
+                "Compliance" => ["Retention"],
+                "Attendance" => [.. ContractWhitelist.EscalatedOccurrencesOfAttendance],
+                _ => [],
+            };
+            edge.PortNamespaces.ShouldBe(["IntegrationEvents", .. extra], ignoreOrder: true, $"{consumer} -> {provider}");
         }
 
         table.All.Count(e => e.Consumer == "Notifications").ShouldBe(9, "the other nine modules, each through its events (and Platform whole)");
@@ -287,6 +296,90 @@ public class RealSolutionTests
         }
 
         table.All.Count(e => e.Provider == "Notifications").ShouldBe(7, "every business module (not Platform nor Integrity, which consume nothing)");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_of_the_queries_of_attendance_notifications_calls_only_the_two_of_the_escalated_occurrences()
+    {
+        // Review of #442 (thread 4958576360): the port names IAttendanceQueries whole, so the check of its types alone would let Notifications call the
+        // attendance days or the workdays of an export. The port narrows the interface to two methods (R6_the_contract_graph_matches_the_table_… checks
+        // every call against it); here, the calls of Notifications themselves, from the bodies of its async methods too.
+        ContractWhitelist.Official.Find("Notifications", "Attendance")!.PortMethods.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            narrowed => narrowed.Key.ShouldBe("IAttendanceQueries"),
+            narrowed => narrowed.Value.ShouldBe(["GetEscalatedOccurrenceAsync", "ListEscalatedOccurrencesAsync"]));
+
+        const string Queries = "Jornada.Modules.Attendance.Contracts.IAttendanceQueries";
+        var called = RealSolution.Subject.TypesOf("Jornada.Modules.Notifications")
+            .SelectMany(static type => type.Dependencies.OfType<MethodCallDependency>())
+            .Where(static call => call.TargetMember.DeclaringType.FullName == Queries)
+            .Select(static call => call.TargetMember.Name[..call.TargetMember.Name.IndexOf('(', StringComparison.Ordinal)])
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        called.ShouldBe(ContractWhitelist.AttendanceQueriesOfNotifications, "the revalidation of a notice (21g-1) and the reconciliation (21g-2)");
+    }
+
+    [Fact]
+    public void R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too()
+    {
+        // 05 §3.4: the retention part of Compliance.Contracts (ILegalHoldQueries and the events LegalHoldPlacedV1/LegalHoldReleasedV1) is consumable by
+        // every module; 07 §5.2 puts the events under IntegrationEvents, so the port names the two records besides the namespace Retention, and the enum
+        // LegalHoldScopeCode, the type of the scopeType of LegalHoldPlacedV1, which a consumer names as soon as it keeps that value in a local.
+        string[] retentionPart =
+            ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1", "IntegrationEvents.LegalHoldScopeCode"];
+        var toCompliance = ContractWhitelist.Official.All.Where(e => e.Provider == "Compliance").ToList();
+
+        foreach (var (consumer, _, edge) in toCompliance.Where(e => e.Edge.Kind == ContractEdgeKind.Port))
+        {
+            edge.PortNamespaces.ShouldBeSubsetOf(
+                consumer == "Notifications" ? ["IntegrationEvents", "Retention"] : retentionPart, $"{consumer} -> Compliance");
+            if (consumer != "Notifications")
+            {
+                edge.PortNamespaces.ShouldBe(retentionPart, ignoreOrder: true, $"{consumer} -> Compliance");
+            }
+        }
+
+        // Every module but Platform and Integrity, which consume nothing.
+        toCompliance.Select(e => e.Consumer).Order(StringComparer.Ordinal)
+            .ShouldBe(["Attendance", "Notifications", "Organization", "Reporting", "Requests", "Scheduling", "TimeTracking"]);
+        toCompliance.Single(e => e.Consumer == "Attendance").Edge.Kind.ShouldBe(ContractEdgeKind.Core, "Attendance consumes the whole contracts of Compliance");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1).FullName
+            .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1", "the port names the record by its namespace and name");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldReleasedV1).FullName
+            .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldReleasedV1");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldScopeCode).FullName
+            .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldScopeCode");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1).GetProperty("ScopeType")!.PropertyType
+            .ShouldBe(typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldScopeCode), "the event carries the enum, so the port names it");
+    }
+
+    [Fact]
+    public void R10_handlers_of_personal_data_use_only_the_connection_and_the_transaction_of_their_scope()
+    {
+        // No module implements a handler yet (33g-1 onwards): the rule runs over every assembly of src/ so that the first one is checked when it arrives.
+        ArchitectureRules.PersonalDataHandlers(RealSolution.Subject).ShouldBeNone("Rule 10 (D28, BLK-F1-033 part 33c-2b)");
+    }
+
+    [Fact]
+    public void R11_no_code_of_src_drops_the_tenant_filter_of_ef_core()
+    {
+        // CLAUDE.md invariant 1: a tenant table has row-level security and the named filter "Tenant" of TenantDbContext; IgnoreQueryFilters would leave only the first.
+        ArchitectureRules.QueryFilterBypass(RealSolution.Subject).ShouldBeNone("Rule 11 (BLK-F0-004)");
+    }
+
+    [Fact]
+    public void R11_is_not_vacuous_the_queries_of_the_modules_use_the_queryable_extensions_of_ef_core_and_no_use_is_reviewed()
+    {
+        // The rule looks for one method of EntityFrameworkQueryableExtensions; TimeTracking, where a mutation of BLK-F1-022 part 22a-2 put IgnoreQueryFilters and
+        // passed every other test, calls others of that class (ToListAsync, AsNoTracking...), so the rule reads those calls in the real assemblies.
+        RealSolution.Subject.TypesOf("Jornada.Modules.TimeTracking")
+            .SelectMany(type => type.Dependencies.OfType<MethodCallDependency>())
+            .Where(call => call.TargetMember.DeclaringType.FullName == "Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions")
+            .ShouldNotBeEmpty();
+
+        // The reviewed list starts empty: an entry is a decision, so it changes this test too.
+        ReviewedQueryFilterBypasses.Official.ShouldBeEmpty();
     }
 
     [Fact]

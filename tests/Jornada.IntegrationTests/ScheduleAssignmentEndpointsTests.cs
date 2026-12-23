@@ -236,11 +236,12 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         (await PostAsync(admin, Assignments, Draft("WorkSite", Guid.CreateVersion7(), schedule, "2027-01-04"))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await PostAsync(admin, Assignments, Draft("PolicyGroup", site, schedule, "2027-01-04"))).Status.ShouldBe(HttpStatusCode.NotFound, "a work site is not a group");
 
-        // What BLK-F1-004 does not store is refused, not ignored: the rotations (BLK-F2-003) and the agreements of distribution (RF-TUR-002).
-        foreach (var (member, value) in new (string, JsonNode)[]
+        // A template and a rotation together, or a crew without a rotation, are refused by field (06 CK_ScheduleAssignment_Schedule; BLK-F2-003 part 3e);
+        // what is not stored yet is refused, not ignored: the agreements of distribution (RF-TUR-002, part 3h).
+        foreach (var (member, value, fields) in new (string, JsonNode, string[]?)[]
                  {
-                     ("shiftRotationId", JsonValue.Create(Guid.CreateVersion7())), ("crewCode", JsonValue.Create("B")),
-                     ("workWeekDistributionId", JsonValue.Create(Guid.CreateVersion7())),
+                     ("shiftRotationId", JsonValue.Create(Guid.CreateVersion7()), ["shiftRotationId", "crewCode"]), ("crewCode", JsonValue.Create("B"), ["crewCode"]),
+                     ("workWeekDistributionId", JsonValue.Create(Guid.CreateVersion7()), null),
                  })
         {
             var draft = Draft("WorkSite", site, schedule, "2027-01-04");
@@ -248,6 +249,10 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
             var (status, reply, _) = await PostAsync(admin, Assignments, draft);
             status.ShouldBe(HttpStatusCode.BadRequest, member);
             ((string?)reply["code"]).ShouldBe("ValidationFailed", member);
+            if (fields is not null)
+            {
+                reply["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(fields, member);
+            }
         }
 
         // The end and the filters of the list.

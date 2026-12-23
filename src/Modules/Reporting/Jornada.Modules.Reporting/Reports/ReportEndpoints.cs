@@ -76,12 +76,12 @@ internal static class ReportEndpoints
             .MapGet("/reports/{reportCode}/export", ExportAsync).WithName("Reports_Export")
             .WithSummary("Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas")
             .WithDescription(
-                "El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 "
-                + "con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 "
-                + "ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del "
-                + "reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por "
-                + "trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su "
-                + "equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus "
+                "El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con "
+                + "BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable: "
+                + "el XLSX se pide en segundo plano con POST /exports/reports); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por "
+                + "fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una "
+                + "línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe "
+                + "(su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus "
                 + "registros y la dirección con solo agregados no exportan (403). record-quality (REP-019) solo lo exportan RH, el administrador y el "
                 + "auditor, con el alcance de esos roles (04 §4): para el jefe o nómina da 404 como un reporte que no existe. Requiere autenticación "
                 + "reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. "
@@ -176,9 +176,23 @@ internal static class ReportEndpoints
     /// (REP-019, <see cref="ReportCatalog.AudienceOf"/>) is read and exported with the reach of the roles of its audience only, and is null (a 404, as a
     /// report that does not exist) for anyone else. A code that does not exist goes on to the handler, which answers the same 404.
     /// </summary>
-    private static async ValueTask<EmployeeScope?> ScopeForAsync(
+    internal static async ValueTask<EmployeeScope?> ScopeForAsync(
         IScopeResolver scopes, ClaimsPrincipal user, PermissionCode permission, string reportCode, CancellationToken cancellationToken) =>
         ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
             ? await scopes.ResolveAmongAsync(user, permission, audience, cancellationToken).ConfigureAwait(false)
             : await scopes.ResolveAsync(user, permission, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The scope of <c>Report.Export</c> of the caller for the file of an exported report (BLK-F1-032 part 32i-1, D54): as <see cref="ScopeForAsync"/>, but
+    /// null too when no role of the session holds the permission at all, so a file whose report holds nobody is not served to whoever lost it.
+    /// </summary>
+    internal static async ValueTask<EmployeeScope?> ExportScopeForAsync(
+        IScopeResolver scopes, ClaimsPrincipal user, string reportCode, CancellationToken cancellationToken) =>
+        await scopes.ResolveAmongAsync(
+            user,
+            Permissions.ReportExport,
+            ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
+                ? audience
+                : PermissionMatrix.RolesWith(Permissions.ReportExport),
+            cancellationToken).ConfigureAwait(false);
 }

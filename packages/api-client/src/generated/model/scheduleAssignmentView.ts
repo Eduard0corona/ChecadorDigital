@@ -11,7 +11,12 @@ export interface ScheduleAssignmentView {
   targetType: string;
   /** @nullable */
   targetId: string | null;
-  workScheduleId: string;
+  /** @nullable */
+  workScheduleId: string | null;
+  /** @nullable */
+  shiftRotationId: string | null;
+  /** @nullable */
+  crewCode: string | null;
   validFrom: string;
   /** @nullable */
   validTo: string | null;

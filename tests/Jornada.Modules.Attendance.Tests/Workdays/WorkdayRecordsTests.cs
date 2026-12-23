@@ -7,6 +7,7 @@ using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using NodaTime;
@@ -33,7 +34,7 @@ public sealed class WorkdayRecordsTests
 
     private static readonly WorkdayPolicies Policies = new(
         Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5), true,
-        null, Duration.FromMinutes(10));
+        null, Duration.FromMinutes(10), Duration.FromDays(2));
 
     private static readonly WorkdayRuleSetSources Sources = new(
         Policies,
@@ -56,7 +57,7 @@ public sealed class WorkdayRecordsTests
 
         (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((true, (Guid?)null));
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.NoAgreement);
-        record.CalculationVersion.ShouldBe(2, "version 1 wrote NoAgreement whatever the worker accepted");
+        record.CalculationVersion.ShouldBe(3, "version 1 wrote NoAgreement whatever the worker accepted, and version 2 no flag of RN-049");
     }
 
     [Fact]
@@ -101,12 +102,32 @@ public sealed class WorkdayRecordsTests
         taken.GetProperty("start").GetProperty("breakType").GetString().ShouldBe("Meal");
         taken.GetProperty("end").GetProperty("punchId").GetGuid().ShouldBe(back.PunchId);
         taken.GetProperty("closedByClockOut").GetBoolean().ShouldBeFalse();
+        (segment.GetProperty("start").GetProperty("corrected").GetBoolean(), segment.GetProperty("start").GetProperty("disputed").GetBoolean())
+            .ShouldBe((false, false), "the marks are written with the time and the status the calculation read");
         segments.RootElement.GetProperty("punches").EnumerateArray().Select(static id => id.GetGuid())
             .ShouldBe([entry.PunchId, meal.PunchId, back.PunchId, exit.PunchId]);
         segments.RootElement.GetProperty("anomalies").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("invalidated").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("nightMinutes").GetInt32().ShouldBe(0);
         record.CalendarSplitJson.ShouldBe($$"""[{"date":"2027-03-08","minutes":{{record.EffectiveMinutes}}}]""");
+    }
+
+    [Fact]
+    public void RN_162_the_segments_keep_the_marks_corrected_and_disputed_each_punch_was_calculated_with()
+    {
+        var entry = Punch(PunchTypeCode.ClockIn, $"{Monday}T08:40", corrected: true, disputed: true);
+        var exit = Punch(PunchTypeCode.ClockOut, $"{Monday}T18:00", corrected: true);
+        var workday = Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        using var segments = JsonDocument.Parse(record.SegmentsJson);
+        var segment = segments.RootElement.GetProperty("segments").EnumerateArray().ShouldHaveSingleItem();
+        (segment.GetProperty("start").GetProperty("corrected").GetBoolean(), segment.GetProperty("start").GetProperty("disputed").GetBoolean())
+            .ShouldBe((true, true));
+        (segment.GetProperty("end").GetProperty("corrected").GetBoolean(), segment.GetProperty("end").GetProperty("disputed").GetBoolean())
+            .ShouldBe((true, false));
+        record.CalculationVersion.ShouldBe(3, "the engine calculates the same from the same inputs: the marks are written, not calculated");
     }
 
     [Fact]
@@ -225,7 +246,10 @@ public sealed class WorkdayRecordsTests
             PayPeriodId = period,
             LateMinutes = 5,
             OrdinaryMinutes = 480,
+            EmergencyMinutes = 15,
             IsSundayWork = true,
+            RestDayWorkMinutes = 3,
+            HolidayWorkMinutes = 5,
             IsPostClose = true,
             AgreementVersionId = period,
         };
@@ -234,10 +258,38 @@ public sealed class WorkdayRecordsTests
 
         (record.Revision, record.LastRecalcReason, record.CalculatedAtUtc).ShouldBe((7, "PunchRecorded", calculatedAt));
         record.RowVersion.ShouldBe([1, 2, 3]);
-        (record.PayPeriodId, record.LateMinutes, record.OrdinaryMinutes).ShouldBe((period, 5, 480));
-        (record.IsSundayWork, record.IsPostClose).ShouldBe((true, true));
+        (record.PayPeriodId, record.LateMinutes, record.OrdinaryMinutes, record.EmergencyMinutes).ShouldBe((period, 5, 480, 15));
+        record.IsPostClose.ShouldBeTrue();
         record.EffectiveMinutes.ShouldBe(480);
         record.AgreementVersionId.ShouldBe(AgreementVersionId, "the version of the agreement is calculated since BLK-F1-020 part 20h, not left");
+        (record.IsSundayWork, record.RestDayWorkMinutes, record.HolidayWorkMinutes)
+            .ShouldBe((false, 0, 0), "the flags of RN-049 are calculated since BLK-F2-003 part 3j, not left: a Monday that is a workday has none");
+    }
+
+    [Fact]
+    public void RN_049_a_row_keeps_the_flags_of_Sunday_rest_day_and_holiday_of_its_workday()
+    {
+        // Sunday 12 September 2027, the weekly rest, without a schedule: 10 h worked, L_d of a day workday is 8 h. Thursday 16 September, a holiday:
+        // 5 h worked.
+        var days = Week("2027-09-12", "2027-09-16")
+            .Select(static day => day.Date == Day("2027-09-12") ? day with { Kind = DayKind.RestDay }
+                : day.Date == Day("2027-09-16") ? day with { Kind = DayKind.Holiday, IsHoliday = true }
+                : day)
+            .ToList();
+        var workdays = Calculate(
+            days, Later, In("2027-09-12T08:00"), Out("2027-09-12T18:00"), In("2027-09-16T09:00"), Out("2027-09-16T14:00"));
+
+        var sunday = WorkdayRecords.New(Ana, workdays[0], Placement, Sources);
+        var holiday = WorkdayRecords.New(Ana, workdays[1], Placement, Sources);
+
+        (sunday.DayKind, sunday.IsSundayWork, sunday.RestDayWorkMinutes, sunday.HolidayWorkMinutes).ShouldBe(("RestDay", true, 480, 0));
+        (holiday.DayKind, holiday.IsSundayWork, holiday.RestDayWorkMinutes, holiday.HolidayWorkMinutes).ShouldBe(("Holiday", false, 0, 300));
+        (sunday.CalculationVersion, holiday.CalculationVersion).ShouldBe((WorkdayRecords.CalculationVersion, WorkdayRecords.CalculationVersion));
+
+        // Filled again with the same workday, nothing changes (RN-223): the recalculation compares that way.
+        var again = WorkdayRecords.New(Ana, workdays[0], Placement, Sources);
+        WorkdayRecords.Fill(again, workdays[0], Placement, Sources);
+        (again.IsSundayWork, again.RestDayWorkMinutes, again.HolidayWorkMinutes).ShouldBe((true, 480, 0));
     }
 
     [Fact]

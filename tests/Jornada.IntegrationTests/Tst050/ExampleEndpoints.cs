@@ -74,7 +74,13 @@ internal sealed class ExampleEndpoints : IStartupFilter
     private static async Task<Results<Ok<ExampleRecord[]>, NotFound>> GetEmployeeRecordsAsync(
         Guid employeeId, ClaimsPrincipal user, IAuthorizationService authorization, SampleDbContext context, CancellationToken cancellationToken)
     {
-        // Outside the scope, or of another tenant (RLS keeps it out of the query): either way it does not exist for the caller (07 §2.3).
+        // Outside the scope, or of another tenant (RLS keeps it out of the query): either way it does not exist for the caller (07 §2.3); the empty UUID
+        // names no one, and EmployeeId.From refuses it, so it is the same 404.
+        if (employeeId == Guid.Empty)
+        {
+            return TypedResults.NotFound();
+        }
+
         var inScope = await authorization.AuthorizeAsync(user, EmployeeId.From(employeeId), Permissions.TimesheetView.Value);
         if (!inScope.Succeeded)
         {

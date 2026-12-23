@@ -101,6 +101,8 @@ export function NotificationsPage() {
       return;
     }
 
+    // A link to this same page (`/mi/notificaciones?…`) does not unmount it: the cards wait for nothing once the mark is saved.
+    setOpening(null);
     void invalidateNotifications(queryClient);
     void navigate(route);
   };

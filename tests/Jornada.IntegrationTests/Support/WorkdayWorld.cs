@@ -19,7 +19,7 @@ namespace Jornada.IntegrationTests.Support;
 /// What the other modules tell Attendance about the workdays of Ana (BLK-F1-017), as a test sets it: the instant, her punches in force and whether she is
 /// placed. Placed, every day has the schedule of 09:00 to 18:00 with a meal of 14:00 to 15:00 that does not count, in Mexico City, with one relation with
 /// the employer and one adscription from 2020; she accepted no version of its agreement of register and has no direct manager unless the test says so
-/// (BLK-F1-020 part 20h, BLK-F1-032). Every identifier is fixed, so the same inputs calculate the same row.
+/// (BLK-F1-020 part 20h, BLK-F1-032), and she is of age (BLK-F2-003 part 3i). Every identifier is fixed, so the same inputs calculate the same row.
 /// </summary>
 internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQueries, IComplianceQueries
 {
@@ -46,11 +46,15 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     public static readonly Guid ClockOut = Guid.Parse("0199c000-0000-7000-8000-000000000102");
 
-    private static readonly WorkdayPolicies Policies = new(
-        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
-        Duration.FromMinutes(7), Duration.FromMinutes(10));
-
     public Instant Now { get; set; }
+
+    /// <summary>Her <c>missing_punch_escalation_days</c> (RN-025): the default of 03 §12.3, 2 days, unless the test says otherwise (BLK-F1-017 part 17d-3b).</summary>
+    public int EscalationDays { get; set; } = 2;
+
+    /// <summary>Her policies on every date while she is placed.</summary>
+    public WorkdayPolicies Policies => new(
+        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
+        Duration.FromMinutes(7), Duration.FromMinutes(10), Duration.FromDays(EscalationDays));
 
     public IReadOnlyList<PunchInForce> Punches { get; set; } = [];
 
@@ -74,6 +78,30 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     /// <summary>The punches of <see cref="Punches"/> that an accepted correction added (none, by default).</summary>
     public IReadOnlySet<Guid> AddedByCorrection { get; set; } = new HashSet<Guid>();
 
+    /// <summary>Her three keys of the weekly summary (BLK-F1-028 part 28d-1): the defaults of 03 §12.3 and the window of D37, unless the test says otherwise.</summary>
+    public TimesheetPolicies Timesheets { get; set; } = new(true, 24, 5, 24);
+
+    /// <summary>The zone of her adscription (Mexico City, by default); the schedule of the days stays in Mexico City.</summary>
+    public string Zone { get; set; } = "America/Mexico_City";
+
+    /// <summary>Her hire and her termination (2020 and none, by default).</summary>
+    public (LocalDate Hired, LocalDate? Terminated) Employment { get; set; } = (new LocalDate(2020, 1, 1), null);
+
+    /// <summary>Her other labour relations, with other employers, besides <see cref="Employment"/> (none, by default; review of #501).</summary>
+    public IReadOnlyList<EmploymentPeriod> OtherEmployments { get; set; } = [];
+
+    /// <summary>The corrections of her workdays that TimeTracking answers for a date (none, by default).</summary>
+    public IReadOnlyList<CorrectionOfDay> Corrections { get; set; } = [];
+
+    /// <summary>The <c>week_start_day</c> of the catalogue in force on a date (<c>"Monday"</c> on every date, unless the test says otherwise; RN-006).</summary>
+    public Func<LocalDate, string> WeekStartDayOn { get; set; } = static _ => "Monday";
+
+    /// <summary>Runs each time the placements of Ana are read, before they are returned (BLK-F1-028 part 28d-2: a writer meets the end of a term).</summary>
+    public Func<Task>? WhilePlacing { get; set; }
+
+    /// <summary>Runs each time the record of a date is read (<see cref="GetDayRecordAsync"/>), before it is returned.</summary>
+    public Func<Task>? WhileReadingDay { get; set; }
+
     /// <summary>Runs each time the punches of a date are read, before they are returned: a test makes the reading fail or changes the queue meanwhile.</summary>
     public Func<Task>? WhileReading { get; set; }
 
@@ -85,7 +113,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     /// <summary>
     /// Gives the services the world as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the
-    /// five contracts the recalculation reads.
+    /// six contracts the recalculation reads, and refuses what the issuing of the weekly summary takes from Platform and Integrity unless the test gave it.
     /// </summary>
     public void Register(IServiceCollection services)
     {
@@ -94,8 +122,10 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         services.AddSingleton<ISchedulingQueries>(this);
         services.AddSingleton<ITimeTrackingQueries>(this);
         services.AddSingleton<IOrganizationQueries>(new Organization(this));
-        services.AddSingleton<ILegalParameters>(new Catalogue());
+        services.AddSingleton<IMinorWorkers>(new Adults());
+        services.AddSingleton<ILegalParameters>(new Catalogue(this));
         services.AddSingleton<IComplianceQueries>(this);
+        services.AddUnusedTimesheetIssuingServices();
     }
 
     public Instant GetCurrentInstant() => Now;
@@ -195,6 +225,29 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         Instant asOf,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+        EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    /// <summary>Her punches of <see cref="Punches"/> among the ids, observed by the server, and her corrections of the date (BLK-F1-028 part 28d-1).</summary>
+    public async ValueTask<DayRecord> GetDayRecordAsync(
+        EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken)
+    {
+        if (WhileReadingDay is { } whileReading)
+        {
+            await whileReading();
+        }
+
+        return employee != Ana
+            ? new DayRecord([], [], [])
+            : new DayRecord(
+                [
+                    .. Punches.Where(punch => punchIds.Contains(punch.PunchId)).Select(punch => new PunchOfDay(
+                        punch, punch.Type, punch.BreakType, punch.At, "ServerObserved", "Server", punch.ReceivedAt, "J-00000-00000", "Web", Zone, Zone)),
+                ],
+                [.. Corrections.Where(correction => correction.WorkdayDate == workdayDate)],
+                []);
+    }
+
     private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();
 
     /// <summary>The instant of the world as a <see cref="TimeProvider"/>; its timers are the ones of the system.</summary>
@@ -204,23 +257,25 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     }
 
     /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, each with a fixed identifier.</summary>
-    private sealed class Catalogue : ILegalParameters
+    private sealed class Catalogue(WorkdayWorld world) : ILegalParameters
     {
         private static readonly string[] Keys =
         [
             LegalParameterKeys.ShiftWindowNight, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.DailyMaxHoursDay,
             LegalParameterKeys.DailyMaxHoursNight, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.MinorsUnder16DailyMaxHours,
+            LegalParameterKeys.WeekStartDay,
         ];
 
-        private static readonly string[] Values = ["""{"from":"20:00","to":"06:00"}""", "3.5", "8", "7", "7.5", "6"];
+        private static readonly string[] Values = ["""{"from":"20:00","to":"06:00"}""", "3.5", "8", "7", "7.5", "6", "\"Monday\""];
 
         public Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
         {
             var index = Array.IndexOf(Keys, key);
-            return Task.FromResult(index < 0
+            var value = key == LegalParameterKeys.WeekStartDay ? $"\"{world.WeekStartDayOn(day)}\"" : index < 0 ? null : Values[index];
+            return Task.FromResult(value is null
                 ? null
                 : new LegalParameterValue(
-                    Guid.Parse($"0199c000-0000-7000-8000-0000000002{index:D2}"), key, JsonDocument.Parse(Values[index]).RootElement, new LocalDate(1970, 1, 1), null,
+                    Guid.Parse($"0199c000-0000-7000-8000-0000000002{index:D2}"), key, JsonDocument.Parse(value).RootElement, new LocalDate(1970, 1, 1), null,
                     LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05"));
         }
 
@@ -234,30 +289,61 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         public Task<IReadOnlyList<StatutoryHoliday>> GetHolidaysAsync(int year, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
+    /// <summary>The workers under 18 of Organization: none, Ana is of age.</summary>
+    private sealed class Adults : IMinorWorkers
+    {
+        public ValueTask<IReadOnlyList<MinorWorker>> ListAsync(WorkerReach level, Guid? target, DateInterval dates, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<MinorWorker>>([]);
+    }
+
     /// <summary>The policies and the structure of Ana while the world says she is placed.</summary>
     private sealed class Organization(WorkdayWorld world) : IOrganizationQueries
     {
         public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(employee == Ana && world.Placed ? Policies : null);
+            ValueTask.FromResult(employee == Ana && world.Placed ? world.Policies : null);
 
         public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public async ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken) =>
+            (await GetEmployeePlacementsAsync(employee, cancellationToken))?.EmploymentOn(day) is null ? null : world.Timesheets;
 
-        public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<EmployeePlacements?>(employee != Ana
+        /// <summary>Her direct manager of <see cref="Managers"/> on the date of <paramref name="instant"/> in Mexico City, as Organization reads it.</summary>
+        public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(employee == Ana && world.Placed
+                ? world.Managers.LastOrDefault(period => period.Covers(instant.InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date))?.Manager
+                : null);
+
+        /// <summary>Her direct manager now and the one of the date from <see cref="Managers"/>, with the rule of Organization (D63).</summary>
+        public async ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+            EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
+            Jornada.Modules.Organization.Employees.EscalationRecipients.Of(
+                await GetDirectManagerAsync(employee, instant, cancellationToken),
+                employee == Ana ? world.Managers.LastOrDefault(period => period.Covers(workdayDate))?.Manager : null);
+
+        public async ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken)
+        {
+            if (world.WhilePlacing is { } whilePlacing && employee == Ana)
+            {
+                await whilePlacing();
+            }
+
+            return employee != Ana
                 ? null
                 : world.Placed
                     ? new EmployeePlacements(
                         employee,
-                        [new EmploymentPeriod(ScheduleVersion, Employer, new LocalDate(2020, 1, 1), null)],
-                        [new AdscriptionPeriod(Site, "America/Mexico_City", new LocalDate(2020, 1, 1), null, Department)],
+                        [
+                            .. world.OtherEmployments.Where(period => period.HireDate < world.Employment.Hired),
+                            new EmploymentPeriod(ScheduleVersion, Employer, world.Employment.Hired, world.Employment.Terminated),
+                            .. world.OtherEmployments.Where(period => period.HireDate >= world.Employment.Hired),
+                        ],
+                        [new AdscriptionPeriod(Site, world.Zone, new LocalDate(2020, 1, 1), null, Department)],
                         [],
                         [],
                         world.Managers)
-                    : new EmployeePlacements(employee, [], [], [], [], []));
+                    : new EmployeePlacements(employee, [], [], [], [], []);
+        }
 
         public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<EmployeeId>>(world.Placed ? [Ana] : []);

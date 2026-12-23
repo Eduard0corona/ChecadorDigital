@@ -14,4 +14,13 @@ public interface ICanonicalJson
     /// <exception cref="FormatException">The value holds something the canonical form refuses (a number with a fraction, an unsafe integer, a non-ASCII key...).</exception>
     /// <exception cref="ArgumentException">A value wraps a .NET object that is not a string, a boolean or an integer.</exception>
     byte[] Sha256(JsonObject value);
+
+    /// <summary>
+    /// The canonical UTF-8 bytes of <paramref name="value"/>, whose SHA-256 is <see cref="Sha256"/>: what a module keeps when it must store exactly what it
+    /// hashed (06 ENT-Timesheet <c>ContentJson</c>, the <c>COMPRESS</c> of the bytes of <c>ContentSha256</c>; BLK-F1-028 part 28d-1).
+    /// </summary>
+    /// <param name="value">As in <see cref="Sha256"/>.</param>
+    /// <exception cref="FormatException">As in <see cref="Sha256"/>.</exception>
+    /// <exception cref="ArgumentException">As in <see cref="Sha256"/>.</exception>
+    byte[] Canonicalize(JsonObject value);
 }

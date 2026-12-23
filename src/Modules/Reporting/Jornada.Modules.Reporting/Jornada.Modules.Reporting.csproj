@@ -8,7 +8,8 @@
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17f-1) y proyectos
     .Contracts (el propio; el de Attendance desde 17f-2: la asistencia por fecha y sus eventos; los de Organization y Platform desde 17f-3: los
     trabajadores vigentes y los tenants en operación; los de TimeTracking e Integrity desde BLK-F1-029 parte 29g-1: los marcajes y las cabezas de
-    las cadenas que lee la exportación para la autoridad; 05 §3.4 regla 6).
+    las cadenas que lee la exportación para la autoridad; el de Compliance desde BLK-F1-033 parte 33i-1a, solo su parte de retención (espacio
+    Retention): el paquete del acceso ARCO que escribe una exportación ArcoAccess; 05 §3.4 regla 6).
     SUPUESTO (ADR-IMP-002 punto 4, propuesto; BLK-F1-030 parte 30d-1): también Jornada.Verifier (src/Tools), la librería de jornada-manifest/v1,
     jornada-signature/v1 y las rutas del paquete probatorio, para que el paquete que escribe sea el que verifica jornada-verify. La regla 1 de
     arquitectura admite esa referencia solo para este proyecto y el de Integrity (ModuleLibraries).
@@ -27,6 +28,8 @@
   <ItemGroup>
     <!-- The cache of the board of the day (BLK-F1-032 part 32c-1): the module registers it itself, as Organization does. -->
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+    <!-- The XLSX files of an export, written as a stream with the type of each column (BLK-F1-029 part 29h-1, D62, RF-REP-012). -->
+    <PackageReference Include="MiniExcel.OpenXml" />
   </ItemGroup>
 
   <ItemGroup>
@@ -40,6 +43,7 @@
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
     <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
     <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

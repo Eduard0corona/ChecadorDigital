@@ -227,6 +227,11 @@
         "resolved": "1.0.0",
         "contentHash": "N4KeF3cpcm1PUHym1RmakkzfkEv3GRMyofVv40uXsQhCQeglr2OHNcUk2WOG51AKpGO8ynGpo9M/kFXSzghwug=="
       },
+      "MiniExcel.Core": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "THe8j1xqrPPSB4im4ATqOW14vPo2SkYhazkZ6FTaZzUW8N4FpjVNir2Ge/kO8bZQdojSXXN2FfO0BsVzFMAWEg=="
+      },
       "NetTopologySuite.IO.SqlServerBytes": {
         "type": "Transitive",
         "resolved": "2.1.0",
@@ -382,6 +387,7 @@
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
@@ -403,6 +409,7 @@
           "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Reporting.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
@@ -431,9 +438,15 @@
       "jornada.modules.notifications": {
         "type": "Project",
         "dependencies": {
+          "Azure.Communication.Email": "[1.1.0, )",
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Notifications.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
+          "Jornada.Modules.TimeTracking.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
@@ -445,6 +458,8 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Notifications.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )",
@@ -481,6 +496,7 @@
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
@@ -488,7 +504,8 @@
           "Jornada.Modules.TimeTracking.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )",
           "Jornada.Verifier": "[1.0.0, )",
-          "Microsoft.Extensions.Caching.Hybrid": "[10.11.0, )"
+          "Microsoft.Extensions.Caching.Hybrid": "[10.11.0, )",
+          "MiniExcel.OpenXml": "[2.0.1, )"
         }
       },
       "jornada.modules.reporting.contracts": {
@@ -499,6 +516,7 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Requests.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
@@ -515,6 +533,7 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
@@ -532,6 +551,7 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
@@ -573,6 +593,15 @@
       },
       "jornada.verifier": {
         "type": "Project"
+      },
+      "Azure.Communication.Email": {
+        "type": "CentralTransitive",
+        "requested": "[1.1.0, )",
+        "resolved": "1.1.0",
+        "contentHash": "yR0QWbrvM/RvOxrkFWaPqzltAiF/MGoVhjm++UkEpXvN00Brc/LevJXeg2BUVbIucoxx+kKW7HTAzGKspFh8Vg==",
+        "dependencies": {
+          "Azure.Core": "1.49.0"
+        }
       },
       "Azure.Core": {
         "type": "CentralTransitive",
@@ -762,6 +791,15 @@
         "contentHash": "ePEm+mv5iswzckE3mygh52uFUeQpVlHa1B10nS4jpEyNV5tL1mLgRS9U5sMaRlhsPRsZ1DJP0+FhxSrOIfMGIg==",
         "dependencies": {
           "Microsoft.IdentityModel.Tokens": "8.23.0"
+        }
+      },
+      "MiniExcel.OpenXml": {
+        "type": "CentralTransitive",
+        "requested": "[2.0.1, )",
+        "resolved": "2.0.1",
+        "contentHash": "Wq8XtVNs/ozA32JfdPy8DQG1d7PPdL2EzDOCRlECOOlIiLs4fJvefNJCI+2LrWeOUDzqafMtW0PeB77NEeJj2g==",
+        "dependencies": {
+          "MiniExcel.Core": "2.0.1"
         }
       },
       "NetTopologySuite": {
