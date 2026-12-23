@@ -26,13 +26,16 @@ namespace Jornada.DbMigrator;
 /// it is dropped only when that erases nothing the inventory could not have given (<see cref="Inspect"/>):
 /// </para>
 /// <list type="bullet">
-/// <item>a certificate of the inventory is rotated only if it signs nothing but its own procedures of <c>retention</c>, and its user (the one created from it) holds nothing but permissions of its row, granted without grant option, and belongs to no role;</item>
+/// <item>a certificate of the inventory is rotated only if it signs nothing but procedures of the inventory in <c>retention</c> (its own, or one that the
+/// inventory now gives to another of its certificates, which is created again and re-signed in this same step anyway), and its user (the one created from it) holds nothing but permissions of its row, granted without grant option, and belongs to no role;</item>
 /// <item>a certificate with the prefix that the inventory no longer lists is retired only if it signs nothing outside <c>retention</c>, and its user belongs to no role and holds only what a row of the inventory may grant (<c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c> or
 /// <c>DELETE</c> on a table, by column only <c>SELECT</c> or <c>UPDATE</c>, granted without grant option) and never <c>UPDATE</c> or <c>DELETE</c> on an
 /// append-only table. Each retirement is reported by the name of the certificate.</item>
 /// </list>
 /// <para>
-/// Anything else is left untouched, so the verification after this step (<see cref="RetentionSignatureReader"/>) names it and the deployment stops with its
+/// A certificate of the inventory that is not rotated is reported (<see cref="RetentionSigning.NotRotated"/>) and fails the deployment by itself: its
+/// procedures are not created again, so they could keep an earlier text under a signature that is still valid. Anything else is left untouched, so the
+/// verification after this step (<see cref="RetentionSignatureReader"/>) names it and the deployment stops with its
 /// evidence in place. Nor does the step ever drop a procedure, a grant or a signature that is not of the inventory. One exception is unavoidable:
 /// re-creating a procedure of the inventory (<c>CREATE OR ALTER</c>) drops every signature on it, a foreign one too.
 /// </para>
@@ -63,6 +66,7 @@ internal static class RetentionProceduresReader
 
         var deployed = new List<string>();
         var retired = new List<string>();
+        var notRotated = new List<string>();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         // Retired certificates: the prefix of the inventory, but no longer listed. Only a clean one goes; a tampered one stays for the verification.
@@ -79,9 +83,10 @@ internal static class RetentionProceduresReader
         foreach (var certificate in inventory.Certificates.Values.OrderBy(static certificate => certificate.Name, StringComparer.OrdinalIgnoreCase))
         {
             var found = await Inspect(connection, transaction, certificate.Name, cancellationToken).ConfigureAwait(false);
-            if (!found.IsRotatable(certificate, inventory.SignedBy(certificate.Name)))
+            if (!found.IsRotatable(certificate, inventory))
             {
-                continue; // tampered: left as it is, the verification names it and the deployment stops
+                notRotated.Add(certificate.Name); // tampered: left as it is with its procedures; the deployment stops on it
+                continue;
             }
 
             await RunAsync(connection, transaction, DropCertificate(certificate.Name), cancellationToken).ConfigureAwait(false);
@@ -106,7 +111,7 @@ internal static class RetentionProceduresReader
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new RetentionSigning(deployed, retired);
+        return new RetentionSigning(deployed, retired, notRotated);
     }
 
     // Drops every signature made with the certificate (on any module), then the user created from it (found by its sid, never by name) and the certificate.
@@ -243,17 +248,19 @@ internal static class RetentionProceduresReader
     {
         private static readonly string[] Operations = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 
-        // A certificate of the inventory: it signs only its own procedures, and its user holds only permissions of its row (a subset: the row may have grown).
-        public bool IsRotatable(RetentionCertificate certificate, IReadOnlyList<RetentionProcedure> procedures)
+        // A certificate of the inventory: it signs only procedures of the inventory (its own, or one moved to another of its certificates), and its user
+        // holds only permissions of its row (a subset: the row may have grown).
+        public bool IsRotatable(RetentionCertificate certificate, RetentionInventory inventory)
         {
-            var own = procedures.Select(static procedure => RetentionInventory.Split(procedure.Name).Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var listed = inventory.Procedures.Values.Select(static procedure => RetentionInventory.Split(procedure.Name).Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var allowed = certificate.Permissions
                 .SelectMany(static permission => permission.Columns.Count == 0
                     ? [(permission.Target, Column: string.Empty, permission.Permission)]
                     : permission.Columns.Select(column => (permission.Target, Column: column, permission.Permission)))
                 .ToList();
             return Memberships == 0
-                && Signed.All(module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase) && own.Contains(module.Name))
+                && Signed.All(module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase) && listed.Contains(module.Name))
                 && Permissions.All(permission => permission.Class == 1 && permission.State == "G"
                     && allowed.Any(grant => string.Equals(grant.Target, permission.Target, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(grant.Column, permission.Column, StringComparison.OrdinalIgnoreCase)
@@ -276,4 +283,5 @@ internal static class RetentionProceduresReader
 /// <summary>What the signing step did.</summary>
 /// <param name="Deployed">The procedures deployed and signed.</param>
 /// <param name="Retired">The certificates with the prefix of the inventory that it no longer lists and that were dropped, by name (never data).</param>
-public sealed record RetentionSigning(IReadOnlyList<string> Deployed, IReadOnlyList<string> Retired);
+/// <param name="NotRotated">The certificates of the inventory left as they were because dropping them would erase something outside their row, by name.</param>
+public sealed record RetentionSigning(IReadOnlyList<string> Deployed, IReadOnlyList<string> Retired, IReadOnlyList<string> NotRotated);

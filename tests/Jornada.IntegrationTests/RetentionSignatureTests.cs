@@ -334,6 +334,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
     [InlineData("a retired certificate that signs a procedure of dbo")]
     [InlineData("a retired certificate whose user deletes from an append-only table")]
     [InlineData("a certificate of the inventory whose user holds a permission of more")]
+    [InlineData("a certificate of the inventory rebuilt with its name, its user and its permissions that also signs a procedure of dbo")]
     public async Task SEC_004_the_deployment_never_drops_a_tampered_retention_certificate_it_fails_and_leaves_the_evidence_in_place(string tamper)
     {
         await using var database = await CreateAsync();
@@ -341,7 +342,30 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         var password = "Aa1!" + Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
         string certificate;
         string evidence;
-        if (tamper.Contains("dbo", StringComparison.Ordinal))
+        if (tamper.Contains("rebuilt", StringComparison.Ordinal))
+        {
+            // Whoever owns the database can make a certificate with the same name, user and permissions, sign with it and throw the key away: the
+            // verification sees the same thing as after a deployment, so only the signing step, which refuses to rotate it, stops the deployment.
+            certificate = Certificate;
+            await AppendOnlyTests.ExecuteAsync(connection, "EXEC (N'CREATE PROCEDURE dbo.usp_Elsewhere AS SELECT UserId FROM [identity].TenantMembership;');");
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                DROP SIGNATURE FROM {Procedure} BY CERTIFICATE {certificate};
+                DROP USER {certificate};
+                DROP CERTIFICATE {certificate};
+                CREATE CERTIFICATE {certificate} ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'rebuilt';
+                CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
+                GRANT SELECT (TenantId, EmployeeId, UserId) ON [identity].TenantMembership TO {certificate};
+                ADD SIGNATURE TO {Procedure} BY CERTIFICATE {certificate} WITH PASSWORD = '{password}';
+                ADD SIGNATURE TO dbo.usp_Elsewhere BY CERTIFICATE {certificate} WITH PASSWORD = '{password}';
+                ALTER CERTIFICATE {certificate} REMOVE PRIVATE KEY;
+                """);
+            (await FindingsAsync(connection)).ShouldBeEmpty("the verification alone cannot tell it from a deployed certificate");
+            evidence = $"""
+                SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint
+                WHERE c.name = N'{certificate}' AND cp.major_id = OBJECT_ID(N'dbo.usp_Elsewhere');
+                """;
+        }
+        else if (tamper.Contains("dbo", StringComparison.Ordinal))
         {
             certificate = "retention_sign_x";
             await AppendOnlyTests.ExecuteAsync(connection, "EXEC (N'CREATE PROCEDURE dbo.usp_Elsewhere AS SELECT UserId FROM [identity].TenantMembership;');");
@@ -377,6 +401,56 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         failure.Findings.ShouldContain(finding => finding.Contains(certificate, StringComparison.Ordinal), tamper);
         (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name = N'{certificate}';")).ShouldBe([certificate], "the certificate is still there");
         (await RowsAsync(connection, evidence)).ShouldBe(["1"], "and so is what it was given");
+    }
+
+    [Fact]
+    public async Task SEC_004_a_procedure_moved_to_another_certificate_deploys_cleanly_and_no_procedure_keeps_an_earlier_text()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        const string X = "retention.usp_X";
+        const string Y = "retention.usp_Y";
+        static RetentionCertificate Certificate(string name) =>
+            new(name, "p", "t", "PerDeployment", [new RetentionGrant("identity.TenantMembership", "SELECT", ["TenantId"])]);
+        static string Text(string procedure, string version) =>
+            $"CREATE OR ALTER PROCEDURE {procedure} AS SELECT TenantId FROM [identity].TenantMembership WHERE 1 = 0; -- {version}";
+        static RetentionInventory Inventory(string certificateOfY, string versionOfX) => new(
+            [.. RetentionInventory.Embedded.Certificates.Values, .. new[] { "retention_sign_a", certificateOfY }.Distinct().Select(Certificate)],
+            [.. RetentionInventory.Embedded.Procedures.Values, new RetentionProcedure(X, "retention_sign_a"), new RetentionProcedure(Y, certificateOfY)],
+            new Dictionary<string, string>(RetentionInventory.Embedded.Definitions) { [X] = Text(X, versionOfX), [Y] = Text(Y, "v1") });
+        Task<MigrationReport> Migrate(RetentionInventory inventory) =>
+            new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification, inventory)
+                .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        var v2 = Inventory("retention_sign_b", "v2");
+
+        await Migrate(Inventory("retention_sign_a", "v1"));
+        await Migrate(v2); // Y moves from a to b and the text of X changes
+
+        (await RowsAsync(connection, $"SELECT OBJECT_DEFINITION(OBJECT_ID(N'{X}'));"))
+            .ShouldBe([Text(X, "v2").Replace("CREATE OR ALTER", "CREATE  ", StringComparison.Ordinal)], "the new text (as SQL Server stores it), never the earlier one");
+        (await RowsAsync(connection, $"""
+            SELECT OBJECT_NAME(cp.major_id) + N'|' + c.name + N'|' + CONVERT(nvarchar(1), IS_OBJECTSIGNED('OBJECT', cp.major_id, 'certificate', cp.thumbprint))
+            FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint
+            WHERE cp.major_id IN (OBJECT_ID(N'{X}'), OBJECT_ID(N'{Y}')) ORDER BY 1;
+            """)).ShouldBe(["usp_X|retention_sign_a|1", "usp_Y|retention_sign_b|1"]);
+        (await FindingsAsync(connection, v2)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SEC_004_the_verification_compares_the_text_of_each_procedure_with_the_one_the_inventory_deploys()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var deployed = RetentionInventory.Embedded.Definitions[Procedure];
+        RetentionInventory With(string text) => new(
+            RetentionInventory.Embedded.Certificates.Values,
+            RetentionInventory.Embedded.Procedures.Values,
+            new Dictionary<string, string>(RetentionInventory.Embedded.Definitions) { [Procedure] = text });
+
+        (await FindingsAsync(connection, With(deployed.Replace("\n", " \r\n", StringComparison.Ordinal) + "\r\n\r\n")))
+            .ShouldBeEmpty("line endings, trailing whitespace and trailing blank lines are the only normalization");
+        (await FindingsAsync(connection, With(deployed.Replace("SELECT", "SELECT /* changed */", StringComparison.Ordinal))))
+            .ShouldBe([$"{Procedure} does not have the text the inventory deploys."], "a valid signature over another text is not enough");
     }
 
     [Fact]

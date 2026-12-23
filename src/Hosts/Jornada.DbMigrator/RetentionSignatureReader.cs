@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 
 namespace Jornada.DbMigrator;
@@ -115,16 +116,28 @@ internal static class RetentionSignatureReader
           AND m.member_principal_id NOT IN (USER_ID(N'dbo'), DATABASE_PRINCIPAL_ID());
         """;
 
-    /// <summary>Verifies and throws on any finding.</summary>
+    /// <summary>Verifies and throws on any finding, or when the signing step left a certificate of the inventory as it was.</summary>
+    /// <param name="connection">An open connection of the migrator.</param>
+    /// <param name="inventory">The inventory.</param>
+    /// <param name="classification">The classification of the tables.</param>
+    /// <param name="catalog">The tables of the database.</param>
+    /// <param name="notRotated">The certificates of the inventory the signing step did not rotate (<see cref="RetentionSigning.NotRotated"/>).</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
     /// <exception cref="RetentionSignatureException">The signatures, the permissions or the inventory do not match.</exception>
     public static async Task VerifyAsync(
         SqlConnection connection,
         RetentionInventory inventory,
         TableClassification classification,
         IReadOnlyDictionary<string, TableShape> catalog,
+        IReadOnlyList<string> notRotated,
         CancellationToken cancellationToken)
     {
-        var findings = await FindAsync(connection, inventory, classification, catalog, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(notRotated);
+        var findings = notRotated
+            .Select(static name => $"The certificate {name} of the inventory was not rotated: dropping it would erase something outside its row.")
+            .Concat(await FindAsync(connection, inventory, classification, catalog, cancellationToken).ConfigureAwait(false))
+            .Order(StringComparer.Ordinal)
+            .ToList();
         if (findings.Count > 0)
         {
             throw new RetentionSignatureException(findings);
@@ -152,6 +165,7 @@ internal static class RetentionSignatureReader
 
         await CheckOwnerAsync(connection, findings, cancellationToken).ConfigureAwait(false);
         await CheckObjectsAsync(connection, expectedProcedures, findings, cancellationToken).ConfigureAwait(false);
+        await CheckDefinitionsAsync(connection, inventory, expectedProcedures, findings, cancellationToken).ConfigureAwait(false);
         await CheckSignaturesAsync(connection, expectedProcedures, findings, cancellationToken).ConfigureAwait(false);
         await CheckCertificatesAsync(connection, inventory, deployable, findings, cancellationToken).ConfigureAwait(false);
 
@@ -241,6 +255,39 @@ internal static class RetentionSignatureReader
         {
             findings.Add($"Someone holds a permission on {Owner} (IMPERSONATE, CONTROL, ALTER or another).");
         }
+    }
+
+    // The text of each deployed procedure is the one the signing step runs, so a valid signature over an earlier or another text is a finding. Compared
+    // after a normalization that only removes what editors, git and SQL Server change on their own: line endings (CRLF or CR to LF), trailing whitespace of
+    // each line, trailing blank lines, and the header of the procedure, which SQL Server stores as "CREATE   PROCEDURE <name>" (the words OR ALTER blanked)
+    // and is compared as "CREATE PROCEDURE <name>". Anything else, a comment included, counts.
+    private static async Task CheckDefinitionsAsync(
+        SqlConnection connection,
+        RetentionInventory inventory,
+        IReadOnlyDictionary<string, RetentionProcedure> expected,
+        List<string> findings,
+        CancellationToken cancellationToken)
+    {
+        foreach (var procedure in expected.Values)
+        {
+            await using var command = Command(connection, "SELECT OBJECT_DEFINITION(OBJECT_ID(@name));");
+            command.Parameters.AddWithValue("@name", procedure.Name);
+            var actual = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
+            if (actual is not null
+                && NormalizeDefinition(actual, procedure.Name) != NormalizeDefinition(inventory.Definitions[procedure.Name], procedure.Name))
+            {
+                findings.Add($"{procedure.Name} does not have the text the inventory deploys.");
+            }
+        }
+    }
+
+    internal static string NormalizeDefinition(string text, string procedure)
+    {
+        var lines = string.Join('\n', text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(static line => line.TrimEnd()))
+            .TrimEnd('\n');
+        var header = new Regex(@"\bCREATE\s+(?:OR\s+ALTER\s+)?PROCEDURE\s+" + Regex.Escape(procedure) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1));
+        return header.Replace(lines, "CREATE PROCEDURE " + procedure, 1);
     }
 
     private static async Task CheckObjectsAsync(

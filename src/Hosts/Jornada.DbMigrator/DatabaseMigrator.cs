@@ -66,7 +66,7 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
         // 06 §9.1: after the last change of modules and before declaring the deployment ready. Signing again needs nothing but the catalog; the
         // verification reads it again from scratch, so a failure of either stops the deployment.
         var signed = await RetentionProceduresReader.ApplyAsync(connection, _retention, _classification, catalog, cancellationToken).ConfigureAwait(false);
-        await RetentionSignatureReader.VerifyAsync(connection, _retention, _classification, catalog, cancellationToken).ConfigureAwait(false);
+        await RetentionSignatureReader.VerifyAsync(connection, _retention, _classification, catalog, signed.NotRotated, cancellationToken).ConfigureAwait(false);
         return new MigrationReport(ordered.Count, scripts, audited, seeds, signed.Deployed.Count, signed.Retired);
     }
 
