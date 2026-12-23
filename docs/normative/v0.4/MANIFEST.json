@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 36300,
-      "sha256": "804d403766bf878d68778454d4aeaa589708773c23ad4f81e88b2aa717cef115"
+      "bytes": 36680,
+      "sha256": "a1a73bedabfe4d080c1c9cb3caacc4855047fafc516167d3cc926d3f4ed16dff"
     },
     {
       "path": "README.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 168349,
-      "sha256": "761c009f6ee33da28a0679e25ab05561c70b7ff32a5539a5d0b2dab01ad846ca"
+      "bytes": 168640,
+      "sha256": "5cc2f869d03bc724a873f9acc189b817290395517f591a84cad61f7b5de89e7c"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
