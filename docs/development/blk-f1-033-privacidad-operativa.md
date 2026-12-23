@@ -3370,20 +3370,23 @@ Después siguen 33g-2 (TST-073) y las partes de §0.
 
 ### Todos los caminos a `retention` (revisión del PR)
 
-La verificación no se limita a las concesiones sobre el esquema: revisa cada camino del catálogo por el que alguien podría ejecutar los procedimientos, cambiarlos o volver a firmarlos, o tomar su dueño, sus certificados o el rol. La misma lista está en los comentarios de `RetentionSignatureReader`. Las demás clases de `sys.database_permissions` (tipos, ensamblados, colecciones de esquemas XML, Service Broker, texto completo, claves simétricas y asimétricas) no alcanzan ninguno de esos objetos. Fuera de alcance, porque no están en la base: los inicios de sesión, los permisos de servidor (en Azure SQL Database el administrador del servidor es `dbo`) y la IaC que agrega las identidades a los roles.
+La verificación no se limita a las concesiones sobre el esquema: revisa cada camino del catálogo por el que alguien podría ejecutar los procedimientos, cambiarlos o volver a firmarlos, o tomar su dueño, sus certificados o el rol. La misma lista está en los comentarios de `RetentionSignatureReader`.
+
+**El cierre de principales** (revisión del PR, hilo 5029210727): los principales cuyos derechos incluyen ejecutar o cambiar `retention` son el rol, cada miembro efectivo del rol (los de `sys.database_role_members` en el momento de verificar, no solo los que declara la IaC), el dueño y los usuarios de los certificados. Cada forma de actuar como un principal o de obtener sus derechos (una concesión de clase 4 sobre él, ser su dueño, un módulo que corre como él, una clave o un certificado asociado a él, una pertenencia) se comprueba para cada principal del cierre, y también lo que poseen, porque un módulo `EXECUTE AS OWNER` podría correr como ellos. Antes, el conjunto dejaba fuera a los miembros: `IMPERSONATE`, `CONTROL` o `ALTER` sobre un miembro, o un módulo `EXECUTE AS` el miembro, no se detectaban. Las demás clases de `sys.database_permissions` (tipos, ensamblados, colecciones de esquemas XML, Service Broker, texto completo, claves simétricas y asimétricas) no alcanzan ninguno de esos objetos. Fuera de alcance, porque no están en la base: los inicios de sesión, los permisos de servidor (en Azure SQL Database el administrador del servidor es `dbo`) y la IaC que agrega las identidades a los roles.
 
 | Camino | Por qué llega a `retention` | Qué exige la verificación |
 |---|---|---|
 | Clase 0 (base) | Un permiso de la lista (`EXECUTE`, `CONTROL`, `ALTER`, `TAKE OWNERSHIP`, `ALTER ANY SCHEMA`, `ALTER ANY USER`, `ALTER ANY ROLE`, `ALTER ANY APPLICATION ROLE`, `IMPERSONATE ANY USER`, `ALTER ANY CERTIFICATE`) cubre todo objeto, esquema, principal o certificado. | Ninguno, salvo a `dbo`. |
 | Roles fijos | `db_owner`, `db_ddladmin`, `db_securityadmin` y `db_accessadmin` tienen permisos de la lista. | Nadie, salvo `dbo` y quien despliega. |
 | Clase 1 (objeto) y 3 (esquema) | Una concesión sobre un procedimiento o sobre `retention` lo ejecuta o lo cambia. | Solo el `EXECUTE` del rol, procedimiento por procedimiento, nunca con `WITH GRANT OPTION`. |
-| Clase 4 (principal) | `ALTER`, `CONTROL` o `TAKE OWNERSHIP` sobre el rol permiten agregarse a él; `IMPERSONATE` o `CONTROL` sobre el dueño o sobre el usuario de un certificado permiten actuar como ellos. | Ninguna concesión sobre el rol, el dueño ni el usuario de un certificado. (SQL Server no deja conceder `IMPERSONATE` sobre el usuario de un certificado; `CONTROL` sí.) |
+| Clase 4 (principal) | `ALTER`, `CONTROL` o `TAKE OWNERSHIP` sobre el rol permiten agregarse a él; `IMPERSONATE`, `CONTROL` o `ALTER` sobre un miembro del rol, el dueño o el usuario de un certificado permiten actuar como ellos o cambiarlos. | Ninguna concesión sobre ningún principal del cierre. (SQL Server no deja conceder `IMPERSONATE` sobre el usuario de un certificado; `CONTROL` sí.) |
 | Clase 25 (certificado) | `CONTROL` o `ALTER` sobre un certificado `retention_sign_*` lo cambian o lo borran. | Ninguna concesión sobre ellos. |
 | Miembros del rol | Un miembro ejecuta los procedimientos. | Solo usuarios (SQL, Windows o Entra; la identidad del *host* de retención, que agrega la IaC) que no pertenecen a ningún otro rol. Ni roles (anidados), ni roles de aplicación, grupos o usuarios de certificado, ni la identidad de otro *host*. Hoy el producto no agrega ninguno. |
 | Dueños | Quien es dueño de algo lo controla. | El esquema es de `jornada_retention_owner` y ningún procedimiento tiene dueño propio; el rol y cada certificado del prefijo son de `dbo`. |
-| Lo que poseen el dueño, el rol y los usuarios de certificado | Un esquema o un módulo del dueño en otro lado encadena propiedad con los procedimientos sin permiso sobre ellos. | Ninguno posee esquemas, objetos, principales, certificados ni claves, salvo `retention`, que es del dueño. |
+| Lo que poseen los principales del cierre | Un esquema o un módulo del dueño en otro lado encadena propiedad con los procedimientos sin permiso sobre ellos, y un módulo `EXECUTE AS OWNER` en un esquema o con dueño de un miembro corre como el miembro. | Ninguno posee esquemas, objetos, principales, certificados ni claves, salvo `retention`, que es del dueño. |
+| Claves y certificados asociados a un principal | Un módulo firmado con una clave o un certificado asociado a un principal recibe sus permisos. | Ninguno asociado a un principal del cierre, salvo cada certificado del prefijo a su propio usuario. |
 | Firmas de un certificado del prefijo fuera de `retention` | Un módulo firmado recibe los permisos del usuario del certificado. | Ninguna fuera de `retention`, y ninguna contrafirma. |
-| `EXECUTE AS` | Un módulo que corre como el dueño o como el usuario de un certificado alcanza lo que ellos alcanzan. | Ninguno, en ningún esquema (y en `retention` ninguno en absoluto). |
+| `EXECUTE AS` | Un módulo (T-SQL, CLR o la activación de una cola) que corre como un principal del cierre, por nombre o como `OWNER`, alcanza lo que él alcanza. | Ninguno, en ningún esquema (y en `retention` ninguno en absoluto). |
 | El rol y los usuarios de certificado como receptores | Lo que tienen es lo que alcanzan. | Iguales al inventario en todas las clases, y sin roles. |
 
 **Un `DENY` no es un alcance** (resolución del dueño del 23-dic-2026 en #515): todas las comprobaciones sobre principales que no son el rol ni los usuarios de certificado cuentan solo `GRANT` y `GRANT_WITH_GRANT_OPTION`. El rol y los usuarios de certificado se comparan con el inventario incluido el estado, así que un `DENY` a ellos es una diferencia (rompería un procedimiento), no un alcance.
@@ -3456,9 +3459,10 @@ Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni
     - `jornada_app_role` como miembro del rol, y un usuario que también está en `jornada_app_role`;
     - el rol de otro dueño, el certificado de otro dueño y el procedimiento con dueño propio;
     - un esquema, un procedimiento, un rol y un certificado que poseen el dueño o el rol;
-    - un procedimiento de `dbo` con `EXECUTE AS` el dueño.
+    - un procedimiento de `dbo` con `EXECUTE AS` el dueño;
+    - sobre un miembro del rol (hilo 5029210727): `IMPERSONATE` y `CONTROL` a `jornada_app_role`, un procedimiento de `dbo` con `EXECUTE AS` el miembro, otro `EXECUTE AS OWNER` cuyo dueño es el miembro, un esquema del miembro y un certificado cuyo usuario se agrega al rol.
 
-    Siete `DENY` sobre esos mismos caminos (el procedimiento, el esquema, la base, el rol, el dueño, el certificado y su usuario) dejan la verificación limpia.
+    Ocho `DENY` sobre esos mismos caminos (el procedimiento, el esquema, la base, el rol, el dueño, el certificado, su usuario y un miembro del rol) dejan la verificación limpia.
 
     Un inventario más estrecho que la base tampoco pasa, y una delegación hace fallar a `MigrateAsync`.
   - **(g) por el camino real** (`MigrateAsync`, revisión del PR): tres certificados manipulados. Uno residual que firma un procedimiento de `dbo`, uno residual cuyo usuario puede borrar de una AppendOnly (`sample.SampleEvent`) y el del inventario con un permiso de más. En los tres el despliegue falla con un hallazgo que nombra el certificado, y después siguen el certificado y su firma o su permiso.
@@ -3475,7 +3479,7 @@ Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni
 
 No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.txt`): TST-119 no está completo, y SEC-002, SEC-004 y SEC-005 tampoco se cierran aquí. Ningún nombre de prueba lleva un id de CA.
 
-**Mutaciones**, cuarenta. Cada una se aplicó, corrió con `RetentionSignatureTests` y se revirtió con `git checkout`, comprobando `git status` limpio. Las doce primeras se corrieron con las 8 pruebas de entonces, la 13 a la 19 con 12 casos y la 20 a la 40 con los casos del código final (15, y 16 desde la 39):
+**Mutaciones**, cuarenta y cuatro. Cada una se aplicó, corrió con `RetentionSignatureTests` y se revirtió con `git checkout`, comprobando `git status` limpio. Las doce primeras se corrieron con las 8 pruebas de entonces, la 13 a la 19 con 12 casos y la 20 a la 44 con los casos del código final (15, y 16 desde la 39):
 
 1. **Sin firma** (el paso no ejecuta `ADD SIGNATURE`): fallan las 8.
 2. **El esquema vuelve a ser del rol** (`080_retention.sql` con `AUTHORIZATION jornada_retention_role`): fallan las 8, porque la verificación detiene cada migración.
@@ -3505,6 +3509,10 @@ No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.
 39. **Concesión transitoria sin congelar** (todas las Suppressible): falla la de altas y reclasificaciones.
 40. **Concesión transitoria sin exigir Suppressible** (solo la lista): falla la de altas y reclasificaciones.
 37 y 38. **Un `DENY` cuenta como alcance** (sin el filtro de estado en las concesiones sobre `retention` y sobre sus principales): falla la prueba de manipulaciones, en sus casos `DENY`.
+41. **El cierre sin los miembros del rol** (el conjunto de principales vuelve a ser el rol, el dueño y los usuarios de certificado; hilo 5029210727): falla la de manipulaciones (`IMPERSONATE` sobre el miembro no da hallazgo).
+42. **`EXECUTE AS OWNER` sin resolver al dueño del módulo:** falla la de manipulaciones (el procedimiento cuyo dueño es el miembro no da hallazgo).
+43. **Sin la cláusula de claves y certificados asociados a un principal del cierre:** falla la de manipulaciones.
+44. **La regla de miembros compara contra el cierre completo** (en lugar del rol, el dueño y los usuarios de certificado): fallan 10 de las 16, todas las que verifican una base limpia, porque cada miembro sería un hallazgo.
 
 Las mutaciones que pide la parte son: firma quitada (1), concesión restaurada (2, 3 y 12) y comprobación del tenant quitada (4 y 5). `IsHeld()` omitido no aplica: ningún procedimiento de esta parte suprime.
 

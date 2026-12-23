@@ -33,6 +33,12 @@ namespace Jornada.DbMigrator;
 /// Each class of <c>sys.database_permissions</c> and each relation between principals that could reach them is in the table; the other classes (types,
 /// assemblies, XML schema collections, Service Broker, full-text, symmetric and asymmetric keys) reach none of them.
 /// </para>
+/// <para>
+/// <b>The closure of principals</b> (review of #515): the principals whose rights include running or changing <c>retention</c> are the role, every current
+/// member of the role, the owner and the users of the certificates. Each way to act as a principal or to gain its rights (a class-4 grant on it, owning
+/// it, a module that runs as it, a key or certificate mapped to it, a membership) is checked for every principal of the closure, and so is everything
+/// they own, which a module <c>EXECUTE AS OWNER</c> could run as.
+/// </para>
 /// <list type="table">
 /// <listheader><term>Path</term><description>Why it reaches retention, and the check</description></listheader>
 /// <item><term>Class 0 (database)</term><description>a permission of <see cref="DatabaseWidePermissions"/> covers every object, schema, principal or
@@ -40,7 +46,8 @@ namespace Jornada.DbMigrator;
 /// <item><term>Class 1 (object) and 3 (schema)</term><description>a grant on a procedure or on <c>retention</c> runs or changes it: only the role's
 /// <c>EXECUTE</c>, procedure by procedure, never with grant option.</description></item>
 /// <item><term>Class 4 (database principal)</term><description><c>ALTER</c>, <c>CONTROL</c> or <c>TAKE OWNERSHIP</c> on the role adds members to it;
-/// <c>IMPERSONATE</c> or <c>CONTROL</c> on the owner or on the user of a certificate acts as them: no grant at all on any of them.</description></item>
+/// <c>IMPERSONATE</c>, <c>CONTROL</c> or <c>ALTER</c> on a member, the owner or the user of a certificate acts as them or changes them: no grant at all
+/// on any principal of the closure.</description></item>
 /// <item><term>Class 25 (certificate)</term><description><c>CONTROL</c> or <c>ALTER</c> on a certificate of the prefix changes or drops it: no grant at all
 /// on any of them.</description></item>
 /// <item><term>Members of the role</term><description>a member runs the procedures: only users (SQL, Windows or Entra; the identity of the retention host,
@@ -50,13 +57,15 @@ namespace Jornada.DbMigrator;
 /// one deploying.</description></item>
 /// <item><term>Owners</term><description>the owner of a securable controls it: the schema belongs to <c>jornada_retention_owner</c> and no procedure has
 /// an owner of its own; the role and every certificate of the prefix belong to <c>dbo</c>.</description></item>
-/// <item><term>What the owner, the role and the users of the certificates own</term><description>a schema or a module of the owner elsewhere would chain
-/// to the procedures without any permission on them: none of them owns any schema, object, role, certificate or key but the owner's
-/// <c>retention</c>.</description></item>
+/// <item><term>What the principals of the closure own</term><description>a schema or a module of the owner elsewhere would chain to the procedures
+/// without any permission on them, and a module <c>EXECUTE AS OWNER</c> in a schema of a member runs as the member: none of them owns any schema, object,
+/// role, certificate or key but the owner's <c>retention</c>.</description></item>
+/// <item><term>Keys and certificates mapped to a principal</term><description>a module signed by a key or certificate mapped to a principal gets its
+/// permissions: none is mapped to a principal of the closure but the certificates of the prefix to their own users.</description></item>
 /// <item><term>Signatures by a certificate of the prefix elsewhere</term><description>a module signed by one gets its user's permissions: none outside
 /// <c>retention</c>, and no countersignature.</description></item>
-/// <item><term><c>EXECUTE AS</c></term><description>a module that runs as the owner or as the user of a certificate reaches what they reach: none, anywhere
-/// (and none in <c>retention</c> at all).</description></item>
+/// <item><term><c>EXECUTE AS</c></term><description>a module (T-SQL, CLR or the activation of a queue) that runs as a principal of the closure, by name
+/// or as <c>OWNER</c>, reaches what it reaches: none, anywhere (and none in <c>retention</c> at all).</description></item>
 /// <item><term>The role and the users of the certificates as grantees</term><description>compared exactly with the inventory, in every class, and they
 /// belong to no role.</description></item>
 /// </list>
@@ -149,8 +158,9 @@ internal static class RetentionSignatureReader
     // db_accessadmin ALTER ANY USER.
     internal static readonly string[] DatabaseWideRoles = ["db_owner", "db_ddladmin", "db_securityadmin", "db_accessadmin"];
 
-    // Every other path of the table in the remarks: grants on the principals and certificates of retention, members of the role, owners, what those
-    // principals own, signatures by the certificates outside retention, and modules that run as the owner or a certificate's user.
+    // Every other path of the table in the remarks, over the closure of principals (the role, its members, the owner and the users of the certificates):
+    // grants on them and on the certificates, members of the role, owners, what they own, keys mapped to them, signatures by the certificates outside
+    // retention, and modules that run as them, EXECUTE AS OWNER included.
     private const string PathsSql = """
         SET NOCOUNT ON;
         DECLARE @dbo int = USER_ID(N'dbo'), @roleId int = DATABASE_PRINCIPAL_ID(@role), @ownerId int = DATABASE_PRINCIPAL_ID(@owner);
@@ -159,8 +169,12 @@ internal static class RetentionSignatureReader
         SELECT c.name, c.principal_id, u.principal_id, c.thumbprint
         FROM sys.certificates AS c LEFT JOIN sys.database_principals AS u ON u.sid = c.sid
         WHERE LEFT(c.name, LEN(@prefix)) = @prefix;
+        -- The closure: the principals whose rights include running or changing retention. @core are the role, the owner and the users of the
+        -- certificates; the members of the role run the procedures too, so @principals adds them (review of #515).
+        DECLARE @core TABLE (principal_id int);
+        INSERT INTO @core SELECT @roleId UNION SELECT @ownerId UNION SELECT user_id FROM @certificates WHERE user_id IS NOT NULL;
         DECLARE @principals TABLE (principal_id int);
-        INSERT INTO @principals SELECT @roleId UNION SELECT @ownerId UNION SELECT user_id FROM @certificates WHERE user_id IS NOT NULL;
+        INSERT INTO @principals SELECT principal_id FROM @core UNION SELECT member_principal_id FROM sys.database_role_members WHERE role_principal_id = @roleId;
 
         SELECT N'Grant on a principal of retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
                + N' ON ' + USER_NAME(g.major_id) + N'.'
@@ -174,7 +188,7 @@ internal static class RetentionSignatureReader
         UNION ALL
         SELECT N'Unexpected member of ' + @role + N': ' + p.name COLLATE DATABASE_DEFAULT + N' (' + p.type_desc COLLATE DATABASE_DEFAULT + N').'
         FROM sys.database_role_members AS m JOIN sys.database_principals AS p ON p.principal_id = m.member_principal_id
-        WHERE m.role_principal_id = @roleId AND (p.type NOT IN ('S', 'U', 'E') OR p.principal_id IN (SELECT principal_id FROM @principals))
+        WHERE m.role_principal_id = @roleId AND (p.type NOT IN ('S', 'U', 'E') OR p.principal_id IN (SELECT principal_id FROM @core))
         UNION ALL
         SELECT N'Unexpected member of ' + @role + N': ' + USER_NAME(m.member_principal_id) + N' (it also belongs to ' + USER_NAME(o.role_principal_id) + N').'
         FROM sys.database_role_members AS m JOIN sys.database_role_members AS o ON o.member_principal_id = m.member_principal_id
@@ -200,14 +214,23 @@ internal static class RetentionSignatureReader
               UNION ALL SELECT name, principal_id FROM sys.symmetric_keys) AS k
         WHERE k.principal_id IN (SELECT principal_id FROM @principals)
         UNION ALL
+        SELECT N'The key or certificate ' + k.name COLLATE DATABASE_DEFAULT + N' maps to ' + p.name COLLATE DATABASE_DEFAULT + N', a principal of retention.'
+        FROM (SELECT name, sid, thumbprint FROM sys.certificates UNION ALL SELECT name, sid, thumbprint FROM sys.asymmetric_keys) AS k
+        JOIN sys.database_principals AS p ON p.sid = k.sid
+        WHERE p.principal_id IN (SELECT principal_id FROM @principals) AND k.thumbprint NOT IN (SELECT thumbprint FROM @certificates)
+        UNION ALL
         SELECT N'The certificate ' + c.name COLLATE DATABASE_DEFAULT + N' signs ' + ISNULL(OBJECT_SCHEMA_NAME(cp.major_id) + N'.' + OBJECT_NAME(cp.major_id), cp.class_desc COLLATE DATABASE_DEFAULT)
                + N' outside retention or countersigns it.'
         FROM sys.crypt_properties AS cp JOIN @certificates AS c ON c.thumbprint = cp.thumbprint
         WHERE cp.class <> 1 OR cp.crypt_type <> 'SPVC' OR OBJECTPROPERTY(cp.major_id, 'SchemaId') <> SCHEMA_ID(@schema)
         UNION ALL
         SELECT ISNULL(OBJECT_SCHEMA_NAME(m.object_id) + N'.', N'') + ISNULL(OBJECT_NAME(m.object_id), N'(a database trigger)') + N' runs as '
-               + USER_NAME(m.execute_as_principal_id) + N' (EXECUTE AS).'
-        FROM sys.sql_modules AS m WHERE m.execute_as_principal_id IN (SELECT principal_id FROM @principals);
+               + USER_NAME(m.principal_id) + N' (EXECUTE AS).'
+        FROM (SELECT x.object_id, CASE WHEN x.execute_as_principal_id = -2 THEN COALESCE(o.principal_id, s.principal_id) ELSE x.execute_as_principal_id END
+              FROM (SELECT object_id, execute_as_principal_id FROM sys.sql_modules UNION ALL SELECT object_id, execute_as_principal_id FROM sys.assembly_modules
+                    UNION ALL SELECT object_id, execute_as_principal_id FROM sys.service_queues) AS x
+              LEFT JOIN sys.objects AS o ON o.object_id = x.object_id LEFT JOIN sys.schemas AS s ON s.schema_id = o.schema_id) AS m (object_id, principal_id)
+        WHERE m.principal_id IN (SELECT principal_id FROM @principals);
         """;
 
     private const string DatabaseWideSql = """

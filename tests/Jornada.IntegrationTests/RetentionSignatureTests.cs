@@ -328,6 +328,18 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
                 "DROP CERTIFICATE test_owned;", "jornada_retention_owner owns the key or certificate test_owned."),
             ("EXEC (N'CREATE PROCEDURE dbo.usp_AsOwner WITH EXECUTE AS N''jornada_retention_owner'' AS SELECT 1;');", "DROP PROCEDURE dbo.usp_AsOwner;",
                 "dbo.usp_AsOwner runs as jornada_retention_owner (EXECUTE AS)."),
+            // The members of the role are in the closure too: acting as one runs the procedures (review of #515).
+            ($"GRANT IMPERSONATE ON USER::{RetentionUser} TO jornada_app_role;", $"REVOKE IMPERSONATE ON USER::{RetentionUser} FROM jornada_app_role;",
+                $"Grant on a principal of retention: jornada_app_role: IMPERSONATE GRANT ON {RetentionUser}."),
+            ($"GRANT CONTROL ON USER::{RetentionUser} TO jornada_app_role;", $"REVOKE CONTROL ON USER::{RetentionUser} FROM jornada_app_role;",
+                $"Grant on a principal of retention: jornada_app_role: CONTROL GRANT ON {RetentionUser}."),
+            ($"EXEC (N'CREATE PROCEDURE dbo.usp_AsMember WITH EXECUTE AS N''{RetentionUser}'' AS SELECT 1;');", "DROP PROCEDURE dbo.usp_AsMember;",
+                $"dbo.usp_AsMember runs as {RetentionUser} (EXECUTE AS)."),
+            ($"EXEC (N'CREATE PROCEDURE dbo.usp_AsItsOwner WITH EXECUTE AS OWNER AS SELECT 1;'); ALTER AUTHORIZATION ON OBJECT::dbo.usp_AsItsOwner TO {RetentionUser};",
+                "DROP PROCEDURE dbo.usp_AsItsOwner;", $"dbo.usp_AsItsOwner runs as {RetentionUser} (EXECUTE AS)."),
+            ($"EXEC (N'CREATE SCHEMA member_owned AUTHORIZATION {RetentionUser};');", "DROP SCHEMA member_owned;", $"{RetentionUser} owns the schema member_owned."),
+            ($"CREATE CERTIFICATE test_mapped ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'mapped'; CREATE USER test_mapped FROM CERTIFICATE test_mapped; ALTER ROLE jornada_retention_role ADD MEMBER test_mapped;",
+                "DROP USER test_mapped; DROP CERTIFICATE test_mapped;", "The key or certificate test_mapped maps to test_mapped, a principal of retention."),
         ];
         foreach (var (tamper, revert, finding) in cases)
         {
@@ -347,6 +359,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
             ("DENY IMPERSONATE ON USER::jornada_retention_owner TO jornada_app_role;", "REVOKE IMPERSONATE ON USER::jornada_retention_owner FROM jornada_app_role;"),
             ($"DENY CONTROL ON CERTIFICATE::{Certificate} TO jornada_app_role;", $"REVOKE CONTROL ON CERTIFICATE::{Certificate} FROM jornada_app_role;"),
             ($"DENY CONTROL ON USER::{Certificate} TO jornada_app_role;", $"REVOKE CONTROL ON USER::{Certificate} FROM jornada_app_role;"),
+            ($"DENY IMPERSONATE ON USER::{RetentionUser} TO jornada_app_role;", $"REVOKE IMPERSONATE ON USER::{RetentionUser} FROM jornada_app_role;"),
         })
         {
             await AppendOnlyTests.ExecuteAsync(connection, deny);
