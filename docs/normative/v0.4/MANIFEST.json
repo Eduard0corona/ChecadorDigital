@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 90791,
-      "sha256": "09a36d503deee2e0e98dc56c0758b404f2836032ff2ed63af0b4d6744c3a437f"
+      "bytes": 91568,
+      "sha256": "99a60191f615880c5b4e7b648f14f3ee2a22208c14860ed805fb3ea24eea8b16"
     },
     {
       "path": "README.md",
@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 182363,
-      "sha256": "e388ec9b2e3940c95249a652e83b95e73363f413726ade5a811e7b5fc434cec9"
+      "bytes": 181961,
+      "sha256": "398e9461fb5bc9b48dab305e7b060b117a397177c6b0bba1e31cb616b338bb7c"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 51646,
-      "sha256": "fa24e53c9cd3ba4b4af97bb46b0ed96e1c2dda452ace999a0ee314038526ad77"
+      "bytes": 51769,
+      "sha256": "d61f7105d83d5954f04dc16e30d6be909ba8a891f42f463b662115564c7450bb"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29954,
-      "sha256": "a3cfbf654f12b0b16d8b515657a36e7da1aa0cae90337554b9da41371ffc8504"
+      "sha256": "623a8daef7819940cb54b725a60d7e8f09cda61d8dd99fe15b70102ecb4d209b"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
