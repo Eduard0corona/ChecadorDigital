@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 61364,
-      "sha256": "3c3d03edf344d72f1d42d0a296737d4408378617a207fdbd453fab1c6c30d110"
+      "bytes": 62035,
+      "sha256": "29b722610ed8c3bda83ab361d86b5737a16105b69f190783173ac293a621c81c"
     },
     {
       "path": "README.md",
@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 168752,
-      "sha256": "05da6ea9e17ed4a376bfdcd675a441af728502d464f101ae2e126eb7cf7da57d"
+      "bytes": 168739,
+      "sha256": "85fce7b8f5680d61e59ef656fbd65b6de5e551adb246d144bbc625dd34c30301"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 28956,
-      "sha256": "3bc4df090a00b08c46560167f225fe5377862e7e4678ef3c61f9abbe22f07452"
+      "bytes": 29058,
+      "sha256": "adf4c2eef41d8ca987406290b6839fde9244f886f126aa20dcf9cca6f9844bf6"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 52416,
-      "sha256": "d3a7e0e023570e3a97cb13645c858359a9696b2c18f9138216b3192b07c7887b"
+      "bytes": 52460,
+      "sha256": "024fd1231a36829b27b338e1e60f5f3e8203d3d801a635d43c338f269834207c"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 168640,
-      "sha256": "5cc2f869d03bc724a873f9acc189b817290395517f591a84cad61f7b5de89e7c"
+      "bytes": 169998,
+      "sha256": "bee3d8c8847c1b257b72bf6ff7b77fbc9163990cbb87dd091670576bd6270b14"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29906,
-      "sha256": "f8c77884e19bea14afb8de336ce6af5ae3c63906e080f48e8ed39276f3be0abd"
+      "sha256": "a7e723f9d6111cf53408ff34796d6052821e7503c634fd7c263ae1722199999b"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
