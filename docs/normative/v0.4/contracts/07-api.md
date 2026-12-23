@@ -648,7 +648,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | GET | `/approval-delegations` · POST · POST `/{id}/end` | Delegaciones propias (o de un jefe, por RH) | MGR, HR | K | RF-ADM-010, RN-202 |
 | GET | `/employees/{employeeId}/approval-preview?subjectKind=` | "¿A quién llegaría?" | HR, ADM | — | RF-ADM-009 |
 
-`GET /approvals/inbox` (elemento):
+`GET /approvals/inbox` (elemento). `dueAt` es nulo **solo** en un paso de una ruta con aviso sin escalamiento (`NoticeOnly`, `MedicalLeave`, 06 ENT-ApprovalStep), que no vence: `dueToday=true` lo excluye, y la bandeja ordena por `dueAt` con los nulos al final, después de todos los pasos con fecha, y entre ellos por `createdAt` (`SUPUESTO`, revisión del PR #497, comentario 5025860833). `openapi/v1.json` vive en la raíz del repositorio (código, fuera de este paquete) y hoy declara `dueAt` como cadena obligatoria: el PR de código de 4h lo hace anulable allí y regenera los clientes:
 ```json
 { "stepId": "…", "subjectType": "LateArrivalPermission", "subjectId": "…", "level": 1,
   "employee": { "id": "…", "displayName": "Lupita García", "initials": "LG" },
@@ -656,6 +656,14 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
   "context": [ { "code": "LateArrivals90Days", "value": 3 } ],
   "dueAt": "2027-11-14T15:00:00.000Z", "escalated": false, "delegatedFrom": null,
   "allowedActions": ["Approve", "ApproveWithChanges", "Reject"], "batchApprovable": true, "etag": "\"AAAAAAAAB9E\"" }
+```
+Un paso `NoticeOnly` (validación documental de una incapacidad por RH del alcance), con `dueAt` nulo:
+```json
+{ "stepId": "…", "subjectType": "MedicalLeave", "subjectId": "…", "level": 1,
+  "employee": { "id": "…", "displayName": "Lupita García", "initials": "LG" },
+  "summary": { "startDate": "2027-11-14", "endDate": "2027-11-20" },
+  "context": [], "dueAt": null, "escalated": false, "delegatedFrom": null,
+  "allowedActions": ["Approve", "Reject"], "batchApprovable": false, "etag": "\"AAAAAAAAB9F\"" }
 ```
 `POST /approvals/{stepId}/approve` → `{"comment": null, "changes": {"authorizedArrival": "10:30"}}`; otras formas de `changes`: `{"counterProposal":{"startDate":"…","endDate":"…"}}` (vacaciones), `{"ratifiedMinutes":60,"reason":"…"}` (extra), `{"proposed":{…}}` (corrección pedida por el trabajador → contrapropuesta `PendingEmployee`). Respuesta: paso actualizado + estado del sujeto; aviso de entrega diferida si el trabajador está en desconexión (`"deliveryDeferredUntil"`, RN-150). Errores: `RequestAlreadyResolved`, `ConflictOfInterest`, `OvertimeLimitExceeded`, `PeriodClosed`.
 
