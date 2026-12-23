@@ -45,12 +45,20 @@ namespace Jornada.DbMigrator;
 /// <c>OWNER</c> that is one of them), no key or certificate maps to one of them, and nobody holds a class-4 grant on one of them. The one deploying is
 /// exempt only from the membership rule, never from these.
 /// </para>
+/// <para>
+/// <b>No way to create such a module later</b> (review of #515): <c>ALTER</c>, <c>CONTROL</c> or <c>TAKE OWNERSHIP</c> on a schema or an object outside
+/// <c>retention</c> whose effective owner reaches retention (a module created in a schema of <c>dbo</c> with <c>EXECUTE AS OWNER</c> runs as dbo; an
+/// existing module of dbo can be altered into one; a schema transfer needs <c>ALTER</c> on the target schema) is a finding for anyone but <c>dbo</c> and the
+/// one deploying, and so are the database-level permissions that create modules (<see cref="DatabaseWidePermissions"/>).
+/// </para>
 /// <list type="table">
 /// <listheader><term>Path</term><description>Why it reaches retention, and the check</description></listheader>
 /// <item><term>Class 0 (database)</term><description>a permission of <see cref="DatabaseWidePermissions"/> covers every object, schema, principal or
-/// certificate: none to anyone but <c>dbo</c>.</description></item>
+/// certificate, or creates a module that can run as another principal: none to anyone but <c>dbo</c>.</description></item>
 /// <item><term>Class 1 (object) and 3 (schema)</term><description>a grant on a procedure or on <c>retention</c> runs or changes it: only the role's
-/// <c>EXECUTE</c>, procedure by procedure, never with grant option.</description></item>
+/// <c>EXECUTE</c>, procedure by procedure, never with grant option. Elsewhere, <c>ALTER</c>, <c>CONTROL</c> or <c>TAKE OWNERSHIP</c> on a schema or an
+/// object owned by a principal that reaches retention lets the grantee create or alter a module that runs as that owner: none to anyone but <c>dbo</c> and
+/// the one deploying.</description></item>
 /// <item><term>Class 4 (database principal)</term><description><c>ALTER</c>, <c>CONTROL</c> or <c>TAKE OWNERSHIP</c> on the role adds members to it;
 /// <c>IMPERSONATE</c>, <c>CONTROL</c> or <c>ALTER</c> on a member, the owner or the user of a certificate acts as them or changes them: no grant at all
 /// on any principal of the closure, nor on <c>dbo</c> or a member of a fixed role.</description></item>
@@ -160,6 +168,9 @@ internal static class RetentionSignatureReader
     [
         "EXECUTE", "CONTROL", "ALTER", "TAKE OWNERSHIP", "ALTER ANY SCHEMA", "ALTER ANY USER", "ALTER ANY ROLE", "ALTER ANY APPLICATION ROLE",
         "IMPERSONATE ANY USER", "ALTER ANY CERTIFICATE",
+        // Each creates a module that can run as another principal (EXECUTE AS on a procedure, a function, a CLR module, the activation of a queue or a
+        // database DDL trigger): in a schema of the privileged context it would run as dbo. A view, a synonym, a type, a default or a rule cannot.
+        "CREATE PROCEDURE", "CREATE FUNCTION", "CREATE ASSEMBLY", "CREATE QUEUE", "ALTER ANY DATABASE DDL TRIGGER",
     ];
 
     // The fixed roles whose members can do the same: db_owner everything, db_ddladmin alter or drop the procedures, db_securityadmin grant themselves anything,
@@ -204,6 +215,16 @@ internal static class RetentionSignatureReader
                + N' ON ' + USER_NAME(g.major_id) + N'.'
         FROM sys.database_permissions AS g
         WHERE g.class = 4 AND g.major_id IN (SELECT principal_id FROM @privileged) AND g.major_id NOT IN (SELECT principal_id FROM @principals) AND g.state IN ('G', 'W')
+        UNION ALL
+        SELECT N'Grant on a securable owned by a principal that reaches retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' '
+               + g.state_desc + N' ON ' + CASE WHEN g.class = 3 THEN N'SCHEMA::' + s.name COLLATE DATABASE_DEFAULT
+                                               ELSE s.name COLLATE DATABASE_DEFAULT + N'.' + o.name COLLATE DATABASE_DEFAULT END + N'.'
+        FROM sys.database_permissions AS g
+        LEFT JOIN sys.objects AS o ON g.class = 1 AND o.object_id = g.major_id
+        JOIN sys.schemas AS s ON s.schema_id = CASE WHEN g.class = 3 THEN g.major_id ELSE o.schema_id END
+        WHERE g.class IN (1, 3) AND g.state IN ('G', 'W') AND g.permission_name IN (N'ALTER', N'CONTROL', N'TAKE OWNERSHIP')
+          AND s.schema_id <> SCHEMA_ID(@schema) AND g.grantee_principal_id NOT IN (@dbo, DATABASE_PRINCIPAL_ID())
+          AND COALESCE(o.principal_id, s.principal_id) IN (SELECT principal_id FROM @reach)
         UNION ALL
         SELECT N'Grant on a certificate of retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
                + N' ON CERTIFICATE::' + c.name COLLATE DATABASE_DEFAULT + N'.'

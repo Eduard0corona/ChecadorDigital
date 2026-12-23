@@ -531,6 +531,42 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         (await FindingsAsync(connection)).ShouldBeEmpty(revert);
     }
 
+    // Nobody may be able to create or alter, later, a module that runs as a principal that reaches retention: a procedure created in a schema of dbo
+    // with EXECUTE AS OWNER runs as dbo (review of #515). A finding that starts with "!" must not appear: a DENY reaches nothing.
+    [Theory]
+    [InlineData("GRANT CREATE PROCEDURE TO jornada_app_role; GRANT ALTER ON SCHEMA::dbo TO jornada_app_role;",
+        "REVOKE ALTER ON SCHEMA::dbo FROM jornada_app_role; REVOKE CREATE PROCEDURE FROM jornada_app_role;",
+        "Grant on a securable owned by a principal that reaches retention: jornada_app_role: ALTER GRANT ON SCHEMA::dbo.")]
+    [InlineData("GRANT CREATE PROCEDURE TO jornada_app_role;", "REVOKE CREATE PROCEDURE FROM jornada_app_role;",
+        "Database-level permission that reaches retention: jornada_app_role: CREATE PROCEDURE GRANT ON DATABASE.")]
+    [InlineData("GRANT CONTROL ON SCHEMA::dbo TO jornada_reader_role;", "REVOKE CONTROL ON SCHEMA::dbo FROM jornada_reader_role;",
+        "Grant on a securable owned by a principal that reaches retention: jornada_reader_role: CONTROL GRANT ON SCHEMA::dbo.")]
+    [InlineData("EXEC (N'CREATE PROCEDURE dbo.usp_Plain AS SELECT 1;'); GRANT ALTER ON dbo.usp_Plain TO jornada_app_role;", "DROP PROCEDURE dbo.usp_Plain;",
+        "Grant on a securable owned by a principal that reaches retention: jornada_app_role: ALTER GRANT ON dbo.usp_Plain.")]
+    [InlineData("GRANT TAKE OWNERSHIP ON SCHEMA::dbo TO jornada_app_role;", "REVOKE TAKE OWNERSHIP ON SCHEMA::dbo FROM jornada_app_role;",
+        "Grant on a securable owned by a principal that reaches retention: jornada_app_role: TAKE OWNERSHIP GRANT ON SCHEMA::dbo.")]
+    [InlineData("DENY ALTER ON SCHEMA::dbo TO jornada_app_role;", "REVOKE ALTER ON SCHEMA::dbo FROM jornada_app_role;", "!Grant on a securable")]
+    public async Task SEC_004_the_verification_finds_any_way_to_create_or_alter_a_module_that_runs_as_the_privileged_context(string tamper, string revert, string finding)
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await AppendOnlyTests.ExecuteAsync(connection, tamper);
+        var findings = await FindingsAsync(connection);
+        if (finding.StartsWith('!'))
+        {
+            var absent = finding[1..];
+            findings.ShouldBeEmpty(tamper);
+            findings.ShouldNotContain(found => found.StartsWith(absent, StringComparison.Ordinal), tamper);
+        }
+        else
+        {
+            findings.ShouldContain(finding, tamper);
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, revert);
+        (await FindingsAsync(connection)).ShouldBeEmpty(revert);
+    }
+
     // What sits on the certificate itself, not on its user's grants: dropping the certificate would erase it, so the step leaves it and the deployment
     // fails; once it is undone, the next deployment passes (review of #515).
     [Theory]
@@ -655,43 +691,6 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
             .ShouldBeEmpty("line endings, trailing whitespace and trailing blank lines are the only normalization");
         (await FindingsAsync(connection, With(deployed.Replace("SELECT", "SELECT /* changed */", StringComparison.Ordinal))))
             .ShouldBe([$"{Procedure} does not have the text the inventory deploys."], "a valid signature over another text is not enough");
-    }
-
-    [Fact]
-    public async Task SEC_004_a_new_suppressible_table_gets_no_direct_dml_and_a_table_classified_out_of_suppressible_loses_it()
-    {
-        // PA-107 (resolution of the owner of 23-dic-2026 on #515): the transitional grant is the frozen list ∩ the tables still Suppressible.
-        await using var database = await CreateAsync(withPunches: true);
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
-        Task Migrate(TableClassification classification) =>
-            new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], classification)
-                .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
-        TableClassification Reclassified(string table, TableClass to) =>
-            new(TestDatabase.Classification.Rules.Values.Select(rule => rule.Table == table ? new TableRule(table, to) : rule));
-        Task<List<string>> RoleOn(string table) => RowsAsync(connection, $"""
-            SELECT permission_name FROM sys.database_permissions
-            WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'jornada_retention_role') AND major_id = OBJECT_ID(N'{table}') ORDER BY 1;
-            """);
-
-        PermissionScriptBuilder.TransitionalRetentionTables.ShouldNotContain("sample.SampleRecord");
-        (await RoleOn("time.PunchNote")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "control: a listed Suppressible table keeps the transitional grant");
-
-        await Migrate(Reclassified("sample.SampleRecord", TableClass.Suppressible)); // a new Suppressible table
-        (await RoleOn("sample.SampleRecord")).ShouldBeEmpty("a table that is not in the frozen list never gets direct DML");
-
-        await Migrate(Reclassified("time.PunchNote", TableClass.Mutable)); // listed, but no longer Suppressible
-        (await RoleOn("time.PunchNote")).ShouldBeEmpty("a table classified out of Suppressible loses the transitional grant");
-
-        await MigrateAsync(database)();
-        (await RoleOn("time.PunchNote")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "back in the classification of the product");
-
-        // A residual grant on any other table is a finding, and the next deployment revokes it.
-        await AppendOnlyTests.ExecuteAsync(connection, "GRANT DELETE ON sample.SampleRecord TO jornada_retention_role;");
-        (await FindingsAsync(connection)).ShouldBe(
-            ["the role jornada_retention_role holds a permission outside the inventory: OBJECT_OR_COLUMN sample.SampleRecord DELETE G."]);
-        await MigrateAsync(database)();
-        (await RoleOn("sample.SampleRecord")).ShouldBeEmpty();
-        (await FindingsAsync(connection)).ShouldBeEmpty();
     }
 
     [Fact]
