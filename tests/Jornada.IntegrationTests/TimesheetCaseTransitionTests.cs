@@ -144,7 +144,7 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         (open, (string?)refusal["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
         (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
 
-        // No correction is linked to a case before part 28f-2 (PA-028-10, PA-028-50): CorrectionsResolved has none that changed the record.
+        // No correction is linked to a case before part 28f-2 (PA-028-10, PA-028-55): CorrectionsResolved has none that changed the record.
         var (corrections, problem) = await world.SendAsync(world.Hilda, world.Case, "resolve", new JsonObject { ["resolutionCode"] = "CorrectionsResolved" }, Guid.NewGuid());
         (corrections, (string?)problem["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
         ((string?)problem["detail"] ?? string.Empty).ShouldContain("NoChangeNeeded");

@@ -112,14 +112,14 @@ internal sealed class ResolveObjectionCaseHandler(ObjectionCaseTransitions trans
 /// the machine checks who acts, not someone else. Any person of HR in reach closes it, not only who took it: the event says who did.
 /// </para>
 /// <para>
-/// <c>SUPUESTO</c> (<c>PA-028-10</c>, <c>PA-028-50</c>): 07 and RN-188 close as <c>CorrectionsResolved</c> only over linked corrections, and the link is part
+/// <c>SUPUESTO</c> (<c>PA-028-10</c>, <c>PA-028-55</c>): 07 and RN-188 close as <c>CorrectionsResolved</c> only over linked corrections, and the link is part
 /// 28f-2 (<c>POST /corrections</c> still refuses <c>objectionCaseId</c>, and no writer sets <c>ObjectionCaseId</c>). So no case has linked corrections today,
 /// the machine is asked with none, and <c>CorrectionsResolved</c> is 409 until that part reads them here.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> no integration event (07 §5.2 lists none for these transitions) and no entry in the chain (06 §5.3 lists none): the append-only event
 /// is the evidence. Each transition is also an entry of the audit log (RF-ADM-017: "resoluciones"), <c>ObjectionCaseAssigned</c> or
-/// <c>ObjectionCaseResolved</c> with its status and code, as the resolution of a correction (<c>PA-028-48</c>). The explanation never reaches a log nor the
+/// <c>ObjectionCaseResolved</c> with its status and code, as the resolution of a correction (<c>PA-028-53</c>). The explanation never reaches a log nor the
 /// audit log: it is free text, which goes to the note (06 ENT-AuditEntry).
 /// </para>
 /// </remarks>
@@ -246,7 +246,7 @@ internal sealed class ObjectionCaseTransitions(
                 AuthorUserId = person,
                 CreatedAtUtc = recordedAt,
 
-                // SUPUESTO (PA-028-46): R-LAB, as every other note (time.PunchNote, req.RequestNote): null until the end of the relation fixes it.
+                // SUPUESTO (PA-028-51): R-LAB, as every other note (time.PunchNote, req.RequestNote): null until the end of the relation fixes it.
                 RetainUntilUtc = null,
             };
             context.AttendanceNotes.Add(note);

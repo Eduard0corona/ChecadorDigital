@@ -99,7 +99,7 @@ internal sealed class ListObjectionCasesValidator : IValidator<ListObjectionCase
 /// <para>
 /// <c>SUPUESTO:</c> a case shows who of HR took it, as the corrections show who proposed them: the reader is HR of the scope. The links of its corrections
 /// (part 28f-2, ADR-IMP-014) and its transitions with the explanation of a <c>NoChangeNeeded</c> (<c>att.AttendanceEvent</c>, written since part 28f-1b-2,
-/// <c>PA-028-47</c>) are not here yet.
+/// <c>PA-028-52</c>) are not here yet.
 /// </para>
 /// </remarks>
 internal sealed class ObjectionCaseReadHandler(
