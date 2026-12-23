@@ -67,6 +67,7 @@ internal static class RetentionProceduresReader
         var deployed = new List<string>();
         var retired = new List<string>();
         var notRotated = new List<string>();
+        var evidence = new List<RetentionCertificateEvidence>();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         // Retired certificates: the prefix of the inventory, but no longer listed. Only a clean one goes; a tampered one stays for the verification.
@@ -102,6 +103,7 @@ internal static class RetentionProceduresReader
             }
 
             await RunAsync(connection, transaction, CreateAndSign(certificate, procedures), cancellationToken).ConfigureAwait(false);
+            evidence.Add(await EvidenceAsync(connection, transaction, certificate.Name, procedures, cancellationToken).ConfigureAwait(false));
             foreach (var procedure in procedures)
             {
                 await RunAsync(connection, transaction, $"GRANT EXECUTE ON {QuoteQualified(procedure.Name)} TO {Quote(RetentionRole)};", cancellationToken)
@@ -111,7 +113,7 @@ internal static class RetentionProceduresReader
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new RetentionSigning(deployed, retired, notRotated);
+        return new RetentionSigning(deployed, retired, notRotated, evidence);
     }
 
     // Drops every signature made with the certificate (on any module), then the user created from it (found by its sid, never by name) and the certificate.
@@ -222,6 +224,19 @@ internal static class RetentionProceduresReader
         return new CertificateFootprint(signed, memberships, permissions);
     }
 
+    // The public identity of the certificate just made (PA-108): its thumbprint and serial number, read from the catalog. Never the password or a key.
+    private static async Task<RetentionCertificateEvidence> EvidenceAsync(
+        SqlConnection connection, SqlTransaction transaction, string certificate, IReadOnlyList<RetentionProcedure> procedures, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT CONVERT(varchar(64), thumbprint, 2), cert_serial_number FROM sys.certificates WHERE name = @certificate;";
+        command.Parameters.AddWithValue("@certificate", certificate);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new RetentionCertificateEvidence(certificate, reader.GetString(0), reader.GetString(1), [.. procedures.Select(static procedure => procedure.Name)]);
+    }
+
     private static async Task RunAsync(SqlConnection connection, SqlTransaction transaction, string sql, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
@@ -284,4 +299,16 @@ internal static class RetentionProceduresReader
 /// <param name="Deployed">The procedures deployed and signed.</param>
 /// <param name="Retired">The certificates with the prefix of the inventory that it no longer lists and that were dropped, by name (never data).</param>
 /// <param name="NotRotated">The certificates of the inventory left as they were because dropping them would erase something outside their row, by name.</param>
-public sealed record RetentionSigning(IReadOnlyList<string> Deployed, IReadOnlyList<string> Retired, IReadOnlyList<string> NotRotated);
+/// <param name="Certificates">The evidence of each certificate made and signed (PA-108).</param>
+public sealed record RetentionSigning(
+    IReadOnlyList<string> Deployed, IReadOnlyList<string> Retired, IReadOnlyList<string> NotRotated, IReadOnlyList<RetentionCertificateEvidence> Certificates);
+
+/// <summary>
+/// The deployment evidence of one certificate (resolution of the owner of 23-dic-2026 on #515, PA-108): the rotation stays per deployment, and each
+/// deployment records which certificate signed what. Public identity only: no password, no key, no personal data.
+/// </summary>
+/// <param name="Name">The name of the certificate.</param>
+/// <param name="Thumbprint">Its public SHA-1 thumbprint (<c>sys.certificates.thumbprint</c>), in hex.</param>
+/// <param name="SerialNumber">Its serial number (<c>sys.certificates.cert_serial_number</c>).</param>
+/// <param name="Procedures">The procedures it signed.</param>
+public sealed record RetentionCertificateEvidence(string Name, string Thumbprint, string SerialNumber, IReadOnlyList<string> Procedures);

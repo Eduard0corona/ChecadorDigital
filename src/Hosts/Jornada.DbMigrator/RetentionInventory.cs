@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -65,7 +67,15 @@ public sealed partial class RetentionInventory
         {
             throw new InvalidOperationException("The inventory of the retention procedures is not well formed (ADR-IMP-015): " + string.Join(" ", problems));
         }
+
+        Sha256 = Digest(Certificates, Procedures, Definitions);
     }
+
+    /// <summary>
+    /// The version of the inventory for the deployment evidence (resolution of the owner of 23-dic-2026 on #515, PA-108): SHA-256, in hex, of its content in a
+    /// fixed order (certificates with their permissions, procedures with their certificate, and the text of each procedure).
+    /// </summary>
+    public string Sha256 { get; }
 
     /// <summary>The certificates by name (ignoring case, as SQL Server compares names).</summary>
     public IReadOnlyDictionary<string, RetentionCertificate> Certificates { get; }
@@ -78,6 +88,31 @@ public sealed partial class RetentionInventory
 
     /// <summary>The inventory of <c>db/retention</c>.</summary>
     public static RetentionInventory Embedded { get; } = Load();
+
+    private static string Digest(
+        IReadOnlyDictionary<string, RetentionCertificate> certificates,
+        IReadOnlyDictionary<string, RetentionProcedure> procedures,
+        IReadOnlyDictionary<string, string> definitions)
+    {
+        var content = new StringBuilder();
+        foreach (var certificate in certificates.Values.OrderBy(static certificate => certificate.Name, StringComparer.Ordinal))
+        {
+            content.Append("certificate\0").Append(certificate.Name).Append('\0').Append(certificate.Purpose).Append('\0').Append(certificate.TrustScope)
+                .Append('\0').Append(certificate.Rotation).Append('\n');
+            foreach (var grant in certificate.Permissions)
+            {
+                content.Append("grant\0").Append(grant.Target).Append('\0').Append(grant.Permission).Append('\0').Append(string.Join(',', grant.Columns)).Append('\n');
+            }
+        }
+
+        foreach (var procedure in procedures.Values.OrderBy(static procedure => procedure.Name, StringComparer.Ordinal))
+        {
+            content.Append("procedure\0").Append(procedure.Name).Append('\0').Append(procedure.Certificate).Append('\n')
+                .Append(definitions.TryGetValue(procedure.Name, out var text) ? text : string.Empty).Append('\n');
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content.ToString())));
+    }
 
     /// <summary>Reads an inventory from the JSON of <c>inventory.json</c> and the texts of its procedures.</summary>
     /// <param name="json">The JSON.</param>

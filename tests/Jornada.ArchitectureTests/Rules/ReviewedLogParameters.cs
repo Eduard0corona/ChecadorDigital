@@ -20,6 +20,36 @@ internal static class ReviewedLogParameters
     public static IReadOnlyList<ReviewedLogParameter> Official { get; } =
     [
         new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "certificate",
+            "The name of a certificate of the retention inventory (retention_sign_<purpose>, checked against a closed pattern), written by us."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "thumbprint",
+            "The public SHA-1 thumbprint of a certificate the migrator just made (PA-108); public by definition, and no key or password."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "serialNumber",
+            "The serial number SQL Server gave a certificate the migrator just made (PA-108); public, not derived from any person."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "procedures",
+            "Names of procedures of the retention inventory (retention.usp_*, checked against a closed pattern), written by us."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "inventorySha256",
+            "The SHA-256 of the retention inventory in the repository (PA-108): a digest of code, not of data."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "migratorVersion",
+            "The informational version of the migrator assembly, set by the build."),
+        new(
             "Jornada.Application",
             "Jornada.Application.LoggingAuditSink.CommandSucceeded",
             "commandType",

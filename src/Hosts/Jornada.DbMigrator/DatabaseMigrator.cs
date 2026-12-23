@@ -1,4 +1,5 @@
 using Jornada.Infrastructure.Persistence;
+using System.Reflection;
 using Microsoft.Data.SqlClient;
 
 namespace Jornada.DbMigrator;
@@ -67,7 +68,9 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
         // verification reads it again from scratch, so a failure of either stops the deployment.
         var signed = await RetentionProceduresReader.ApplyAsync(connection, _retention, _classification, catalog, cancellationToken).ConfigureAwait(false);
         await RetentionSignatureReader.VerifyAsync(connection, _retention, _classification, catalog, signed.NotRotated, cancellationToken).ConfigureAwait(false);
-        return new MigrationReport(ordered.Count, scripts, audited, seeds, signed.Deployed.Count, signed.Retired);
+        var version = typeof(DatabaseMigrator).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        return new MigrationReport(
+            ordered.Count, scripts, audited, seeds, signed.Deployed.Count, signed.Retired, new RetentionEvidence(_retention.Sha256, version, signed.Certificates));
     }
 
     // <schema>.__EFMigrationsHistory of each module context: the migrator writes it, the application gets no permission on it, so it is not classified.
@@ -85,4 +88,12 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
 /// <param name="Seeds">Embedded seeds run (<c>db/seed</c>).</param>
 /// <param name="SignedProcedures">Procedures of <c>retention</c> signed again and verified.</param>
 /// <param name="RetiredCertificates">Certificates of <c>retention</c> that the inventory no longer lists and that were dropped clean, by name.</param>
-public sealed record MigrationReport(int ModuleMigrations, int SecurityScripts, bool AuditApplied, int Seeds, int SignedProcedures, IReadOnlyList<string> RetiredCertificates);
+/// <param name="Retention">The deployment evidence of the signing step (PA-108), verified before the deployment is declared ready.</param>
+public sealed record MigrationReport(
+    int ModuleMigrations, int SecurityScripts, bool AuditApplied, int Seeds, int SignedProcedures, IReadOnlyList<string> RetiredCertificates, RetentionEvidence Retention);
+
+/// <summary>The deployment evidence of the signing step (resolution of the owner of 23-dic-2026 on #515, PA-108).</summary>
+/// <param name="InventorySha256">The version of the inventory (<see cref="RetentionInventory.Sha256"/>).</param>
+/// <param name="MigratorVersion">The informational version of the migrator.</param>
+/// <param name="Certificates">Each certificate made, with its public thumbprint, serial number and the procedures it signed.</param>
+public sealed record RetentionEvidence(string InventorySha256, string MigratorVersion, IReadOnlyList<RetentionCertificateEvidence> Certificates);

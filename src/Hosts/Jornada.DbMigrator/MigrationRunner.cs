@@ -31,6 +31,13 @@ internal sealed partial class MigrationRunner(
 
             var report = await migrator.MigrateAsync(connectionString, cancellationToken).ConfigureAwait(false);
             LogMigrated(logger, report.ModuleMigrations, report.SecurityScripts, report.AuditApplied, report.Seeds, report.SignedProcedures, report.RetiredCertificates.Count);
+            foreach (var certificate in report.Retention.Certificates)
+            {
+                // The deployment evidence of PA-108: public identity of the certificate and what it signed; never a key, a password or personal data.
+                var procedures = string.Join(",", certificate.Procedures);
+                LogCertificate(
+                    logger, certificate.Name, certificate.Thumbprint, certificate.SerialNumber, procedures, report.Retention.InventorySha256, report.Retention.MigratorVersion);
+            }
         }
 #pragma warning disable CA1031 // Any failure must end the process with a non-zero exit code instead of crashing the host with an unhandled exception.
         catch (Exception exception)
@@ -49,6 +56,10 @@ internal sealed partial class MigrationRunner(
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Migración terminada: {ModuleMigrations} migraciones de módulo, {SecurityScripts} scripts de seguridad, auditoría SQL aplicada: {AuditApplied}; cobertura RLS y clasificación completas; {Seeds} semillas; {SignedProcedures} procedimientos de retention firmados y verificados; {RetiredCertificates} certificados de retention retirados.")]
     private static partial void LogMigrated(ILogger logger, int moduleMigrations, int securityScripts, bool auditApplied, int seeds, int signedProcedures, int retiredCertificates);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "Evidencia de retention: certificado {Certificate}, huella {Thumbprint}, serie {SerialNumber}, firmó {Procedures}; inventario {InventorySha256}; migrador {MigratorVersion}.")]
+    private static partial void LogCertificate(
+        ILogger logger, string certificate, string thumbprint, string serialNumber, string procedures, string inventorySha256, string migratorVersion);
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Critical, Message = "La migración falló; el despliegue no debe continuar.")]
     private static partial void LogFailed(ILogger logger, Exception exception);

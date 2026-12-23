@@ -566,7 +566,19 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         DatabaseMigrator Migrator(string certificate) =>
             new([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification, With(certificate));
 
-        (await Migrator(Old).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken)).RetiredCertificates.ShouldBeEmpty();
+        var first = await Migrator(Old).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        first.RetiredCertificates.ShouldBeEmpty();
+
+        // The deployment evidence of PA-108: each certificate by its public identity, what it signed, and the versions of the inventory and the migrator.
+        first.Retention.InventorySha256.ShouldBe(With(Old).Sha256);
+        first.Retention.InventorySha256.ShouldMatch("^[0-9A-F]{64}$");
+        first.Retention.InventorySha256.ShouldNotBe(RetentionInventory.Embedded.Sha256);
+        first.Retention.MigratorVersion.ShouldNotBeNullOrWhiteSpace();
+        var catalogued = await RowsAsync(connection, $"SELECT name + N'|' + CONVERT(varchar(64), thumbprint, 2) + N'|' + cert_serial_number FROM sys.certificates WHERE name IN (N'{Certificate}', N'{Old}') ORDER BY name;");
+        first.Retention.Certificates.OrderBy(static certificate => certificate.Name, StringComparer.Ordinal)
+            .Select(static certificate => $"{certificate.Name}|{certificate.Thumbprint}|{certificate.SerialNumber}").ShouldBe(catalogued);
+        first.Retention.Certificates.Single(certificate => certificate.Name == Old).Procedures.ShouldBe([Moved]);
+        first.Retention.Certificates.Single(certificate => certificate.Name == Certificate).Procedures.ShouldBe([Procedure]);
         var report = await Migrator(New).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
 
         report.RetiredCertificates.ShouldBe([Old], "a row of an earlier inventory that signed only a procedure of retention goes, and is reported");
@@ -609,6 +621,17 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         (await RetentionSignatureReader.FindAsync(
             connection, RetentionInventory.Embedded, TableClassification.Embedded, await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken),
             TestContext.Current.CancellationToken)).ShouldBeEmpty("with the classification of the product: the transitional grants on every Suppressible table");
+
+        // The deployment evidence of PA-108 in what the process emits: the public identity of the certificate, what it signed, and the versions.
+        var thumbprint = (await RowsAsync(connection, $"SELECT CONVERT(varchar(64), thumbprint, 2) FROM sys.certificates WHERE name = N'{Certificate}';")).Single();
+        var evidence = await RlsCoverageTests.RunMigratorAsync(connectionString);
+        evidence.ExitCode.ShouldBe(0);
+        var rotated = (await RowsAsync(connection, $"SELECT CONVERT(varchar(64), thumbprint, 2) + N'|' + cert_serial_number FROM sys.certificates WHERE name = N'{Certificate}';")).Single();
+        rotated.ShouldNotStartWith(thumbprint, Case.Insensitive, "a new certificate on each deployment (PerDeployment)");
+        var (newThumbprint, serial) = (rotated.Split('|')[0], rotated.Split('|')[1]);
+        evidence.Output.ShouldContain(
+            $"certificado {Certificate}, huella {newThumbprint}, serie {serial}, firmó {Procedure}; inventario {RetentionInventory.Embedded.Sha256}; migrador ");
+        evidence.Output.ShouldNotContain("PRIVATE KEY", Case.Insensitive);
 
         await AppendOnlyTests.ExecuteAsync(connection, $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;");
         var tampered = await RlsCoverageTests.RunMigratorAsync(connectionString);
