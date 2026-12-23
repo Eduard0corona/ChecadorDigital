@@ -68,6 +68,29 @@ public sealed partial class WorkerIntegrationEventsTests
     }
 
     [Fact]
+    public void The_worker_delivers_the_notice_of_an_escalated_missing_punch_and_the_event_is_no_longer_declared_without_consumer()
+    {
+        // BLK-F1-021 part 21g-1: Notifications consumes MissingPunchEscalatedV1 (D59), so its declaration without consumer of part 17d-3b is gone; only
+        // Notifications handles it.
+        var registry = WorkerRegistry();
+
+        registry.HandlersOf(typeof(MissingPunchEscalatedV1)).Select(static handler => handler.Assembly.GetName().Name)
+            .ShouldBe(["Jornada.Modules.Notifications"], "its notice is delivered by the worker, once");
+        registry.DeclaredWithoutConsumer.ShouldNotContain(typeof(MissingPunchEscalatedV1));
+    }
+
+    [Fact]
+    public void The_worker_moves_the_pending_approvals_of_a_worker_whose_manager_changed()
+    {
+        // BLK-F2-004 part 4d: Organization publishes ManagerChangedV1 (RN-205) and only Requests consumes it, so it is never declared without consumer.
+        var registry = WorkerRegistry();
+
+        PublishedIntegrationEvents.Of(HostAssemblies.All()).Types.ShouldContain(typeof(ManagerChangedV1));
+        registry.HandlersOf(typeof(ManagerChangedV1)).Select(static handler => handler.Assembly.GetName().Name).ShouldBe(["Jornada.Modules.Requests"]);
+        registry.DeclaredWithoutConsumer.ShouldNotContain(typeof(ManagerChangedV1));
+    }
+
+    [Fact]
     public void Every_event_a_script_of_db_writes_to_the_outbox_is_known_to_the_worker()
     {
         // The identity host cannot write the outbox itself (05 §4.4): a procedure writes MembershipActivatedV1 for it (ADR-IMP-005, decision 6). The scan

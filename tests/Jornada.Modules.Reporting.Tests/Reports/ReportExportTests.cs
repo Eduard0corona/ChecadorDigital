@@ -16,7 +16,7 @@ namespace Jornada.Modules.Reporting.Tests.Reports;
 /// headers in es-MX in UTF-8 with BOM (CA2), a line <c>Total</c> that adds up as the screen does (TST-091), the matrix in the long format of 04, and the
 /// audit entry of each export with its filters, its lines and the SHA-256 of the file. Synthetic ids and names, no personal data (11 §3.4).
 /// </summary>
-public sealed class ReportExportTests
+public sealed partial class ReportExportTests
 {
     private static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
 
@@ -176,17 +176,17 @@ public sealed class ReportExportTests
     }
 
     [Theory]
-    [InlineData(null, true, false)]
-    [InlineData("", true, false)]
-    [InlineData("csv", true, false)]
-    [InlineData("xlsx", true, true)]
-    [InlineData("pdf", true, true)]
-    [InlineData("CSV", false, false)]
-    [InlineData("json", false, false)]
-    public void The_formats_of_07_are_csv_now_and_xlsx_and_pdf_later(string? format, bool valid, bool later)
+    [InlineData(null, true, "Csv")]
+    [InlineData("", true, "Csv")]
+    [InlineData("csv", true, "Csv")]
+    [InlineData("xlsx", true, "Xlsx")]
+    [InlineData("pdf", true, "Pdf")]
+    [InlineData("CSV", false, "Csv")]
+    [InlineData("json", false, "Csv")]
+    public void The_formats_of_07_are_csv_by_default_xlsx_and_pdf(string? format, bool valid, string value)
     {
-        ReportExports.TryParseFormat(format, out var isLater).ShouldBe(valid);
-        isLater.ShouldBe(later);
+        ReportExports.TryParseFormat(format, out var parsed).ShouldBe(valid);
+        parsed.ToString().ShouldBe(value);
     }
 
     [Theory]
@@ -280,7 +280,7 @@ public sealed class ReportExportTests
     [Theory]
     [InlineData("xlsx")]
     [InlineData("pdf")]
-    public async Task XLSX_and_PDF_are_422_until_they_exist(string format)
+    public async Task The_export_on_screen_is_in_CSV_only_XLSX_and_PDF_are_422(string format)
     {
         var reports = new AnsweringReports(Summary(Figures(0, 0, null, 0)));
 

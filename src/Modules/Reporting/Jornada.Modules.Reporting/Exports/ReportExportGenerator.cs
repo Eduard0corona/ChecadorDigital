@@ -14,11 +14,12 @@ using NodaTime;
 namespace Jornada.Modules.Reporting.Exports;
 
 /// <summary>
-/// Writes the file of the export of a report (07 <c>POST /exports/reports</c>; RF-REP-012, D54; BLK-F1-032 part 32i-1) for <see cref="GenerateExportJob"/>:
-/// the scope of its requester resolved again, now (D54), the report as the screen builds it with that scope and every row
+/// Writes the file of the export of a report (07 <c>POST /exports/reports</c>; RF-REP-012, D54; BLK-F1-032 parts 32i-1 and 32j-1) for
+/// <see cref="GenerateExportJob"/>: the scope of its requester resolved again, now (D54), the report as the screen builds it with that scope and every row
 /// (<see cref="GetReportHandler.AnswerAsync"/>), its CSV (<see cref="ReportCsv"/>, <see cref="CsvExportWriter"/>: BOM, the separator of the request,
-/// cells that would start a formula guarded) streamed to the container <c>exports</c> while its SHA-256 is computed, and the completion with the file
-/// and the workers whose data it holds (<see cref="CompleteReportExportCommand"/>).
+/// cells that would start a formula guarded) or its XLSX (<see cref="ReportCsv.Sheet"/>, <see cref="XlsxExportWriter"/>: the same lines in one sheet,
+/// each cell of its type) streamed to the container <c>exports</c> while its SHA-256 is computed, and the completion with the file and the workers whose
+/// data it holds (<see cref="CompleteReportExportCommand"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -59,9 +60,16 @@ internal sealed class ReportExportGenerator(
         ArgumentNullException.ThrowIfNull(paths);
         if (ReportExportRequest.Read(job.FiltersJson) is not { } request
             || !ReportCatalog.TryFind(request.Draft.ReportCode, out var kind, out _, out _)
-            || !ReportExports.TryParseSeparator(request.Draft.Separator, out var separator))
+            || !ReportExports.TryParseSeparator(request.Draft.Separator, out var separator)
+            || !ReportExports.TryParseFormat(request.Draft.Format, out var format))
         {
             throw new ExportGenerationException(ExportGenerationErrors.FiltersUnreadable, "The filters of the export do not read as its request wrote them.");
+        }
+
+        if (format == ReportFileFormat.Pdf)
+        {
+            // The request refuses it (422); a request of another version that kept it fails as the PDF of a template does (29h-2, D62).
+            throw new ExportGenerationException(ExportGenerationErrors.FormatNotSupported, "This deployment writes the file of a report in CSV and XLSX only.");
         }
 
         var scope = await ScopeAsync(job.RequestedByUserId, kind, request.SecondFactor, cancellationToken).ConfigureAwait(false);
@@ -78,11 +86,11 @@ internal sealed class ReportExportGenerator(
             throw new ExportGenerationException(ExportGenerationErrors.ReportTooLarge, "The file of the report would pass the lines a spreadsheet opens.");
         }
 
-        var table = ReportCsv.Table(report);
-        var fileName = ReportExportRequest.FileName(report);
+        var fileName = ReportExportRequest.FileName(report, format);
+        var contentType = ReportExports.ContentType(format);
         var path = store.NewPath(job.Id);
         paths.Add(fileName, path);
-        var upload = store.Start(path, ReportExports.CsvContentType);
+        var upload = store.Start(path, contentType);
         await using (upload.ConfigureAwait(false))
         {
             long lines;
@@ -91,7 +99,7 @@ internal sealed class ReportExportGenerator(
             var file = new ExportFileStream(upload.Content);
             await using (file.ConfigureAwait(false))
             {
-                lines = await CsvExportWriter.WriteAsync(file, separator, table.Headers, table.Text, table.Lines, cancellationToken).ConfigureAwait(false);
+                lines = await WriteAsync(file, report, format, separator, cancellationToken).ConfigureAwait(false);
                 await file.FlushAsync(cancellationToken).ConfigureAwait(false);
                 (sha256, size) = (file.Sha256(), file.Length);
             }
@@ -103,10 +111,47 @@ internal sealed class ReportExportGenerator(
             return new CompleteReportExportCommand(
                 job.Id,
                 job.RowVersion,
-                new StoredExportFile(fileName, path, ReportExports.CsvContentType, sha256, size),
+                new StoredExportFile(fileName, path, contentType, sha256, size),
                 checked((int)dataLines),
                 Cutoff(report),
                 employees);
+        }
+    }
+
+    /// <summary>
+    /// Writes the file of <paramref name="report"/> in <paramref name="format"/> to <paramref name="output"/>, which stays open: the CSV with its BOM and
+    /// <paramref name="separator"/>, or the XLSX with one sheet named after the code of the report (<c>REP-005</c>), the same headers and lines, each cell of
+    /// its type (part 32j-1). Both from the same table (<see cref="ReportCsv.Sheet"/>), so they say the same (TST-091).
+    /// </summary>
+    /// <returns>How many lines it wrote after the header, the line <c>Total</c> of a summary included.</returns>
+    /// <exception cref="ExportGenerationException">
+    /// The XLSX would have more lines than a sheet holds (<see cref="ExportGenerationErrors.ReportTooLarge"/>).
+    /// </exception>
+    internal static async Task<long> WriteAsync(Stream output, ReportView report, ReportFileFormat format, char separator, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(report);
+        if (format == ReportFileFormat.Csv)
+        {
+            var table = ReportCsv.Table(report);
+            return await CsvExportWriter.WriteAsync(output, separator, table.Headers, table.Text, table.Lines, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (format != ReportFileFormat.Xlsx)
+        {
+            throw new ArgumentOutOfRangeException(nameof(format), format, "A report is written in CSV or XLSX.");
+        }
+
+        var sheet = ReportCsv.Sheet(report);
+        try
+        {
+            return await XlsxExportWriter.WriteAsync(output, report.ReportCode, sheet.Headers, sheet.Kinds, sheet.Rows, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ExportFileTooLargeException)
+        {
+            // ReportExportRequest.FitsASheet counts the lines before writing; this is its backstop, with the same code.
+            throw new ExportGenerationException(ExportGenerationErrors.ReportTooLarge, "The file of the report would pass the lines a sheet holds.");
         }
     }
 

@@ -6,8 +6,15 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from './App';
 import { browser } from './browser';
+import { draftKey, saveDraft } from './drafts';
 import { menu, menuFor } from './menu';
 import { settingsFor, settingsScreens } from './settings';
+
+/** The keys the tab holds, in the order of the storage. */
+const storedKeys = () =>
+  Array.from({ length: window.sessionStorage.length }, (_, index) =>
+    window.sessionStorage.key(index),
+  );
 
 interface Answer {
   status: number;
@@ -314,8 +321,11 @@ describe('the session of the BFF', () => {
     });
   });
 
-  it('signs out with X-CSRF and goes to the end of the session of the provider', async () => {
+  it('signs out with X-CSRF and goes to the end of the session of the provider, leaving no draft behind in the tab', async () => {
     const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    saveDraft({ tenantId: 't', userId: 'u' }, 'correction.reject:c1', {
+      comment: 'Salí a las 19:30.',
+    });
     const { requests } = renderApp('/', {
       'GET /api/v1/bff/session': session([]),
       'POST /api/v1/bff/logout': {
@@ -332,6 +342,23 @@ describe('the session of the BFF', () => {
       );
     });
     expect(requests.find((request) => request.method === 'POST')?.headers.get('X-CSRF')).toBe('1');
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('keeps in the tab only the young drafts of the person of the session (09 §2.5): another person signed in on it never finds theirs', async () => {
+    const fields = { comment: 'Salí a las 19:30.' };
+    saveDraft({ tenantId: 't', userId: 'u' }, 'correction.reject:c1', fields);
+    saveDraft({ tenantId: 't', userId: 'u' }, 'correction.reject:c2', fields, 0);
+    saveDraft({ tenantId: 't', userId: 'otra' }, 'correction.reject:c1', fields);
+    saveDraft({ tenantId: 'otro', userId: 'u' }, 'correction.reject:c1', fields);
+    renderApp('/', { 'GET /api/v1/bff/session': session([]) });
+
+    expect(await screen.findByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
+    await waitFor(() => {
+      expect(storedKeys()).toEqual([
+        draftKey({ tenantId: 't', userId: 'u' }, 'correction.reject:c1'),
+      ]);
+    });
   });
 });
 

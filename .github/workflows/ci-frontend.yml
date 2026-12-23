@@ -96,29 +96,43 @@ jobs:
       E2E_EMAIL: persona.e2e@example.test
       E2E_ADMIN_EMAIL: admin.e2e@example.test
       E2E_TARGET_EMAIL: sin.rol.e2e@example.test
+      E2E_DISPUTE_EMAIL: disputa.e2e@example.test
+      E2E_HR_EMAIL: rh.e2e@example.test
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # `Encryption__LocalRootKey` es la llave raíz de los KEK locales de Development (BLK-F1-022 parte 22e-2), la misma para la API y el
+      # Worker: sin ella cada proceso hace la suya y el Worker no puede leer lo que la API cifró (las coordenadas de un marcaje).
       - name: Secretos efímeros de la corrida
         run: |
           sa="Sa-$(openssl rand -hex 16)-Z9"
           bff="$(openssl rand -hex 32)"
           password="E2e-$(openssl rand -hex 16)-Zx9!"
           admin="E2e-$(openssl rand -hex 16)-Ad9!"
+          dispute="E2e-$(openssl rand -hex 16)-Di9!"
+          hr="E2e-$(openssl rand -hex 16)-Rh9!"
+          root="$(openssl rand -base64 32)"
           echo "::add-mask::$sa"
           echo "::add-mask::$bff"
           echo "::add-mask::$password"
           echo "::add-mask::$admin"
+          echo "::add-mask::$dispute"
+          echo "::add-mask::$hr"
+          echo "::add-mask::$root"
           {
             echo "SA_PASSWORD=$sa"
             echo "BFF_SECRET=$bff"
             echo "E2E_PASSWORD=$password"
             echo "E2E_ADMIN_PASSWORD=$admin"
+            echo "E2E_DISPUTE_PASSWORD=$dispute"
+            echo "E2E_HR_PASSWORD=$hr"
+            echo "Encryption__LocalRootKey=$root"
             echo "E2E_TENANT=$(cat /proc/sys/kernel/random/uuid)"
             echo "E2E_EMPLOYEE_NUMBER=E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
+            echo "E2E_DISPUTE_EMPLOYEE_NUMBER=E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
             echo "ConnectionStrings__Sql=Server=127.0.0.1,1433;Database=jornada;User Id=sa;Password=$sa;TrustServerCertificate=True"
           } >> "$GITHUB_ENV"
 
@@ -163,7 +177,7 @@ jobs:
       - name: Build de los hosts y de la siembra
         run: |
           dotnet restore Jornada.slnx --locked-mode
-          for project in src/Hosts/Jornada.DbMigrator src/Hosts/Jornada.Identity src/Hosts/Jornada.Api tests/Jornada.E2E.Seed; do
+          for project in src/Hosts/Jornada.DbMigrator src/Hosts/Jornada.Identity src/Hosts/Jornada.Api src/Hosts/Jornada.Worker tests/Jornada.E2E.Seed; do
             dotnet build "$project" -c Release --no-restore -warnaserror
           done
 
@@ -193,22 +207,31 @@ jobs:
           Identity__Clients__Bff__PostLogoutRedirectUris__0: https://localhost:7180/api/v1/bff/signout-callback
         run: Identity__Clients__Bff__Secret="$BFF_SECRET" dotnet run --project src/Hosts/Jornada.DbMigrator -c Release --no-build
 
+      # TST-026 (BLK-F1-022 parte 22e-2) suma un segundo trabajador, solo para esa prueba, y RH de su centro de trabajo; sus contraseñas salen del paso
+      # de los secretos efímeros, y el segundo factor de RH lo enrola la propia prueba: su clave nunca sale de la corrida.
       - name: Cuentas de la prueba
         env:
           DOTNET_ENVIRONMENT: Development
         run: |
           E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__AdminEmail="$E2E_ADMIN_EMAIL" E2E__AdminPassword="$E2E_ADMIN_PASSWORD" \
             E2E__TargetEmail="$E2E_TARGET_EMAIL" E2E__Tenant="$E2E_TENANT" E2E__EmployeeNumber="$E2E_EMPLOYEE_NUMBER" \
+            E2E__DisputeEmail="$E2E_DISPUTE_EMAIL" E2E__DisputePassword="$E2E_DISPUTE_PASSWORD" \
+            E2E__DisputeEmployeeNumber="$E2E_DISPUTE_EMPLOYEE_NUMBER" E2E__HrEmail="$E2E_HR_EMAIL" E2E__HrPassword="$E2E_HR_PASSWORD" \
             dotnet run --project tests/Jornada.E2E.Seed -c Release --no-build
 
-      - name: Jornada.Identity y Jornada.Api
+      # Jornada.Worker (BLK-F1-022 parte 22e-2) calcula la jornada de TST-026 desde su marcaje y entrega sus notificaciones, como en producción (05
+      # §11.2); sin el contenedor de exportaciones (`Exports:ContainerUri`) no genera ninguna y se quedan en cola (web-admin.spec.ts).
+      - name: Jornada.Identity, Jornada.Api y Jornada.Worker
         run: |
           nohup dotnet run --project src/Hosts/Jornada.Identity -c Release --no-build --launch-profile https > "$RUNNER_TEMP/identity.log" 2>&1 &
           Identity__Authority=https://localhost:7280/ Identity__Bff__ClientSecret="$BFF_SECRET" \
             nohup dotnet run --project src/Hosts/Jornada.Api -c Release --no-build --launch-profile https > "$RUNNER_TEMP/api.log" 2>&1 &
+          DOTNET_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:7380 \
+            nohup dotnet run --project src/Hosts/Jornada.Worker -c Release --no-build > "$RUNNER_TEMP/worker.log" 2>&1 &
           for attempt in $(seq 1 60); do
             if curl -fsk -o /dev/null https://localhost:7280/.well-known/openid-configuration \
-              && curl -fsk -o /dev/null https://localhost:7180/alive; then
+              && curl -fsk -o /dev/null https://localhost:7180/alive \
+              && curl -fs -o /dev/null http://127.0.0.1:7380/alive; then
               exit 0
             fi
             sleep 2
@@ -240,3 +263,4 @@ jobs:
         run: |
           tail -n 200 "$RUNNER_TEMP/identity.log" || true
           tail -n 200 "$RUNNER_TEMP/api.log" || true
+          tail -n 200 "$RUNNER_TEMP/worker.log" || true

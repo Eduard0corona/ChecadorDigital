@@ -4,7 +4,9 @@ using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Center;
+using Jornada.Modules.Notifications.Contracts.NotificationRequests;
 using Jornada.Modules.Notifications.Email;
+using Jornada.Modules.Notifications.Escalation;
 using Jornada.Modules.Notifications.Events;
 using Jornada.Modules.Notifications.Persistence;
 using Jornada.Modules.Notifications.Retention;
@@ -33,7 +35,11 @@ public static class NotificationsModule
     /// <summary>
     /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b), the command and query handlers and validators
     /// of this assembly (the in-app center, part 21c) and the handlers of the category <c>Notifications</c> for the pipeline of retention and ARCO of
-    /// Compliance (D56; part 21e-1), one per table.
+    /// Compliance (D56; part 21e-1), one per table, and since BLK-F1-033 part 33i-1d-2a that of the notice of an escalated missing punch (<c>Requests</c>).
+    /// Since BLK-F1-009 part 9e, the port of the other modules (<see cref="INotificationRequests"/>, 05 §3.4): the
+    /// e-mail of an activation code, over the settings of the e-mail (<see cref="EmailDeliveryOptions.Section"/>, read here without checking them: only the
+    /// worker sends, and checks them when it starts) and the sender of the host, which here refuses to send; the worker replaces it
+    /// (<see cref="AddNotificationsWorker"/>). It replaces the answer of Organization, whose e-mail is off.
     /// </summary>
     public static IServiceCollection AddNotificationsModule(this IServiceCollection services)
     {
@@ -41,10 +47,18 @@ public static class NotificationsModule
 
         services.AddTenantDbContext<NotificationsDbContext>(Schema);
 
+        // Whether e-mail is on, for every host (the API refuses an invitation by e-mail while it is off, D58); the sender stays the one that refuses to send.
+        services.AddOptions<EmailDeliveryOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<EmailDeliveryOptions>, EmailDeliveryOptionsSetup>());
+        services.TryAddSingleton<IEmailSender>(DisabledEmailSender.Instance);
+        services.Replace(ServiceDescriptor.Singleton<INotificationRequests, EmailNotificationRequests>());
+
         // Registered, never called yet: the pipeline of BLK-F1-033 (part 33c-2) is their only entry, and no job deletes the notifications past their 90
-        // days until it exists (D28; 06 §8).
+        // days until it exists (D28; 06 §8). Since BLK-F1-033 part 33i-1d-2a, the notice of an escalated missing punch (Requests, R-LAB), which nothing
+        // deletes.
         services.AddScoped<IPersonalDataHandler, NotificationDeliveriesHandler>();
         services.AddScoped<IPersonalDataHandler, NotificationRecordsHandler>();
+        services.AddScoped<IPersonalDataHandler, MissingPunchEscalationNoticeHandler>();
         return services.AddJornadaApplication(typeof(NotificationsModule).Assembly);
     }
 
@@ -52,8 +66,9 @@ public static class NotificationsModule
     /// Registers what only the worker runs of the module (after <see cref="AddNotificationsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
     /// events of F1 that notify a worker, each in the tenant of its event and once per event: <c>CorrectionProposedV1</c> (N-07),
     /// <c>CorrectionReminderDueV1</c> (N-08) and <c>CorrectionResolvedV1</c> (N-10) since BLK-F1-021 part 21e-1; <c>PunchStatusChangedV1</c> (N-12),
-    /// <c>MissingPunchDetectedV1</c> (N-14) and <c>AgreementVersionPublishedV1</c> (N-25) since part 21e-2. Their recipients come from Organization
-    /// (<c>Recipients</c>). Since part 21f, the e-mail of the notifications (D58): its settings (<see cref="EmailDeliveryOptions.Section"/>, off by default
+    /// <c>MissingPunchDetectedV1</c> (N-14) and <c>AgreementVersionPublishedV1</c> (N-25) since part 21e-2; and since part 21g-1 <c>MissingPunchEscalatedV1</c>
+    /// (N-14 escalated), which delivers the notice of the occurrence to its direct manager or to HR by web (<see cref="IEscalationNoticeDelivery"/>). Their
+    /// recipients come from Organization (<c>Recipients</c>). Since part 21f, the e-mail of the notifications (D58): its settings (<see cref="EmailDeliveryOptions.Section"/>, off by default
     /// and checked when the worker starts), its sender (Azure Communication Services with the managed identity of the worker, only with e-mail on), the
     /// reader of the addresses of the accounts, and the job that sends the pending e-mails every minute, which the worker registers only with e-mail on.
     /// </summary>
@@ -66,7 +81,9 @@ public static class NotificationsModule
         services.AddOptions<EmailDeliveryOptions>().ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<EmailDeliveryOptions>, EmailDeliveryOptionsSetup>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<EmailDeliveryOptions>, EmailDeliveryOptionsValidator>());
-        services.TryAddSingleton<IEmailSender>(static provider => CreateEmailSender(provider));
+
+        // The sender of the worker replaces the one of the module, which refuses to send (part 9e: the e-mail of an activation code goes out through it too).
+        services.Replace(ServiceDescriptor.Singleton<IEmailSender>(static provider => CreateEmailSender(provider)));
         services.AddAccountEmailAddresses();
         services.TryAddScoped<EmailDeliveryJob>();
         services.TryAddScoped<EmailDeliveryFanOut>();
@@ -79,7 +96,35 @@ public static class NotificationsModule
         services.AddIntegrationEventConsumer<PunchStatusChangedV1, PunchReviewedConsumer>();
         services.AddIntegrationEventConsumer<MissingPunchDetectedV1, MissingPunchDetectedConsumer>();
         services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementPublishedConsumer>();
+
+        // The notice of an escalated missing punch by web (RN-025, D59; part 21g-1): its delivery, which the reconciliation of part 21g-2 calls too, revalidates
+        // the occurrence with Attendance (IAttendanceQueries), so the worker that consumes it also adds the module Attendance.
+        services.TryAddScoped<IEscalationNoticeDelivery, EscalationNoticeDelivery>();
+        services.AddIntegrationEventConsumer<MissingPunchEscalatedV1, MissingPunchEscalatedConsumer>();
+
+        // Its reconciliation (RN-025, D59; part 21g-2): hourly per tenant while its switch is on (off by default), from the open escalated occurrences of
+        // Attendance, never from the outbox. Its options are validated when the worker starts, on or off.
+        services.AddOptions<MissingPunchReconciliationOptions>().ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MissingPunchReconciliationOptions>, MissingPunchReconciliationOptionsSetup>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<MissingPunchReconciliationOptions>, MissingPunchReconciliationOptionsValidator>());
+        services.TryAddScoped<MissingPunchNoticeReconciliationJob>();
+        services.TryAddScoped<MissingPunchNoticeReconciliationFanOut>();
+        services.AddHostedService<MissingPunchNoticeReconciliationSchedule>();
         return services;
+    }
+
+    /// <summary>
+    /// Whether e-mail is on in the configuration of a host (<see cref="EmailDeliveryOptions.Section"/>:Enabled, D58), as the module reads it: the worker
+    /// registers the issuer of the activation codes, with its pepper, only then (BLK-F1-009 part 9e).
+    /// </summary>
+    /// <param name="configuration">The configuration of the host.</param>
+    /// <returns>Whether e-mail is on.</returns>
+    public static bool EmailEnabled(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var options = new EmailDeliveryOptions();
+        new EmailDeliveryOptionsSetup(configuration).Configure(options);
+        return options.Enabled;
     }
 
     /// <summary>

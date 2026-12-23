@@ -88,6 +88,13 @@ public sealed class DashboardRowsTests
         public ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+            EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<DayRecord> GetDayRecordAsync(
+            EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<IReadOnlyList<PunchForExport>> GetPunchesForExportAsync(
             EmployeeId employee, Interval interval, bool withCoordinates, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

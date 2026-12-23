@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ArchUnitNET.Domain;
+using ArchUnitNET.Domain.Dependencies;
 using Jornada.ArchitectureTests.Rules;
 using Jornada.ArchitectureTests.Support;
 using Shouldly;
@@ -275,8 +276,16 @@ public class RealSolutionTests
 
             edge.Kind.ShouldBe(ContractEdgeKind.Port, $"{consumer} -> {provider}");
             edge.PortNamespaces.ShouldContain("IntegrationEvents", $"{consumer} -> {provider}");
-            var extra = provider switch { "Organization" => "Recipients", "Compliance" => "Retention", _ => null };
-            edge.PortNamespaces.ShouldBe(extra is null ? ["IntegrationEvents"] : ["IntegrationEvents", extra], ignoreOrder: true, $"{consumer} -> {provider}");
+            // Besides the events: the recipients of Organization, the retention part of Compliance, and the escalated occurrences of Attendance that the
+            // notice of an escalated missing punch revalidates (03 RN-025; BLK-F1-021 part 21g-1).
+            string[] extra = provider switch
+            {
+                "Organization" => ["Recipients"],
+                "Compliance" => ["Retention"],
+                "Attendance" => [.. ContractWhitelist.EscalatedOccurrencesOfAttendance],
+                _ => [],
+            };
+            edge.PortNamespaces.ShouldBe(["IntegrationEvents", .. extra], ignoreOrder: true, $"{consumer} -> {provider}");
         }
 
         table.All.Count(e => e.Consumer == "Notifications").ShouldBe(9, "the other nine modules, each through its events (and Platform whole)");
@@ -287,6 +296,28 @@ public class RealSolutionTests
         }
 
         table.All.Count(e => e.Provider == "Notifications").ShouldBe(7, "every business module (not Platform nor Integrity, which consume nothing)");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_of_the_queries_of_attendance_notifications_calls_only_the_two_of_the_escalated_occurrences()
+    {
+        // Review of #442 (thread 4958576360): the port names IAttendanceQueries whole, so the check of its types alone would let Notifications call the
+        // attendance days or the workdays of an export. The port narrows the interface to two methods (R6_the_contract_graph_matches_the_table_… checks
+        // every call against it); here, the calls of Notifications themselves, from the bodies of its async methods too.
+        ContractWhitelist.Official.Find("Notifications", "Attendance")!.PortMethods.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            narrowed => narrowed.Key.ShouldBe("IAttendanceQueries"),
+            narrowed => narrowed.Value.ShouldBe(["GetEscalatedOccurrenceAsync", "ListEscalatedOccurrencesAsync"]));
+
+        const string Queries = "Jornada.Modules.Attendance.Contracts.IAttendanceQueries";
+        var called = RealSolution.Subject.TypesOf("Jornada.Modules.Notifications")
+            .SelectMany(static type => type.Dependencies.OfType<MethodCallDependency>())
+            .Where(static call => call.TargetMember.DeclaringType.FullName == Queries)
+            .Select(static call => call.TargetMember.Name[..call.TargetMember.Name.IndexOf('(', StringComparison.Ordinal)])
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        called.ShouldBe(ContractWhitelist.AttendanceQueriesOfNotifications, "the revalidation of a notice (21g-1) and the reconciliation (21g-2)");
     }
 
     [Fact]
@@ -328,6 +359,27 @@ public class RealSolutionTests
     {
         // No module implements a handler yet (33g-1 onwards): the rule runs over every assembly of src/ so that the first one is checked when it arrives.
         ArchitectureRules.PersonalDataHandlers(RealSolution.Subject).ShouldBeNone("Rule 10 (D28, BLK-F1-033 part 33c-2b)");
+    }
+
+    [Fact]
+    public void R11_no_code_of_src_drops_the_tenant_filter_of_ef_core()
+    {
+        // CLAUDE.md invariant 1: a tenant table has row-level security and the named filter "Tenant" of TenantDbContext; IgnoreQueryFilters would leave only the first.
+        ArchitectureRules.QueryFilterBypass(RealSolution.Subject).ShouldBeNone("Rule 11 (BLK-F0-004)");
+    }
+
+    [Fact]
+    public void R11_is_not_vacuous_the_queries_of_the_modules_use_the_queryable_extensions_of_ef_core_and_no_use_is_reviewed()
+    {
+        // The rule looks for one method of EntityFrameworkQueryableExtensions; TimeTracking, where a mutation of BLK-F1-022 part 22a-2 put IgnoreQueryFilters and
+        // passed every other test, calls others of that class (ToListAsync, AsNoTracking...), so the rule reads those calls in the real assemblies.
+        RealSolution.Subject.TypesOf("Jornada.Modules.TimeTracking")
+            .SelectMany(type => type.Dependencies.OfType<MethodCallDependency>())
+            .Where(call => call.TargetMember.DeclaringType.FullName == "Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions")
+            .ShouldNotBeEmpty();
+
+        // The reviewed list starts empty: an entry is a decision, so it changes this test too.
+        ReviewedQueryFilterBypasses.Official.ShouldBeEmpty();
     }
 
     [Fact]

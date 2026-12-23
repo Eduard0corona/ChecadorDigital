@@ -24,15 +24,16 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 /// leaves out the missing exit (and end of break) of a workday that is still open and every missing punch of an exempt one, so each
 /// <see cref="MissingPunch"/> of its workdays stands:
 /// <list type="bullet">
-/// <item>One without its row opens it (<c>Open</c>, detected now) and publishes <see cref="MissingPunchDetectedV1"/>.</item>
-/// <item>One whose row was resolved opens it again, as detected now and not escalated, and publishes the event again: the punch that had filled it no
-/// longer counts.</item>
+/// <item>One without its row opens it (<c>Open</c>, detected now, a new occurrence) and publishes <see cref="MissingPunchDetectedV1"/>. That is also the
+/// row that was deleted because it no longer stood and that a later fact brings back with the same <c>Id</c>: another occurrence.</item>
+/// <item>One whose row was resolved opens it again, as detected now, not escalated and a new occurrence, and publishes the event again: the punch that had
+/// filled it no longer counts.</item>
 /// <item>An open row whose missing punch no longer stands is resolved only when a punch filled it (<see cref="FilledBy"/>): its entry now has its exit,
 /// its break its end, or its exit its entry. RN-025 names the two ways: a late punch that synced leaves it <c>ResolvedByPunch</c>, and a punch that a
 /// correction added or whose value in force a correction gave (its flag <c>Corrected</c>, RN-162) leaves it <c>ResolvedByCorrection</c>.</item>
 /// <item>Otherwise, when an earlier punch that synced late took the place of its punch (RN-022 leaves that one out of sequence) and the workday lacks the
-/// same punch about the new one, the row moves to it (<see cref="MovedTo"/>): the new row keeps when it was detected and escalated, and the event does not
-/// go out again, because it is the same missing punch.</item>
+/// same punch about the new one, the row moves to it (<see cref="MovedTo"/>): the new row keeps its occurrence and when it was detected and escalated, and
+/// the event does not go out again, because it is the same missing punch.</item>
 /// <item>Any other open row is deleted: its punch left the date (another date took it, or it no longer counts), its workday is open again, or the date
 /// became exempt (RN-241), so nothing is missing and nothing was resolved.</item>
 /// <item>A resolved row whose missing punch does not stand stays as it is.</item>
@@ -44,6 +45,13 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 /// entry that lacked its exit or the exit that lacked its entry, or takes it to another date) leaves no resolution: the row is deleted like any other whose
 /// punch left the date, because RN-025 resolves a missing punch only by an accepted <c>AddPunch</c> or a late punch, and the punch it was about no longer
 /// counts (RN-020). The detection stays in the outbox (<see cref="MissingPunchDetectedV1"/>) and the correction in the chain of the worker.
+/// <para>The occurrence (06 ENT-MissingPunch, RN-025, D59; BLK-F1-017 part 17d-3a) is the key of the escalation notice: one notice per occurrence. A
+/// recalculation with the same facts, a retry or a move is not a new occurrence; a row that opens again, or that comes back with the same <c>Id</c> after it
+/// was deleted, is. A new occurrence is a UUIDv7 of the instant of the recalculation (<see cref="NewOccurrence"/>, as the rest of the identifiers of the
+/// repository), never the <c>Id</c>: the backfill of the migrator gave <c>OccurrenceId = Id</c> to the rows written before the column, so a row that comes
+/// back with that <c>Id</c> would take the occurrence of its first life. A UUIDv7 never equals a UUIDv5 (<see cref="MissingPunchIds"/>): the version
+/// differs. A row the code of the previous version moved has no occurrence yet; the row that replaces it takes the one the backfill would give it, its
+/// <c>Id</c>, so the order of the backfill and the move does not matter.</para>
 /// </remarks>
 internal static class MissingPunches
 {
@@ -95,19 +103,24 @@ internal static class MissingPunches
                     continue;
                 }
 
+                // Opens again: another occurrence, with its own detection and its own deadline (RN-025).
                 row.Status = AttendanceVocabulary.Open;
+                row.OccurrenceId = NewOccurrence(now);
                 row.DetectedAtUtc = at;
                 row.EscalatedAtUtc = null;
                 row.UpdatedAtUtc = at;
             }
             else if (moved.Remove(id, out var previous))
             {
+                // The same occurrence on another punch: it keeps its key, its detection and its escalation. A row without an occurrence (the code of the
+                // previous version wrote it) gets the one the backfill would give it.
                 context.MissingPunches.Add(new MissingPunchRecord
                 {
                     Id = id,
                     EmployeeId = date.Employee,
                     WorkdayDate = date.Date.ToDateOnly(),
                     MissingType = missing.ToString(),
+                    OccurrenceId = previous.OccurrenceId ?? previous.Id,
                     DetectedAtUtc = previous.DetectedAtUtc,
                     EscalatedAtUtc = previous.EscalatedAtUtc,
                     Status = AttendanceVocabulary.Open,
@@ -118,12 +131,14 @@ internal static class MissingPunches
             }
             else
             {
+                // New, or back with the same Id after it was deleted: a new occurrence either way.
                 context.MissingPunches.Add(new MissingPunchRecord
                 {
                     Id = id,
                     EmployeeId = date.Employee,
                     WorkdayDate = date.Date.ToDateOnly(),
                     MissingType = missing.ToString(),
+                    OccurrenceId = NewOccurrence(now),
                     DetectedAtUtc = at,
                     Status = AttendanceVocabulary.Open,
                 });
@@ -187,6 +202,12 @@ internal static class MissingPunches
             ? null
             : StandingIn(date, workday).Where(missing => missing.Missing == type && missing.Id != row.Id).Select(static missing => (Guid?)missing.Id).FirstOrDefault();
     }
+
+    /// <summary>
+    /// A new occurrence: a UUIDv7 of <paramref name="now"/> (RFC 9562 §5.7), as the other identifiers of the repository (<c>Guid.CreateVersion7</c> of the
+    /// clock). Its random bits tell apart two occurrences of the same instant, and its version never matches the UUIDv5 of an <c>Id</c>.
+    /// </summary>
+    internal static Guid NewOccurrence(Instant now) => Guid.CreateVersion7(now.ToDateTimeOffset());
 
     private static IEnumerable<(Guid Id, PunchTypeCode Missing)> StandingIn(MissingPunchesOfDate date, WorkdayResult workday) =>
         workday.Anomalies.OfType<MissingPunch>().Select(missing => (date.IdOf(missing.Missing, missing.RelatedPunchId), missing.Missing));

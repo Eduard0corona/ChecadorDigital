@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1, 17d-2, 17d-4, 17f-1 y 17f-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238), [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239), [Eduard0corona/ChecadorDigital#240](https://github.com/Eduard0corona/ChecadorDigital/pull/240), [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241) y [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)); 17f-3 (barrido nocturno del hecho diario, §12) en revisión.
+> **Estado (17-dic-2026):** cerrado con pendientes (§16). Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1, 17d-2, 17d-4, 17f-1, 17f-2 y 17f-3 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238), [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239), [Eduard0corona/ChecadorDigital#240](https://github.com/Eduard0corona/ChecadorDigital/pull/240), [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241), [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242) y [Eduard0corona/ChecadorDigital#243](https://github.com/Eduard0corona/ChecadorDigital/pull/243)); 17d-3a (la ocurrencia de un faltante, §13), 17d-3c (las consultas de conciliación, §15) y 17d-3b (el escalamiento de un faltante, §14) en `main` ([Eduard0corona/ChecadorDigital#439](https://github.com/Eduard0corona/ChecadorDigital/pull/439), [Eduard0corona/ChecadorDigital#440](https://github.com/Eduard0corona/ChecadorDigital/pull/440) y [Eduard0corona/ChecadorDigital#441](https://github.com/Eduard0corona/ChecadorDigital/pull/441)). 17e se movió a BLK-F1-018 como parte 18e, en `main` ([Eduard0corona/ChecadorDigital#251](https://github.com/Eduard0corona/ChecadorDigital/pull/251)). D59 ([Eduard0corona/ChecadorDigital#335](https://github.com/Eduard0corona/ChecadorDigital/pull/335)) desbloqueó 17d-3. Parte 17g (el cierre, §16) en este PR: la prueba de RF-MAR-010 CA2 con los módulos reales y la revisión de la trazabilidad. Quedan pendientes, en otros bloques: la parte offline de RF-MAR-008 CA1 y TST-031 (b), que esperan `/sync/punches` (BLK-F1-013, saltado con BLK-F1-011), y del aviso de RF-MAR-010 CA1 el botón "Solicitar corrección" (UX-022, BLK-F1-022) y la push (BLK-F1-021 parte 21h). RF-MAR-008, RF-MAR-009 y RF-MAR-010 no se registran en `tools/gates/implemented-rf.txt`.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -17,15 +17,19 @@
 > 4. **17d — faltantes (RN-025, RF-MAR-010)**, en cuatro partes:
 >    - **17d-1** (§7): `att.MissingPunch` desde las anomalías del motor en cada recálculo, `MissingPunchDetectedV1` y la resolución por marcaje tardío.
 >    - **17d-2** (§8): `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Encola el recálculo de las jornadas abiertas cuyo límite ya pasó y sirve de red de seguridad de la cola (§6).
->    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Necesita la política en el contrato `WorkdayPolicies` y un evento que 07 §5.2 no tiene (§8).
+>    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Estaba bloqueada porque 07 §5.2 no tenía un evento de escalamiento (§8). D59 ([Eduard0corona/ChecadorDigital#335](https://github.com/Eduard0corona/ChecadorDigital/pull/335)) la desbloquea: aprueba `MissingPunchEscalatedV1` y fija en RN-025 y 06 ENT-MissingPunch el plazo, la ocurrencia y la conciliación. Va en tres partes:
+>      - **17d-3a** (§13): `OccurrenceId` en `att.MissingPunch`, con la migración *expand*, el *backfill* repetible y los índices de 06. El alta, el traslado y la reapertura lo escriben. Todavía nada escala.
+>      - **17d-3b** (§14): el escalamiento en `MissingPunchDetectionJob` a `missing_punch_escalation_days` × 24 h de `DetectedAtUtc`, con la política en el contrato `WorkdayPolicies`, la revalidación, `EscalatedAtUtc` y `MissingPunchEscalatedV1` por outbox. El destinatario (`Manager` o `Hr`, D63) lo decide Organization con `IOrganizationQueries.GetEscalationRecipientAsync`, que también usará la conciliación de Notifications. Llega detrás de su interruptor de plataforma `Attendance:MissingPunchEscalation:Enabled`, apagado mientras conviven las versiones (06), con la prueba del despliegue con versiones mezcladas.
+>      - **17d-3c** (§15): el contrato de `IAttendanceQueries` con el que la conciliación de Notifications (05 §9.2 `MissingPunchNoticeReconciliationJob`, BLK-F1-021) lee las ocurrencias abiertas y escaladas sin leer `att.MissingPunch`: sus páginas por `(EscalatedAtUtc, OccurrenceId)` dentro de una ventana y el estado de una ocurrencia cuando revalida su aviso. Lee el índice filtrado de 17d-3a, sin tablas ni migraciones.
 >    - **17d-4** (§9): la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b). **Se propone moverla a BLK-F1-018** (`PREGUNTA ABIERTA` en el PR de 17f-1): el paso a "en revisión" por una señal (`AsyncSignalEscalation`, RN-180) necesita `time.RiskSignal`, la entrada `PunchSignalAdded` de la cadena y el comando `AddRiskSignalV1` de Attendance a TimeTracking (07 §5.2), que son de BLK-F1-018 junto con la bandeja de revisión (RF-VER-014). Mientras tanto el motor ya deja provisional la jornada con un marcaje fuera de secuencia (RN-030), así que sus horas no se presentan como firmes. **Movida a BLK-F1-018 parte 18e** (§7 de [su nota](blk-f1-018-senales-de-riesgo-y-revision.md)), con la aprobación del dueño de avanzar 18a–18e (7-dic-2026).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**, en tres partes:
 >    - **17f-1** (§10): el esquema `rep` con `rep.DailyEmployeeFact` y las medidas del núcleo.
 >    - **17f-2** (§11): el día de asistencia de cada fecha en un contrato de consulta de Attendance (la estructura, el calendario y las jornadas de la fecha, también cuando no tiene jornadas, porque Reporting no consume los contratos de Scheduling, 05 §3.4) y el consumidor de `WorkdayRecalculatedV1` en Reporting, que reescribe la fila con `FactVersion + 1` o la borra si la fecha ya no tiene relación laboral vigente.
 >    - **17f-3** (§12): el barrido nocturno por tenant (02:00 hora del tenant) que reconcilia `d−7..d` y crea las filas densas de los días sin jornadas, con la métrica de discrepancias (04 §2.7 paso 6).
+> 7. **17g — cierre** (§16): la prueba de RF-MAR-010 CA2 con los módulos reales, de los marcajes al reporte de horas (REP-010) y a la matriz (REP-004), la revisión de la trazabilidad del bloque y lo que queda pendiente.
 >
-> Fuera del bloque (10 BLK-F1-017 y BLK-F1-016): retardos (BLK-F2-005), extra y semana (BLK-F2-011), ausencias y faltas (BLK-F2-010), correcciones (BLK-F1-019, aquí solo se lee su efecto cuando exista), cierre de periodo y ajustes extemporáneos (RN-224), y las columnas completas del hecho (BLK-F3-003). La sincronización offline es de BLK-F1-013, saltado con BLK-F1-011; por eso la parte offline de RF-MAR-008 CA1 se probará con marcajes que llegan tarde a la cola, no con el endpoint `/sync/punches`.
+> Fuera del bloque (10 BLK-F1-017 y BLK-F1-016): retardos (BLK-F2-005), extra y semana (BLK-F2-011), ausencias y faltas (BLK-F2-010), correcciones (BLK-F1-019, aquí solo se lee su efecto cuando exista), cierre de periodo y ajustes extemporáneos (RN-224), y las columnas completas del hecho (BLK-F3-003). La sincronización offline es de BLK-F1-013, saltado con BLK-F1-011; por eso la parte offline de RF-MAR-008 CA1 se prueba solo en Attendance, con marcajes que llegan tarde al recálculo, y no con el endpoint `/sync/punches`: el extremo a extremo queda pendiente (§16).
 
 ## 1. Pausas programadas en instantes (parte 17a-1)
 
@@ -349,7 +353,7 @@ Revertir el PR. Sin migraciones. Las filas que hayan quedado en `att.RecalcQueue
 
 ### Rollback
 
-Revertir el PR. Sin migraciones. Las filas de `att.MissingPunch` son una proyección: se pueden borrar, y el siguiente recálculo de cada fecha las vuelve a generar. Los `MissingPunchDetectedV1` que hayan salido no tienen consumidor todavía.
+Revertir el PR. Sin migraciones. Las filas de `att.MissingPunch` son una proyección: se pueden borrar, y el siguiente recálculo de cada fecha las vuelve a generar. Los `MissingPunchDetectedV1` que hayan salido no tenían consumidor entonces. (Actualizado en 17g: desde 21e-2, [Eduard0corona/ChecadorDigital#414](https://github.com/Eduard0corona/ChecadorDigital/pull/414), Notifications los consume para el aviso N-14 con el tipo del contrato, así que revertir esta parte exige revertir antes ese consumidor.)
 
 ## 8. Detección de jornadas vencidas (parte 17d-2)
 
@@ -413,7 +417,7 @@ Revertir el squash. La migración solo agrega una columna nula y un índice: el 
 ### Decisiones
 
 - **Sin `SUPUESTO:` nuevos.** La parte solo prueba lo que ya está en `main` y en 17d-1 y 17d-2.
-- **Q12 de BLK-F1-006 seguía abierta al cerrar este bloque; se resolvió el 8-dic-2026 con ADR-IMP-008.** Entonces `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tenían consumidor: el worker no conocía su tipo, los dejaba en el outbox y los reintentaba hasta volverlos *poison* con su alerta, y `MissingPunchDetectedV1` (17d-1) quedaba igual. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`. Hoy `PunchRecordedV1` tiene consumidor (`ImpossibleTravelDetector`), y `ScheduleAssignmentChangedV1` y `MissingPunchDetectedV1` están declarados sin consumidor: el *worker* los marca como procesados al primer despacho, sin reintentos ni alerta, y lo publicado antes de su primer consumidor no se le vuelve a entregar.
+- **Q12 de BLK-F1-006 seguía abierta al cerrar este bloque; se resolvió el 8-dic-2026 con ADR-IMP-008.** Entonces `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tenían consumidor: el worker no conocía su tipo, los dejaba en el outbox y los reintentaba hasta volverlos *poison* con su alerta, y `MissingPunchDetectedV1` (17d-1) quedaba igual. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`. Hoy `PunchRecordedV1` tiene consumidor (`ImpossibleTravelDetector`) y `MissingPunchDetectedV1` también (Notifications, desde 21e-2, [Eduard0corona/ChecadorDigital#414](https://github.com/Eduard0corona/ChecadorDigital/pull/414); actualizado en 17g). `ScheduleAssignmentChangedV1` sigue declarado sin consumidor: el *worker* lo marca como procesado al primer despacho, sin reintentos ni alerta, y lo publicado antes de su primer consumidor no se le vuelve a entregar.
 - **La parte offline de RF-MAR-008 CA1** sigue fuera: es de BLK-F1-013, saltado con BLK-F1-011 (encabezado de esta nota).
 
 ### Trazabilidad
@@ -589,3 +593,460 @@ Revertir el squash. No hay migraciones. Las filas que el consumidor escribió en
 ### Rollback
 
 Revertir el squash. No hay migraciones. El job recurrente `daily-fact-reconciliation` queda en el almacenamiento de Hangfire sin clase que lo ejecute: se borra con `IRecurringJobManager.RemoveIfExists("daily-fact-reconciliation")`. Las filas que el barrido ya escribió en `rep.DailyEmployeeFact` se quedan. Las densas y lo que solo el barrido repara (un traslado, un festivo nuevo) quedan sin actualizar hasta volver a desplegarlo, o se vacían a mano o con una migración; nada las lee todavía (BLK-F3-003). El consumidor vuelve a leer la fila sin bloqueo (§11).
+
+## 13. La ocurrencia de un faltante (parte 17d-3a)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Columna | `Persistence/MissingPunchRecord.cs` (`OccurrenceId`), `AttendanceDbContext.ConfigureMissingPunch` | `att.MissingPunch.OccurrenceId uniqueidentifier NULL` (06 ENT-MissingPunch) identifica la ocurrencia del faltante. Será la clave del aviso de `MissingPunchEscalatedV1` (RN-025, D59). Queda nula solo en las filas escritas antes de la columna y en las que escribe el código anterior mientras conviven las versiones. |
+| Índices | `AttendanceDbContext.ConfigureMissingPunch` | `IX_MissingPunch_Open (TenantId, Status, DetectedAtUtc) WHERE Status = 'Open'` ya existía desde 17b y no cambia. Nuevo: `IX_MissingPunch_Escalated (TenantId, EscalatedAtUtc, OccurrenceId) WHERE Status = 'Open' AND EscalatedAtUtc IS NOT NULL`, para las páginas de la conciliación de RN-025. Transitorio: `IX_MissingPunch_WithoutOccurrence (TenantId) WHERE OccurrenceId IS NULL`, para el *backfill* (`SUPUESTO`). |
+| Migración | `Persistence/Migrations/20261217014613_MissingPunchOccurrence.cs` | Solo expande: la columna nula y los dos índices nuevos. No pone `NOT NULL` ni usa `Sql()`, y no hace el *backfill* (`SUPUESTO`). |
+| Alta | `Workdays/MissingPunches.Reconcile` | Una fila nueva es una ocurrencia nueva. `MissingPunches.NewOccurrence(now)` da un UUIDv7 del instante del recálculo (`Guid.CreateVersion7`, como el resto de los identificadores del repositorio). Lo mismo vale para la fila que vuelve con el mismo `Id` después de borrarse: toma una ocurrencia nueva y nunca su `Id`. |
+| Reapertura | `MissingPunches.Reconcile` | Una fila resuelta que vuelve a `Open` es otra ocurrencia: toma un `OccurrenceId` nuevo, `DetectedAtUtc` = ahora y `EscalatedAtUtc` = `NULL`, así que puede escalar otra vez. |
+| Traslado | `MissingPunches.Reconcile` (`MovedTo`, §7) | La fila nueva copia de la anterior `OccurrenceId`, `DetectedAtUtc` y `EscalatedAtUtc`: es la misma ocurrencia. Si la anterior no tenía ocurrencia (la escribió el código anterior), toma su `Id`, que es el valor que le daría el *backfill*. |
+| Mismos hechos o reintento | `MissingPunches.Reconcile` | Una fila abierta que sigue en pie no se escribe, así que conserva su ocurrencia y su `RowVersion`. `MissingPunchDetectedV1` y los estados no cambian. |
+| *Backfill* | `Persistence/MissingPunchOccurrenceBackfill.cs`, `AttendanceModule.BackfillMissingPunchOccurrencesAsync` | Pone `OccurrenceId = Id` en las filas donde es `NULL`. Va tenant por tenant con `TenantScope`: el tenant queda en la sesión de la conexión (el interceptor de los hosts) y en el filtro de EF. Cada sentencia `ExecuteUpdate` toma hasta 1 000 filas sin ocurrencia, ordenadas por `Id`, y se repite hasta que no queda ninguna. Es determinista (cada fila toma su `Id`) e idempotente: solo toca filas sin ocurrencia, así que la segunda corrida no cambia nada y una fila que ya tiene ocurrencia la conserva. |
+| Paso del migrador | `Jornada.DbMigrator/MissingPunchOccurrencesMigration.cs` (orden 71), `TenantIdsReader.cs`, `MigratorHost` | Corre en cada corrida del migrador, después de las migraciones de `att` (orden 70) y antes de `db/security`. Recorre todos los tenants de `plat.Tenant`, en cualquier estado. Escribe el log 3 (Information) con dos enteros: las filas que llenó y los tenants que recorrió. Es un paso de datos como el registro de los clientes OpenID Connect (orden 21). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **el *backfill* es un paso del migrador y no una sentencia de la migración de EF.** Hay dos razones:
+  - El predicado de RLS no exceptúa a ningún principal (`db/security/010_rls.sql`). En una base que ya tiene la versión anterior, su política cubre `att.MissingPunch` mientras corren las migraciones, porque `db/security` la regenera después. Un `UPDATE` dentro de la migración no vería filas de ningún tenant: cambiaría 0 filas sin error en producción y pasaría en una base nueva, que todavía no tiene política. La prueba del *backfill* lo comprueba como control: un `UPDATE` del dueño sin tenant cambia 0 filas.
+  - Una migración corre una sola vez, y 06 pide repetir el *backfill* después de retirar el código anterior.
+
+  Como paso del migrador, corre en el mismo despliegue que la migración, con el tenant de cada fila, y se repite en cada corrida. `PREGUNTA ABIERTA`: 06 ENT-MissingPunch dice "**Migración** (*expand*) … con un *backfill* determinista e idempotente". ¿Cumple un paso del migrador del mismo despliegue, o el dueño quiere otra forma, por ejemplo una excepción de RLS para el migrador, que hoy no existe?
+- **Cómo repetir el *backfill*:** se vuelve a correr `Jornada.DbMigrator` del mismo despliegue contra la misma base, sin una migración nueva. Las migraciones ya aplicadas no hacen nada, y el paso de orden 71 llena las filas que sigan en `NULL`. Según 06, se repite cuando ya no corre ninguna instancia del código anterior y antes de encender el escalamiento (17d-3b). La evidencia es el log 3: una corrida sin filas pendientes escribe 0 filas. Un conteo a mano necesita fijar el tenant en `SESSION_CONTEXT`, porque RLS también filtra al dueño.
+- `SUPUESTO:` **índice transitorio `IX_MissingPunch_WithoutOccurrence`.** 06 no lo tiene. Sin él, cada corrida del migrador, que siempre corre el paso, recorrería la tabla completa de cada tenant buscando filas `NULL`. Con él, una corrida sin filas pendientes es una búsqueda vacía. Se quita junto con el `NOT NULL` del *contract*. `PREGUNTA ABIERTA`: ¿se acepta este índice fuera de 06 mientras dura la transición?
+- `SUPUESTO:` **el paso recorre todos los tenants de `plat.Tenant`, en cualquier estado.** `MissingPunchDetectionJob` (§8), en cambio, solo recorre los que están en operación. Un tenant suspendido o que se está cerrando conserva sus filas, y un tenant purgado ya no tiene filas, así que su corrida llena 0. Se supone que toda fila de `att` tiene su tenant en `plat.Tenant`, porque el tenant se provisiona ahí primero y su fila se queda después de la purga.
+- `SUPUESTO:` **la ocurrencia nueva es un UUIDv7 del instante del recálculo**, la convención de identificadores del repositorio. Nunca es igual a un `Id`, que es UUIDv5 (el nibble de versión es distinto), ni al valor del *backfill*. Por eso una fila que vuelve con el mismo `Id` nunca toma su `Id` ni la ocurrencia que tenía. Un recálculo que se reintenta después de un commit fallido genera otro valor, pero solo existe el que se confirma.
+- **Traslado de una fila sin ocurrencia:** la fila nueva toma `previous.OccurrenceId ?? previous.Id`. Así el valor es el mismo corra antes o después el *backfill*. Un traslado del código anterior deja `NULL` en la fila nueva, y el *backfill* la convierte en otra ocurrencia (su propio `Id`). 06 lo acepta porque nada escala mientras conviven las versiones.
+- **Lotes de 1 000 filas:** quedan muy por debajo de las 5 000 cerraduras con las que SQL Server escala a la tabla completa, así que los recálculos pueden seguir escribiendo mientras corre el *backfill*. 05 y 06 no fijan un valor.
+- **Despliegue con versiones mezcladas (06 ENT-MissingPunch):** esta parte escribe `OccurrenceId` en todos los caminos (alta, traslado y reapertura), pero nada escala ni avisa todavía. No hay escalamiento, no hay evento nuevo y `MissingPunchDetectionJob` no cambia.
+  - El migrador corre antes del *swap*, así que la columna existe antes de que corra el código nuevo.
+  - Mientras dura el despliegue, el código anterior no conoce la columna. En el alta y el traslado la deja en `NULL`, y en la reapertura conserva el valor anterior. Lo primero lo llena la siguiente corrida del migrador. Lo segundo no importa mientras no exista ningún aviso.
+  - El interruptor de plataforma que 06 pide para el escalamiento y su conciliación, apagado mientras conviven las versiones, llega con el escalamiento en 17d-3b. Hasta entonces no hay nada que encender.
+- **Sin datos personales:** el log 3 solo lleva dos enteros, sin identificadores de tenant ni de trabajador.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025, 06 ENT-MissingPunch (una fila nueva es una ocurrencia nueva; un recálculo con los mismos hechos o un reintento la conserva) | `MissingPunchOccurrencesTests.RN_025_a_new_missing_punch_is_a_new_occurrence_of_its_instant_and_a_recalculation_with_the_same_facts_or_a_retry_keeps_it` (unitaria); `MissingPunchTests.RN_025_each_occurrence_has_its_own_key_a_recalculation_or_a_move_keeps_it_and_a_reopening_or_a_return_with_the_same_id_takes_another` (integración) |
+| RN-025, 06 (un traslado conserva `OccurrenceId`, `DetectedAtUtc` y `EscalatedAtUtc`, también desde una fila del código anterior) | `MissingPunchOccurrencesTests.RN_025_a_missing_punch_that_moves_to_another_punch_keeps_its_occurrence_its_detection_and_its_escalation`; `MissingPunchTests.RN_025_each_occurrence_…` |
+| RN-025, 06 (una reapertura es otra ocurrencia, detectada ahora y sin escalar) | `MissingPunchOccurrencesTests.RN_025_a_missing_punch_that_opens_again_is_a_new_occurrence_detected_then_and_not_escalated`; `MissingPunchTests.RN_025_each_occurrence_…` |
+| RN-025, 06 (la fila que vuelve con el mismo `Id` es otra ocurrencia, distinta de la anterior y de su `Id`) | `MissingPunchOccurrencesTests.RN_025_a_missing_punch_deleted_and_brought_back_with_the_same_id_is_a_new_occurrence_and_never_takes_its_id`; `MissingPunchTests.RN_025_each_occurrence_…` |
+| 10 BLK-F1-017 (dos faltantes del mismo tipo y día) | `MissingPunchOccurrencesTests.RN_025_two_missing_punches_of_the_same_type_and_day_are_two_occurrences`; `MissingPunchTests.RN_025_two_missing_punches_of_the_same_type_and_day_are_two_occurrences` |
+| 06 (*backfill* determinista e idempotente: solo las filas `NULL`, en cada tenant y en lotes; la segunda corrida no cambia nada; RLS sigue aislando) | `MissingPunchOccurrenceBackfillTests.RN_025_the_backfill_gives_each_row_without_an_occurrence_its_id_in_every_tenant_keeps_the_others_and_a_second_run_changes_nothing` |
+| 06, 10 BLK-F1-017 (la parte de Attendance del despliegue con versiones mezcladas: filas de la versión anterior y otra corrida del migrador) | `MissingPunchOccurrenceBackfillTests.RN_025_the_deployment_adds_the_occurrence_to_the_rows_of_the_previous_version_and_running_the_migrator_again_fills_what_it_left` |
+| 06 ENT-MissingPunch (columna nula e índices), 06 §9 (*expand/contract*) | `AttendanceSchemaTests.RN_025_the_occurrence_of_a_missing_punch_stays_nullable_until_its_contract_and_the_open_and_escalated_rows_have_their_indexes`; `MigrationsModelTests`; gate `tools/check_expand_contract.py` |
+| SEC-002 | `MissingPunchTests.SEC_002_the_missing_punches_of_a_tenant_are_neither_seen_nor_touched_by_the_recalculation_of_another` (sin cambios); la sesión del tenant B en la prueba del *backfill* |
+| Orden del migrador | `OidcClientRegistrationTests.The_migrator_registers_the_clients_of_the_deployment_and_updates_them_on_the_next_one` (el paso de orden 71 en la lista) |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 409, de ellas 5 nuevas en `Workdays/MissingPunchOccurrencesTests.cs`. Corren `MissingPunches.Reconcile` con un `AttendanceDbContext` que nunca se conecta y leen del `ChangeTracker` las filas borradas y agregadas.
+- `Jornada.IntegrationTests`, en local con SQL Server 2022 (Testcontainers):
+  - Nuevas: 2 en `MissingPunchTests`, 2 en `MissingPunchOccurrenceBackfillTests` y 1 en `AttendanceSchemaTests`. `OidcClientRegistrationTests` tiene el paso de orden 71 en la lista del migrador.
+  - La prueba del *backfill* llena 1 502 filas en el tenant A, más de un lote, y 1 en el tenant B, que está `Offboarding`. Conserva una fila que ya tenía ocurrencia y escalamiento. La segunda corrida devuelve 0, y el paso del migrador después no cambia el `RowVersion` de ninguna fila. La sesión de B no ve ni toca las filas de A.
+  - La prueba del despliegue migra `att` a `20261206171646_WorkdayOpenUntil` con su política de RLS y escribe filas como la versión anterior. Después despliega y escribe una fila `NULL` tardía. Al desplegar otra vez, esa fila se llena y las demás no cambian.
+  - Clases de Attendance, del migrador y de RLS: `AttendanceSchemaTests`, `MissingPunchDetectionTests`, `MissingPunchOccurrenceBackfillTests`, `MissingPunchTests`, `OidcClientRegistrationTests`, `RecalculateWorkdayTests`, `RecalcQueueTests`, `WorkdayEndToEndTests`, `DailyFactReconciliationTests`, `ReportingDailyFactTests`, `ReportingSchemaTests`, `RlsCoverageTests`, `AppendOnlyTests`, `DatabasePermissionsTests`, `MigrationsModelTests`, `TenantIsolationTests` y `TimeTrackingQueriesTests`. Pasaron 136 de 136 antes de agregar la prueba de esquema; después, `AttendanceSchemaTests` pasó 5 de 5.
+  - La suite completa pasó 1 177 de 1 177 (36 min 38 s).
+- `Jornada.ArchitectureTests`: 233. `Jornada.Api.Tests`: 311, con `HostsSmokeTests` y `PersonalDataInventoryGateTests`, que componen el migrador.
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias y 0 errores.
+- Mutaciones hechas a mano, una a la vez y revertidas. "Unitarias" son las 409 de Attendance; "integración" son las 18 de `MissingPunchTests`, `MissingPunchOccurrenceBackfillTests` y `MissingPunchDetectionTests`.
+
+  | Mutación | Fallan |
+  |---|---|
+  | (a) La reapertura conserva la ocurrencia anterior (sin `row.OccurrenceId = NewOccurrence(now)`) | Unitarias: 1 (`…_that_opens_again_…`). Integración: 1 (`RN_025_each_occurrence_…`) |
+  | (b) El alta, y con ella la fila recreada, toma `OccurrenceId = Id` | Unitarias: 3 (`…_a_new_missing_punch_…`, `…_deleted_and_brought_back_…`, `…_two_missing_punches_…`). Integración: 2 (`RN_025_each_occurrence_…`, `RN_025_two_missing_punches_…`) |
+  | (c) El traslado no copia la ocurrencia (queda `NULL`) | Unitarias: 1 (`…_that_moves_…`). Integración: 1 (`RN_025_each_occurrence_…`) |
+  | (c2) El traslado toma una ocurrencia nueva | Unitarias: 1 (`…_that_moves_…`). Integración: 1 (`RN_025_each_occurrence_…`) |
+  | (d) El *backfill* hace un solo lote | Integración: 1 (`RN_025_the_backfill_gives_…`) |
+  | (e) El *backfill* sin `TenantScope` | Integración: las 2 del *backfill*. Sin tenant, el `UPDATE` cambia 0 filas sin error, y las pruebas lo detectan por el conteo |
+  | (f) El *backfill* sin el filtro `OccurrenceId == null` | Ninguna aserción falla: el ciclo nunca termina, porque cada sentencia vuelve a tocar 1 000 filas, y la corrida se queda colgada hasta que la detuve. Se detecta por el cuelgue, no por una aserción |
+
+- Comandos:
+
+  ```text
+  dotnet restore Jornada.slnx
+  dotnet build Jornada.slnx -c Release -warnaserror
+  dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+  dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class Jornada.IntegrationTests.<Clase> …
+  python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-017] La ocurrencia de un faltante (17d-3a)"
+  python3 tools/check_rf_tests.py
+  python3 tools/check_sec_tests.py
+  python3 tools/check_expand_contract.py --base origin/main --head HEAD
+  python3 tools/check_banned_packages.py
+  ```
+
+  La migración se generó con `dotnet ef migrations add MissingPunchOccurrence --project src/Modules/Attendance/Jornada.Modules.Attendance --startup-project tests/Jornada.IntegrationTests --context AttendanceDbContext --output-dir Persistence/Migrations`. Después se hizo `internal`, como las demás.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-MissingPunch:**
+  - El *backfill* corre tenant por tenant en un paso de `Jornada.DbMigrator`, después de las migraciones y en cada corrida, porque RLS no exceptúa al migrador.
+  - Se repite volviendo a correr el migrador.
+  - El índice transitorio `IX_MissingPunch_WithoutOccurrence`, que se quita con el `NOT NULL`.
+  - La ocurrencia nueva es un UUIDv7, y el traslado de una fila sin ocurrencia toma su `Id`.
+- **06 §9.1 y 05 §18.4 (orden de `Jornada.DbMigrator`, ADR-016):** entre los esquemas hay pasos de datos idempotentes que corren en cada corrida antes de `db/security`. Hoy son el registro de los clientes OIDC, después de `identity`, y este *backfill*, después de `att`.
+
+### Rollback
+
+Revertir el squash. La migración solo agrega una columna nula y dos índices filtrados, y el código anterior no los usa. Se quitan después con una migración propia, o se dejan hasta el *contract*. El paso del migrador desaparece con el código. Los valores que ya escribieron el código y el *backfill* se quedan en las filas; nada los lee todavía, porque el escalamiento es de 17d-3b. Si después se vuelve a desplegar esta parte, sus filas conservan su ocurrencia. Las que el código anterior escribió entretanto quedan en `NULL` hasta la siguiente corrida del migrador, como en el despliegue con versiones mezcladas.
+
+## 14. El escalamiento de un faltante (parte 17d-3b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Plazo en el contrato | `Organization.Contracts/WorkdayPolicies.cs` (`MissingPunchEscalation`), `Organization/Policies/WorkdayPolicyValues.cs` | `P.Attendance.missing_punch_escalation_days` (RN-025, 03 §12.3: 2 por defecto, de 0 a 366) se resuelve como las demás políticas de la jornada: la del nivel más específico del trabajador en la fecha de la jornada (RN-220, RN-222) o el valor por defecto, nunca una constante. Llega como `Duration.FromDays(n)`: `n` periodos de exactamente 24 h. `WorkdayRecords.PolicyVersionsJson` no la incluye, así que el `RuleSetVersion` de las jornadas no cambia y ninguna jornada sube de revisión por esta parte. |
+| Interruptor de plataforma | `Attendance/Workdays/MissingPunchEscalationOptions.cs`, `AttendanceModule.AddAttendanceWorker` | `Attendance:MissingPunchEscalation:Enabled` (`bool`, **apagado por defecto** en todos los entornos). Es configuración de la plataforma, no política del tenant (06 ENT-MissingPunch). Apagado, el escalamiento no lee nada, no escala y no publica, en ningún tenant. Solo lo lee el worker, que es donde corre el job. |
+| Escaneo | `Attendance/Workdays/MissingPunchEscalator.cs` (`ReadPageAsync`) | Al final de cada corrida de `MissingPunchDetectionJob` (cada 5 min, dentro de su tenant, §8). Lee las filas `Open` con `EscalatedAtUtc IS NULL` y `DetectedAtUtc <= ahora` por el índice filtrado `IX_MissingPunch_Open (TenantId, Status, DetectedAtUtc)`, en páginas de 200 por *keyset* `(DetectedAtUtc, Id)`. Para cada una lee el plazo de su trabajador y su fecha (una vez por trabajador y fecha en la corrida) y se queda con las vencidas: `DetectedAtUtc + días × 24 h <= ahora`, sobre instantes UTC. |
+| Revalidación | `MissingPunchEscalator.EscalateAsync` | Antes de escalar, recalcula la fecha con los hechos de ahora (`RecalculateWorkdayCommand`, motivo `MissingPunchEscalationDue`, una vez por trabajador y fecha en la corrida), en su propia transacción y su propio *scope*, como la cola (§6). Así un marcaje tardío o una corrección que todavía no se había recalculado resuelve la fila, que se cierra sin aviso (RN-025), y una fila cuyo marcaje salió de la fecha se borra. Si el recálculo cambia la fila de marcaje (traslado), la ocurrencia y la detección siguen iguales. |
+| Escalamiento | `Attendance/Workdays/EscalateMissingPunch.cs` (`EscalateMissingPunchHandler`) | Un comando con su transacción (`TransactionBehavior`). Busca la fila `Open` que lleva esa ocurrencia y esa detección (tras un traslado es otra `Id`). Luego hace un *compare-and-set*: un solo `UPDATE … SET EscalatedAtUtc = ahora, UpdatedAtUtc = ahora WHERE Id = … AND Status = 'Open' AND OccurrenceId = … AND DetectedAtUtc = … AND EscalatedAtUtc IS NULL`. Solo si cambió una fila pide el destinatario y agrega `MissingPunchEscalatedV1` al outbox, que se escribe en la misma transacción. `EscalatedAtUtc` es el instante de la corrida, no el vencimiento. |
+| Destinatario | `Organization.Contracts/IOrganizationQueries.GetEscalationRecipientAsync`, `Organization.Contracts/EscalationRecipient.cs`, `Organization/Employees/EscalationRecipients.cs`, `OrganizationQueries` | `ValueTask<EscalationRecipient> GetEscalationRecipientAsync(EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken)`. Devuelve `Manager` (0) si el trabajador tiene un jefe directo vigente en el instante (como lo lee `GetDirectManagerAsync`) y ese jefe también era su jefe directo en la fecha de la jornada; `Hr` (1) en cualquier otro caso: sin jefe ahora (una baja termina las asignaciones del trabajador, D38), sin jefe en la fecha, o un jefe que llegó después de la fecha (D63). Hace dos lecturas como máximo. Attendance lo traduce a `MissingPunchRecipient` con los mismos valores. La conciliación de Notifications (21g-2) debe llamar la misma consulta para el aviso que recupere, así que el evento y la conciliación deciden igual. |
+| Evento | `Attendance.Contracts/IntegrationEvents/MissingPunchEscalatedV1.cs` | Exactamente los campos de 07 §5.2: `missingPunchId`, `occurrenceId`, `employeeId`, `workdayDate`, `kind` (`MissingPunchKind`, el número de `MissingPunchDetectedV1`), `detectedAt` y `recipient` (`MissingPunchRecipient`: `Manager` = 0, `Hr` = 1). Solo identificadores, una fecha, un tipo, un instante y una categoría: ningún dato personal. En esta parte no tenía consumidor: se declaraba con `AddIntegrationEventWithoutConsumer` (ADR-IMP-008), así que el worker marcaba sus mensajes procesados. (Actualizado en 17g: Notifications lo consume desde 21g-1, [Eduard0corona/ChecadorDigital#442](https://github.com/Eduard0corona/ChecadorDigital/pull/442), que quitó esa línea; su conciliación, 21g-2, recuperará lo que no se entregó.) |
+| Fallas | `MissingPunchEscalator` | Una fecha cuya revalidación o escalamiento falla o se rechaza queda para la corrida siguiente; las demás siguen. Los logs 1711 a 1714 llevan solo conteos, el código de error del catálogo o el nombre del tipo de la excepción (revisados en `ReviewedLogParameters`), nunca el trabajador, la fecha ni la ocurrencia. |
+
+### Cómo se enciende
+
+El interruptor sigue la regla de 06 ENT-MissingPunch para el despliegue con versiones mezcladas:
+
+1. Se despliega esta versión con el interruptor apagado. Mientras corra alguna instancia de la versión anterior (que no conoce `OccurrenceId`), se deja apagado.
+2. Cuando ya no corre ninguna instancia anterior, se vuelve a correr `Jornada.DbMigrator` del mismo despliegue contra la misma base (§13). Su paso de orden 71 repite el *backfill* y llena las filas que la versión anterior dejó en `NULL`. La evidencia es el log 3 del migrador; en una corrida posterior debe decir 0 filas.
+3. Se enciende en las App Settings del worker: `Attendance__MissingPunchEscalation__Enabled=true`, y se reinicia el worker. No es un secreto, así que no va en Key Vault.
+4. En la primera corrida de cada tenant, cada fila abierta y vencida escala una vez con el `OccurrenceId` que tiene en ese momento (06). Las que todavía no vencen escalan en la corrida que sigue a su vencimiento.
+
+Para apagarlo se quita la variable (o se pone `false`) y se reinicia el worker: deja de escalar y de publicar, y lo ya escalado conserva su `EscalatedAtUtc`, así que al encenderlo otra vez no se repite.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **0 días significa que el plazo vence en la detección misma.** El catálogo de políticas (`SUPUESTO` de `PolicyCatalog`) define la llave con `Days(0)` (de 0 a 366); 03 §12.3 solo da el valor por defecto (2) y la regla RN-025. Ese mismo `SUPUESTO` usa límite inferior 1 cuando 0 apagaría una regla. Aquí 0 no apaga nada: el faltante escala en la primera corrida después de su detección, revalidado como cualquier otro. `PREGUNTA ABIERTA`: ¿0 debe escalar de inmediato, o el dueño quiere que 0 desactive el escalamiento del tenant (y entonces el límite inferior sería 1 o 0 tendría ese significado explícito en 03 §12.3)?
+- `SUPUESTO:` **el interruptor es configuración del entorno (App Settings, 05 §18.5), no una bandera de `plat.FeatureFlag` (05 §18.1), que todavía no existe.** Es el mismo patrón que el correo de las notificaciones (`Notifications:Email`, D58). La conciliación de Notifications (BLK-F1-021) trae su propio interruptor. `PREGUNTA ABIERTA`: ¿se acepta App Settings, o el dueño prefiere esperar a `plat.FeatureFlag`?
+- `SUPUESTO:` **el alcance del jefe sobre una fecha pasada (D63) es el que leen los reportes** (D54 DD-1 con las reglas de D63, `ReportReach` de Reporting): el trabajador está hoy en su equipo y ese jefe era el jefe de la fecha. Un jefe que fue el jefe de la fecha, dejó de serlo y hoy lo es otra vez (M → X → M) cuenta como jefe de la fecha, igual que en los reportes. `PREGUNTA ABIERTA`: ¿D63 quiere eso, o el regreso del jefe no debe devolverle el alcance sobre los días que no fueron suyos sin interrupción?
+- **El destinatario se decide al escalar**, con los hechos de ese instante (la baja o el traslado que ya ocurrieron), no al detectar. Es una categoría de enrutamiento, nunca una autorización: Notifications revalida el destinatario al entregar (RN-025).
+- **La regla del destinatario vive en Organization.** Así la usan Attendance al escalar y la conciliación de Notifications (21g-2) al recuperar un aviso cuyo evento se perdió, sin duplicar la lógica y sin que Attendance guarde la categoría.
+- **El único guardián contra el doble evento es el *compare-and-set*.** No hay una lectura previa de `EscalatedAtUtc` en el comando: el `UPDATE` elige su fila con bloqueos de actualización también con `READ_COMMITTED_SNAPSHOT`, así que de dos corridas sobre la misma ocurrencia la segunda espera a la primera y luego no encuentra la fila sin escalar. La prueba de la carrera falla si se quita la condición `EscalatedAtUtc IS NULL` (mutación (a)).
+- `SUPUESTO:` **una fila sin `OccurrenceId` no escala.** La escribió la versión anterior y 06 enciende el escalamiento solo después de repetir el *backfill*. Si aun así aparece una (por ejemplo, si se encendió antes de tiempo), espera a la siguiente corrida del migrador, que le da su ocurrencia, y entonces escala una vez. Se cuenta en el log 1712 (Warning) sin nombrarla. Coincide con 17d-3c (§15): las consultas de la conciliación tampoco devuelven filas sin ocurrencia.
+- `SUPUESTO:` **una fila abierta cuyo trabajador no tiene políticas en su fecha no escala.** Es un trabajador que ya no está colocado en esa fecha, por ejemplo por una baja retroactiva anterior a la fecha de la jornada. El siguiente recálculo de esa fecha borra la fila (§7). Se cuenta en el log 1711. `PREGUNTA ABIERTA`: RN-025 dice que una baja no excluye el faltante y que se escala a RH. Eso se cumple con una baja cuyo último día es la fecha de la jornada o posterior (prueba con los módulos reales). Con una baja retroactiva anterior a la fecha, la jornada ya no pertenece a ninguna relación y el recálculo borra el faltante. ¿Debe escalar a RH de todos modos?
+- **La revalidación es el recálculo de la fecha**, no una consulta aparte: es el mismo camino que resuelve, traslada o borra la fila en cualquier otro momento (§7, §13), así que la decisión de "sigue abierto" no tiene otra versión. Se hace una vez por trabajador y fecha en cada corrida; dos ocurrencias de la misma fecha la comparten.
+- **Costo del escaneo:** cada corrida lee todas las filas abiertas sin escalar, también las que aún no vencen, porque el plazo depende de la política de cada trabajador y fecha (0 es válido, así que no hay un límite inferior común). El índice de 06 no incluye `EscalatedAtUtc`, así que las filas abiertas ya escaladas se descartan con una búsqueda por clave. La política se lee una vez por trabajador y fecha en la corrida. `PREGUNTA ABIERTA`: si el volumen de faltantes abiertos lo pide, ¿se acepta incluir `EscalatedAtUtc` en el índice o filtrar el índice por `EscalatedAtUtc IS NULL` (cambio a 06)?
+- **Log 1711 a 1714:** 1710 queda libre; 1707 es `MissingPunchDetectionSchedule` y 1708 y 1709 son de Reporting.
+- **Sin migración:** las columnas y los índices ya existen desde 17b y 17d-3a.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025, D59 (plazo de 48 h por defecto desde `DetectedAtUtc`: no a las 47:59, sí a las 48:00, una sola vez) | `MissingPunchEscalationTests.RN_025_with_the_default_of_2_days_a_missing_punch_is_due_48_h_after_its_detection_and_not_a_minute_before` (unitaria, 3 casos); `MissingPunchEscalationTests.RN_025_with_the_default_of_2_days_a_missing_punch_escalates_at_48_h_from_its_detection_not_at_47_59_and_only_once` (integración) |
+| RN-025 (valor 3 del tenant: no a las 48 h, sí a las 72 h) | `…RN_025_with_3_days_of_the_tenant_it_is_not_due_at_48_h_and_is_at_72_h` (unitaria); `…RN_025_with_3_days_of_the_tenant_a_missing_punch_does_not_escalate_at_48_h_and_does_at_72_h` (integración); `StructureEndpointsTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none` (valor 3 por empresa); `WorkdayPolicyValuesTests` |
+| RN-025 (24 h exactas sobre UTC, no días de calendario; 0 días) | `…RN_025_the_deadline_counts_periods_of_24_h_over_UTC_instants_never_days_of_the_calendar_of_the_worker` (Tijuana, cambio de horario); `…RN_025_zero_days_make_the_detection_itself_the_deadline`; `WorkdayPolicyValuesTests.RN_025_an_escalation_of_zero_days_is_a_deadline_equal_to_the_detection` |
+| RN-025 (corrida a las 48 h + 4 min: base `DetectedAtUtc`, `EscalatedAtUtc` = instante de la corrida) | `MissingPunchEscalationTests.RN_025_a_run_4_minutes_after_the_deadline_counts_it_from_the_detection_and_records_the_instant_of_the_run` |
+| 06 ENT-MissingPunch (interruptor de plataforma apagado: nada escala ni se publica) | `MissingPunchEscalationTests.RN_025_while_the_switch_of_the_platform_is_off_nothing_escalates_and_nothing_is_published`; `…RN_025_the_switch_of_the_platform_is_off_without_configuration_and_on_only_when_the_configuration_turns_it_on` (unitaria) |
+| RN-025 (revalidación: resuelto antes de la corrida → se cierra sin aviso) | `MissingPunchEscalationTests.RN_025_a_missing_punch_whose_exit_arrived_before_the_run_is_resolved_by_the_revalidation_and_closes_without_a_notice` |
+| D59 (una vez por ocurrencia: dos corridas, una sola publicación) | `MissingPunchEscalationTests.RN_025_two_runs_that_read_the_same_occurrence_publish_it_once` (determinista); `…RN_025_concurrent_runs_of_the_detection_publish_each_occurrence_once` (4 corridas a la vez con `READ_COMMITTED_SNAPSHOT`) |
+| 06 (un traslado conserva la detección como base y el escalamiento de su ocurrencia; el evento lleva la fila que la tiene al escalar) | `MissingPunchEscalationTests.RN_025_a_move_keeps_the_detection_as_the_base_of_the_deadline_and_the_moved_row_keeps_the_escalation_of_its_occurrence` |
+| 10 BLK-F1-017 (dos faltantes del mismo tipo y día: dos ocurrencias, dos eventos) | `MissingPunchEscalationTests.RN_025_two_missing_punches_of_the_same_type_and_day_are_two_occurrences_and_escalate_twice` |
+| RN-025, 06 (una reapertura es otra ocurrencia y escala otra vez desde su nueva detección) | `MissingPunchEscalationTests.RN_025_a_missing_punch_that_opens_again_is_another_occurrence_and_escalates_again_from_its_new_detection` |
+| 06 (versiones mezcladas: una fila `NULL` no escala; tras el *backfill*, exactamente un evento) | `MissingPunchEscalationTests.RN_025_a_row_the_previous_version_left_without_an_occurrence_waits_for_the_backfill_and_then_escalates_once` |
+| D63, RN-025 (jefe con alcance → `Manager`; jefe que llegó después de la fecha, baja o sin jefe → `Hr`) | `EscalationRecipientsTests` (unitarias de Organization); `MissingPunchEscalationTests.D63_the_escalation_goes_to_the_direct_manager_whose_scope_covers_the_date_of_the_workday_and_otherwise_to_HR` (4 casos); `StructureEndpointsTests.D63_an_escalation_goes_to_the_manager_of_now_only_for_a_date_in_their_scope_and_to_HR_after_a_termination_or_without_one` (consulta real con asignaciones, cambio de jefe y baja por la API); `…D63_the_category_of_the_event_is_the_one_Organization_decides_with_the_same_values` (unitaria) |
+| RN-025 (una baja escala a RH, no se omite), con los módulos reales | `WorkdayEndToEndTests.RN_025_a_missing_exit_escalates_48_h_after_its_detection_to_the_manager_of_its_date_and_the_one_of_a_terminated_worker_to_HR` |
+| SEC-002 | `MissingPunchEscalationTests.SEC_002_each_tenant_escalates_only_its_own_missing_punches`; el caso del tenant B en `StructureEndpointsTests.D63_…` |
+| 07 §5.2, 08 (evento sin datos personales) | `…RN_025_the_escalation_carries_identifiers_a_date_a_kind_an_instant_and_a_category_and_no_personal_data` (unitaria); cada prueba de integración comprueba que el *payload* tiene exactamente los siete campos; `ArchitectureRules` R7 |
+| ADR-IMP-008 (evento sin consumidor hasta 21g-1) | `WorkerIntegrationEventsTests` (`Jornada.Api.Tests`); la prueba con los módulos reales ve los mensajes procesados sin error |
+
+No se acredita ningún CA: los nombres de las pruebas no llevan ids `RF_…`, y `tools/gates/implemented-*.txt` no cambia.
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 428 sobre `main` con 17d-3c (419 antes), de ellas 10 casos nuevos en `Workdays/MissingPunchEscalationTests.cs` (el plazo, el cambio de horario, 0 días, el instante leído de SQL, la categoría de Organization, los campos del evento y el interruptor). Tres archivos solo agregan el plazo a sus `WorkdayPolicies`.
+- `Jornada.Modules.Organization.Tests`: 684, de ellas 3 nuevas: 2 en `Employees/EscalationRecipientsTests.cs` y 1 en `WorkdayPolicyValuesTests` (0 días). La prueba de las llaves ahora espera diez.
+- `Jornada.Modules.TimeTracking.Tests` (475) y `Jornada.Modules.Reporting.Tests` (558): sus dobles de `IOrganizationQueries` agregan la consulta nueva, que no usan.
+- `Jornada.ArchitectureTests`: 233, con los dos parámetros de log nuevos en `ReviewedLogParameters`. `Jornada.Api.Tests`: 311, con `WorkerIntegrationEventsTests` (el evento declarado sin consumidor).
+- `Jornada.IntegrationTests`, en local con SQL Server 2022 (Testcontainers):
+  - Nuevas: 16 en `MissingPunchEscalationTests` (12 métodos; el de D63 tiene 4 casos), 1 en `WorkdayEndToEndTests` (con los módulos reales: jefe asignado y baja por la API) y 1 en `StructureEndpointsTests` (la consulta de Organization con asignaciones, cambio de jefe, baja y otro tenant). `StructureEndpointsTests.The_policies_of_a_workday_…` lee además el valor 3 de la empresa. `WorkdayWorld` lee el plazo de `EscalationDays` y responde el jefe directo de `Managers`.
+  - Las de `MissingPunchEscalationTests` leen el *outbox* y comprueban que cada `MissingPunchEscalatedV1` tiene exactamente los siete campos.
+  - Clases de Attendance, del outbox y de RLS: `MissingPunchEscalationTests`, `MissingPunchTests`, `MissingPunchDetectionTests`, `MissingPunchOccurrenceBackfillTests`, `OutboxTests`, `OutboxPermissionsTests`, `RlsCoverageTests`, `AttendanceSchemaTests`, `WorkdayEndToEndTests`, `RecalcQueueTests` y `RecalculateWorkdayTests`: 113 de 113. Después de mover la regla del destinatario a Organization: `MissingPunchEscalationTests`, la prueba con los módulos reales, la de D63 y la de las políticas, 19 de 19.
+  - La suite completa, sobre `main` con 17d-3c: 1203 de 1203 (38 min 49 s).
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias y 0 errores.
+- Mutaciones hechas a mano, una a la vez y revertidas. "Unitarias" son las 419 de Attendance antes de rebasar sobre 17d-3c (o las 684 de Organization en (f)); "integración" son las 16 de `MissingPunchEscalationTests` (más la de D63 de `StructureEndpointsTests` y la de los módulos reales en (f)). De (a) a (e) se hicieron antes de mover la regla del destinatario a Organization; ese cambio no toca el código que mutan.
+
+  | Mutación | Fallan |
+  |---|---|
+  | (a) El *compare-and-set* sin `EscalatedAtUtc IS NULL` | Integración: 2 (`RN_025_two_runs_that_read_the_same_occurrence_publish_it_once`, `RN_025_concurrent_runs_of_the_detection_publish_each_occurrence_once`). Las demás pasan porque el escaneo ya descarta las filas escaladas: el guardián del doble evento es solo el *compare-and-set*, y solo las carreras lo prueban |
+  | (b) Días de calendario: el plazo cuenta desde el inicio del día UTC de la detección | Unitarias: 4 (el caso de 47:59, 3 días, 0 días, Tijuana). Integración: 4 (2 días, 3 días, la reapertura, SEC-002) |
+  | (c1) `EscalatedAtUtc` toma el vencimiento y no el instante de la corrida | Integración: 1 (`RN_025_a_run_4_minutes_after_the_deadline_…`) |
+  | (c2) El evento lleva el instante de la corrida como `detectedAt` | Integración: 6 (2 días, 3 días, 48 h + 4 min, el traslado, la reapertura, la fila de la versión anterior) |
+  | (d) Sin la revalidación | Integración: 2 (`RN_025_a_missing_punch_whose_exit_arrived_before_the_run_…`, `RN_025_a_move_keeps_…`, que espera el traslado hecho por la revalidación) |
+  | (e) Sin el interruptor | Integración: 1 (`RN_025_while_the_switch_of_the_platform_is_off_…`) |
+  | (f) Organization devuelve `Manager` siempre que hay un jefe ahora | Unitarias: 1 (`EscalationRecipientsTests.D63_…`). Integración: 2 (el caso "arrived after the date" de `MissingPunchEscalationTests.D63_…` y `StructureEndpointsTests.D63_…`); la de los módulos reales pasa, porque sus dos casos no distinguen la mutación |
+
+- Comandos:
+
+  ```text
+  dotnet build Jornada.slnx -c Release -warnaserror
+  dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.Modules.Organization.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.Modules.TimeTracking.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+  dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class Jornada.IntegrationTests.<Clase> …
+  python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-017] El escalamiento de un faltante (17d-3b)"
+  python3 tools/check_rf_tests.py
+  python3 tools/check_sec_tests.py
+  python3 tools/check_expand_contract.py --base origin/main --head HEAD
+  python3 tools/check_banned_packages.py
+  ```
+
+### Cambios a docs propuestos
+
+- **03 §12.3 (`Attendance.missing_punch_escalation_days`):** qué significa 0 (aquí: el plazo vence en la detección).
+- **05 §18.5 y 06 ENT-MissingPunch (despliegue con versiones mezcladas):** el nombre del interruptor, `Attendance:MissingPunchEscalation:Enabled`, que vive en las App Settings del worker, y el procedimiento para encenderlo (volver a correr el migrador y después encenderlo).
+- **05 §3.4 (`IOrganizationQueries`):** la consulta `GetEscalationRecipientAsync` (empleado, fecha de la jornada, instante → `Manager` o `Hr`), que comparten Attendance y la conciliación de Notifications.
+- **D63 o RN-025:** cómo cuenta el alcance de un jefe que regresa (M → X → M) y si una baja retroactiva anterior a la fecha de la jornada debe escalar a RH aunque el recálculo borre el faltante.
+
+### Rollback
+
+Revertir el squash. No hay migración: las columnas y los índices son de 17b y 17d-3a. Antes de revertir conviene apagar el interruptor (quitar la variable y reiniciar el worker), así que no se escriben eventos nuevos. Las filas ya escaladas conservan `EscalatedAtUtc`; solo las leen las consultas de 17d-3c (§15). Los mensajes `MissingPunchEscalatedV1` que el worker ya marcó procesados se quedan en el outbox como historia; uno pendiente se queda sin procesar como un tipo que el worker no conoce, hasta que se vuelva a desplegar. (Actualizado en 17g: desde 21g-1, [Eduard0corona/ChecadorDigital#442](https://github.com/Eduard0corona/ChecadorDigital/pull/442), Notifications consume el evento y llama `GetEscalatedOccurrenceAsync` al entregar un aviso, así que revertir esta parte exige revertir antes 21g-1; las páginas las leerá la conciliación de 21g-2.) Si el interruptor nunca se encendió, no queda nada atrás.
+
+## 15. Las consultas de conciliación (parte 17d-3c)
+
+La conciliación de RN-025 es de Notifications (BLK-F1-021, 05 §9.2 `MissingPunchNoticeReconciliationJob`) y pide los datos a Attendance por un contrato de `IAttendanceQueries`, sin leer `att.MissingPunch` ni reproducir el outbox (D59). Esta parte agrega ese contrato. No escala, no publica y no agrega tablas ni migraciones: el escalamiento, `MissingPunchEscalatedV1`, la política y el interruptor de plataforma son de 17d-3b.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato | `Attendance.Contracts/IAttendanceQueries.cs`, `Attendance.Contracts/EscalatedOccurrences.cs` | Dos métodos nuevos. `ListEscalatedOccurrencesAsync(Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken)` da una página (`EscalatedOccurrencePage`: las ocurrencias y `Next`). `GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken)` da el estado de una ocurrencia (`EscalatedOccurrenceState`: `Open` con la ocurrencia, o `Closed`). |
+| Ocurrencia | `EscalatedOccurrence` | `MissingPunchId`, `OccurrenceId`, `EmployeeId`, `WorkdayDate`, `Kind` (`MissingPunchKind`), `DetectedAt` y `EscalatedAt`: los campos de `MissingPunchEscalatedV1` (07 §5.2) menos `recipient`, más el instante del escalamiento. Solo identificadores, la fecha, el tipo y dos instantes. `Position` es su lugar en el orden de las páginas. |
+| Cursor | `EscalatedOccurrenceCursor(EscalatedAt, OccurrenceId)` | El punto de control de 06 ENT-MissingPunchReconciliation (`EscalatedAtUtc` y `OccurrenceId`). Una página empieza estrictamente después de él. Las ocurrencias se comparan como SQL Server ordena `uniqueidentifier` (primero sus últimos seis bytes), así que solo las compara la consulta. |
+| Página | `AttendanceQueries`, `EscalatedOccurrenceQueries.ListAsync` | Filas con `Status = 'Open'`, `EscalatedAtUtc IS NOT NULL` y `OccurrenceId IS NOT NULL`, con `EscalatedAtUtc` dentro de la ventana (inicio incluido y fin excluido; un `Interval` sin inicio o sin fin no tiene límite de ese lado), después del cursor y en el orden `(EscalatedAtUtc, OccurrenceId)`. Toma `limit + 1` filas para saber si sigue otra página: `Next` es la posición de la última cuando la hay, y `null` cuando la página llegó al final de la ventana. `limit` va de 1 a `EscalatedOccurrencePage.MaxLimit` (200, la página más grande de 07 §1.5). |
+| Estado de una ocurrencia | `EscalatedOccurrenceQueries.GetAsync` | `Open` si una fila del tenant la lleva abierta y escalada, también si la fila se trasladó (el traslado conserva la ocurrencia y cambia `MissingPunchId`). `Closed` si se resolvió, si se reabrió como otra ocurrencia, si su fila se borró porque el faltante dejó de aplicar o si el tenant no la conoce. |
+| Uso por la conciliación | — (BLK-F1-021) | La inicial pide `[, corte)`, la periódica `[corte − margen, ahora − margen)` y el recorrido de respaldo no pone límites. Cada una avanza desde su propio punto de control, que es la `Position` de la última ocurrencia que procesó. |
+| Inyección | `AttendanceQueries` | Recibe `ITenantContext` para fallar sin tenant (ver abajo). `AttendanceModule` no cambia. |
+
+### Forma de las consultas e índice
+
+Las dos leen `IX_MissingPunch_Escalated (TenantId, EscalatedAtUtc, OccurrenceId) WHERE Status = 'Open' AND EscalatedAtUtc IS NOT NULL` (06 ENT-MissingPunch, 17d-3a):
+
+- El predicado repite el filtro del índice con literales. `AttendanceVocabulary.Open` es una constante, así que EF escribe `[m].[Status] = 'Open'`. Con un parámetro en su lugar, SQL Server no podría usar el índice filtrado.
+- **Página:** `SELECT TOP(@p) … WHERE <tenant> AND [Status] = 'Open' AND [EscalatedAtUtc] IS NOT NULL AND [OccurrenceId] IS NOT NULL AND [EscalatedAtUtc] >= @from AND [EscalatedAtUtc] < @to AND [EscalatedAtUtc] >= @at AND ([EscalatedAtUtc] > @at OR [OccurrenceId] > @occurrence) ORDER BY [EscalatedAtUtc], [OccurrenceId]`. El cursor también se escribe como rango (`>= @at`), así que la página es un *seek* desde el cursor. El `ORDER BY` coincide con las llaves del índice, así que no hay *sort*.
+- **Estado:** `SELECT TOP(1) … WHERE <tenant> AND [Status] = 'Open' AND [EscalatedAtUtc] IS NOT NULL AND [OccurrenceId] IS NOT NULL AND [OccurrenceId] = @occurrence ORDER BY [EscalatedAtUtc], [Id]`. Es un *seek* del tenant en el mismo índice, y la ocurrencia se compara como predicado residual (ver el `SUPUESTO`).
+- **Evidencia:** el plan que SQL Server ejecuta (`SET STATISTICS XML ON`) para el comando que escribe EF, con 40 000 filas de un tenant (800 abiertas y escaladas). La página con ventana, la del recorrido de respaldo y la consulta del estado son un `Index Seek` de `IX_MissingPunch_Escalated`, sin `Clustered Index Scan` y sin `Sort`. El prefijo del *seek* es el `TenantId` de la sesión (el predicado de RLS).
+- Con pocas filas (5 000 en total y páginas de 200), el optimizador prefiere recorrer la tabla y ordenar: es una decisión de costo, no de forma. La prueba usa un volumen con historia, que es el caso real.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **una fila sin ocurrencia (`OccurrenceId IS NULL`) queda fuera de las páginas y del estado.** Son las filas escritas antes de la columna o por el código anterior mientras conviven las versiones. No pueden estar escaladas: 06 mantiene el escalamiento apagado hasta que el *backfill* les da su ocurrencia. Después del *backfill* (`OccurrenceId = Id`) se leen como cualquier otra. Leerlas como `?? Id` pondría en las páginas una llave que ningún evento lleva y que el *backfill* todavía podría cambiar. **Dependencia de 17d-3b:** el escalamiento publica la ocurrencia de la fila, así que solo escala filas que la tienen.
+- `SUPUESTO:` **la ocurrencia no lleva `recipient`.** 06 ENT-MissingPunch no guarda la categoría de enrutamiento: 17d-3b la calcula al escalar y la publica en el evento. RN-025 y D63 piden que Notifications revalide el destinatario y su alcance al entregar con los contratos de Organization. La conciliación construye el aviso con lo mismo que revalida. Ver la `PREGUNTA ABIERTA` sobre `RecipientCategory`.
+- `SUPUESTO:` **el estado de una ocurrencia se lee en el mismo índice filtrado.** Su llave no empieza con `OccurrenceId`, así que la consulta hace un *seek* de las filas del tenant y compara la ocurrencia de cada una. Recorre solo las abiertas y escaladas del tenant, nunca las resueltas ni las recientes, y lee la fila completa solo de la que coincide. 06 no lista un índice por ocurrencia. Agregar uno sería una migración *expand* propia y tocaría el *snapshot* del modelo que 17d-3b también podría tocar. Ver la `PREGUNTA ABIERTA` sobre el volumen.
+- `SUPUESTO:` **una ocurrencia abierta que todavía no se escala se lee `Closed`.** El estado responde por ocurrencias escaladas, que son las únicas que Notifications conoce, por el evento o por las páginas. Una ocurrencia escalada no vuelve a quedar abierta sin escalar: la reapertura es otra ocurrencia, y el traslado copia `EscalatedAtUtc` junto con `OccurrenceId` (17d-3a). Por eso, una vez cerrada, nunca vuelve a leerse `Open`.
+- `SUPUESTO:` **sin tenant en el *scope*, las dos consultas lanzan `InvalidOperationException`.** El filtro de EF y RLS no devolverían filas, y eso se leería como que todas las ocurrencias están cerradas: Notifications cerraría avisos que siguen en pie. Es lo que hacen los demás lectores de un tenant (`RecipientQueries`, `ListLegalHolds`).
+- **Los límites de la ventana y el instante del cursor se redondean hacia arriba al milisegundo.** La columna es `datetime2(3)` (06 §1). Con el instante tal cual, EF manda el parámetro con escala 3 y SqlClient lo recorta, así que un límite entre dos milisegundos se movería y la ventana tomaría o dejaría una fila de más. La mutación (d) lo muestra. Comparar con el primer milisegundo igual o posterior al instante da el mismo resultado que comparar con el instante. Un cursor entre dos milisegundos queda después de toda fila escalada en o antes de él, cualquiera que sea su ocurrencia.
+- **Filas confirmadas entre páginas (RN-025).** Una página lee lo confirmado cuando corre. Una fila confirmada delante del cursor sale en una página posterior. Una confirmada detrás (su `EscalatedAtUtc` se toma antes de su *commit*) no sale en esta vuelta, pero la siguiente, que empieza desde el principio, sí la lee. Una fila resuelta entre páginas ya no sale. Una trasladada conserva su lugar, porque conserva la ocurrencia y el escalamiento.
+- **Si dos filas llevan la misma ocurrencia** (el código anterior puede dejar eso, 06), las páginas dan las dos y la llave del aviso las une. El estado lee la que se escaló primero y, si empatan, la de menor `Id`.
+- **Sin datos personales.** Las consultas no escriben logs. El contrato solo lleva identificadores, la fecha, el tipo y dos instantes.
+
+### `PREGUNTA ABIERTA`
+
+1. **`RecipientCategory` de un aviso que crea la conciliación.** 06 ENT-MissingPunchEscalationNotice exige `RecipientCategory` (`Manager` o `Hr`), pero `att.MissingPunch` no guarda la categoría del evento. Se supone que Notifications la calcula al entregar, con los contratos de Organization y la misma regla de 17d-3b (`Manager` si hay un jefe directo vigente con alcance sobre la fecha y `Hr` si no lo hay). ¿Lo confirma el dueño, o Attendance debe exponerla, persistiéndola en una columna nueva o recalculándola en la consulta?
+2. **Índice por ocurrencia.** El estado de una ocurrencia recorre las filas abiertas y escaladas del tenant en `IX_MissingPunch_Escalated`. Un faltante que nadie corrige sigue abierto, así que con los años ese conjunto puede crecer a decenas de miles de filas por tenant. ¿Se agrega entonces `(TenantId, OccurrenceId) WHERE Status = 'Open' AND EscalatedAtUtc IS NOT NULL` como migración *expand*, o se fija un umbral de volumen para decidirlo?
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025 Conciliación (páginas por `(EscalatedAtUtc, OccurrenceId)`, con empates en `EscalatedAtUtc` y el orden de SQL Server) | `EscalatedOccurrencesTests.RN_025_the_pages_hold_only_the_open_and_escalated_occurrences_by_their_escalation_and_then_their_occurrence_as_sql_server_sorts_it`; `EscalatedOccurrenceQueriesTests.RN_025_a_page_repeats_the_filter_of_the_index_with_literals_and_goes_in_the_order_of_its_keys` (unitaria) |
+| RN-025 (solo ocurrencias abiertas y escaladas: no resueltas, no sin escalar, no de otro tenant) | `EscalatedOccurrencesTests.RN_025_the_pages_hold_only_…` |
+| RN-025 (páginas sin huecos ni duplicados, filas escritas entre páginas, la vuelta siguiente lee lo que quedó detrás, `Next` en la última página) | `EscalatedOccurrencesTests.RN_025_the_pages_read_every_occurrence_once_across_ties_and_with_rows_written_between_them` |
+| RN-025 (ventana `[inicio, fin)` de la inicial, la periódica y el recorrido de respaldo, entre milisegundos) | `EscalatedOccurrencesTests.RN_025_the_window_takes_its_start_and_leaves_out_its_end_also_between_two_milliseconds_and_either_can_be_open`; `EscalatedOccurrenceQueriesTests.RN_025_an_instant_is_compared_at_the_first_millisecond_at_or_after_it_as_the_column_keeps_it`, `…_a_cursor_between_two_milliseconds_…`, `…_the_backup_pass_from_the_beginning_…` (unitarias) |
+| RN-025 Entrega ("revalida que la ocurrencia siga abierta"): abierta, trasladada, resuelta, reabierta (la anterior cerrada y la nueva abierta al escalar) | `EscalatedOccurrencesTests.RN_025_an_occurrence_reads_open_while_a_row_carries_it_open_and_escalated_also_after_a_move_and_closed_once_resolved_or_opened_again` (con el recálculo real) |
+| RN-025, 06 (fila borrada porque el faltante dejó de aplicar) | `EscalatedOccurrencesTests.RN_025_an_occurrence_whose_row_was_deleted_because_its_missing_punch_no_longer_stands_reads_closed` |
+| 06 ENT-MissingPunch (filas sin ocurrencia hasta el *backfill*, `SUPUESTO`) | `EscalatedOccurrencesTests.RN_025_a_row_without_an_occurrence_is_left_out_until_the_backfill_gives_it_its_id` |
+| 06 ENT-MissingPunch (índice filtrado de la conciliación) | `EscalatedOccurrencesTests.RN_025_the_pages_and_the_lookup_of_an_occurrence_read_the_filtered_index_of_the_reconciliation`; `EscalatedOccurrenceQueriesTests.RN_025_the_lookup_of_an_occurrence_reads_the_same_filter_by_its_occurrence` (unitaria) |
+| SEC-002 (aislamiento: otro tenant no pagina ni consulta las ocurrencias; RLS sin el filtro de EF; sin tenant falla) | `EscalatedOccurrencesTests.SEC_002_a_tenant_neither_pages_nor_looks_up_the_occurrences_of_another`; `EscalatedOccurrenceQueriesTests.SEC_002_without_a_tenant_in_the_scope_it_fails_instead_of_reading_every_occurrence_as_closed` (unitaria); `RlsCoverageTests` (sin cambios) |
+| Página acotada | `EscalatedOccurrenceQueriesTests.RN_025_a_page_is_bounded` (0, −1 y 201) |
+
+Las pruebas no acreditan RF ni CA. La entrega del aviso y la conciliación misma son de BLK-F1-021.
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 418, de ellas 9 nuevas en `Attendance/EscalatedOccurrenceQueriesTests.cs`. Revisan el SQL que escribe EF para SQL Server sin conectarse (`ToQueryString`), el redondeo al milisegundo y los argumentos que rechaza.
+- `Jornada.IntegrationTests`, en local con SQL Server 2022 (Testcontainers) y RLS activo: 8 nuevas en `EscalatedOccurrencesTests`.
+  - Las filas de las páginas se siembran con SQL en la sesión de cada tenant. Las ocurrencias están hechas para que el orden de SQL Server (el último grupo) no sea el de .NET (el primer grupo), y las filas de cada empate están en la tabla en el orden contrario (su `Id` es la llave agrupada).
+  - El orden y las páginas se comprueban dos veces: por el contrato, y con el mismo comando de EF forzando la tabla por su índice agrupado (`OPTION (TABLE HINT([m], INDEX([PK_MissingPunch])))`). Así el orden sale solo de la consulta y no de las llaves del índice filtrado.
+  - El estado de una ocurrencia se prueba con el recálculo real (`WorkdayWorld`, como `MissingPunchTests`): detección, escalamiento (un `UPDATE` de `EscalatedAtUtc`, como lo dejará 17d-3b), traslado, resolución, reapertura y borrado.
+  - Con `--filter-class`, 13 clases: 135 de 135 en 5 min 20 s. Son `EscalatedOccurrencesTests`, `RlsCoverageTests`, `TenantIsolationTests`, `MissingPunchTests`, `MissingPunchOccurrenceBackfillTests`, `MissingPunchDetectionTests`, `AttendanceSchemaTests`, `RecalculateWorkdayTests`, `WorkdayEndToEndTests`, `ReportingDailyFactTests`, `DailyFactReconciliationTests`, `MigrationsModelTests` y `ExportGenerationTests`. No se corrió la suite completa.
+- `Jornada.Modules.Reporting.Tests`: 558, sin cambios (su doble de `IAttendanceQueries` lanza `NotSupportedException` en los métodos nuevos). `Jornada.ArchitectureTests`: 233. `Jornada.Api.Tests`: 311 (componen los hosts; `ITenantContext` es el `AmbientTenantContext` que registra la persistencia de cada host).
+- `dotnet build Jornada.slnx -c Release -warnaserror` (también con `--no-incremental`): 0 advertencias y 0 errores.
+- Mutaciones hechas a mano, una a la vez y revertidas, en `EscalatedOccurrenceQueries.cs`. "Unitarias" son las 9 de `EscalatedOccurrenceQueriesTests` e "integración" las 8 de `EscalatedOccurrencesTests`.
+
+  | Mutación | Fallan |
+  |---|---|
+  | (a) Ordenar solo por `EscalatedAtUtc` (sin `ThenBy(OccurrenceId)`) | Unitarias: 1 (`…_a_page_repeats_the_filter_…`). Integración: 2 (`…_by_their_escalation_and_then_their_occurrence_…`, `…_read_every_occurrence_once_…`), por la lectura forzada por el índice agrupado. Sin ella, el plan lee `IX_MissingPunch_Escalated`, cuyas llaves ya desempatan por `OccurrenceId`, y la integración no lo notaba: el `ORDER BY` es lo que garantiza el orden con cualquier plan. |
+  | (b) Quitar el filtro `Status = 'Open'` | Unitarias: 3 (las tres que leen el SQL). Integración: 4 (`…_only_the_open_and_escalated_…`, `…_read_every_occurrence_once_…`, `…_reads_open_while_a_row_carries_it_…` y `…_read_the_filtered_index_…`, porque sin el filtro SQL Server ya no puede usar el índice filtrado) |
+  | (c) El cursor con `>=` en lugar de `>` en la ocurrencia | Unitarias: 1 (`…_a_page_repeats_the_filter_…`). Integración: 2 (`…_read_every_occurrence_once_…`, que repite la última ocurrencia de cada página, y `…_the_window_takes_its_start_…`) |
+  | (d) Sin redondear al milisegundo (`instant.ToDateTimeUtc()`) | Unitarias: 2 (`…_compared_at_the_first_millisecond_…`, `…_a_cursor_between_two_milliseconds_…`). Integración: 1 (`…_the_window_takes_its_start_…`, con los límites entre dos milisegundos) |
+  | (e) Quitar `OccurrenceId IS NOT NULL` | Unitarias: 3. Integración: 1 (`…_a_row_without_an_occurrence_…`) |
+
+- Comandos:
+
+  ```text
+  dotnet build Jornada.slnx -c Release -warnaserror
+  dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+  dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class Jornada.IntegrationTests.EscalatedOccurrencesTests --filter-class Jornada.IntegrationTests.RlsCoverageTests …
+  python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-017] Las consultas de conciliación de un faltante escalado (17d-3c)"
+  python3 tools/check_rf_tests.py
+  python3 tools/check_sec_tests.py
+  python3 tools/check_expand_contract.py --base origin/main --head HEAD
+  python3 tools/check_banned_packages.py
+  ```
+
+### Cambios a docs propuestos
+
+- **06 ENT-MissingPunch:** precisar que la conciliación y la revalidación del aviso leen solo filas con `OccurrenceId`, y que las que siguen en `NULL` entran después del *backfill*. Si se responde la pregunta 2, agregar el índice por ocurrencia.
+- **06 ENT-MissingPunchEscalationNotice:** decir de dónde sale `RecipientCategory` cuando el aviso lo crea la conciliación (pregunta 1).
+
+### Rollback
+
+Revertir el squash. No hay migración ni cambio de datos: el contrato solo lee. Cuando se fusionó nada lo consumía, porque la conciliación es de BLK-F1-021. (Actualizado en 17g: desde 21g-1, [Eduard0corona/ChecadorDigital#442](https://github.com/Eduard0corona/ChecadorDigital/pull/442), `EscalationNoticeDelivery` de Notifications llama `GetEscalatedOccurrenceAsync`, así que revertir esta parte exige revertir antes 21g-1.) Los dobles de prueba de `IAttendanceQueries` pierden los dos métodos junto con la interfaz.
+
+## 16. Cierre del bloque (parte 17g)
+
+Cierra el bloque con pendientes, como 15g, 20k y 29l. Agrega la prueba que faltaba de RF-MAR-010 CA2, contrasta "Terminado cuando" e "Implementa" de 10 BLK-F1-017 con `main` y con las tablas de §1 a §15, y deja dicho qué queda fuera y en qué bloque. Sin cambios de producción, migraciones ni registros de los *gates*.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| RF-MAR-010 CA2 con los módulos reales | `tests/Jornada.IntegrationTests/WorkdayEndToEndTests.IncompleteReport.cs` | El arnés de §9: los marcajes entran por la API y el worker, con los módulos reales, recalcula, detecta y escribe el hecho diario (Reporting, 17f-2). Martes 9 y miércoles 10 de marzo de 2027, horario de 09:00 a 18:00 con la comida de 14:00 a 15:00 no computable. El martes, de 09:00 a 18:00. El miércoles, de 09:00 a 13:00 y de regreso a las 14:00 sin salida: a las 22:00 la detección cierra la jornada como incompleta con `MissingPunch(ClockOut)`, y el tramo de las 14:00 queda en `SegmentsJson` sin fin. El jueves, RH del centro de trabajo genera REP-010 por trabajador y día y la matriz REP-004 del periodo por `GET /api/v1/reports/{code}` (BLK-F1-032). |
+| El reporte de horas | REP-010 "Horas trabajadas vs. programadas" (`worked-vs-scheduled`) | El CA2 lo pide RH sobre un periodo, y el reporte de horas de 04 que cuenta las jornadas incompletas es REP-010 (MET-020; columna "Jornadas incompletas" del CSV). REP-001 de 04 es la tarjeta de jornada de cada trabajador; su vista para el propio trabajador es `GET /me/summary` (BLK-F1-027 parte 27b-2). |
+| Nota | Este archivo | La línea de Estado, la parte 17g en el plan, la frase del encabezado sobre la parte offline de RF-MAR-008 CA1, las menciones atrasadas de §7, §9, §14 y §15 (los consumidores de 21e-2 y 21g-1, y la conciliación, que es 21g-2) y esta sección. |
+
+### Lo que comprueba la prueba de RF-MAR-010 CA2
+
+| Fecha | Jornada y hecho diario | REP-010 (por trabajador y día) | REP-004 |
+|---|---|---|---|
+| Martes, completa | 540 min brutos y 480 efectivos; sin faltantes | 8 h programadas, 8 h trabajadas, diferencia 0, 0 jornadas incompletas | "Remoto" (Rm), con tiempo trabajado |
+| Miércoles, incompleta | `IsIncomplete`; 240 min, solo los del tramo cerrado de 09:00 a 13:00; el tramo de las 14:00 sin fin y sin minutos; `MissingPunchOpenCount = 1` | 8 h programadas, 4 h trabajadas, diferencia −4 h, 1 jornada incompleta | "Incompleta" (I), con tiempo trabajado |
+| Periodo | — | 16 h programadas, 12 h trabajadas, diferencia −4 h, 1 jornada incompleta | — |
+
+- Al miércoles no se le imputan horas estimadas: ni las 4 h que le faltaban del horario ni las 8 h hasta las 22:00 (P-2, 04 MET-018 y MET-020: "incompletas aportan solo tramos cerrados", "minutos del tramo abierto = 0").
+- El sistema no crea la salida: los cinco marcajes son los del trabajador.
+- El trabajador del arnés marca desde el navegador en trabajo remoto (`PunchPipelineTests.WorkerAsync`), así que el martes se lee "Remoto" y no "Asistió". En la matriz, "Incompleta" va antes que la modalidad (`AttendanceMatrix`).
+
+### Revisión de "Terminado cuando" (10 BLK-F1-017)
+
+| Criterio | Estado | Partes | Prueba(s) |
+|---|---|---|---|
+| RF-MAR-010 CA1 | Cumplido en Attendance; el aviso, en parte | 17d-1, 17d-2, 17d-4 | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours`: a las 22:00, `MissingPunch(ClockOut)` y la jornada incompleta sin horas; el sistema no crea la salida; `MissingPunchDetectedV1` sale una vez. Notifications escribe el aviso N-14 in-app desde 21e-2 ([Eduard0corona/ChecadorDigital#414](https://github.com/Eduard0corona/ChecadorDigital/pull/414)), con la fecha en lugar de "de hoy" (`PA-021-6`). Faltan el botón "Solicitar corrección" (UX-022, BLK-F1-022) y la push (BLK-F1-021 parte 21h). |
+| RF-MAR-010 CA2 | Cumplido | 17f-2, 17g (con BLK-F1-032) | `WorkdayEndToEndTests.RF_MAR_010_CA2_the_report_of_hours_of_a_period_shows_the_incomplete_workday_flagged_with_no_hours_for_its_open_segment_and_the_complete_one_with_its_hours` |
+| Un `ClockOut` offline tardío se une a su jornada (RF-MAR-008 CA1 extremo a extremo) | Pendiente: BLK-F1-013 | 17c-1, 17c-2, 17d-1, 17d-4 | En línea, con los módulos reales: `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross`. En Attendance, una salida que llega después de la detección se une a su jornada y resuelve el faltante: `MissingPunchTests.RN_025_a_workday_lacks_its_exit_from_its_deadline_a_late_exit_resolves_it_and_an_exit_that_no_longer_counts_opens_it_again` (`WorkdayWorld`), y el cambio encola su fecha y las vecinas: `RecalcQueueTests.RN_223_a_change_queues_each_of_its_dates_and_one_more_on_each_side_…`. Falta el marcaje offline que entra por `/sync/punches`. |
+| Recálculo idempotente (RN-223) | Cumplido | 17c-1, 17c-2, 17d-1 | `RecalculateWorkdayTests.RN_223_a_date_is_written_and_published_only_when_its_workdays_change`, `MissingPunchTests.RN_223_the_missing_punches_of_workdays_that_did_not_change_are_brought_in_line_without_another_revision`, `RecalcQueueTests.RN_223_…` (2), `AttendanceSchemaTests.RN_223_the_queue_coalesces_…`; unitarias: `RecalcQueuePolicyTests.RN_223_…`, `WorkdayRecordsTests.RN_223_…` |
+| TST-031 (b, sin el retardo) | Pendiente: BLK-F1-013 | 17d-1, 18e (BLK-F1-018) | La entrada offline de las 08:55 sincronizada a las 12:00 necesita `/sync/punches`. La parte de Attendance ya está: `OutOfSequenceSignalsTests.RN_022_a_second_entry_in_a_row_is_sent_to_review` (unitaria); `WorkdayEndToEndTests.RN_022_an_exit_17_h_after_its_entry_is_valid_when_recorded_and_the_recalculation_sends_it_to_review_with_OutOfSequence_and_a_validation_stays` (18e: `OutOfSequence` → `UnderReview` con los módulos reales); `MissingPunchTests.RN_022_an_earlier_entry_that_syncs_late_takes_the_place_of_the_entry_and_the_missing_exit_moves_to_it_without_another_event` (la entrada anterior que llega tarde abre el tramo). |
+| Escalamiento de RN-025: 48 h exactas en UTC con el valor por defecto | Cumplido | 17d-3b | `MissingPunchEscalationTests.RN_025_with_the_default_of_2_days_a_missing_punch_escalates_at_48_h_from_its_detection_not_at_47_59_and_only_once`; `…RN_025_the_deadline_counts_periods_of_24_h_over_UTC_instants_never_days_of_the_calendar_of_the_worker` (unitaria) |
+| Con 3 días del tenant: no a las 48 h, sí a las 72 h | Cumplido | 17d-3b | `MissingPunchEscalationTests.RN_025_with_3_days_of_the_tenant_a_missing_punch_does_not_escalate_at_48_h_and_does_at_72_h` |
+| El vencimiento distinto de la corrida posterior | Cumplido | 17d-3b | `MissingPunchEscalationTests.RN_025_a_run_4_minutes_after_the_deadline_counts_it_from_the_detection_and_records_the_instant_of_the_run` |
+| Carreras (dos corridas sobre la misma ocurrencia) | Cumplido | 17d-3b | `MissingPunchEscalationTests.RN_025_two_runs_that_read_the_same_occurrence_publish_it_once`, `…RN_025_concurrent_runs_of_the_detection_publish_each_occurrence_once` |
+| Traslado de fila | Cumplido | 17d-3a, 17d-3b | `MissingPunchEscalationTests.RN_025_a_move_keeps_the_detection_as_the_base_of_the_deadline_and_the_moved_row_keeps_the_escalation_of_its_occurrence` |
+| Dos faltantes del mismo tipo y día | Cumplido | 17d-3a, 17d-3b | `MissingPunchEscalationTests.RN_025_two_missing_punches_of_the_same_type_and_day_are_two_occurrences_and_escalate_twice` |
+| Reinicios y reaperturas | Cumplido (ver el `SUPUESTO`) | 17d-3a, 17d-3b | Corridas posteriores: `…RN_025_with_the_default_of_2_days_…_and_only_once` (a los 5 min y a los 3 días). Reapertura: `MissingPunchEscalationTests.RN_025_a_missing_punch_that_opens_again_is_another_occurrence_and_escalates_again_from_its_new_detection` |
+| Despliegue con versiones mezcladas | Cumplido | 17d-3a, 17d-3b | `MissingPunchEscalationTests.RN_025_a_row_the_previous_version_left_without_an_occurrence_waits_for_the_backfill_and_then_escalates_once`; `MissingPunchOccurrenceBackfillTests.RN_025_the_deployment_adds_the_occurrence_to_the_rows_of_the_previous_version_and_running_the_migrator_again_fills_what_it_left` |
+| Un solo `MissingPunchEscalatedV1` por ocurrencia | Cumplido | 17d-3b | Las dos de las carreras y la de 48 h; cada prueba de integración comprueba los siete campos del evento |
+| Una baja deriva a RH sin omitir el escalamiento | Cumplido | 17d-3b | `WorkdayEndToEndTests.RN_025_a_missing_exit_escalates_48_h_after_its_detection_to_the_manager_of_its_date_and_the_one_of_a_terminated_worker_to_HR`; `MissingPunchEscalationTests.D63_…` (caso "terminated") |
+
+### Trazabilidad de "Implementa"
+
+| Requisito | Partes | Estado |
+|---|---|---|
+| RF-MAR-008 | Motor (BLK-F1-016), 17a-3, 17c-1, 17d-4 | CA1 en línea con los módulos reales (`RF_MAR_008_CA1_…`); la parte offline del CA1, pendiente (BLK-F1-013). CA2 (sin turno, del 31-dic a las 23:30 al 1-ene a las 07:30) se prueba en Attendance sin id de CA: la jornada es del 31-dic y las horas del festivo se separan por fecha local en `CalendarSplitJson` (`WorkdayRecordsTests.RN_049_the_effective_time_is_split_by_local_date_of_the_reference_zone`, 30 y 450 min; `PremiumFlagsTests.RN_049_example_a_workday_of_31_December_that_ends_on_the_holiday_of_1_January_has_no_HolidayWorkMinutes`). No se registra. |
+| RF-MAR-009 | Motor (BLK-F1-016), 17c-1 | CA1 (horario partido marcado cuatro veces) y CA2 (otra jornada en la misma fecha pasado el umbral) se prueban en el motor sin id de CA: `PunchPairingTests.RN_005_example_a_split_schedule_punched_four_times_makes_two_segments_of_nine_hours_and_eight_minutes`, `WorkdayGroupingTests.RN_005_example_a_split_schedule_punched_four_times_is_one_workday_of_two_segments` y `WorkdayGroupingTests.RN_005_b_without_a_shift_a_gap_shorter_than_the_merge_gap_continues_the_workday_and_a_longer_one_opens_a_double_shift`. 17c-1 guarda cada jornada de la fecha con su `Ordinal` (`DoubleShift` si es mayor que 1). No se registra. |
+| RF-MAR-010 | 17d-1, 17d-2, 17d-4, 17f-2, 17g | CA1 en Attendance y CA2 completo (arriba). Falta el aviso del CA1. No se registra. |
+| RN-025 | 17d-1, 17d-2, 17d-3a, 17d-3b, 17d-3c, 17d-4 | Detección (a), (b) y (c), resolución por marcaje o por corrección, traslado, reapertura y ocurrencia (§7, §8, §13); escalamiento (§14); consultas de la conciliación (§15). La regla (d) es candidato a falta (RN-124, BLK-F2-010). El aviso, su entrega y la conciliación son de BLK-F1-021 (21e-2, 21g-1 y 21g-2). |
+| RN-223 | 17c-1, 17c-2, 17d-1 | Cumplido (arriba). |
+| ADR-014 (base) | 17b, 17c-1, 17c-2, 17f-1, 17f-2, 17f-3 | Los puntos 1 y 3: el hecho diario denso (`rep.DailyEmployeeFact`, con la fila de cada día con relación vigente) y el recálculo incremental (cola coalescida, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado y el hecho al día por `WorkdayRecalculatedV1`). El columnstore, `rep.PeriodUnitFact` y los *snapshots* de periodo cerrado son de BLK-F3-003 y de RN-224. |
+| D23 (sin réplica de lectura) | Todo el bloque | El recálculo, la detección, el hecho y sus lecturas usan la base primaria; nada pide `ApplicationIntent=ReadOnly` ni depende de Hyperscale. |
+| ENT-WorkdayRecord, ENT-RecalcQueue, ENT-MissingPunch, ENT-DailyEmployeeFact | 17b, 17d-3a, 17f-1 | Con RLS y los filtros de EF de su `TenantDbContext` (§4, §10); `OccurrenceId` y los índices de 06 en 17d-3a (§13). |
+| `RecalculateWorkdaysJob`, `MissingPunchDetectionJob`, `DailyFactReconciliationJob` | 17c-2, 17d-2, 17d-3b, 17f-3 | Cada uno corre por tenant y lo registra el worker (§6, §8, §12). |
+| `WorkdayInputsChangedV1` (consume), `WorkdayRecalculatedV1`, `MissingPunchDetectedV1`, `MissingPunchEscalatedV1` | 17c-1, 17c-2, 17d-1, 17d-3b | Por outbox. Los consumen Reporting (17f-2) y Notifications (21e-2 y 21g-1). |
+| INV-03 (11: recalcular con las mismas entradas da el mismo resultado) | 17c-1 | Las pruebas de RN-223: la misma entrada no reescribe la fila, no sube `Revision` y no publica. 06 no define un *hash* del resultado en `att.WorkdayRecord`, así que la igualdad se comprueba sobre la fila. |
+
+### Registros de los *gates*
+
+`tools/gates/implemented-rf.txt` e `implemented-sec.txt` no cambian. `check_rf_tests.py` exige una prueba `RF_…_CAn_…` por cada CA solo de los RF registrados, así que la prueba nueva no registra nada por sí sola. No se registran:
+
+- **RF-MAR-010:** CA2 queda completo, pero el CA1 pide además que el trabajador reciba "No registraste tu salida de hoy" con el botón de corrección. Hoy el aviso es solo in-app, sin el botón (UX-022, BLK-F1-022, sin empezar) y sin la push (BLK-F1-021 parte 21h), y su texto lleva la fecha en lugar de "de hoy" (`PA-021-6`). Como con RF-ADM-013 en 20k, se registra cuando no falte nada, en el bloque que cierre el último pedazo.
+- **RF-MAR-008:** falta la parte offline del CA1 (BLK-F1-013), y el CA2 no tiene prueba con su id.
+- **RF-MAR-009:** sus dos CA se prueban en el motor, pero las pruebas no llevan el id del CA (BLK-F1-016). Nombrarlas o agregar `RF_MAR_009_CA1_…` y `RF_MAR_009_CA2_…` y registrarlo es un PR aparte, si el dueño lo quiere.
+
+### Fuera del bloque, y adónde va
+
+| Qué | Adónde |
+|---|---|
+| La parte offline de RF-MAR-008 CA1 de punta a punta (`ClockOut` tardío por `/sync/punches`) y TST-031 (b) | BLK-F1-013 (saltado con BLK-F1-011) |
+| El retardo recalculado de TST-031 (b) | BLK-F2-005 |
+| TST-025 (CP-25: la falta preliminar anulada por la sincronización tardía) | BLK-F1-013 y BLK-F2-010 |
+| El botón "Solicitar corrección" del aviso N-14 (RF-MAR-010 CA1) | BLK-F1-022 (UX-022) |
+| La push del faltante (RF-MAR-010 CA1) | BLK-F1-021 parte 21h (necesita la app, BLK-F1-011) |
+| La conciliación de los avisos escalados (`MissingPunchNoticeReconciliationJob`, con las páginas de §15) | BLK-F1-021 parte 21g-2 |
+| El candidato a falta (RN-025 d, RN-124) | BLK-F2-010 |
+| El columnstore, `rep.PeriodUnitFact`, los *snapshots* y las columnas completas del hecho | BLK-F3-003 |
+| El cierre de periodo y los ajustes extemporáneos | RN-224 (su bloque) |
+
+### Decisiones y `SUPUESTO:`
+
+Cada `SUPUESTO` se lleva también como `PREGUNTA ABIERTA` en el PR.
+
+- `SUPUESTO:` **El indicador "incompleta" del reporte de horas es la cifra "Jornadas incompletas" de REP-010 (MET-020) en la fila de cada día, junto con el estado "Incompleta" (I) de la matriz REP-004.** REP-010 no tiene una marca por jornada: por trabajador y día, la fila lleva 1 jornada incompleta, y con `granularity=day` y `groupBy=employee` esa fila es la fecha de la jornada. ¿Basta, o el dueño quiere en REP-010 una columna de estado por día (cambio a 04)?
+- `SUPUESTO:` **"Sin horas estimadas" es lo que 04 dice de MET-018 y MET-020:** una jornada incompleta aporta solo sus tramos cerrados y el tramo abierto suma 0. La prueba lo comprueba con un tramo cerrado y uno abierto; la entrada sola sin salida (0 min) ya está en la prueba de RF-MAR-010 CA1.
+- `SUPUESTO:` **Los "reinicios" del "Terminado cuando" son corridas posteriores del job.** El estado del escalamiento vive en `att.MissingPunch` (`EscalatedAtUtc` y el *compare-and-set*), así que una corrida después de reiniciar el worker es una corrida más. Lo prueban las corridas a los 5 min y a los 3 días de `RN_025_with_the_default_of_2_days_…_and_only_once` y las dos corridas de `RN_025_two_runs_that_read_the_same_occurrence_publish_it_once`. Ninguna prueba reinicia un proceso.
+- **Sin `SUPUESTO` de producción:** la parte solo agrega una prueba y corrige la nota.
+
+### Preguntas abiertas del bloque
+
+Las de §13 a §15 que siguen vivas; el detalle y las razones están en su sección.
+
+1. **El *backfill* de la ocurrencia** (§13): ¿cumple un paso del migrador del mismo despliegue lo que 06 ENT-MissingPunch llama "Migración (*expand*) … con un *backfill* determinista e idempotente"? ¿Se acepta el índice transitorio `IX_MissingPunch_WithoutOccurrence`, que 06 no tiene, mientras dura la transición?
+2. **El plazo de 0 días** (§14): ¿escala de inmediato, como hoy, o 0 desactiva el escalamiento del tenant?
+3. **El interruptor** (§14): ¿se acepta `Attendance:MissingPunchEscalation:Enabled` en App Settings, o se espera a `plat.FeatureFlag`?
+4. **El jefe que regresa (M → X → M)** (§14): ¿recupera el alcance sobre los días que no fueron suyos sin interrupción (D63)?
+5. **La baja retroactiva anterior a la fecha de la jornada** (§14): el recálculo borra el faltante; ¿debe escalar a RH de todos modos (RN-025)?
+6. **El volumen del escaneo y de la consulta por ocurrencia** (§14 y §15): ¿se incluye `EscalatedAtUtc` en el índice de 06 o se filtra por `EscalatedAtUtc IS NULL`? ¿Se agrega `(TenantId, OccurrenceId) WHERE Status = 'Open' AND EscalatedAtUtc IS NOT NULL`, o se fija un umbral de volumen para decidirlo?
+7. **`RecipientCategory` de un aviso que crea la conciliación** (§15): ¿la calcula Notifications al entregar con la regla de 17d-3b, o Attendance debe exponerla?
+8. **El cierre** (§16): los tres `SUPUESTO` de arriba.
+
+### Pruebas
+
+- `Jornada.IntegrationTests`, en local con SQL Server 2022 (Testcontainers): 1 nueva en `WorkdayEndToEndTests`. La clase completa, tres veces seguidas: 22 de 22 en cada corrida (4 min 41 s, 5 min 0 s y 5 min 21 s).
+- `Jornada.Modules.Attendance.Tests`: 428. `Jornada.Modules.Reporting.Tests`: 558. Sin cambios.
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias y 0 errores.
+- Sin cambios de producción ni migraciones.
+- Comandos:
+
+  ```text
+  dotnet build Jornada.slnx -c Release -warnaserror
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class Jornada.IntegrationTests.WorkdayEndToEndTests
+  dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build
+  python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-017] Cierre del bloque (17g)"
+  python3 tools/check_rf_tests.py
+  python3 tools/check_sec_tests.py
+  python3 tools/check_expand_contract.py --base origin/main --head HEAD
+  python3 tools/check_banned_packages.py
+  ```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **10 BLK-F1-017 ("Terminado cuando"):** mover la parte offline de RF-MAR-008 CA1 y TST-031 (b) a BLK-F1-013, que trae `/sync/punches`, y decir que el aviso de RF-MAR-010 CA1 se completa con BLK-F1-021 (push, 21h) y BLK-F1-022 (el botón de corrección). Con eso, el bloque queda cerrado sin pendientes propios.
+- **02 RF-MAR-010 CA2:** nombrar el reporte de horas (REP-010, MET-020 "Jornadas incompletas") y el estado "Incompleta" de la matriz REP-004, para que la prueba no dependa de interpretar "un reporte de horas". Si el dueño quiere una marca por jornada en REP-010, agregarla a 04.
+- **02 RF-MAR-010 CA1 y 09 N-14:** "de hoy" por la fecha con su día (`PA-021-6`, ya propuesto en la nota de BLK-F1-021).
+- **11 INV-03:** decir que el "mismo *hash* del resultado" se comprueba sobre la fila (sin reescritura ni `Revision` nueva), porque 06 ENT-WorkdayRecord no tiene un *hash* del resultado; o agregar la columna a 06.
+- **10 BLK-F1-017 ("Terminado cuando", "reinicios"):** precisar si basta con corridas posteriores del job o se pide reiniciar el proceso.
+- Las propuestas de §13 a §15 siguen en pie.
+
+### Rollback
+
+Revertir el squash. Solo agrega una prueba y cambia esta nota: sin producción, migraciones, datos ni registros de los *gates*.

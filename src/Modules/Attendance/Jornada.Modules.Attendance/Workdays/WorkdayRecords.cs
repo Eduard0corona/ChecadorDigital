@@ -156,8 +156,13 @@ internal static class WorkdayRecords
     /// <summary>
     /// The segments with their breaks and punches, the breaks of the schedule deducted, the alerts of the breaks, the anomalies, the punches of the
     /// workday (to link them, P-4) and the invalidated ones, and the night time of the real classification (INV-07). Identifiers, types, instants and
-    /// minutes only.
+    /// minutes only, and the marks of each punch (since BLK-F1-022 part 22a-2).
     /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (BLK-F1-022 part 22a-2): the marks <c>corrected</c> and <c>disputed</c> do not change <see cref="CalculationVersion"/>: the engine
+    /// calculates the same from the same inputs, and a row written before them answers the marks of TimeTracking until its date is recalculated
+    /// (<see cref="WorkdayViews"/>). The first recalculation of such a row rewrites this JSON, and so writes a new revision with its event, as any change.
+    /// </remarks>
     private static string SegmentsJson(WorkdayResult workday) => Json(writer =>
     {
         writer.WriteStartObject();
@@ -306,6 +311,11 @@ internal static class WorkdayRecords
         writer.WriteString("type", punch.Type.ToString());
         writer.WriteString("at", InstantFormat.Format(punch.At));
         writer.WriteString("status", punch.Status.ToString());
+
+        // The marks the calculation read with the time and the status (RN-162, RN-164; BLK-F1-022 part 22a-2): the workday answers them as calculated, so
+        // a punch never contradicts the times it gave while a recalculation is pending.
+        writer.WriteBoolean("corrected", punch.Corrected);
+        writer.WriteBoolean("disputed", punch.Disputed);
         if (punch.BreakType is { } breakType)
         {
             writer.WriteString("breakType", breakType.ToString());

@@ -118,4 +118,14 @@ public sealed class EvidencePackageContentTests
     [InlineData("Arbitration", "Arbitration")]
     [InlineData("7", "7")]
     public void Each_reason_has_the_name_the_web_gives_it(string code, string label) => EvidencePackageContent.ReasonLabel(code).ShouldBe(label);
+
+    [Fact]
+    public void The_manifest_declares_the_rows_of_a_csv_of_the_template_and_none_of_an_xlsx_as_jornada_manifest_v1_asks()
+    {
+        var csv = new GeneratedExportFile("jornadas.csv", AuthorityExportGenerator.CsvContentType, 4, new byte[32], 120);
+        var xlsx = new GeneratedExportFile("jornadas.xlsx", AuthorityExportGenerator.XlsxContentType, 4, new byte[32], 4_096);
+
+        (EvidencePackageContent.ManifestRows(csv), EvidencePackageContent.ManifestRows(xlsx)).ShouldBe((4L, (long?)null));
+        EvidencePackageContent.DataPath(xlsx.FileName).ShouldBe("datos/jornadas.xlsx");
+    }
 }

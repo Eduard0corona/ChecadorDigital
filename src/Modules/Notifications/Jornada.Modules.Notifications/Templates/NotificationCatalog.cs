@@ -4,8 +4,8 @@ using Jornada.Modules.Notifications.Domain.Templating;
 namespace Jornada.Modules.Notifications.Templates;
 
 /// <summary>
-/// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente;
-/// BLK-F1-032: exportación lista), with their default channels, whether they are mandatory and critical, their classified variables and their templates
+/// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante y su escalamiento,
+/// convenio pendiente; BLK-F1-032: exportación lista), with their default channels, whether they are mandatory and critical, their classified variables and their templates
 /// (RF-NOT-003 in its subset, 09 §7.2, 05 §10.3). Versioned in the repository (05 §10.3); TST-075 checks every template of <see cref="All"/>.
 /// </summary>
 /// <remarks>
@@ -154,6 +154,35 @@ internal static class NotificationCatalog
         push: Push("Tu registro fue revisado"),
         email: Email("Tu registro fue revisado"));
 
+    /// <summary>
+    /// N-12 invalidado · Marcaje en revisión que una corrección sacó del cómputo → trabajador · push, in-app (RF-MAR-012 CA2: "el comprobante refleja el
+    /// nuevo estado y el trabajador recibe una notificación"; BLK-F1-027 part 27c-2).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>SUPUESTO</c> (<c>PA-027-20</c>): 09 §7.2 has one row for N-12, "Marcaje revisado (validado o propuesta de invalidar)", and 02 RF-MAR-012 CA2 asks
+    /// for a notification when the punch reaches <c>Invalidated</c>, not when the invalidation is proposed (that one is N-07). This is that notification, an
+    /// event of its own with the catalog id of N-12, as the escalated N-14 shares N-14: its in-app text says another thing than the validation, so it cannot
+    /// be <see cref="PunchReviewed"/> without a second version of its template. Same channels, push text and flags as <see cref="PunchReviewed"/>.
+    /// </para>
+    /// <para>
+    /// The text says only what the event carries (<c>PA-021-5</c>): neither the type, the date nor the reason; the receipt and the correction are behind the
+    /// link. "Su comprobante se conserva" because the invalidation never erases the punch (D18, RN-170).
+    /// </para>
+    /// </remarks>
+    public static NotificationEventDefinition PunchInvalidated { get; } = new(
+        NotificationEventCode.PunchInvalidated,
+        "N-12",
+        isMandatory: false,
+        isCritical: false,
+        [NotificationChannel.Push, NotificationChannel.InApp],
+        [Link],
+        inApp: ChannelTemplate.Of(
+            "Registro revisado",
+            "Uno de tus registros que estaba en revisión quedó como invalidado: ya no cuenta en tu jornada y su comprobante se conserva con ese estado."),
+        push: Push("Tu registro fue revisado"),
+        email: Email("Tu registro fue revisado"));
+
     /// <summary>N-14 · Falta un marcaje (jornada incompleta) → trabajador · push, in-app (RF-MAR-010 CA1, RN-025).</summary>
     public static NotificationEventDefinition MissingPunchDetected { get; } = new(
         NotificationEventCode.MissingPunchDetected,
@@ -167,6 +196,34 @@ internal static class NotificationCatalog
             "No registraste tu {{ tipo_registro }} del {{ fecha_jornada }}. Puedes solicitar la corrección desde el detalle."),
         push: Push("Te falta un registro"),
         email: Email("Te falta un registro"));
+
+    /// <summary>
+    /// N-14 escalado · Falta un marcaje que sigue sin corregirse a los N días → jefe directo con alcance sobre esa fecha o, si no hay, RH con permiso y
+    /// alcance · in-app, por web (RN-025 "Entrega del aviso", D59, D63; BLK-F1-021 part 21g-1).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Only in-app (D59: "la hace Notifications por web"; e-mail and push are additional channels, not requirements, and out of 21g-1), so it has no push
+    /// or e-mail template nor a link variable: the link of the notification is its deep link.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO</c> (<c>PA-021-28</c>): the text is not in 09 §7.2, whose row of N-14 only says "Trabajador; al jefe a los N días". It names the type of
+    /// the punch and the date of the workday, which the event carries, and not the worker: it is minimized (D59: "lleva datos laborales"), and the
+    /// workday it opens shows who it is to whoever may see it. "A tu cargo" fits both the manager and HR. Not mandatory and not critical, as N-14.
+    /// </para>
+    /// </remarks>
+    public static NotificationEventDefinition MissingPunchEscalated { get; } = new(
+        NotificationEventCode.MissingPunchEscalated,
+        "N-14",
+        isMandatory: false,
+        isCritical: false,
+        [NotificationChannel.InApp],
+        [MissingPunchType, WorkdayDate],
+        inApp: ChannelTemplate.Of(
+            "Registro faltante sin corregir",
+            "Una persona a tu cargo no registró su {{ tipo_registro }} del {{ fecha_jornada }} y sigue sin corregirse. Revisa su jornada para proponer la corrección."),
+        push: null,
+        email: null);
 
     /// <summary>N-25 · Convenio nuevo pendiente → trabajador · push, in-app · obligatoria (RN-189, PRV-007).</summary>
     public static NotificationEventDefinition AgreementPending { get; } = new(
@@ -216,7 +273,9 @@ internal static class NotificationCatalog
         CorrectionResponded,
         CorrectionEmployerResolved,
         PunchReviewed,
+        PunchInvalidated,
         MissingPunchDetected,
+        MissingPunchEscalated,
         AgreementPending,
         ExportReady,
     ];

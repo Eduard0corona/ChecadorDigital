@@ -10,7 +10,7 @@ internal enum PersonalDataOperation
     /// <summary><see cref="IRetentionHandler.ExpireAsync"/>, for a run of retention.</summary>
     Expire,
 
-    /// <summary><see cref="IPersonalDataHandler.AccessAsync"/> (<c>Deliver</c>).</summary>
+    /// <summary><see cref="IPersonalDataHandler.AccessAsync"/> and <see cref="IPersonalDataHandler.DeliverAsync"/> (<c>Deliver</c>).</summary>
     Access,
 
     /// <summary><see cref="IPersonalDataHandler.BlockAsync"/> (<c>Block</c>).</summary>
@@ -34,6 +34,12 @@ internal enum PersonalDataProblem
 
     /// <summary>It reported something as held although the filter never answered "held".</summary>
     SkippedWithoutHold,
+
+    /// <summary>
+    /// The items it wrote to the package of an access are not the ones its outcome counts and digests (<see cref="IPersonalDataHandler.DeliverAsync"/>;
+    /// part 33i-1a): more or fewer, others, or more than one outcome of delivery for the one titular.
+    /// </summary>
+    DeliveryDoesNotMatch,
 }
 
 /// <summary>What one handler answered, and what its filter of legal holds saw: how many times it asked and how many answers were "held".</summary>
@@ -110,6 +116,26 @@ internal static class PersonalDataOperations
         }
 
         return problems;
+    }
+
+    /// <summary>
+    /// Whether the items a handler wrote to the package of an access (<paramref name="written"/>, by their ids) are exactly those its outcome delivers: at
+    /// most one outcome <see cref="PersonalDataAction.Delivered"/> (one titular), with the count and the SHA-256 of the ids (<see cref="PersonalDataItems"/>)
+    /// of what was written; nothing written when nothing is delivered or the access does not apply (BLK-F1-033 part 33i-1a).
+    /// </summary>
+    public static IReadOnlyList<PersonalDataProblem> CheckDelivery(StoreOutcome outcome, IReadOnlyCollection<string> written)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(written);
+        var delivered = outcome.Result.Outcomes.Where(static line => line.Action == PersonalDataAction.Delivered).ToList();
+        var matches = delivered switch
+        {
+            [] => written.Count == 0,
+            [var line] => outcome.Result.Applies && line.ItemCount == written.Count
+                && line.ItemsSha256.Span.SequenceEqual(PersonalDataItems.Sha256(written)),
+            _ => false,
+        };
+        return matches ? [] : [PersonalDataProblem.DeliveryDoesNotMatch];
     }
 
     /// <summary>The items touched (or, in a dry run, that would be) and the items a hold kept, over every store.</summary>

@@ -95,6 +95,13 @@ internal static class OperationFixtures
     private static readonly IReadOnlyDictionary<string, string> MySummaryQuery =
         new Dictionary<string, string>(StringComparer.Ordinal) { ["granularity"] = "week", ["from"] = "2026-11-02", ["to"] = "2026-11-29" };
 
+    /// <summary>A day of that November (<c>GET /me/workdays/{workdayDate}</c> and <c>GET /employees/{employeeId}/workdays/{workdayDate}</c>).</summary>
+    private const string WorkdayDate = "2026-11-10";
+
+    /// <summary>The workdays of a past November (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>).</summary>
+    private static readonly IReadOnlyDictionary<string, string> WorkdaysQuery =
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" };
+
     public static IReadOnlyDictionary<string, OperationFixture> All { get; } = new Dictionary<string, OperationFixture>(StringComparer.Ordinal)
     {
         // API-BFF and API-Session (BLK-F0-006).
@@ -246,8 +253,64 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Corrections_Resolve", ids),
         },
 
+        // API-Timesheets (BLK-F1-028 part 28e-1): only the worker of a summary answers it (Timesheet.RespondOwn), once, so each repeats the same key for the
+        // same ids and the second credential gets the first answer again; the isolation suite records a version of the caller.
+        ["Timesheets_Acknowledge"] = new()
+        {
+            Seed = static (database, tenant) => TimesheetAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnTimesheetAsync(database, tenant, employee),
+            Body = static (_, ids) => new { contentSha256 = SeededContent(ids["timesheetId"]) },
+            Headers = static ids => SameKey("Timesheets_Acknowledge", ids),
+            CallerIsAWorker = true,
+        },
+        ["Timesheets_Object"] = new()
+        {
+            Seed = static (database, tenant) => TimesheetAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnTimesheetAsync(database, tenant, employee),
+            Body = static (_, ids) => new { contentSha256 = SeededContent(ids["timesheetId"]), days = new[] { new { date = "2027-01-12" } } },
+            Headers = static ids => SameKey("Timesheets_Object", ids),
+            CallerIsAWorker = true,
+        },
+
+        // The reads of the worker (part 28e-2): the list takes no ids; the detail reads a version of the caller, with a document of form 1 (the matrix reads
+        // one of a seeded worker, a 404 past the authorization), and a version of another tenant is a 404.
+        ["Timesheets_ListMine"] = new(),
+        ["Timesheets_GetMine"] = new()
+        {
+            Seed = static (database, tenant) => TimesheetAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnTimesheetDocumentAsync(database, tenant, employee),
+            CallerIsAWorker = true,
+        },
+
+        // The reads of HR (part 28f-1): the progress of a week of the work site of a seeded worker, whose version it lists; the cases of objection, and the
+        // case of a seeded objection; another tenant's work site or case is a 404.
+        ["Timesheets_Progress"] = new()
+        {
+            Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant),
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["weekStart"] = "2027-01-11" },
+        },
+        ["TimesheetObjectionCases_List"] = new(),
+        ["TimesheetObjectionCases_Get"] = new() { Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant) },
+
+        // The transitions of HR (part 28f-1b-2): an open case is taken, and one already taken is closed without changes; each repeats its key, so the second
+        // credential gets the first answer again; another tenant's case is a 404.
+        ["TimesheetObjectionCases_Assign"] = new()
+        {
+            Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant),
+            Headers = static ids => SameKey("TimesheetObjectionCases_Assign", ids),
+        },
+        ["TimesheetObjectionCases_Resolve"] = new()
+        {
+            Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant, "InProgress"),
+            Body = static (_, _) => new { resolutionCode = "NoChangeNeeded", explanation = "Cerrado en TST-050." },
+            Headers = static ids => SameKey("TimesheetObjectionCases_Resolve", ids),
+        },
+
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
+
+        // The detail of a step (BLK-F2-004 part 4f-2): the step of a seeded request, which whoever reaches it reads (200); another tenant, 404 (SEC-003).
+        ["Approvals_Get"] = new() { Seed = static (database, tenant) => ApprovalStepAsync(database, tenant) },
 
         // The decision of a step (part 19h-3): a step of HR of the scope about a seeded request of the worker, which waits for its approval, so whoever
         // reaches the step decides it (200) and the second credential gets the same answer with the same key; another tenant, 404 (SEC-003).
@@ -262,6 +325,62 @@ internal static class OperationFixtures
             Seed = static (database, tenant) => ApprovalStepAsync(database, tenant),
             Body = static (_, _) => new { comment = "Rechazada en TST-050." },
             Headers = static ids => SameKey("Approvals_Reject", ids),
+        },
+
+        // The reassignment of a step (BLK-F2-004 part 4d-2): the same step, given to a member of the tenant who decides approvals (userId, an id of the
+        // body). It applies once, so it repeats the same key for the same ids; a step already superseded is 409, past the authorization, and the user of
+        // another tenant is not a member here (404), also with the step of this tenant.
+        ["Approvals_Reassign"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalReassignmentAsync(database, tenant),
+            Body = static (_, ids) => new { assignee = "SpecificUser", userId = ids["userId"], reasonCode = "ApproverUnavailable" },
+            Headers = static ids => SameKey("Approvals_Reassign", ids),
+        },
+
+        // The delegations (BLK-F2-004 part 4c-1): the list has no ids. A creation names a manager and a delegate, two seeded workers in force, and starts in
+        // a month; it applies once per manager, kind and day, so it repeats the same key for the same ids. An end, of a seeded delegation, with its etag.
+        ["ApprovalDelegations_List"] = new(),
+        ["ApprovalDelegations_Create"] = new()
+        {
+            Seed = static (database, tenant) => DelegationPeopleAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                delegatorEmployeeId = ids["delegatorEmployeeId"],
+                delegateEmployeeId = ids["delegateEmployeeId"],
+                startDate = DelegationDay(30),
+                endDate = DelegationDay(40),
+                subjectKinds = new[] { "Vacation" },
+                reassignPending = false,
+            },
+            Headers = static ids => SameKey("ApprovalDelegations_Create", ids),
+        },
+        ["ApprovalDelegations_End"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalDelegationAsync(database, tenant),
+            Headers = static ids => IfMatchSameKey("ApprovalDelegations_End", ids),
+        },
+
+        // API-Requests (BLK-F2-004 part 4e-2a): the list of the person has no ids; the list of the scope names a seeded worker in force (employeeId), and the
+        // detail a pending request of that worker (requestId), as the lists and the detail of the corrections.
+        ["Requests_ListMine"] = new(),
+        ["Requests_List"] = new() { Seed = static (database, tenant) => RequestRowAsync(database, tenant) },
+        ["Requests_Get"] = new() { Seed = static (database, tenant) => RequestRowAsync(database, tenant) },
+
+        // API-Requests, the cancellation and the revocation (part 4e-2b): a pending vacation and an approved permission with their etag. The isolation suite
+        // calls the cancellation as the worker (S, the first role of x-roles) on a request of their own, and the revocation as HR; each applies once, so it
+        // repeats the same key for the same ids and the second credential gets the first answer again (07 §1.4).
+        ["Requests_Cancel"] = new()
+        {
+            Seed = static (database, tenant) => RequestWithTagAsync(database, tenant, employee: null, "Vacation", "Pending"),
+            SeedOwned = static (database, tenant, employee) => RequestWithTagAsync(database, tenant, employee, "Vacation", "Pending"),
+            Headers = static ids => IfMatchSameKey("Requests_Cancel", ids),
+            CallerIsAWorker = true,
+        },
+        ["Requests_Revoke"] = new()
+        {
+            Seed = static (database, tenant) => RequestWithTagAsync(database, tenant, employee: null, "LateArrivalPermission", "Approved"),
+            Body = static (_, _) => new { reasonCode = "OperationalNeed" },
+            Headers = static ids => IfMatchSameKey("Requests_Revoke", ids),
         },
 
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
@@ -334,6 +453,20 @@ internal static class OperationFixtures
         // November. A person without an employee record in the tenant gets the weeks without days, and Report.View decides who reads it.
         ["Me_GetSummary"] = new() { Query = static _ => MySummaryQuery },
         ["Reports_GetMySummary"] = new() { Query = static _ => MySummaryQuery },
+
+        // API-Me and API-Team, the reads of the calculated workday (BLK-F1-022 part 22a): the history of the caller (no ids; a person without an employee
+        // record gets an empty list) and the view of a worker of the tenant, over a past November.
+        ["Me_ListWorkdays"] = new() { Query = static _ => WorkdaysQuery },
+        ["Employees_ListWorkdays"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant), Query = static _ => WorkdaysQuery },
+
+        // And the detail of one day (part 22a-2): of the caller, a date of that November (a person without an employee record, or without a workday that
+        // day, gets a 404); of a worker of the tenant, a date with one calculated workday, so the caller of the tenant reaches it.
+        ["Me_GetWorkday"] = new()
+        {
+            Seed = static (_, _) => Task.FromResult<IReadOnlyDictionary<string, string>>(
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["workdayDate"] = WorkdayDate }),
+        },
+        ["Employees_GetWorkday"] = new() { Seed = static (database, tenant) => EmployeeWorkdayAsync(database, tenant) },
 
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
@@ -1044,6 +1177,21 @@ internal static class OperationFixtures
             Body = static (_, ids) => new { employeeIds = new[] { ids[EmployeeIds] } },
         },
 
+        // The invitations by e-mail of part 9e, with e-mail on in this suite (Tst050Tests.StartAsync): a request for a worker with an e-mail, and the resend
+        // of an invitation of theirs sent by e-mail 20 minutes ago (the API refuses another within 15). Each answers 202 and nothing is sent: no worker runs.
+        ["Invitations_Invite"] = new()
+        {
+            Seed = static (database, tenant) => InvitedEmployeeAsync(database, tenant),
+            Body = static (_, _) => new { channel = "Email" },
+            Headers = static _ => Idempotent(),
+        },
+        ["Invitations_Resend"] = new()
+        {
+            Seed = static (database, tenant) => EmailInvitationAsync(database, tenant),
+            Body = static (_, ids) => new { invitationIds = new[] { ids[InvitationIds] } },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Geofences (BLK-F1-010 part 10b-1): a new geofence with a name of its own on each call (one active name per work site); a PUT repeats the
         // seeded name and circle, so it writes no version, and a second deactivation answers the same geofence.
         ["Geofences_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
@@ -1447,6 +1595,8 @@ internal static class OperationFixtures
     private const string EmployerIds = "employerIds[]";
 
     private const string EmployeeIds = "employeeIds[]";
+
+    private const string InvitationIds = "invitationIds[]";
 
     private const string WorkSiteIds = "workSiteIds[]";
 
@@ -1931,6 +2081,55 @@ internal static class OperationFixtures
         return ids;
     }
 
+    /// <summary>A worker with an e-mail (<see cref="InvitedEmployeeAsync"/>) and their open invitation, sent by e-mail 20 minutes ago.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> EmailInvitationAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await InvitedEmployeeAsync(database, tenant), StringComparer.Ordinal);
+        var invitation = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.Invitation (Id, TenantId, EmployeeId, Channel, ActivationCodeId, Status, SentAtUtc, ExpiresAtUtc, ReminderCount)
+            VALUES (@id, @tenant, @employee, 'Email', NEWID(), 'Sent', DATEADD(MINUTE, -20, SYSUTCDATETIME()), DATEADD(DAY, 7, SYSUTCDATETIME()), 0);
+            """;
+        command.Parameters.AddWithValue("@id", invitation);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", Guid.Parse(ids["employeeId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        ids[InvitationIds] = invitation.ToString();
+        return ids;
+    }
+
+    /// <summary>
+    /// A worker (<see cref="EmployeeAsync"/>) with one calculated workday of <see cref="WorkdayDate"/> in <c>att.WorkdayRecord</c>, as the recalculation
+    /// writes it, without punches; the ids and the date.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> EmployeeWorkdayAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await EmployeeAsync(database, tenant), StringComparer.Ordinal) { ["workdayDate"] = WorkdayDate };
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO att.WorkdayRecord (TenantId, EmployeeId, WorkdayDate, Ordinal, EmployerId, WorkSiteId, ReferenceTimeZone, WorkMode, DayKind, IsHoliday,
+                IsDesignatedToWork, WorkdayType, ActualWorkdayType, ScheduledMinutes, GrossMinutes, ComputableBreakMinutes, NonComputableBreakMinutes,
+                EarlyArrivalExcludedMinutes, EffectiveMinutes, ProvisionalMinutes, DisputedMinutes, IsSundayWork, IsOpen, IsIncomplete, IsProvisional,
+                IsCorrected, IsDisputed, IsPostClose, HasNoAgreement, IsExempt, SegmentsJson, CalendarSplitJson, PolicyVersionsJson, CalculationVersion,
+                RuleSetVersion, Revision, LastRecalcReason, CalculatedAtUtc)
+            VALUES (@tenant, @employee, @date, 1, @employer, @site, 'America/Mexico_City', 'OnSite', 'Workday', 0,
+                0, 'Day', 'Day', 480, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 1, 0, N'{"segments":[],"deductedBreaks":[],"alerts":[],"anomalies":[],"punches":[],"invalidated":[],"nightMinutes":0}', N'[]', N'{}', 3,
+                'tst050', 1, 'PunchRecorded', '2026-11-11T06:00:00');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", Guid.Parse(ids["employeeId"]));
+        command.Parameters.AddWithValue("@date", new DateTime(2026, 11, 10));
+        command.Parameters.AddWithValue("@employer", Guid.Parse(ids["employment.employerId"]));
+        command.Parameters.AddWithValue("@site", Guid.Parse(ids["workSiteId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return ids;
+    }
+
     /// <summary>
     /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
     /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
@@ -2028,6 +2227,61 @@ internal static class OperationFixtures
     private static string SeededContent(string correction) =>
         System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Guid.Parse(correction).ToString("D").ToUpperInvariant())));
 
+    /// <summary>A version of the weekly summary of the week of Monday 11 January 2027 of a seeded worker, pending, named by the id of the path.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TimesheetAsync(TestDatabase database, TenantId tenant) =>
+        await OwnTimesheetAsync(database, tenant, Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]));
+
+    /// <summary>
+    /// A version of that week of a seeded worker objected, with its case open (or in <paramref name="caseStatus"/>), and the work site of the worker, by the
+    /// names of the operations.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ObjectedTimesheetAsync(TestDatabase database, TenantId tenant, string caseStatus = "Open")
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        var timesheet = await TestDatabase.AddTimesheetAsync(
+            database.ConnectionString, tenant, Guid.Parse(employee["employeeId"]), new DateOnly(2027, 1, 11), status: "Objected");
+        var objection = await TestDatabase.AddTimesheetAnswerAsync(database.ConnectionString, tenant, timesheet, "Objected", """["2027-01-12"]""", caseStatus);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["workSiteId"] = employee["workSiteId"],
+            ["timesheetId"] = timesheet.ToString(),
+            ["caseId"] = objection!.Value.ToString(),
+        };
+    }
+
+    /// <summary>A version of that week of the worker the caller is in the tenant (<see cref="TestDatabase.AddTimesheetAsync"/>).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnTimesheetAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        var timesheet = await TestDatabase.AddTimesheetAsync(database.ConnectionString, tenant, employee, new DateOnly(2027, 1, 11));
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["timesheetId"] = timesheet.ToString() };
+    }
+
+    /// <summary>
+    /// A version of that week of the worker the caller is in the tenant, with a document of form 1 (seven dates without workdays, no chain yet) in the
+    /// canonical bytes of the reference verifier, so its detail reads it.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnTimesheetDocumentAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        var monday = new DateOnly(2027, 1, 11);
+        var document = new JsonObject
+        {
+            ["v"] = 1,
+            ["employeeId"] = employee.ToString("D"),
+            ["weekStart"] = "2027-01-11",
+            ["days"] = new JsonArray([.. Enumerable.Range(0, 7).Select(offset => (JsonNode)new JsonObject
+            {
+                ["date"] = monday.AddDays(offset).ToString("yyyy'-'MM'-'dd", System.Globalization.CultureInfo.InvariantCulture),
+                ["workdays"] = new JsonArray(),
+                ["corrections"] = new JsonArray(),
+            })]),
+            ["version"] = 1,
+            ["chainHead"] = null,
+        };
+        var timesheet = await TestDatabase.AddTimesheetAsync(
+            database.ConnectionString, tenant, employee, monday, content: Jornada.Verifier.Jcs.Canonicalize(document));
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["timesheetId"] = timesheet.ToString() };
+    }
+
     /// <summary>A pending step of HR of the scope about a seeded request of a worker of a work site, named by the id of the path.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> ApprovalStepAsync(TestDatabase database, TenantId tenant)
     {
@@ -2036,6 +2290,75 @@ internal static class OperationFixtures
         ids["stepId"] = step.ToString();
         return ids;
     }
+
+    /// <summary>The step of <see cref="ApprovalStepAsync"/> and a member of the tenant who decides approvals as its administrator, by the name of the body.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ApprovalReassignmentAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await ApprovalStepAsync(database, tenant), StringComparer.Ordinal);
+        var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
+        await AssignRoleAsync(database, tenant, user, "TenantAdmin");
+        ids["userId"] = user.ToString();
+        return ids;
+    }
+
+    /// <summary>Two seeded workers in force, by the names of the body of a delegation: the manager who delegates and their delegate.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> DelegationPeopleAsync(TestDatabase database, TenantId tenant) =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["delegatorEmployeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+            ["delegateEmployeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+        };
+
+    /// <summary>An active delegation of two seeded workers from a month ahead (06 ENT-ApprovalDelegation), with its etag.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ApprovalDelegationAsync(TestDatabase database, TenantId tenant)
+    {
+        var people = await DelegationPeopleAsync(database, tenant);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO req.ApprovalDelegation (Id, TenantId, DelegatorEmployeeId, DelegateEmployeeId, StartDate, EndDate, SubjectKindsJson, ReassignPending, IsDefault, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, @delegator, @delegate, @start, @end, N'["Vacation"]', 0, 0, 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@delegator", Guid.Parse(people["delegatorEmployeeId"]));
+        command.Parameters.AddWithValue("@delegate", Guid.Parse(people["delegateEmployeeId"]));
+        command.Parameters.AddWithValue("@start", DelegationDay(30));
+        command.Parameters.AddWithValue("@end", DelegationDay(40));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["delegationId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
+    }
+
+    /// <summary>A pending vacation of a seeded worker in force (06 ENT-Request), with the worker and the request by the names of the parameters.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RequestRowAsync(TestDatabase database, TenantId tenant)
+    {
+        var employee = (await EmployeeAsync(database, tenant))["employeeId"];
+        var request = await RequestEndpointsTests.RequestAsync(database, tenant, Guid.Parse(employee), Guid.CreateVersion7(), "Vacation", "Pending", "2027-03-01", "2027-03-05");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["employeeId"] = employee, ["requestId"] = request.ToString() };
+    }
+
+    /// <summary>
+    /// A request of a seeded worker in force (or of <paramref name="employee"/>, the worker the caller is), far from its first day, with its id and its
+    /// <c>etag</c> for <c>If-Match</c>.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RequestWithTagAsync(TestDatabase database, TenantId tenant, Guid? employee, string type, string status)
+    {
+        var worker = employee ?? Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]);
+        var day = DelegationDay(60);
+        var request = await RequestEndpointsTests.RequestAsync(database, tenant, worker, Guid.CreateVersion7(), type, status, day, day);
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT RowVersion FROM req.Request WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", request);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["requestId"] = request.ToString(), [Etag] = EntityTags.Format(version) };
+    }
+
+    /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
+    private static string DelegationDay(int days) =>
+        SystemClock.Instance.GetCurrentInstant().InUtc().Date.PlusDays(days).ToString("uuuu-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A canonical punch of the caller with a proposal of HR to invalidate it that waits for them.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> OwnCorrectionAsync(TestDatabase database, TenantId tenant, Guid employee)
@@ -2120,18 +2443,26 @@ internal static class OperationFixtures
     private static async Task<IReadOnlyDictionary<string, string>> RoleAssignmentAsync(TestDatabase database, TenantId tenant)
     {
         var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
+        var id = await AssignRoleAsync(database, tenant, user, "Payroll");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["assignmentId"] = id.ToString() };
+    }
+
+    /// <summary>A role for the whole tenant, in force from 2026, of a person of the tenant.</summary>
+    private static async Task<Guid> AssignRoleAsync(TestDatabase database, TenantId tenant, Guid user, string role)
+    {
         var id = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
-            VALUES (@id, @tenant, @user, 'Payroll', 'Tenant', NULL, '2026-01-01', NULL, @user, SYSUTCDATETIME());
+            VALUES (@id, @tenant, @user, @role, 'Tenant', NULL, '2026-01-01', NULL, @user, SYSUTCDATETIME());
             """;
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@user", user);
+        command.Parameters.AddWithValue("@role", role);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        return new Dictionary<string, string>(StringComparer.Ordinal) { ["assignmentId"] = id.ToString() };
+        return id;
     }
 
     /// <summary>

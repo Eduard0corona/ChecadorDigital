@@ -24,8 +24,20 @@ internal enum NotificationEventCode
     /// <summary>N-12: a punch under review was validated (<c>PunchStatusChangedV1</c>).</summary>
     PunchReviewed,
 
+    /// <summary>
+    /// N-12 invalidated: a punch under review left the calculation because a correction that invalidates it was accepted or resolved
+    /// (<c>PunchStatusChangedV1</c> from <c>UnderReview</c> to <c>Invalidated</c>; RF-MAR-012 CA2, BLK-F1-027 part 27c-2).
+    /// </summary>
+    PunchInvalidated,
+
     /// <summary>N-14: a workday lacks a punch (<c>MissingPunchDetectedV1</c>).</summary>
     MissingPunchDetected,
+
+    /// <summary>
+    /// N-14 escalated: a missing punch is still open when its deadline passed, and its notice goes to the direct manager or to HR by web
+    /// (<c>MissingPunchEscalatedV1</c>; RN-025, D59, D63; BLK-F1-021 part 21g-1).
+    /// </summary>
+    MissingPunchEscalated,
 
     /// <summary>N-25: the worker has an agreement to answer (<c>AgreementVersionPublishedV1</c>).</summary>
     AgreementPending,

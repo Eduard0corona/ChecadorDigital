@@ -259,6 +259,7 @@ public sealed class MissingPunchDetectionTests(SqlServerFixture sql)
             }
 
             services.AddAttendanceModule();
+            services.AddUnusedWorkdayReadServices();
             services.AddAttendanceWorker();
             services.AddOutboxDispatcher();
             services.AddSingleton<ITenantDirectory>(new FixedTenantDirectory(TestDatabase.TenantA));
@@ -282,7 +283,8 @@ public sealed class MissingPunchDetectionTests(SqlServerFixture sql)
                 scope.ServiceProvider.GetRequiredService<AttendanceDbContext>(),
                 scope.ServiceProvider.GetRequiredService<IWorkdayRecalculationJobs>(),
                 scope.ServiceProvider.GetRequiredService<IClock>(),
-                NullLogger<MissingPunchDetectionJob>.Instance) { BatchSize = size }
+                NullLogger<MissingPunchDetectionJob>.Instance,
+                scope.ServiceProvider.GetRequiredService<MissingPunchEscalator>()) { BatchSize = size }
             : scope.ServiceProvider.GetRequiredService<MissingPunchDetectionJob>();
         await job.RunAsync(tenant, Token);
     }

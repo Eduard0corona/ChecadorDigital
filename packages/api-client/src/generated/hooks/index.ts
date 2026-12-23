@@ -16,6 +16,8 @@ export * from './api-publicverify/api-publicverify';
 export * from './api-punches/api-punches';
 export * from './api-punchreviews/api-punchreviews';
 export * from './api-reports/api-reports';
+export * from './api-requests/api-requests';
 export * from './api-session/api-session';
 export * from './api-system/api-system';
 export * from './api-team/api-team';
+export * from './api-timesheets/api-timesheets';

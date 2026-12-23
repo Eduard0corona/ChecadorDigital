@@ -1,3 +1,4 @@
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Notifications.Domain;
 using Jornada.Modules.Notifications.Domain.Delivery;
 using Jornada.Modules.Notifications.Domain.Templating;
@@ -143,6 +144,78 @@ internal static class NotificationsVocabulary
     /// <summary><c>CK_NotificationDelivery_ProviderMessageId</c>: the provider names a message only after an attempt, with visible ASCII characters.</summary>
     public static string ProviderMessageIdCheck { get; } =
         "[ProviderMessageId] IS NULL OR ([Attempts] >= 1 AND LEN([ProviderMessageId]) > 0 AND [ProviderMessageId] NOT LIKE '%[^!-~]%')";
+
+    /// <summary><c>MissingPunchEscalationNotice.Channel</c> vc(8) (06 ENT-MissingPunchEscalationNotice).</summary>
+    public const int NoticeChannelLength = 8;
+
+    /// <summary><c>MissingPunchEscalationNotice.MissingType</c> vc(16).</summary>
+    public const int NoticeMissingTypeLength = 16;
+
+    /// <summary><c>MissingPunchEscalationNotice.RecipientCategory</c> vc(8).</summary>
+    public const int NoticeRecipientCategoryLength = 8;
+
+    /// <summary><c>MissingPunchEscalationNotice.Status</c> vc(16).</summary>
+    public const int NoticeStatusLength = 16;
+
+    /// <summary><c>MissingPunchEscalationNotice.ClosedReason</c> vc(24).</summary>
+    public const int NoticeClosedReasonLength = 24;
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Channel</c>: the channels of a notice (today only <c>Web</c>).</summary>
+    public static string NoticeChannelCheck { get; } = $"[Channel] IN ({Quoted(Enum.GetNames<EscalationNoticeChannel>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_MissingType</c>: the types of a missing punch of the event (<c>MissingPunchKind</c>, as 06 ENT-MissingPunch stores them).</summary>
+    public static string NoticeMissingTypeCheck { get; } = $"[MissingType] IN ({Quoted(Enum.GetNames<MissingPunchKind>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_RecipientCategory</c>: <c>Manager</c> or <c>Hr</c>, the category of routing of the event.</summary>
+    public static string NoticeRecipientCategoryCheck { get; } = $"[RecipientCategory] IN ({Quoted(Enum.GetNames<MissingPunchRecipient>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Status</c>.</summary>
+    public static string NoticeStatusCheck { get; } = $"[Status] IN ({Quoted(Enum.GetNames<EscalationNoticeStatus>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Attempts</c>: an attempt that decided something counted, and set when it was.</summary>
+    public static string NoticeAttemptsCheck { get; } =
+        $"[Attempts] >= 0 AND ([Status] = '{EscalationNoticeStatus.Pending}' OR ([Attempts] >= 1 AND [LastAttemptAtUtc] IS NOT NULL))";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Delivered</c>: <c>DeliveredAtUtc</c> exactly when it is delivered.</summary>
+    public static string NoticeDeliveredCheck { get; } =
+        $"([Status] = '{EscalationNoticeStatus.Delivered}' AND [DeliveredAtUtc] IS NOT NULL) OR ([Status] <> '{EscalationNoticeStatus.Delivered}' AND [DeliveredAtUtc] IS NULL)";
+
+    /// <summary>
+    /// <c>CK_MissingPunchEscalationNotice_Closed</c>: a reason of the catalog exactly when it is closed. <c>IS NOT NULL</c> first: <c>NULL IN (...)</c> is
+    /// unknown, and a CHECK lets an unknown pass.
+    /// </summary>
+    public static string NoticeClosedCheck { get; } =
+        $"([Status] = '{EscalationNoticeStatus.Closed}' AND [ClosedReason] IS NOT NULL AND [ClosedReason] IN ({Quoted(Enum.GetNames<EscalationClosedReason>())})) "
+        + $"OR ([Status] <> '{EscalationNoticeStatus.Closed}' AND [ClosedReason] IS NULL)";
+
+    /// <summary>The filter of <c>IX_MissingPunchEscalationNotice_Retry</c> (06: the notices the reconciliation retries).</summary>
+    public static string NoticeRetryFilter { get; } =
+        $"[Status] IN ('{EscalationNoticeStatus.Pending}', '{EscalationNoticeStatus.Unroutable}')";
+
+    /// <summary>The longest checkpoint of 06 ENT-MissingPunchReconciliation: its two properties take 96 characters (<c>ReconciliationCheckpoint</c>).</summary>
+    public const int CheckpointMaxLength = 128;
+
+    /// <summary>
+    /// <c>CK_MissingPunchReconciliation_{column}</c>: none, or exactly what <c>ReconciliationCheckpoint.Write</c> writes (06
+    /// ENT-MissingPunchReconciliation: "solo <c>{escalatedAt, occurrenceId}</c>"): an object of 128 characters at most with an instant of ISO 8601 in
+    /// <c>escalatedAt</c> and an id in <c>occurrenceId</c>, that is character by character <c>{"escalatedAt":"…","occurrenceId":"…"}</c> with those two
+    /// values, so no other key, order or space fits (a check cannot count the keys: it admits no subquery, so no <c>OPENJSON</c>). The equality of SQL
+    /// Server ignores the spaces at the end, so the last character is the brace.
+    /// </summary>
+    /// <param name="column">The column of the checkpoint.</param>
+    public static string CheckpointCheck(string column) =>
+        $"[{column}] IS NULL OR (LEN([{column}]) <= {CheckpointMaxLength} AND ISJSON([{column}], OBJECT) = 1 "
+        + $"AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([{column}], '$.escalatedAt'), 127) IS NOT NULL "
+        + $"AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([{column}], '$.occurrenceId')) IS NOT NULL "
+        + $"AND [{column}] = CONCAT(N'{{\"escalatedAt\":\"', JSON_VALUE([{column}], '$.escalatedAt'), N'\",\"occurrenceId\":\"', "
+        + $"JSON_VALUE([{column}], '$.occurrenceId'), N'\"}}') AND RIGHT([{column}], 1) = N'}}')";
+
+    /// <summary><c>CK_MissingPunchReconciliation_InitialCompleted</c>: a completed initial part keeps no checkpoint.</summary>
+    public static string InitialCompletedCheck { get; } = "[InitialCompletedAtUtc] IS NULL OR [InitialCheckpointJson] IS NULL";
+
+    /// <summary><c>CK_MissingPunchReconciliation_Attempts</c>: the failed runs in a row, and a code of error exactly while there is one.</summary>
+    public static string ReconciliationAttemptsCheck { get; } =
+        "[Attempts] >= 0 AND (([Attempts] = 0 AND [LastErrorCode] IS NULL) OR ([Attempts] > 0 AND [LastErrorCode] IS NOT NULL))";
 
     private static string CriticalOfItsEvent()
     {

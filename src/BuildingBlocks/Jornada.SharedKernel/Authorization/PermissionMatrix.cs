@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 10;
+    public const int Version = 11;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -109,6 +109,10 @@ public static class PermissionMatrix
         Reads(RequestView, "API-Requests", S(Employee), Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor), Support()),
         Writes(RequestSubmitOwn, "API-Requests", S(Employee)),
         Writes(RequestManage, "API-Requests", Mgr(Team), O(HrGeneralist), A(TenantAdmin)),
+        // Cancelling and revoking: "EMP, HR" and "HR", the rows of /requests/{requestId}/cancel and /revoke in 07 (RN-182, RN-183; BLK-F2-004 part 4e-2b).
+        // SUPUESTO 79 of the note of BLK-F2-004: the rows do not name the administrator, so it holds neither (PREGUNTA ABIERTA PA-F2-004-25).
+        Writes(RequestCancel, "API-Requests", S(Employee), O(HrGeneralist)),
+        Writes(RequestRevoke, "API-Requests", O(HrGeneralist)),
 
         // API-Approvals: T · O (reasignar) · A.
         Writes(ApprovalDecide, "API-Approvals", Mgr(Team), O(HrGeneralist), A(TenantAdmin)),

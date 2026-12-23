@@ -29,9 +29,9 @@
       },
       "YamlDotNet": {
         "type": "Direct",
-        "requested": "[18.1.0, )",
-        "resolved": "18.1.0",
-        "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       },
       "Apache.Arrow": {
         "type": "Transitive",
@@ -540,6 +540,7 @@
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
@@ -554,6 +555,12 @@
         }
       },
       "jornada.modules.compliance.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.integrity.contracts": {
         "type": "Project",
         "dependencies": {
           "Jornada.SharedKernel": "[1.0.0, )"

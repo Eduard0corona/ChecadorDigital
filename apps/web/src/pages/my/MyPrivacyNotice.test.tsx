@@ -707,7 +707,7 @@ describe('the privacy notice read again in "Mis documentos" (UX-042 [WT], BLK-F1
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Mi jornada', 'Mis documentos']);
+    ).toEqual(['Mi jornada', 'Mi historial', 'Mis documentos']);
     // Only the entry of the page is the current one: "Mi jornada" is not lit by a path under it.
     expect(within(nav).getByRole('link', { name: 'Mis documentos' })).toHaveAttribute(
       'aria-current',

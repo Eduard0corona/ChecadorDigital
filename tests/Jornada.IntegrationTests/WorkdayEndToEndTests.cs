@@ -10,6 +10,7 @@ using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance;
+using Jornada.Modules.Notifications;
 using Jornada.Modules.Organization;
 using Jornada.Modules.Platform;
 using Jornada.Modules.Reporting;
@@ -43,7 +44,7 @@ namespace Jornada.IntegrationTests;
 /// </summary>
 public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
 {
-    private const string NineToSix =
+    internal const string NineToSix =
         """{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}]}""";
 
     private const string TenToSix = """{"segments":[{"start":"22:00","end":"06:00"}]}""";
@@ -584,9 +585,10 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     /// recalculation recorded, not enqueued; Reporting, which writes the daily fact of each recalculated date (part 17f-2); and the consumer of
     /// <c>AddRiskSignalV1</c> of TimeTracking, which adds the signals the recalculation sends (BLK-F1-018 part 18e); and the approvals port of Requests,
     /// which opens the step of a request of the worker and tells TimeTracking what its approver decided (BLK-F1-019 part 19h). The schemas <c>att</c>
-    /// and <c>rep</c> are migrated first: the API does not have them.
+    /// and <c>rep</c> are migrated first: the API does not have them. <paramref name="escalation"/> turns on the escalation of the missing punches and adds
+    /// Notifications, which delivers their notices.
     /// </summary>
-    private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs)
+    internal static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs, bool escalation = false)
     {
         await new Jornada.DbMigrator.DatabaseMigrator(
                 [new Jornada.DbMigrator.AttendanceSchemaMigration(), new Jornada.DbMigrator.ReportingSchemaMigration()], TestDatabase.Classification)
@@ -616,10 +618,20 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
             services.AddReportingWorker();
             services.AddRequestsModule();
             services.AddRequestsWorker();
+            if (escalation)
+            {
+                // The switch of the platform of the escalation of the missing punches (BLK-F1-017 part 17d-3b), as an operator sets it on the worker; and
+                // Notifications, which delivers the notice of each escalated missing punch (BLK-F1-021 part 21g-1).
+                services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Attendance:MissingPunchEscalation:Enabled"] = "true" })
+                    .Build());
+                services.AddNotificationsModule();
+                services.AddNotificationsWorker();
+            }
         });
     }
 
-    private static async Task<Guid> PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
+    internal static async Task<Guid> PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
     {
         var (status, body) = await PunchPipelineTests.PostAsync(client, PunchPipelineTests.Envelope(Guid.CreateVersion7(), type, PunchPipelineTests.WallClock(clock.Now)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
@@ -632,7 +644,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     /// and every signal sent to TimeTracking was delivered. The events nobody consumes yet (<c>ScheduleAssignmentChangedV1</c>, <c>PunchSignalAddedV1</c>,
     /// <c>PunchStatusChangedV1</c>) stay in the outbox as types the worker does not know: the open question Q12 of BLK-F1-006.
     /// </summary>
-    private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
+    internal static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
@@ -663,7 +675,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     private static async Task<List<AddRiskSignalV1>> SignalsSentAsync(TestDatabase database) =>
         [.. (await EventsAsync(database, nameof(AddRiskSignalV1))).Select(static message => PunchPipelineTests.Read<AddRiskSignalV1>(message))];
 
-    private static async Task RecalculateAsync(ServiceProvider worker)
+    internal static async Task RecalculateAsync(ServiceProvider worker)
     {
         using var tenantScope = TenantScope.Begin(Tenant);
         await using var scope = worker.CreateAsyncScope();
@@ -747,7 +759,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>The jobs of the recalculation the consumer and the detection ask for: the test runs them itself.</summary>
-    private sealed class RecordingJobs : IWorkdayRecalculationJobs
+    internal sealed class RecordingJobs : IWorkdayRecalculationJobs
     {
         public List<TenantId> Enqueued { get; } = [];
 

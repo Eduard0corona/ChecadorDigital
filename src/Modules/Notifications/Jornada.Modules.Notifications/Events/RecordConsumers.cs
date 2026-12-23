@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
+using Jornada.Modules.Notifications.Escalation;
 using Jornada.Modules.Notifications.Domain.Templating;
 using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -11,8 +12,9 @@ using NodaTime;
 namespace Jornada.Modules.Notifications.Events;
 
 /// <summary>
-/// N-12 · Marcaje revisado (validado) → trabajador (RF-VER-014 CA1, RN-170; BLK-F1-021 part 21e-2): a punch under review that a manager or HR validated
-/// notifies its worker in-app, once per validation, in the tenant of the event. Any other change of status writes nothing and asks for no one.
+/// N-12 · Marcaje revisado → trabajador (RF-VER-014 CA1, RN-170; BLK-F1-021 part 21e-2; RF-MAR-012 CA2, BLK-F1-027 part 27c-2): a punch under review that a
+/// manager or HR validated, or that a correction invalidated, notifies its worker in-app, once per change, in the tenant of the event. Any other change of
+/// status writes nothing and asks for no one.
 /// </summary>
 internal sealed class PunchReviewedConsumer(IRecipientQueries recipients, INotificationWriter writer, IClock clock, ILogger<PunchReviewedConsumer> logger)
     : IIntegrationEventConsumer<PunchStatusChangedV1>
@@ -21,7 +23,8 @@ internal sealed class PunchReviewedConsumer(IRecipientQueries recipients, INotif
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
         ArgumentNullException.ThrowIfNull(context);
-        if (!PunchNotifications.NotifiesReview(integrationEvent))
+        var validated = PunchNotifications.NotifiesReview(integrationEvent);
+        if (!validated && !PunchNotifications.NotifiesInvalidation(integrationEvent))
         {
             return;
         }
@@ -29,12 +32,14 @@ internal sealed class PunchReviewedConsumer(IRecipientQueries recipients, INotif
         var now = clock.GetCurrentInstant();
         if (await recipients.FindWorkerAsync(integrationEvent.EmployeeId, now, cancellationToken).ConfigureAwait(false) is not { } worker)
         {
-            NotificationLog.NotCreated(logger, NotificationEventCode.PunchReviewed, NotCreatedReason.NoRecipient);
+            NotificationLog.NotCreated(logger, validated ? NotificationEventCode.PunchReviewed : NotificationEventCode.PunchInvalidated, NotCreatedReason.NoRecipient);
             return;
         }
 
-        await writer.WriteAsync(PunchNotifications.Reviewed(context.TenantId, integrationEvent, worker.User, context.OccurredAt), now, cancellationToken)
-            .ConfigureAwait(false);
+        var draft = validated
+            ? PunchNotifications.Reviewed(context.TenantId, integrationEvent, worker.User, context.OccurredAt)
+            : PunchNotifications.Invalidated(context.TenantId, integrationEvent, worker.User, context.OccurredAt);
+        await writer.WriteAsync(draft, now, cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -115,5 +120,24 @@ internal sealed class AgreementPublishedConsumer(IRecipientQueries recipients, I
         {
             NotificationLog.NotCreated(logger, NotificationEventCode.AgreementPending, NotCreatedReason.NoRecipient);
         }
+    }
+}
+
+/// <summary>
+/// N-14 escalado · Faltante escalado → jefe directo o RH, por web (RN-025 "Entrega del aviso", D59, D63; BLK-F1-021 part 21g-1): the consumer of
+/// <c>MissingPunchEscalatedV1</c> delivers the notice of its occurrence (<see cref="IEscalationNoticeDelivery"/>).
+/// </summary>
+/// <remarks>
+/// It runs in the transaction of the delivery of the event with its record of the inbox (ADR-011), so the notice, its notifications and the record commit
+/// together, and a failure retries the whole of it. Processing the event never marks the notice delivered by itself: only the notifications of its
+/// recipients do (D59).
+/// </remarks>
+internal sealed class MissingPunchEscalatedConsumer(IEscalationNoticeDelivery delivery) : IIntegrationEventConsumer<MissingPunchEscalatedV1>
+{
+    public async Task HandleAsync(MissingPunchEscalatedV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        ArgumentNullException.ThrowIfNull(context);
+        await delivery.DeliverAsync(EscalatedMissingPunch.Of(integrationEvent), cancellationToken).ConfigureAwait(false);
     }
 }

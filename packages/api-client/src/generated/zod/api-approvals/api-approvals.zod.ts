@@ -9,6 +9,107 @@ import * as zod from 'zod';
 
 
 /**
+ * Las delegaciones que das o recibes y, como RH, las de los jefes de tu alcance (el administrador, las de toda la organización): activas, programadas, pasadas y terminadas, la de primer día más reciente primero, en páginas con cursor. Cada una con su jefe y su delegado (id y nombre), sus días (los dos se incluyen, en la zona del centro de trabajo del jefe), los tipos de solicitud que cubre, si reasigna los pendientes, su estado (Active o Ended) y su etag para terminarla.
+ * @summary Delegaciones de aprobación que ves
+ */
+export const approvalDelegationsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ApprovalDelegationsListQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', approvalDelegationsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const ApprovalDelegationsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "delegator": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "delegate": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "subjectKinds": zod.array(zod.string()),
+  "reassignPending": zod.boolean(),
+  "status": zod.string(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Un jefe delega sus aprobaciones (delegatorEmployeeId vacío: las propias) o RH lo hace por un jefe de su alcance: a quién (delegateEmployeeId), del primer al último día, ambos incluidos, en la zona del centro de trabajo del jefe (el primero es hoy o después), qué tipos de solicitud (subjectKinds, al menos uno, por su nombre) y si reasigna los pendientes (reassignPending). Un jefe fuera de tu alcance o un trabajador que no existe da 404; un jefe o un delegado sin relación laboral vigente, 409 InvalidStateTransition; una delegación que comparte un tipo y un día con otra activa del mismo jefe, 409 ApprovalDelegationOverlap. Nunca es una delegación por defecto. Pide Idempotency-Key: reenviar la misma llave devuelve la misma delegación.
+ * @summary Delegar aprobaciones en otra persona por unos días
+ */
+export const ApprovalDelegationsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ApprovalDelegationsCreateBody = zod.object({
+  "delegatorEmployeeId": zod.uuid().nullable(),
+  "delegateEmployeeId": zod.uuid().nullable(),
+  "startDate": zod.string().nullable(),
+  "endDate": zod.string().nullable(),
+  "subjectKinds": zod.array(zod.string()).nullable(),
+  "reassignPending": zod.boolean().nullable()
+})
+
+export const ApprovalDelegationsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "delegator": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "delegate": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "subjectKinds": zod.array(zod.string()),
+  "reassignPending": zod.boolean(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * La termina su jefe, o RH de su alcance: queda Ended con sus días como estaban. Una que no existe o fuera de tu alcance da 404 (el delegado no la termina); una ya terminada o cuyo último día ya pasó, 409 InvalidStateTransition. Pide If-Match con su etag (412 si cambió) e Idempotency-Key, como las decisiones de la bandeja: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Terminar una delegación antes de su último día
+ */
+export const ApprovalDelegationsEndParams = zod.object({
+  "delegationId": zod.uuid()
+})
+
+export const ApprovalDelegationsEndHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ApprovalDelegationsEndResponse = zod.object({
+  "id": zod.uuid(),
+  "delegator": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "delegate": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "subjectKinds": zod.array(zod.string()),
+  "reassignPending": zod.boolean(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
  * Los pasos pendientes que decides, del que escala primero al último, en páginas con cursor: los de jefe directo de los trabajadores que tienes a cargo y, como RH, los de los trabajadores de tu alcance. Nunca los tuyos: nadie aprueba lo suyo (RN-201). Cada uno con su trabajador (nombre e iniciales), la tarjeta de lo que se pide (sin texto libre), cuándo escala, qué puedes hacer con él y su etag para decidir. Se puede filtrar por tipo (subjectType=PunchCorrection), por los que escalan en las próximas 24 horas (dueToday=true) y por escalados (escalated). Con If-None-Match y el ETag de la respuesta anterior, 304 si la página no cambió.
  * @summary Bandeja de aprobaciones: lo que te toca decidir
  */
@@ -58,6 +159,53 @@ export const ApprovalsInboxResponse = zod.object({
 })
 
 /**
+ * Un paso con lo que hace falta para decidirlo (UX-052): los mismos datos que la bandeja (su trabajador con nombre e iniciales, la tarjeta de lo que se pide, sin texto libre, el contexto, cuándo escala, qué puedes hacer con él y su etag), su estado y cuándo se abrió. Si ya no está pendiente, resolution dice cuándo y quién: quién lo aprobó o lo rechazó (y si fue con cambios) o quién lo reasignó; una cancelación de su sujeto o un cambio de jefe no tienen persona. Nunca el comentario de la decisión. Lo ve quien lo vería en su bandeja si estuviera pendiente: a quien está asignado y RH de su alcance, también después de resolverse; nunca el trabajador del que trata (RN-201). Un paso que no existe o fuera de tu alcance da 404. Devuelve su ETag, el mismo etag de la bandeja, para el If-Match de su decisión; con If-None-Match y ese ETag, 304 si el paso no cambió.
+ * @summary Detalle de un paso de aprobación
+ */
+export const ApprovalsGetParams = zod.object({
+  "stepId": zod.uuid()
+})
+
+export const ApprovalsGetHeader = zod.object({
+  "If-None-Match": zod.string().optional()
+})
+
+export const approvalsGetResponseLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalsGetResponseContextItemValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ApprovalsGetResponse = zod.object({
+  "stepId": zod.uuid(),
+  "subjectType": zod.string(),
+  "subjectId": zod.uuid(),
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalsGetResponseLevelRegExpTwo)]),
+  "status": zod.string(),
+  "employee": zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string().nullable(),
+  "initials": zod.string().nullable()
+}),
+  "summary": zod.unknown(),
+  "context": zod.array(zod.object({
+  "code": zod.string(),
+  "value": zod.union([zod.int(),zod.stringFormat('int32', approvalsGetResponseContextItemValueRegExpTwo)])
+})),
+  "openedAt": zod.string(),
+  "dueAt": zod.string(),
+  "escalated": zod.boolean(),
+  "delegatedFrom": zod.uuid().nullable(),
+  "allowedActions": zod.array(zod.string()),
+  "batchApprovable": zod.boolean(),
+  "resolution": zod.union([zod.null(),zod.object({
+  "at": zod.string().nullable(),
+  "by": zod.string().nullable(),
+  "byYou": zod.boolean(),
+  "withChanges": zod.boolean()
+})]),
+  "etag": zod.string()
+})
+
+/**
  * Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección pedida por el trabajador, changes = {"proposed":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
  * @summary Aprobar un paso de la bandeja
  */
@@ -83,6 +231,43 @@ export const ApprovalsApproveResponse = zod.object({
   "status": zod.string(),
   "decidedAt": zod.string(),
   "withChanges": zod.boolean(),
+  "etag": zod.string()
+})
+
+/**
+ * Pasa un paso pendiente a otro aprobador, con un motivo de catálogo y sin texto libre (A-4, RN-205): assignee = HrOfScope para RH del alcance del trabajador, o assignee = SpecificUser y userId para una persona activa de la empresa que decide aprobaciones de ese trabajador (su alcance lo incluye). reasonCode es uno de ApproverUnavailable, WrongApprover, ApproverConflict u Other. Lo hace RH de su alcance o un administrador. El paso queda reemplazado (Superseded) y uno nuevo del mismo nivel espera al nuevo aprobador con la misma fecha de escalamiento; reasignar nunca decide. Nunca pasa al trabajador ni a quien hizo la solicitud, y nadie reasigna lo suyo: 403 ConflictOfInterest (RN-201). Un paso que no existe o fuera de tu alcance, o un usuario que no es una persona activa de la empresa, da 404; un paso que ya no espera una decisión, el mismo aprobador o una persona que no decide aprobaciones de ese trabajador, 409 InvalidStateTransition. Con If-Match y el etag de la bandeja, 412 si el paso cambió. La respuesta trae el paso nuevo con su etag. Pide Idempotency-Key: reenviar la misma llave devuelve la misma respuesta.
+ * @summary Reasignar un paso de aprobación
+ */
+export const ApprovalsReassignParams = zod.object({
+  "stepId": zod.uuid()
+})
+
+export const ApprovalsReassignHeader = zod.object({
+  "If-Match": zod.string().optional(),
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ApprovalsReassignBody = zod.object({
+  "assignee": zod.string().nullable(),
+  "reasonCode": zod.string().nullable(),
+  "userId": zod.uuid().nullish()
+})
+
+export const approvalsReassignResponseLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ApprovalsReassignResponse = zod.object({
+  "stepId": zod.uuid(),
+  "supersededStepId": zod.uuid(),
+  "subjectType": zod.string(),
+  "subjectId": zod.uuid(),
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalsReassignResponseLevelRegExpTwo)]),
+  "assignee": zod.string(),
+  "userId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "dueAt": zod.string(),
+  "reassignedAt": zod.string(),
   "etag": zod.string()
 })
 

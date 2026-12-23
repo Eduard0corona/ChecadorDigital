@@ -1,10 +1,12 @@
-// The matchers of jest-dom (toBeInTheDocument, toHaveAccessibleName…) and the cleanup of the DOM after each test.
+// The matchers of jest-dom (toBeInTheDocument, toHaveAccessibleName…) and the cleanup of the DOM after each test, with the storage of the tab: a
+// draft kept by one test for the way to the sign-in (app/drafts.ts) is never read back by the next.
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
 });
 
 // jsdom has <dialog> but not its modal methods: open and close by the attribute (a browser also makes the rest inert and handles Escape, which the
