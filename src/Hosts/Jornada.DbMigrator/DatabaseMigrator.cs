@@ -65,9 +65,9 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
 
         // 06 §9.1: after the last change of modules and before declaring the deployment ready. Signing again needs nothing but the catalog; the
         // verification reads it again from scratch, so a failure of either stops the deployment.
-        var signed = await RetentionProceduresReader.ApplyAsync(connection, _retention, catalog, cancellationToken).ConfigureAwait(false);
+        var signed = await RetentionProceduresReader.ApplyAsync(connection, _retention, _classification, catalog, cancellationToken).ConfigureAwait(false);
         await RetentionSignatureReader.VerifyAsync(connection, _retention, _classification, catalog, cancellationToken).ConfigureAwait(false);
-        return new MigrationReport(ordered.Count, scripts, audited, seeds, signed.Count);
+        return new MigrationReport(ordered.Count, scripts, audited, seeds, signed.Deployed.Count, signed.Retired);
     }
 
     // <schema>.__EFMigrationsHistory of each module context: the migrator writes it, the application gets no permission on it, so it is not classified.
@@ -84,4 +84,5 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
 /// <param name="AuditApplied">Whether the SQL audit specification was applied (not on Azure SQL Database, where the infrastructure configures it).</param>
 /// <param name="Seeds">Embedded seeds run (<c>db/seed</c>).</param>
 /// <param name="SignedProcedures">Procedures of <c>retention</c> signed again and verified.</param>
-public sealed record MigrationReport(int ModuleMigrations, int SecurityScripts, bool AuditApplied, int Seeds, int SignedProcedures);
+/// <param name="RetiredCertificates">Certificates of <c>retention</c> that the inventory no longer lists and that were dropped clean, by name.</param>
+public sealed record MigrationReport(int ModuleMigrations, int SecurityScripts, bool AuditApplied, int Seeds, int SignedProcedures, IReadOnlyList<string> RetiredCertificates);

@@ -19,12 +19,22 @@ namespace Jornada.DbMigrator;
 /// <b>Secrets</b> (06 §8, condition 2; ADR-IMP-015): the password of each certificate is drawn by SQL Server (<c>CRYPT_GEN_RANDOM</c>) inside the batch that
 /// creates it, signs and removes the private key: it never reaches this process, a log, the pipeline, the repository or Key Vault, and once the private key
 /// is gone it protects nothing. A procedure that changes needs a new signature, so every run rotates every certificate (<c>PerDeployment</c>): the old
-/// signatures, user and certificate are dropped first, so no permission of an earlier certificate survives. A certificate with the prefix of the inventory
-/// that the inventory no longer lists is dropped the same way.
+/// signatures, user and certificate are dropped first, so no permission of an earlier certificate survives.
 /// </para>
 /// <para>
-/// It never drops a procedure, a grant or a signature that is not of the inventory: those are what the verification after it must find
-/// (<see cref="RetentionSignatureReader"/>), so a tampered database stops the deployment instead of being silently repaired.
+/// <b>No silent repair</b> (TST-119 (g)): dropping a certificate also drops its signatures on any module and its user with every permission it held, so
+/// it is dropped only when that erases nothing the inventory could not have given (<see cref="Inspect"/>):
+/// </para>
+/// <list type="bullet">
+/// <item>a certificate of the inventory is rotated only if it signs nothing but its own procedures of <c>retention</c>, and its user (the one created from it) holds nothing but permissions of its row, granted without grant option, and belongs to no role;</item>
+/// <item>a certificate with the prefix that the inventory no longer lists is retired only if it signs nothing outside <c>retention</c>, and its user belongs to no role and holds only what a row of the inventory may grant (<c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c> or
+/// <c>DELETE</c> on a table, by column only <c>SELECT</c> or <c>UPDATE</c>, granted without grant option) and never <c>UPDATE</c> or <c>DELETE</c> on an
+/// append-only table. Each retirement is reported by the name of the certificate.</item>
+/// </list>
+/// <para>
+/// Anything else is left untouched, so the verification after this step (<see cref="RetentionSignatureReader"/>) names it and the deployment stops with its
+/// evidence in place. Nor does the step ever drop a procedure, a grant or a signature that is not of the inventory. One exception is unavoidable:
+/// re-creating a procedure of the inventory (<c>CREATE OR ALTER</c>) drops every signature on it, a foreign one too.
 /// </para>
 /// </remarks>
 internal static class RetentionProceduresReader
@@ -35,27 +45,45 @@ internal static class RetentionProceduresReader
     /// <summary>Signs the procedures of the inventory whose objects exist, in one transaction on an open connection of the migrator.</summary>
     /// <param name="connection">An open connection of the migrator.</param>
     /// <param name="inventory">The inventory.</param>
+    /// <param name="classification">The classification of the tables (a retired certificate whose user may change an append-only table is kept).</param>
     /// <param name="catalog">The tables of the database (a procedure whose objects do not exist yet is not deployed).</param>
     /// <param name="cancellationToken">Cancels the run.</param>
-    /// <returns>The procedures deployed and signed.</returns>
-    public static async Task<IReadOnlyList<string>> ApplyAsync(
-        SqlConnection connection, RetentionInventory inventory, IReadOnlyDictionary<string, TableShape> catalog, CancellationToken cancellationToken)
+    /// <returns>The procedures deployed and signed, and the certificates retired.</returns>
+    public static async Task<RetentionSigning> ApplyAsync(
+        SqlConnection connection,
+        RetentionInventory inventory,
+        TableClassification classification,
+        IReadOnlyDictionary<string, TableShape> catalog,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentNullException.ThrowIfNull(classification);
         ArgumentNullException.ThrowIfNull(catalog);
 
         var deployed = new List<string>();
+        var retired = new List<string>();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        // Retired certificates: the prefix of the inventory, but no longer listed.
-        foreach (var retired in await RetiredCertificatesAsync(connection, transaction, inventory, cancellationToken).ConfigureAwait(false))
+        // Retired certificates: the prefix of the inventory, but no longer listed. Only a clean one goes; a tampered one stays for the verification.
+        foreach (var name in await RetiredCertificatesAsync(connection, transaction, inventory, cancellationToken).ConfigureAwait(false))
         {
-            await RunAsync(connection, transaction, DropCertificate(retired), cancellationToken).ConfigureAwait(false);
+            var found = await Inspect(connection, transaction, name, cancellationToken).ConfigureAwait(false);
+            if (found.IsRetirable(classification))
+            {
+                await RunAsync(connection, transaction, DropCertificate(name), cancellationToken).ConfigureAwait(false);
+                retired.Add(name);
+            }
         }
 
         foreach (var certificate in inventory.Certificates.Values.OrderBy(static certificate => certificate.Name, StringComparer.OrdinalIgnoreCase))
         {
+            var found = await Inspect(connection, transaction, certificate.Name, cancellationToken).ConfigureAwait(false);
+            if (!found.IsRotatable(certificate, inventory.SignedBy(certificate.Name)))
+            {
+                continue; // tampered: left as it is, the verification names it and the deployment stops
+            }
+
             await RunAsync(connection, transaction, DropCertificate(certificate.Name), cancellationToken).ConfigureAwait(false);
             if (!RetentionInventory.IsDeployable(certificate, catalog))
             {
@@ -78,10 +106,11 @@ internal static class RetentionProceduresReader
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return deployed;
+        return new RetentionSigning(deployed, retired);
     }
 
-    // Drops every signature made with the certificate (on any module), then the user created from it and the certificate. Nothing when it does not exist.
+    // Drops every signature made with the certificate (on any module), then the user created from it (found by its sid, never by name) and the certificate.
+    // Nothing when it does not exist. Called only after Inspect allowed it.
     private static string DropCertificate(string certificate) => $"""
         DECLARE @certificate sysname = N'{Literal(certificate)}';
         DECLARE @drop nvarchar(max) = N'';
@@ -91,8 +120,10 @@ internal static class RetentionProceduresReader
         JOIN sys.objects AS o ON o.object_id = cp.major_id
         WHERE cp.class = 1 AND c.name = @certificate;
         IF @drop <> N'' EXEC (@drop);
+        DECLARE @user sysname = (SELECT p.name FROM sys.certificates AS c JOIN sys.database_principals AS p ON p.sid = c.sid WHERE c.name = @certificate);
+        DECLARE @quotedUser nvarchar(300) = QUOTENAME(@user);
+        IF @user IS NOT NULL EXEC (N'DROP USER ' + @quotedUser + N';');
         DECLARE @quoted nvarchar(300) = QUOTENAME(@certificate);
-        IF DATABASE_PRINCIPAL_ID(@certificate) IS NOT NULL EXEC (N'DROP USER ' + @quoted + N';');
         IF CERT_ID(@certificate) IS NOT NULL EXEC (N'DROP CERTIFICATE ' + @quoted + N';');
         """;
 
@@ -142,6 +173,50 @@ internal static class RetentionProceduresReader
         return names;
     }
 
+    // What dropping a certificate would erase: the modules it signs, and its user's role memberships and permissions.
+    private static async Task<CertificateFootprint> Inspect(
+        SqlConnection connection, SqlTransaction transaction, string certificate, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DECLARE @thumbprint varbinary(32), @sid varbinary(85);
+            SELECT @thumbprint = thumbprint, @sid = sid FROM sys.certificates WHERE name = @certificate;
+            DECLARE @user int = (SELECT principal_id FROM sys.database_principals WHERE sid = @sid);
+            SELECT cp.class, ISNULL(OBJECT_SCHEMA_NAME(cp.major_id), N''), ISNULL(OBJECT_NAME(cp.major_id), N'')
+            FROM sys.crypt_properties AS cp WHERE cp.thumbprint = @thumbprint;
+            SELECT COUNT(*) FROM sys.database_role_members WHERE member_principal_id = @user;
+            SELECT g.class, ISNULL(OBJECT_SCHEMA_NAME(g.major_id) + N'.' + OBJECT_NAME(g.major_id), N''), ISNULL(COL_NAME(g.major_id, NULLIF(g.minor_id, 0)), N''),
+                   g.permission_name, g.state, ISNULL(o.type, '')
+            FROM sys.database_permissions AS g
+            LEFT JOIN sys.objects AS o ON g.class = 1 AND o.object_id = g.major_id
+            WHERE g.grantee_principal_id = @user;
+            """;
+        command.Parameters.AddWithValue("@certificate", certificate);
+        var signed = new List<(int Class, string Schema, string Name)>();
+        var permissions = new List<CertificatePermission>();
+        int memberships;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                signed.Add((reader.GetByte(0), reader.GetString(1), reader.GetString(2)));
+            }
+
+            await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+            await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            memberships = reader.GetInt32(0);
+            await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                permissions.Add(new CertificatePermission(
+                    reader.GetByte(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4).Trim(), reader.GetString(5).Trim()));
+            }
+        }
+
+        return new CertificateFootprint(signed, memberships, permissions);
+    }
+
     private static async Task RunAsync(SqlConnection connection, SqlTransaction transaction, string sql, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
@@ -160,4 +235,45 @@ internal static class RetentionProceduresReader
     private static string Quote(string identifier) => "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
 
     private static string Literal(string text) => text.Replace("'", "''", StringComparison.Ordinal);
+
+    private sealed record CertificatePermission(byte Class, string Target, string Column, string Permission, string State, string ObjectType);
+
+    private sealed record CertificateFootprint(
+        IReadOnlyList<(int Class, string Schema, string Name)> Signed, int Memberships, IReadOnlyList<CertificatePermission> Permissions)
+    {
+        private static readonly string[] Operations = ["SELECT", "INSERT", "UPDATE", "DELETE"];
+
+        // A certificate of the inventory: it signs only its own procedures, and its user holds only permissions of its row (a subset: the row may have grown).
+        public bool IsRotatable(RetentionCertificate certificate, IReadOnlyList<RetentionProcedure> procedures)
+        {
+            var own = procedures.Select(static procedure => RetentionInventory.Split(procedure.Name).Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var allowed = certificate.Permissions
+                .SelectMany(static permission => permission.Columns.Count == 0
+                    ? [(permission.Target, Column: string.Empty, permission.Permission)]
+                    : permission.Columns.Select(column => (permission.Target, Column: column, permission.Permission)))
+                .ToList();
+            return Memberships == 0
+                && Signed.All(module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase) && own.Contains(module.Name))
+                && Permissions.All(permission => permission.Class == 1 && permission.State == "G"
+                    && allowed.Any(grant => string.Equals(grant.Target, permission.Target, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(grant.Column, permission.Column, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(grant.Permission, permission.Permission, StringComparison.Ordinal)));
+        }
+
+        // A retired certificate: it signs nothing outside retention, and its user holds only what a row of the inventory may grant, never UPDATE or DELETE
+        // on an append-only table.
+        public bool IsRetirable(TableClassification classification) =>
+            Memberships == 0
+            && Signed.All(static module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase))
+            && Permissions.All(permission => permission.Class == 1 && permission.State == "G" && permission.ObjectType == "U"
+                && Operations.Contains(permission.Permission, StringComparer.Ordinal)
+                && (permission.Column.Length == 0 || permission.Permission is "SELECT" or "UPDATE")
+                && !(permission.Permission is "UPDATE" or "DELETE"
+                    && classification.Rules.TryGetValue(permission.Target, out var rule) && rule.Class == TableClass.AppendOnly));
+    }
 }
+
+/// <summary>What the signing step did.</summary>
+/// <param name="Deployed">The procedures deployed and signed.</param>
+/// <param name="Retired">The certificates with the prefix of the inventory that it no longer lists and that were dropped, by name (never data).</param>
+public sealed record RetentionSigning(IReadOnlyList<string> Deployed, IReadOnlyList<string> Retired);

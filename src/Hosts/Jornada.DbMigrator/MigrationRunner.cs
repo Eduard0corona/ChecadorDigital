@@ -30,7 +30,7 @@ internal sealed partial class MigrationRunner(
             }
 
             var report = await migrator.MigrateAsync(connectionString, cancellationToken).ConfigureAwait(false);
-            LogMigrated(logger, report.ModuleMigrations, report.SecurityScripts, report.AuditApplied, report.Seeds, report.SignedProcedures);
+            LogMigrated(logger, report.ModuleMigrations, report.SecurityScripts, report.AuditApplied, report.Seeds, report.SignedProcedures, report.RetiredCertificates.Count);
         }
 #pragma warning disable CA1031 // Any failure must end the process with a non-zero exit code instead of crashing the host with an unhandled exception.
         catch (Exception exception)
@@ -47,8 +47,8 @@ internal sealed partial class MigrationRunner(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Migración terminada: {ModuleMigrations} migraciones de módulo, {SecurityScripts} scripts de seguridad, auditoría SQL aplicada: {AuditApplied}; cobertura RLS y clasificación completas; {Seeds} semillas; {SignedProcedures} procedimientos de retention firmados y verificados.")]
-    private static partial void LogMigrated(ILogger logger, int moduleMigrations, int securityScripts, bool auditApplied, int seeds, int signedProcedures);
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Migración terminada: {ModuleMigrations} migraciones de módulo, {SecurityScripts} scripts de seguridad, auditoría SQL aplicada: {AuditApplied}; cobertura RLS y clasificación completas; {Seeds} semillas; {SignedProcedures} procedimientos de retention firmados y verificados; {RetiredCertificates} certificados de retention retirados.")]
+    private static partial void LogMigrated(ILogger logger, int moduleMigrations, int securityScripts, bool auditApplied, int seeds, int signedProcedures, int retiredCertificates);
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Critical, Message = "La migración falló; el despliegue no debe continuar.")]
     private static partial void LogFailed(ILogger logger, Exception exception);

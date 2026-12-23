@@ -129,7 +129,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_005_a_retention_procedure_without_its_signature_or_changed_after_signing_reaches_no_table_and_stops_the_deployment()
+    public async Task SEC_004_a_retention_procedure_without_its_signature_or_changed_after_signing_reaches_no_table_and_stops_the_deployment()
     {
         await using var database = await CreateAsync();
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -288,6 +288,86 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         await AppendOnlyTests.ExecuteAsync(connection, $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;");
         (await Should.ThrowAsync<RetentionSignatureException>(MigrateAsync(database))).Findings
             .ShouldBe([$"Residual grant or delegation on retention: jornada_app_role: EXECUTE GRANT ON {Procedure}."]);
+    }
+
+    [Theory]
+    [InlineData("a retired certificate that signs a procedure of dbo")]
+    [InlineData("a retired certificate whose user deletes from an append-only table")]
+    [InlineData("a certificate of the inventory whose user holds a permission of more")]
+    public async Task SEC_004_the_deployment_never_drops_a_tampered_retention_certificate_it_fails_and_leaves_the_evidence_in_place(string tamper)
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var password = "Aa1!" + Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+        string certificate;
+        string evidence;
+        if (tamper.Contains("dbo", StringComparison.Ordinal))
+        {
+            certificate = "retention_sign_x";
+            await AppendOnlyTests.ExecuteAsync(connection, "EXEC (N'CREATE PROCEDURE dbo.usp_Elsewhere AS SELECT UserId FROM [identity].TenantMembership;');");
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                CREATE CERTIFICATE {certificate} ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'x';
+                CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
+                GRANT SELECT ON [identity].TenantMembership TO {certificate};
+                ADD SIGNATURE TO dbo.usp_Elsewhere BY CERTIFICATE {certificate} WITH PASSWORD = '{password}';
+                """);
+            evidence = $"""
+                SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint
+                WHERE c.name = N'{certificate}' AND cp.major_id = OBJECT_ID(N'dbo.usp_Elsewhere');
+                """;
+        }
+        else if (tamper.Contains("append-only", StringComparison.Ordinal))
+        {
+            certificate = "retention_sign_x";
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                CREATE CERTIFICATE {certificate} ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'x';
+                CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
+                GRANT DELETE ON sample.SampleEvent TO {certificate};
+                """);
+            evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.database_permissions WHERE grantee_principal_id = USER_ID(N'{certificate}') AND permission_name = N'DELETE';";
+        }
+        else
+        {
+            certificate = Certificate;
+            await AppendOnlyTests.ExecuteAsync(connection, $"GRANT SELECT ON [identity].[User] TO {certificate};");
+            evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.database_permissions WHERE grantee_principal_id = USER_ID(N'{certificate}') AND major_id = OBJECT_ID(N'identity.User');";
+        }
+
+        var failure = await Should.ThrowAsync<RetentionSignatureException>(MigrateAsync(database), tamper);
+        failure.Findings.ShouldContain(finding => finding.Contains(certificate, StringComparison.Ordinal), tamper);
+        (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name = N'{certificate}';")).ShouldBe([certificate], "the certificate is still there");
+        (await RowsAsync(connection, evidence)).ShouldBe(["1"], "and so is what it was given");
+    }
+
+    [Fact]
+    public async Task SEC_004_a_clean_certificate_the_inventory_no_longer_lists_is_retired_and_reported_by_name()
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        const string Old = "retention_sign_old";
+        const string New = "retention_sign_new";
+        const string Moved = "retention.usp_Moved";
+        RetentionInventory With(string certificate) => new(
+            [
+                .. RetentionInventory.Embedded.Certificates.Values,
+                new RetentionCertificate(certificate, "p", "t", "PerDeployment", [new RetentionGrant("identity.TenantMembership", "SELECT", ["TenantId"])]),
+            ],
+            [.. RetentionInventory.Embedded.Procedures.Values, new RetentionProcedure(Moved, certificate)],
+            new Dictionary<string, string>(RetentionInventory.Embedded.Definitions)
+            {
+                [Moved] = $"CREATE OR ALTER PROCEDURE {Moved} AS SELECT TenantId FROM [identity].TenantMembership WHERE 1 = 0;",
+            });
+        DatabaseMigrator Migrator(string certificate) =>
+            new([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification, With(certificate));
+
+        (await Migrator(Old).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken)).RetiredCertificates.ShouldBeEmpty();
+        var report = await Migrator(New).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+
+        report.RetiredCertificates.ShouldBe([Old], "a row of an earlier inventory that signed only a procedure of retention goes, and is reported");
+        (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name IN (N'{Old}', N'{New}') UNION ALL SELECT name FROM sys.database_principals WHERE name = N'{Old}';"))
+            .ShouldBe([New]);
+        (await RowsAsync(connection, $"SELECT c.name FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint WHERE cp.major_id = OBJECT_ID(N'{Moved}');"))
+            .ShouldBe([New]);
     }
 
     [Fact]
