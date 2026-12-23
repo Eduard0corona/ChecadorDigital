@@ -729,7 +729,7 @@ Propuesta de cambio sobre un marcaje o jornada (glosario `PunchCorrection`; RN-1
 | `ParentCorrectionId` | uid | Sí | No | No | Contrapropuesta o corrección de corrección |
 | `BatchId` | uid | Sí | No | No | `CorrectionBatch` (masiva, RN-167) |
 | `ObjectionCaseId` | uid | Sí | No | No | Caso de objeción semanal (D29): el **único** caso que originó la corrección. Solo lo fija el puerto de objeción que Attendance llama tras validar el caso (ADR-IMP-014), nunca `POST /corrections`. Otro caso que comparte la corrección la referencia en `att.TimesheetObjectionCaseLink`, no aquí |
-| `ObjectionOperationId` | uid | Sí | No | No | La operación de Attendance que pidió la corrección por el puerto (`att.TimesheetObjectionCaseOperation`); con ella TimeTracking deduplica: un reintento o una reconciliación con el mismo id devuelve esta corrección y nunca crea otra (ADR-IMP-014). Solo con `ObjectionCaseId` |
+| `ObjectionOperationId` | uid | Sí | No | No | La operación de Attendance que pidió la corrección por el puerto (`att.TimesheetObjectionCaseOperation`); con ella TimeTracking deduplica: un reintento o una reconciliación con el mismo id devuelve esta corrección y nunca crea otra (ADR-IMP-014). Solo con `ObjectionCaseId`, y obligatoria con `Origin = 'Objection'` (`CK_PunchCorrection_ObjectionOperation`, junto a `CK_PunchCorrection_Objection`): toda corrección de objeción entra por el puerto con su operación. `SUPUESTO:` el `CHECK` se agrega validado (`WITH CHECK`) en la migración de 28f-2 porque en `main` ningún camino crea correcciones `Objection` antes del puerto; si el despliegue encontrara alguna, la migración se detiene en vez de crearlo `NOCHECK` |
 | `IsExtemporaneous` | bit | No | No | No | Periodo cerrado (RN-166) |
 | `ContentSha256` | b32 | No | No | No | Hash canónico de lo propuesto (evidencia de aceptación, RN-161) |
 | `Status` | vc(24) | No | No | No | `PendingEmployee`, `PendingApproval`, `Accepted`, `Rejected`, `NoResponse`, `EmployerResolved`, `Withdrawn` (proyección) |
@@ -739,7 +739,7 @@ Propuesta de cambio sobre un marcaje o jornada (glosario `PunchCorrection`; RN-1
 | `CreatedPunchId` | uid | Sí | No | No | `Punch` de canal `Correction` (solo `AddPunch` aplicada) |
 | `RowVersion` | rowversion | No | No | No | Concurrencia de transiciones |
 
-PK `Id` (no agrupada). Agrupado `(TenantId, EmployeeId, WorkdayDate, Id)`. UQ filtrado `(TenantId, TargetPunchId) WHERE Status IN ('PendingEmployee','PendingApproval') AND TargetPunchId IS NOT NULL` (a lo más una abierta por marcaje, RN-160). UQ filtrado `(TenantId, ObjectionOperationId) WHERE ObjectionOperationId IS NOT NULL` (una corrección por operación del puerto de objeción, ADR-IMP-014). IX filtrado `(TenantId, Status, ResponseDueAtUtc) WHERE Status = 'PendingEmployee'` (`CorrectionDeadlineJob`). CK de coherencia `Kind` ↔ columnas propuestas. R-LAB.
+PK `Id` (no agrupada). Agrupado `(TenantId, EmployeeId, WorkdayDate, Id)`. UQ filtrado `(TenantId, TargetPunchId) WHERE Status IN ('PendingEmployee','PendingApproval') AND TargetPunchId IS NOT NULL` (a lo más una abierta por marcaje, RN-160). UQ filtrado `(TenantId, ObjectionOperationId) WHERE ObjectionOperationId IS NOT NULL` (una corrección por operación del puerto de objeción, ADR-IMP-014). IX filtrado `(TenantId, Status, ResponseDueAtUtc) WHERE Status = 'PendingEmployee'` (`CorrectionDeadlineJob`). CK de coherencia `Kind` ↔ columnas propuestas. `CK_PunchCorrection_Objection` (el caso, solo con `Origin = 'Objection'`) y `CK_PunchCorrection_ObjectionOperation` (la operación, solo con caso y obligatoria en `Objection`; ADR-IMP-014). R-LAB.
 
 #### ENT-PunchCorrectionEvent · `time.PunchCorrectionEvent` — AO, COM
 Transición del ciclo de vida (RN-187) con la evidencia de aceptación (RN-161). `[E]` · `Id` uid PK · `CorrectionId` uid FK · `EmployeeId` uid · `EventType` vc(24) (`Proposed`, `Requested`, `ApprovedAsIs`, `ApprovedWithChanges`, `Accepted`, `Rejected`, `CounterProposed`, `NoResponse`, `Withdrawn`, `EmployerResolved`) · `FromStatus` vc(24)? · `ToStatus` vc(24) · `ActorRole` vc(32) · `ContentSha256` b32 (lo que vio quien actuó) · `DeviceId` uid? · `IpCommitment` b32? · `ReauthAtUtc` dt? · `NoteId` uid? · `EvidenceAttachmentId` uid? (obligatorio en `EmployerResolved`, RN-164) · `LedgerSeq` bigint. IX `(TenantId, CorrectionId)`. Tipos en la cadena: `CorrectionProposed`, `CorrectionResponded`, `CorrectionResolved` (05 §5.2).
@@ -1699,6 +1699,13 @@ CREATE TABLE [time].PunchCorrection (
                                          AND ABS(DATEDIFF(day, WorkdayDate, ProposedWorkdayDate)) = 1)),
     CONSTRAINT CK_PunchCorrection_ProposedNotFuture CHECK (ProposedOccurredAtUtc IS NULL OR ProposedOccurredAtUtc <= ProposedAtUtc),
     CONSTRAINT CK_PunchCorrection_Origin CHECK (Origin IN ('Employee','Manager','Hr','Objection')),
+    CONSTRAINT CK_PunchCorrection_Objection CHECK (
+           (Origin = 'Objection'  AND ObjectionCaseId IS NOT NULL)
+        OR (Origin <> 'Objection' AND ObjectionCaseId IS NULL)),
+    -- ADR-IMP-014: el id de operación solo con caso, y toda corrección de objeción entra por el puerto con él.
+    CONSTRAINT CK_PunchCorrection_ObjectionOperation CHECK (
+           (ObjectionOperationId IS NULL OR ObjectionCaseId IS NOT NULL)
+       AND (Origin <> 'Objection' OR ObjectionOperationId IS NOT NULL)),
     CONSTRAINT CK_PunchCorrection_Status CHECK (Status IN ('PendingEmployee','PendingApproval','Accepted','Rejected','NoResponse','EmployerResolved','Withdrawn')),
     CONSTRAINT CK_PunchCorrection_Applied CHECK (
            (Status IN ('Accepted','EmployerResolved')     AND AppliedAtUtc IS NOT NULL)

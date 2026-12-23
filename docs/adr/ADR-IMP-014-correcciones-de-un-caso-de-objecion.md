@@ -84,7 +84,7 @@ Mientras una operación del caso esté `Pending` o `Uncertain`, el caso no se ci
 - **Negativas:**
   - hay dos rutas que crean correcciones con las mismas reglas: la general y la del caso. El puerto debe ser el mismo código que usa `POST /corrections`, no una copia;
   - TimeTracking confía en el caso que recibe por el puerto. Solo Attendance lo llama, y el `CHECK` de `time.PunchCorrection` sigue exigiendo el origen `Objection` con caso;
-  - hacen falta dos tablas en `att` (la operación y el vínculo) y una columna con su índice único en `time.PunchCorrection` (`ObjectionOperationId`, 06), con su migración en la parte que lo implemente;
+  - hacen falta dos tablas en `att` (la operación y el vínculo) y una columna con su índice único en `time.PunchCorrection` (`ObjectionOperationId`, 06, con `CK_PunchCorrection_ObjectionOperation`: solo con caso y obligatoria en toda corrección `Objection`), con su migración en la parte que lo implemente;
   - un caso con una operación que no se puede reconciliar (por ejemplo, TimeTracking caído) no se cierra hasta que se reconcilie;
   - el caso de una versión nueva no se cierra hasta que termine su recorrido de referencias (punto 7), ni mientras un caso anterior de la semana tenga una operación sin reconciliar o sin propagar (punto 7.7); una operación que no se reconcilia en el caso previo retiene también el cierre de los posteriores, y una ambigüedad deja trabajo explícito a RH en lugar de un vínculo automático;
   - la propagación agrega un mensaje de outbox, una columna mutable en la operación (`ReferencePropagatedAtUtc`) y un valor de procedencia (`AutoOnOriginConfirmed`), y la parte 28f-2 agrega un recorrido de recuperación único para los casos abiertos antes de su despliegue.

@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 34282,
-      "sha256": "04a3bff69ffb5124bde8ee682395980334579dfa1e6698010354cf4e2b7f9228"
+      "bytes": 34828,
+      "sha256": "f0c25107f2a4de92dec0d4e01ddf7e7cd59f37816e2f3a71b7237348cd1918a5"
     },
     {
       "path": "README.md",
@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 230460,
-      "sha256": "ea2cccff90b96ddd40eddee5472795901c5522061f00a37b732132d285562023"
+      "bytes": 231603,
+      "sha256": "7fd303172220df1d635c6e0b363c3a4b56a3888bb662dedcbd54c9697957a7e6"
     },
     {
       "path": "decision-log.md",
