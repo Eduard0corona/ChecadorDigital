@@ -96,7 +96,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `CorrectionContentMismatch` | 409 | El `contentSha256` enviado no coincide con la versión vigente (lo que vio el trabajador cambió) |
 | `EmployerResolutionRequiresEvidence` | 422 | `EmployerResolved` sin justificación o evidencia (RN-164) |
 | `TimesheetContentMismatch` | 409 | Respuesta a una versión de resumen ya reemplazada (`Superseded`) |
-| `ObjectionDateMismatch` | 422 | Corrección desde un caso de objeción accesible cuya jornada efectiva (o, en una reasignación, la jornada de origen) no es uno de los días objetados del caso (RN-169, ADR-IMP-014) |
+| `ObjectionDateMismatch` | 422 | Corrección desde un caso de objeción accesible cuya jornada efectiva (o, en una reasignación, la jornada de origen) no es uno de los días objetados del caso; solo en la admisión del alta, no al confirmar ni al reconciliar (RN-169, ADR-IMP-014) |
 | `InsufficientVacationBalance` | 422 | Saldo insuficiente sin adelanto permitido (RN-105) |
 | `ContinuousBlockRequired` | 422 | Bloque continuo con política `block` (RN-106) |
 | `OvertimeLimitExceeded` | 422 | Autorización que excede límites con política `block` (RN-086) |

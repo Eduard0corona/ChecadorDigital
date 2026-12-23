@@ -54,6 +54,8 @@ Atiende la auditoría comparativa de la v0.3 (V3-01…V3-08).
 
 - 2026-12-23 — **BLK-F1-028, revisión del PR #496 (sin `D##` nueva):** 03 RN-169 agrega la excepción que ya tenían 06 §9.3 y TST-084 (`SUPUESTO`): la semilla intacta con `ValidFrom` igual o posterior a la vigencia del cambio no se cierra, porque violaría `CHECK (ValidTo IS NULL OR ValidTo > ValidFrom)`; se conserva y se reporta como «semilla posterior a la vigencia».
 
+- 2026-12-23 — **BLK-F1-028, revisión del PR #496 (`SUPUESTO`; sin `D##` nueva):** el vínculo `Origin` se registra en la confirmación o la reconciliación con la `WorkdayDate` de la operación, validada bajo el bloqueo en la admisión, sin volver a resolver la jornada; `422 ObjectionDateMismatch` solo existe en la admisión, y un cambio posterior de la jornada lo atiende el punto 7.5 (`ReferenceReview`) en los casos siguientes. ADR-IMP-014 pasos 6.3 y 6.4, 06 ENT-TimesheetObjectionCaseLink, 07 §1.3 y 11 TST-070.
+
 ## v0.3 — 2026-11-13
 
 Atiende la auditoría comparativa de la v0.2 (V2-01…V2-08): separación de custodia probatoria y recuperación operativa (D48), política de destinos por instrucción del responsable (D47, SEC-060), matriz ARCO de los cuatro derechos (08 §4.10), orden del gate F1 (BLK-F1-033 privacidad antes de BLK-F1-034), modelo de confianza de la hora offline, métricas de marcajes huérfanos, metadatos de decisión en los ADR y `registro-de-aprobaciones.md`.
