@@ -27,6 +27,8 @@ import type {
 import type {
   ObjectionCaseDetail,
   ObjectionCasePage,
+  ObjectionCaseResolutionRequest,
+  ObjectionCaseTransition,
   ProblemDetails,
   TimesheetAcknowledgement,
   TimesheetAcknowledgementRequest,
@@ -717,7 +719,158 @@ export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof 
 
 
 
-export const getTimesheetsProgressUrl = (params?: TimesheetsProgressParams,) => {
+export const getTimesheetObjectionCasesAssignUrl = (caseId: string,) => {
+
+
+
+
+  return `/api/v1/timesheet-objection-cases/${caseId}/assign`
+}
+
+/**
+ * Te asignas el caso (D29, RN-188): queda InProgress contigo como responsable. Un caso que ya tomó otra persona de RH se reasigna igual, y un caso cerrado no cambia. Sin cuerpo. Responde el caso, su evento, el estado anterior y el nuevo, y cuándo. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
+ * @summary Tomar un caso de objeción del resumen semanal (Open o InProgress → InProgress)
+ */
+export const timesheetObjectionCasesAssign = async (caseId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ObjectionCaseTransition> => {
+
+  return apiFetch<ObjectionCaseTransition>(getTimesheetObjectionCasesAssignUrl(caseId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getTimesheetObjectionCasesAssignMutationKey = () => ['timesheetObjectionCasesAssign'] as const;
+
+export const getTimesheetObjectionCasesAssignMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof timesheetObjectionCasesAssign>>, TError,TimesheetObjectionCasesAssignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof timesheetObjectionCasesAssign>>, TError,TimesheetObjectionCasesAssignMutationVariables, TContext> => {
+
+const mutationKey = getTimesheetObjectionCasesAssignMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof timesheetObjectionCasesAssign>>, TimesheetObjectionCasesAssignMutationVariables> = (props) => {
+          const {caseId} = props ?? {};
+
+          return  timesheetObjectionCasesAssign(caseId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TimesheetObjectionCasesAssignMutationResult = NonNullable<Awaited<ReturnType<typeof timesheetObjectionCasesAssign>>>
+
+    export type TimesheetObjectionCasesAssignMutationError = ErrorType<ProblemDetails>
+    export type TimesheetObjectionCasesAssignMutationVariables = {caseId: string}
+
+    /**
+ * Te asignas el caso (D29, RN-188): queda InProgress contigo como responsable. Un caso que ya tomó otra persona de RH se reasigna igual, y un caso cerrado no cambia. Sin cuerpo. Responde el caso, su evento, el estado anterior y el nuevo, y cuándo. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
+ * @summary Tomar un caso de objeción del resumen semanal (Open o InProgress → InProgress)
+ */
+export const useTimesheetObjectionCasesAssign = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof timesheetObjectionCasesAssign>>, TError,TimesheetObjectionCasesAssignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof timesheetObjectionCasesAssign>>,
+        TError,
+        TimesheetObjectionCasesAssignMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTimesheetObjectionCasesAssignMutationOptions(options), queryClient);
+    }
+    export const getTimesheetObjectionCasesResolveUrl = (caseId: string,) => {
+
+
+
+
+  return `/api/v1/timesheet-objection-cases/${caseId}/resolve`
+}
+
+/**
+ * Cierras un caso que ya se tomó (D29, RN-188). resolutionCode es NoChangeNeeded, con explanation (de 1 a 1,000 caracteres, obligatoria) cuando el registro no necesita cambios, o CorrectionsResolved cuando las correcciones ligadas al caso quedaron resueltas y al menos una cambió el registro (sin explanation). Por ahora ninguna corrección se liga a un caso (POST /corrections aún no acepta objectionCaseId), así que CorrectionsResolved da 409 InvalidStateTransition. La explicación queda aparte, como texto que el trabajador recibe en su acceso a sus datos, y el cierre la referencia. Un cuerpo fuera de forma da 400 ValidationFailed. Responde el caso, su evento, el estado anterior y el nuevo, cuándo y el código. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
+ * @summary Cerrar un caso de objeción del resumen semanal (InProgress → Resolved)
+ */
+export const timesheetObjectionCasesResolve = async (caseId: string,
+    objectionCaseResolutionRequest: ObjectionCaseResolutionRequest, options?: Parameters<typeof apiFetch>[1]): Promise<ObjectionCaseTransition> => {
+
+  return apiFetch<ObjectionCaseTransition>(getTimesheetObjectionCasesResolveUrl(caseId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(objectionCaseResolutionRequest)
+  }
+);}
+
+
+
+
+
+export const getTimesheetObjectionCasesResolveMutationKey = () => ['timesheetObjectionCasesResolve'] as const;
+
+export const getTimesheetObjectionCasesResolveMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof timesheetObjectionCasesResolve>>, TError,TimesheetObjectionCasesResolveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof timesheetObjectionCasesResolve>>, TError,TimesheetObjectionCasesResolveMutationVariables, TContext> => {
+
+const mutationKey = getTimesheetObjectionCasesResolveMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof timesheetObjectionCasesResolve>>, TimesheetObjectionCasesResolveMutationVariables> = (props) => {
+          const {caseId,data} = props ?? {};
+
+          return  timesheetObjectionCasesResolve(caseId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TimesheetObjectionCasesResolveMutationResult = NonNullable<Awaited<ReturnType<typeof timesheetObjectionCasesResolve>>>
+    export type TimesheetObjectionCasesResolveMutationBody = BodyType<ObjectionCaseResolutionRequest>
+    export type TimesheetObjectionCasesResolveMutationError = ErrorType<ProblemDetails>
+    export type TimesheetObjectionCasesResolveMutationVariables = {caseId: string;data: BodyType<ObjectionCaseResolutionRequest>}
+
+    /**
+ * Cierras un caso que ya se tomó (D29, RN-188). resolutionCode es NoChangeNeeded, con explanation (de 1 a 1,000 caracteres, obligatoria) cuando el registro no necesita cambios, o CorrectionsResolved cuando las correcciones ligadas al caso quedaron resueltas y al menos una cambió el registro (sin explanation). Por ahora ninguna corrección se liga a un caso (POST /corrections aún no acepta objectionCaseId), así que CorrectionsResolved da 409 InvalidStateTransition. La explicación queda aparte, como texto que el trabajador recibe en su acceso a sus datos, y el cierre la referencia. Un cuerpo fuera de forma da 400 ValidationFailed. Responde el caso, su evento, el estado anterior y el nuevo, cuándo y el código. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
+ * @summary Cerrar un caso de objeción del resumen semanal (InProgress → Resolved)
+ */
+export const useTimesheetObjectionCasesResolve = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof timesheetObjectionCasesResolve>>, TError,TimesheetObjectionCasesResolveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof timesheetObjectionCasesResolve>>,
+        TError,
+        TimesheetObjectionCasesResolveMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTimesheetObjectionCasesResolveMutationOptions(options), queryClient);
+    }
+    export const getTimesheetsProgressUrl = (params?: TimesheetsProgressParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

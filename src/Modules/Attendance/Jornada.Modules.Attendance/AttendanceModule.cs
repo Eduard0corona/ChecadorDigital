@@ -66,6 +66,8 @@ public static class AttendanceModule
 
         // The answers of the worker to their weekly summary (part 28e-1): one service for the agreement and the objection.
         services.AddScoped<TimesheetAnswers>();
+        // The transitions of a case of objection by HR (part 28f-1b-2): one service for /assign and /resolve.
+        services.AddScoped<ObjectionCaseTransitions>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 

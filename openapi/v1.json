@@ -26398,6 +26398,314 @@
         "x-rate-limit-policy": "read"
       }
     },
+    "/api/v1/timesheet-objection-cases/{caseId}/assign": {
+      "post": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Tomar un caso de objeción del resumen semanal (Open o InProgress → InProgress)",
+        "description": "Te asignas el caso (D29, RN-188): queda InProgress contigo como responsable. Un caso que ya tomó otra persona de RH se reasigna igual, y un caso cerrado no cambia. Sin cuerpo. Responde el caso, su evento, el estado anterior y el nuevo, y cuándo. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.",
+        "operationId": "TimesheetObjectionCases_Assign",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectionCaseTransition"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ValidationFailed: la cabecera Idempotency-Key no es un UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/timesheet-objection-cases/{caseId}/resolve": {
+      "post": {
+        "tags": [
+          "API-Timesheets"
+        ],
+        "summary": "Cerrar un caso de objeción del resumen semanal (InProgress → Resolved)",
+        "description": "Cierras un caso que ya se tomó (D29, RN-188). resolutionCode es NoChangeNeeded, con explanation (de 1 a 1,000 caracteres, obligatoria) cuando el registro no necesita cambios, o CorrectionsResolved cuando las correcciones ligadas al caso quedaron resueltas y al menos una cambió el registro (sin explanation). Por ahora ninguna corrección se liga a un caso (POST /corrections aún no acepta objectionCaseId), así que CorrectionsResolved da 409 InvalidStateTransition. La explicación queda aparte, como texto que el trabajador recibe en su acceso a sus datos, y el cierre la referencia. Un cuerpo fuera de forma da 400 ValidationFailed. Responde el caso, su evento, el estado anterior y el nuevo, cuándo y el código. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.",
+        "operationId": "TimesheetObjectionCases_Resolve",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectionCaseResolutionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectionCaseTransition"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-COR-009"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Timesheet.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/timesheets": {
       "get": {
         "tags": [
@@ -35276,6 +35584,28 @@
           }
         }
       },
+      "ObjectionCaseResolutionRequest": {
+        "required": [
+          "resolutionCode",
+          "explanation"
+        ],
+        "type": "object",
+        "properties": {
+          "resolutionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "explanation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ObjectionCaseSummary": {
         "required": [
           "objectionCaseId",
@@ -35332,6 +35662,42 @@
               "null",
               "string"
             ]
+          },
+          "resolutionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ObjectionCaseTransition": {
+        "required": [
+          "objectionCaseId",
+          "eventId",
+          "fromStatus",
+          "status",
+          "recordedAt",
+          "resolutionCode"
+        ],
+        "type": "object",
+        "properties": {
+          "objectionCaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string"
           },
           "resolutionCode": {
             "type": [
