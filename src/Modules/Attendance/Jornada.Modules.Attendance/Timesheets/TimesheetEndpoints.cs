@@ -16,7 +16,9 @@ namespace Jornada.Modules.Attendance.Timesheets;
 /// <c>Idempotency-Key</c>. And its reads (part 28e-2): the versions of the summary of the worker (<c>GET /api/v1/me/timesheets?status=&amp;from=</c>) and
 /// one of them with the document shown and its <c>contentSha256</c> (<c>GET /api/v1/me/timesheets/{timesheetId}</c>), with <c>Timesheet.View</c>. And the
 /// reads of HR (part 28f-1): the progress of conformity of a week (<c>GET /api/v1/timesheets</c>, <c>Timesheet.View</c> in the current scope, D63) and the
-/// cases of objection (<c>GET /api/v1/timesheet-objection-cases</c> and its detail, <c>Timesheet.Manage</c>).
+/// cases of objection (<c>GET /api/v1/timesheet-objection-cases</c> and its detail, <c>Timesheet.Manage</c>). And the transitions of a case by HR (part
+/// 28f-1b-2): take it (<c>POST …/{caseId}/assign</c>) and close it (<c>POST …/{caseId}/resolve</c>), with <c>Timesheet.Manage</c> and an
+/// <c>Idempotency-Key</c>.
 /// </summary>
 /// <remarks>
 /// SUPUESTO: 07 gives the reads to "EMP". The matrix has no permission of its own for the reads of the worker, so they take <c>Timesheet.View</c>, which it
@@ -42,6 +44,18 @@ internal static class TimesheetEndpoints
     // RF-COR-009 (CA2, adapted to D29): the cases of objection HR resolves. SEC-002 and SEC-003: of its tenant only, and a case of another tenant or out of
     // the scope is a 404; SEC-028 and SEC-029: HR and the administration of the matrix, within their scope.
     private static readonly ContractExtensions CaseContract = new(["RF-COR-009"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-COR-009 (CA2, adapted to D29): HR takes and closes the case an objection opened. SEC-002 and SEC-003: of its tenant only, and a case of another
+    // tenant or out of the scope (today or on the dates of its week, D63) is a 404; SEC-028 and SEC-029: HR and the administration of the matrix, within
+    // their scope, never over their own objection.
+    private static readonly ContractExtensions TransitionContract = new(["RF-COR-009"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private const string TransitionErrors =
+        "Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso "
+        + "de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio "
+        + "del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, "
+        + "con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con "
+        + "otro cuerpo, 422 IdempotencyKeyReused.";
 
     private const string Quota = "Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.";
 
@@ -134,6 +148,33 @@ internal static class TimesheetEndpoints
             .NoStore()
             .Produces<ObjectionCaseDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound);
+        timesheets.MapPost("/timesheet-objection-cases/{caseId:guid}/assign", AssignCaseAsync).WithName("TimesheetObjectionCases_Assign")
+            .WithSummary("Tomar un caso de objeción del resumen semanal (Open o InProgress → InProgress)")
+            .WithDescription(
+                "Te asignas el caso (D29, RN-188): queda InProgress contigo como responsable. Un caso que ya tomó otra persona de RH se reasigna igual, "
+                + "y un caso cerrado no cambia. Sin cuerpo. Responde el caso, su evento, el estado anterior y el nuevo, y cuándo. " + TransitionErrors)
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetManage), TransitionContract)
+            .RequireIdempotencyKey()
+            .Produces<ObjectionCaseTransition>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        timesheets.MapPost("/timesheet-objection-cases/{caseId:guid}/resolve", ResolveCaseAsync).WithName("TimesheetObjectionCases_Resolve")
+            .WithSummary("Cerrar un caso de objeción del resumen semanal (InProgress → Resolved)")
+            .WithDescription(
+                "Cierras un caso que ya se tomó (D29, RN-188). resolutionCode es NoChangeNeeded, con explanation (de 1 a 1,000 caracteres, obligatoria) "
+                + "cuando el registro no necesita cambios, o CorrectionsResolved cuando las correcciones ligadas al caso quedaron resueltas y al menos una "
+                + "cambió el registro (sin explanation). Por ahora ninguna corrección se liga a un caso (POST /corrections aún no acepta objectionCaseId), "
+                + "así que CorrectionsResolved da 409 InvalidStateTransition. La explicación queda aparte, como texto que el trabajador recibe en su "
+                + "acceso a sus datos, y el cierre la referencia. Un cuerpo fuera de forma da 400 ValidationFailed. Responde el caso, su evento, el "
+                + "estado anterior y el nuevo, cuándo y el código. " + TransitionErrors)
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetManage), TransitionContract)
+            .RequireIdempotencyKey()
+            .Produces<ObjectionCaseTransition>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         timesheets.MapPost("/me/timesheets/{timesheetId:guid}/acknowledge", AcknowledgeAsync).WithName("Timesheets_Acknowledge")
             .WithSummary("\"Estoy de acuerdo\" con una versión de tu resumen semanal (Pending → Acknowledged)")
             .WithDescription(
@@ -206,6 +247,22 @@ internal static class TimesheetEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.TimesheetManage, cancellationToken).ConfigureAwait(false);
         var query = new GetObjectionCaseQuery(scope, caseId);
         return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> AssignCaseAsync(
+        Guid caseId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.TimesheetManage, cancellationToken).ConfigureAwait(false);
+        var command = new AssignObjectionCaseCommand(WorkdayEndpoints.Person(user), scope, caseId);
+        return (await dispatcher.Send(command, cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> ResolveCaseAsync(
+        Guid caseId, ObjectionCaseResolutionRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.TimesheetManage, cancellationToken).ConfigureAwait(false);
+        var command = new ResolveObjectionCaseCommand(WorkdayEndpoints.Person(user), scope, caseId, request.ResolutionCode, request.Explanation);
+        return (await dispatcher.Send(command, cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
     private static async Task<IResult> AcknowledgeAsync(

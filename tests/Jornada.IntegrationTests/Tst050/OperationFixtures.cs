@@ -292,6 +292,20 @@ internal static class OperationFixtures
         ["TimesheetObjectionCases_List"] = new(),
         ["TimesheetObjectionCases_Get"] = new() { Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant) },
 
+        // The transitions of HR (part 28f-1b-2): an open case is taken, and one already taken is closed without changes; each repeats its key, so the second
+        // credential gets the first answer again; another tenant's case is a 404.
+        ["TimesheetObjectionCases_Assign"] = new()
+        {
+            Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant),
+            Headers = static ids => SameKey("TimesheetObjectionCases_Assign", ids),
+        },
+        ["TimesheetObjectionCases_Resolve"] = new()
+        {
+            Seed = static (database, tenant) => ObjectedTimesheetAsync(database, tenant, "InProgress"),
+            Body = static (_, _) => new { resolutionCode = "NoChangeNeeded", explanation = "Cerrado en TST-050." },
+            Headers = static ids => SameKey("TimesheetObjectionCases_Resolve", ids),
+        },
+
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
@@ -2217,13 +2231,16 @@ internal static class OperationFixtures
     private static async Task<IReadOnlyDictionary<string, string>> TimesheetAsync(TestDatabase database, TenantId tenant) =>
         await OwnTimesheetAsync(database, tenant, Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]));
 
-    /// <summary>A version of that week of a seeded worker objected, with its case open, and the work site of the worker, by the names of the operations.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> ObjectedTimesheetAsync(TestDatabase database, TenantId tenant)
+    /// <summary>
+    /// A version of that week of a seeded worker objected, with its case open (or in <paramref name="caseStatus"/>), and the work site of the worker, by the
+    /// names of the operations.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ObjectedTimesheetAsync(TestDatabase database, TenantId tenant, string caseStatus = "Open")
     {
         var employee = await EmployeeAsync(database, tenant);
         var timesheet = await TestDatabase.AddTimesheetAsync(
             database.ConnectionString, tenant, Guid.Parse(employee["employeeId"]), new DateOnly(2027, 1, 11), status: "Objected");
-        var objection = await TestDatabase.AddTimesheetAnswerAsync(database.ConnectionString, tenant, timesheet, "Objected", """["2027-01-12"]""");
+        var objection = await TestDatabase.AddTimesheetAnswerAsync(database.ConnectionString, tenant, timesheet, "Objected", """["2027-01-12"]""", caseStatus);
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["workSiteId"] = employee["workSiteId"],
