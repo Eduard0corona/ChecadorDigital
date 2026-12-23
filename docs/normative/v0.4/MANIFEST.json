@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-22",
+  "date": "2026-12-23",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 33284,
-      "sha256": "e77fdc55e14a855a407ff78a7e873e58720fee57c7f9c0db4fcc622b2d431900"
+      "bytes": 34282,
+      "sha256": "04a3bff69ffb5124bde8ee682395980334579dfa1e6698010354cf4e2b7f9228"
     },
     {
       "path": "README.md",
@@ -43,18 +43,18 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 152652,
-      "sha256": "55ed50dee006f3eb608dfe8ec9af32a95ffb36922c4b0394fda5c563cc2f4c8c"
+      "bytes": 152721,
+      "sha256": "6e9a5f46090b7ec83b6e40247eef0cb310d81bf0f24c8e803a750f89999aa1f8"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 230271,
-      "sha256": "92a5c7e588c818626c04e336a58271ae00a02240194648cfca609b4bae7a23df"
+      "bytes": 230379,
+      "sha256": "2e52ce5f4810eb03e591e5e795db5472ed6d76527cb18cd19cf99233906974e8"
     },
     {
       "path": "decision-log.md",
-      "bytes": 21327,
-      "sha256": "808b88305d5e698f0ac8e06248d41d0ae86430249ce27bef87794bd3057958ad"
+      "bytes": 23099,
+      "sha256": "0deb127fdca837f2d2d75988ba2f90bfbc71f90eb3e316fa273dd91ee48176ce"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 34661,
-      "sha256": "d24563fc8b4ddd70174bfa9fc1763af3fc4114fa83f8677ce71eecedf56ae16c"
+      "bytes": 35927,
+      "sha256": "9f733eb84087134a25e49df5a5d45bc8f75a0b91e9dd060d00299603a27ad85d"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 191834,
-      "sha256": "e0b7a9884189543e0fa74984d8d85a2be059494c2c0d53f31aae1dfdfd946e0f"
+      "bytes": 192072,
+      "sha256": "4796068100c03f217cf0dc05fbce1f4640122c08cb056fa69a3fffc4ee9cf623"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
@@ -213,8 +213,8 @@
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 97331,
-      "sha256": "0ecca591e32b1ae4fa460411d0a9f70fe9f415ae130d39c9783237a35058b224"
+      "bytes": 98371,
+      "sha256": "d65cb07d9238eb7560cee1153dc22d10879e464b56e169da91aca9213c63a188"
     },
     {
       "path": "tools/build_matrix.py",
