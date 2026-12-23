@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 230379,
-      "sha256": "2e52ce5f4810eb03e591e5e795db5472ed6d76527cb18cd19cf99233906974e8"
+      "bytes": 230460,
+      "sha256": "ea2cccff90b96ddd40eddee5472795901c5522061f00a37b732132d285562023"
     },
     {
       "path": "decision-log.md",
@@ -189,7 +189,7 @@
     {
       "path": "specs/05-arquitectura.md",
       "bytes": 173179,
-      "sha256": "d432db2f5d1cf2192bd50913e9aa1c56d155e8616c7f57af87fb174bf894cb6a"
+      "sha256": "2c1a15267eec17b9e615f7d9c38ee29e95c8a3b097e20dd01bc4357f6809bee0"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
