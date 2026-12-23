@@ -72,7 +72,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `PunchEditNotAllowed` | 405 | Intento de editar o borrar un marcaje |
 | `RequestAlreadyResolved` | 409 | Transición sobre solicitud o paso ya resuelto (primera resolución gana, RN-203) |
 | `InvalidStateTransition` | 409 | Transición no permitida por la máquina de estados de 03 §10 |
-| `CorrectionAlreadyOpen` | 409 | Ya hay una corrección abierta para el marcaje (RN-160); desde un caso de objeción, también si otro caso de la semana tiene sobre el marcaje un alta en curso o sin propagar, o si el marcaje tiene una corrección de otro caso de objeción, que el puerto nunca retira, o, en una `AddPunch`, si otro caso ya agrega, abierta o aplicada, el mismo tipo de marcaje a la misma jornada (ADR-IMP-014 pasos 6.2 y 7.7 (c); quinta resolución del dueño del 23-dic-2026, `PA-028-48`; «aplicada» es `SUPUESTO`, `PA-028-49`), y al aceptar una `AddPunch` de un caso con la misma regla; el reenvío o la reconciliación del mismo id devuelven el mismo `409`, guardado como resultado del id |
+| `CorrectionAlreadyOpen` | 409 | Ya hay una corrección abierta para el marcaje (RN-160); desde un caso de objeción, también si otro caso de la semana tiene sobre el marcaje un alta en curso o sin propagar, o si el marcaje tiene una corrección de otro caso de objeción, que el puerto nunca retira, o, en una `AddPunch`, si otro caso ya agrega, abierta o aplicada, el mismo tipo de marcaje a la misma jornada (ADR-IMP-014 pasos 6.2 y 7.7 (c); quinta resolución del dueño del 23-dic-2026, `PA-028-48`; «aplicada» es `SUPUESTO`, `PA-028-49`), o, al aceptar o resolver una `AddPunch` de un caso, otra de otro caso con la misma clave ya quedó aplicada (una abierta no bloquea al aplicar); el reenvío o la reconciliación del mismo id devuelven el mismo `409`, guardado como resultado del id |
 | `PeriodClosed` | 409 | Acción que exige periodo abierto (p. ej. aprobación directa por jefe sobre periodo cerrado, RN-166) |
 | `PeriodHasBlockingPending` | 409 | Cierre con pendientes y política `block` (RN-225) |
 | `OverlappingAbsence` | 409 | Ausencia de día completo traslapada (RN-131) |
@@ -549,9 +549,9 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
 ```
 `201` → `{"correctionId":"…","status":"PendingEmployee","responseDueAt":"2027-01-21T05:59:59.999Z","contentSha256":"…","proposedLocal":{"referenceTime":"2027-01-14T18:05:00.000-06:00"}}`. Errores: `CorrectionInvalidSequence`, `CorrectionAlreadyOpen`, `CorrectionWindowExpired`, `ConflictOfInterest`. El cuerpo no lleva `objectionCaseId`: si lo trae, con cualquier valor, → `400 ValidationFailed`. Ninguna corrección se liga a un caso de objeción por esta ruta, porque TimeTracking no puede validar el caso (05 §3.4); se crean con `POST /timesheet-objection-cases/{caseId}/corrections` (ADR-IMP-014).
 
-`POST /corrections/{id}/accept` → `{"contentSha256":"…"}`; si cambió la versión → `409 CorrectionContentMismatch`. `200` → corrección `Accepted` con `appliedAt` y, para `AddPunch`, `createdPunchId` (canal `Correction`).
+`POST /corrections/{id}/accept` → `{"contentSha256":"…"}`; si cambió la versión → `409 CorrectionContentMismatch`. `200` → corrección `Accepted` con `appliedAt` y, para `AddPunch`, `createdPunchId` (canal `Correction`). En una `AddPunch` con origen en un caso de objeción, si otra `AddPunch` de otro caso con la misma clave ya quedó aplicada → `409 CorrectionAlreadyOpen` sin aplicar (ADR-IMP-014 paso 6.2; `SUPUESTO`, `PA-028-49`).
 
-`POST /corrections/{id}/resolve` → `{"justification":"…","evidenceAttachmentId":"…"}`; `200` → `EmployerResolved`, jornada con bandera `Disputed` y notificación al trabajador con la justificación.
+`POST /corrections/{id}/resolve` → `{"justification":"…","evidenceAttachmentId":"…"}`; `200` → `EmployerResolved`, jornada con bandera `Disputed` y notificación al trabajador con la justificación. En una `AddPunch` con origen en un caso de objeción, si otra `AddPunch` de otro caso con la misma clave ya quedó aplicada → `409 CorrectionAlreadyOpen` sin aplicar (ADR-IMP-014 paso 6.2; `SUPUESTO`, `PA-028-49`).
 
 ### API-Timesheets — resumen semanal y conformidad
 
