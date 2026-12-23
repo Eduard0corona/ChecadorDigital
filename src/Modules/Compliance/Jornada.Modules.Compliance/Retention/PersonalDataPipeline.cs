@@ -160,10 +160,18 @@ internal sealed class PersonalDataPipeline(
                     ["stores"] = stores,
                 };
 
-                // The run was read without tracking (IRetentionReads): only its summary is written, by its key, in the transaction of the command.
-                var recorded = new RetentionRun { Id = command.RetentionRunId, TenantId = command.Tenant, Status = run.Status, SummaryJson = run.SummaryJson };
-                context.RetentionRuns.Attach(recorded);
+                // The run was read without tracking (IRetentionReads): only its summary is written, by its key, in the transaction of the command. An earlier
+                // command of the same scope may have left the run tracked (the unit of work keeps what it committed): that entry is reused, never a second
+                // instance with the same key.
+                var recorded = context.RetentionRuns.Local.FirstOrDefault(tracked => tracked.Id == command.RetentionRunId);
+                if (recorded is null)
+                {
+                    recorded = new RetentionRun { Id = command.RetentionRunId, TenantId = command.Tenant, Status = run.Status, SummaryJson = run.SummaryJson };
+                    context.RetentionRuns.Attach(recorded);
+                }
+
                 recorded.SummaryJson = summary.ToJsonString();
+                context.Entry(recorded).Property(static tracked => tracked.SummaryJson).IsModified = true;
             },
             cancellationToken).ConfigureAwait(false);
     }

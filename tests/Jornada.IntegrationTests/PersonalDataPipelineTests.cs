@@ -172,6 +172,28 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
         (await SendAsync(database, Arco(request, sha, PersonalDataOperation.Suppress, dryRun: true))).Error!.Code.ShouldBe(PersonalDataPipeline.ArcoRequestNotAnswered);
     }
 
+    [Fact]
+    public async Task D56_two_real_operations_of_one_run_in_the_same_scope_both_record_their_summary_on_the_run()
+    {
+        var store = new LocationStore();
+        await using var database = await DatabaseAsync(store);
+        await WorldAsync(database, store);
+        var run = await RunningRunAsync(database);
+
+        // The daily run of a tenant sends one command per category and measure; here two, real, through the dispatcher of one scope: the unit of work keeps
+        // the run the first one wrote, and the second writes its summary on that same entry.
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
+        var deleted = (await dispatcher.Send(Expire(run, dryRun: false), Token)).Value;
+        var dissociated = (await dispatcher.Send(Expire(run, dryRun: false) with { Measure = RetentionMeasure.Dissociate }, Token)).Value;
+        (deleted.AlreadyDone, deleted.ItemCount, dissociated.AlreadyDone, dissociated.ItemCount).ShouldBe((false, 3, false, 0), "the second finds nothing left to erase");
+
+        var summary = System.Text.Json.Nodes.JsonNode.Parse((await RowsAsync(database, "SELECT SummaryJson FROM compl.RetentionRun;")).Single())!["Location"]!.AsObject();
+        summary.Select(static pair => $"{pair.Key}|{(int?)pair.Value!["items"]}").ShouldBe(["Delete|3", "Dissociate|0"], ignoreOrder: true);
+        (await RowsAsync(database, "SELECT Action FROM compl.AuditEntry ORDER BY Seq;")).ShouldBe([PersonalDataPipeline.Processed, PersonalDataPipeline.Processed]);
+    }
+
     private static ExpirePersonalDataCommand Expire(Guid run, bool dryRun) => new(
         TestDatabase.TenantA, run, DataCategory.Location, RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Instant.FromUtc(2026, 6, 1, 0, 0)), dryRun);
 
@@ -302,8 +324,9 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
 
         public PersonalDataRectification Rectification { get; } = PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum);
 
-        public Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken) =>
-            EraseAsync([.. store.Items], null, context.DryRun, context.LegalHolds, cancellationToken);
+        public Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken) => EraseAsync(
+            [.. store.Items], null, context.DryRun, context.LegalHolds, cancellationToken,
+            context.Measure == RetentionMeasure.Dissociate ? PersonalDataAction.Dissociated : PersonalDataAction.Deleted);
 
         public Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(
             PersonalDataResult.Of(PersonalDataOutcome.Of(PersonalDataAction.Delivered, context.Subject.Employee!.Value.Value, Of(context.Subject).Select(static item => item.Id))));
@@ -329,7 +352,8 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
         private List<(long Id, Guid Employee)> Of(PersonalDataSubject subject) => [.. store.Items.Where(item => item.Employee == subject.Employee!.Value.Value)];
 
         private async Task<PersonalDataResult> EraseAsync(
-            List<(long Id, Guid Employee)> candidates, Guid? subject, bool dryRun, ILegalHoldFilter holds, CancellationToken cancellationToken)
+            List<(long Id, Guid Employee)> candidates, Guid? subject, bool dryRun, ILegalHoldFilter holds, CancellationToken cancellationToken,
+            PersonalDataAction erasure = PersonalDataAction.Deleted)
         {
             store.Calls++;
             if (store.During is { } during)
@@ -350,7 +374,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
                 erased.AddRange(person.Select(static item => item.Id));
             }
 
-            outcomes.Add(PersonalDataOutcome.Of(PersonalDataAction.Deleted, subject, erased));
+            outcomes.Add(PersonalDataOutcome.Of(erasure, subject, erased));
             if (!dryRun)
             {
                 store.Items.RemoveAll(item => erased.Contains(item.Id));
