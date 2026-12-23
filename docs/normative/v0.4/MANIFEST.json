@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 62969,
-      "sha256": "e5ef4cf8f0e11b09e5ce280706a5293a889712707c4cbeb0bf5927b4b22c3593"
+      "bytes": 64000,
+      "sha256": "acbc80350c31c94f1b286e299a9bd41eb6bf412d27b521fb6b63bdb0f22ec9d8"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 169437,
-      "sha256": "68f12ef991b5d3f886f847dc8fcf3676eaadb2508f110a596c8320138eadbec6"
+      "bytes": 169917,
+      "sha256": "1f267b46c62f7e61b077492d15be3edabd502261d103774f69b35e5519132680"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 285168,
-      "sha256": "783fb1a6ae44775cd556b2ea6ffcb4ba30a837ca9c37792413f152ad278b9f0c"
+      "bytes": 285481,
+      "sha256": "8ffb11f74f9bb93ce87f862e641b2d9709402eb7339879db5c275f8ca1fce38e"
     },
     {
       "path": "decision-log.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 169998,
-      "sha256": "bee3d8c8847c1b257b72bf6ff7b77fbc9163990cbb87dd091670576bd6270b14"
+      "bytes": 170308,
+      "sha256": "0d86ea5ac5b89a5f8075e33e1bc7a347fbed42407f197536742b15a2767fd006"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -209,12 +209,12 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29906,
-      "sha256": "37f4ed2cdf3139a6792e3e83aade805ace3ffd53988b45b9351c3290c8fa8c98"
+      "sha256": "78480401cf6e30665f6e3e918377b131fbe7bbf61fbdedcdc0e1774e639f09bd"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 104471,
-      "sha256": "17a8ebe0a426ab08a1fd8242d4dac381f314261fca8397f544ebd04f1362c174"
+      "bytes": 105111,
+      "sha256": "f780428b784eefae908e6c06d10e877d27693f6aa1834dabb4760fadded1fb3b"
     },
     {
       "path": "tools/build_matrix.py",
