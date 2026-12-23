@@ -191,6 +191,28 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
             .ShouldBe(LegalHoldVerdict.Unresolved, "a worker of B is not one of A: the placements of B are never read");
         (await IsHeldAsync(retention, PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), DataCategory.Location, null)).ShouldBe(LegalHoldVerdict.Unresolved);
 
+        // What only a hold of a legal entity, a hold with a period and a hold without categories read of the signed rows (review of #518, 5032646856): the
+        // labour relations, the two ends of the period and a hold with no category.
+        var (employer, otherEmployer, period, everything) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await LegalHoldQueriesTests.ExecuteAsync(
+            database,
+            TestDatabase.TenantA,
+            LegalHoldQueriesTests.HoldOf(employer, ("ScopeType", "'Employer'"), ("ScopeId", $"'{a.Structure.Alfa}'")),
+            LegalHoldQueriesTests.CategoryOf(employer, "Selfie"),
+            LegalHoldQueriesTests.HoldOf(otherEmployer, ("ScopeType", "'Employer'"), ("ScopeId", $"'{Guid.CreateVersion7()}'")),
+            LegalHoldQueriesTests.CategoryOf(otherEmployer, "Account"),
+            LegalHoldQueriesTests.HoldOf(period, ("ScopeId", $"'{a.Ana}'"), ("PeriodFrom", "'2026-03-10'"), ("PeriodTo", "'2026-03-20'")),
+            LegalHoldQueriesTests.CategoryOf(period, "TimeRecord"),
+            LegalHoldQueriesTests.HoldOf(everything, ("ScopeId", $"'{a.Bruno}'")));
+        (await IsHeldAsync(retention, ana, DataCategory.Selfie, March2026)).Holds.ShouldBe([employer], "Ana works for Alfa (her labour relation)");
+        (await IsHeldAsync(retention, ana, DataCategory.Account, March2026)).ShouldBe(LegalHoldVerdict.NotHeld, "nor for another legal entity");
+        (await IsHeldAsync(retention, ana, DataCategory.TimeRecord, March2026)).Holds.ShouldBe([period], "March meets the period");
+        (await IsHeldAsync(retention, ana, DataCategory.TimeRecord, new DateInterval(new LocalDate(2026, 3, 1), new LocalDate(2026, 3, 9))))
+            .ShouldBe(LegalHoldVerdict.NotHeld, "before the period");
+        (await IsHeldAsync(retention, ana, DataCategory.TimeRecord, new DateInterval(new LocalDate(2026, 3, 21), new LocalDate(2026, 3, 31))))
+            .ShouldBe(LegalHoldVerdict.NotHeld, "after the period");
+        (await IsHeldAsync(retention, bruno, DataCategory.Location, March2026)).Holds.ShouldBe([everything], "a hold read without categories holds every category");
+
         (await InTransactionAsync(retention, services => services.GetRequiredService<IEmployeeAccounts>().FindUserAsync(EmployeeId.From(a.Ana), Token).AsTask()))
             .ShouldBe(UserId.From(a.AnaUser));
         (await InTransactionAsync(retention, services => services.GetRequiredService<IEmployeeAccounts>().FindUserAsync(EmployeeId.From(b.Ana), Token).AsTask()))
