@@ -17,12 +17,16 @@ namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
 /// A fresh database with the sample table, migrated by the real <see cref="DatabaseMigrator"/> (security scripts and gate), and the services of a host: the
-/// persistence of <c>AddJornadaPersistence</c> and the sample context over the shared connection of each scope.
+/// persistence of <c>AddJornadaPersistence</c> and the sample context over the shared connection of each scope. Disposing it disposes the services and then
+/// drops the database (<see cref="SqlServerFixture.DropDatabaseAsync"/>).
 /// </summary>
 public sealed class TestDatabase : IAsyncDisposable
 {
-    private TestDatabase(string connectionString, ServiceProvider services)
+    private readonly SqlServerFixture _sql;
+
+    private TestDatabase(SqlServerFixture sql, string connectionString, ServiceProvider services)
     {
+        _sql = sql;
         ConnectionString = connectionString;
         Services = services;
     }
@@ -202,90 +206,110 @@ public sealed class TestDatabase : IAsyncDisposable
             connectionString += ";" + connectionStringSuffix;
         }
 
-        var services = BuildServices(connectionString, configure);
-        var database = new TestDatabase(connectionString, services);
-        await using (var scope = services.CreateAsyncScope())
+        // A database that fails to build (services that do not validate, a migration or a gate that throws) is dropped too: the caller never gets it to
+        // dispose.
+        ServiceProvider services;
+        try
         {
-            var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
-            await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
+            services = BuildServices(connectionString, configure);
+        }
+        catch
+        {
+            await sql.DropDatabaseAsync(connectionString);
+            throw;
         }
 
-        if (withRowLevelSecurity)
+        var database = new TestDatabase(sql, connectionString, services);
+        try
         {
-            var migrations = new List<ISchemaMigration>();
-            // The platform first (06 §9.1). Jornada.Identity reads the names of the tenants from its view plat.TenantName (05 §4.4), so a database of the
-            // identity has it too.
-            if (withRoles || withIdentity || withPlatform)
+            await using (var scope = services.CreateAsyncScope())
             {
-                migrations.Add(new PlatformSchemaMigration());
+                var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+                await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
             }
 
-            if (withRoles)
+            if (withRowLevelSecurity)
             {
-                migrations.Add(new OrganizationSchemaMigration());
-            }
+                var migrations = new List<ISchemaMigration>();
+                // The platform first (06 §9.1). Jornada.Identity reads the names of the tenants from its view plat.TenantName (05 §4.4), so a database of the
+                // identity has it too.
+                if (withRoles || withIdentity || withPlatform)
+                {
+                    migrations.Add(new PlatformSchemaMigration());
+                }
 
-            if (withIdentity)
-            {
-                migrations.Add(new IdentitySchemaMigration());
-            }
+                if (withRoles)
+                {
+                    migrations.Add(new OrganizationSchemaMigration());
+                }
 
-            if (withDataKeys)
-            {
-                migrations.Add(new ComplianceSchemaMigration());
-            }
+                if (withIdentity)
+                {
+                    migrations.Add(new IdentitySchemaMigration());
+                }
 
-            if (withSchedules)
-            {
-                migrations.Add(new SchedulingSchemaMigration());
-            }
+                if (withDataKeys)
+                {
+                    migrations.Add(new ComplianceSchemaMigration());
+                }
 
-            if (withPunches)
-            {
-                migrations.Add(new TimeTrackingSchemaMigration());
-            }
+                if (withSchedules)
+                {
+                    migrations.Add(new SchedulingSchemaMigration());
+                }
 
-            if (withAttendance)
-            {
-                migrations.Add(new AttendanceSchemaMigration());
-            }
+                if (withPunches)
+                {
+                    migrations.Add(new TimeTrackingSchemaMigration());
+                }
 
-            if (withRequests)
-            {
-                migrations.Add(new RequestsSchemaMigration());
-            }
+                if (withAttendance)
+                {
+                    migrations.Add(new AttendanceSchemaMigration());
+                }
 
-            if (withNotifications)
-            {
-                migrations.Add(new NotificationsSchemaMigration());
-            }
+                if (withRequests)
+                {
+                    migrations.Add(new RequestsSchemaMigration());
+                }
 
-            if (withLedger)
-            {
-                migrations.Add(new IntegritySchemaMigration());
-            }
+                if (withNotifications)
+                {
+                    migrations.Add(new NotificationsSchemaMigration());
+                }
 
-            if (withReporting)
-            {
-                migrations.Add(new ReportingSchemaMigration());
-            }
+                if (withLedger)
+                {
+                    migrations.Add(new IntegritySchemaMigration());
+                }
 
-            if (withOutbox)
-            {
-                migrations.Add(new OutboxSchemaMigration());
-            }
+                if (withReporting)
+                {
+                    migrations.Add(new ReportingSchemaMigration());
+                }
 
-            if (withJobs)
-            {
-                migrations.Add(new HangfireSchemaMigration());
-            }
+                if (withOutbox)
+                {
+                    migrations.Add(new OutboxSchemaMigration());
+                }
 
-            if (withApi)
-            {
-                migrations.Add(new ApiSchemaMigration());
-            }
+                if (withJobs)
+                {
+                    migrations.Add(new HangfireSchemaMigration());
+                }
 
-            await new DatabaseMigrator(migrations, Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+                if (withApi)
+                {
+                    migrations.Add(new ApiSchemaMigration());
+                }
+
+                await new DatabaseMigrator(migrations, Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            }
+        }
+        catch
+        {
+            await database.DisposeAsync();
+            throw;
         }
 
         return database;
@@ -1117,7 +1141,21 @@ public sealed class TestDatabase : IAsyncDisposable
         return connection;
     }
 
-    public async ValueTask DisposeAsync() => await Services.DisposeAsync();
+    /// <summary>
+    /// Disposes the services and then drops the database, even when disposing the services throws (that exception still reaches the test: the drop never
+    /// throws).
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await Services.DisposeAsync();
+        }
+        finally
+        {
+            await _sql.DropDatabaseAsync(ConnectionString);
+        }
+    }
 }
 
 /// <summary>The ids of the rows <see cref="TestDatabase.AddAgreementRowsAsync"/> writes.</summary>
