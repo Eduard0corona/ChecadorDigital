@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 64498,
-      "sha256": "b6e33b638ec4f8041365a145b6f6d9d10670f2feb8731572eb30be8acd1f2c13"
+      "bytes": 65167,
+      "sha256": "8b7464ed0c4052bb6ceb3149045642d97a11548e341ef6f34f530b5287da776b"
     },
     {
       "path": "README.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 180520,
-      "sha256": "4181ce887601cabcea90a240e9fc7396c8e161f9700e1dea241796c96e985c50"
+      "bytes": 180655,
+      "sha256": "bee22f739aeae01a774d5db2b59bebee1b089d005b58491a2a2f30f9922aa099"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -209,12 +209,12 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29906,
-      "sha256": "da0fbf648054fc8a46c983cc78174642731e3897a8b7ff6e7529f85dd6151cf6"
+      "sha256": "481cf1d520d56e14b0a445617eb1fbc1a38e349bbb9b863a55db8340e2dc46ed"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 105123,
-      "sha256": "39052fa917145f76ac891f909bc5e2d006b85ab538a94bd7f724153637e7ccea"
+      "bytes": 105432,
+      "sha256": "5d109741bcb231f125398fad1a81a66aa3e2de480bb0ff5c176e9f6f0bb4ea6e"
     },
     {
       "path": "tools/build_matrix.py",
