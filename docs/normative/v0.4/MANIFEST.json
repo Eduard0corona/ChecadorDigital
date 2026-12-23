@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 107327,
-      "sha256": "5b0aec772a4fffb42cd1a25295f2c93bcc03a6f5d84061a0d5f70cf7bb38fb11"
+      "bytes": 108286,
+      "sha256": "c2f0da21ca649be0bcc5ca7550f4d2fc8842009b1abbcf644574506739c3c533"
     },
     {
       "path": "README.md",
@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 191184,
-      "sha256": "fd3c7e188082522e411c15119bbc7960104b01499ad015189141df4f4a26e3a5"
+      "bytes": 191514,
+      "sha256": "3c2b6a79a18328cbbac9266ee55c14d9c6e37dd3b88d57d17b98a67ec9b99e9d"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 58112,
-      "sha256": "88f6d5837f5040f22172c8e47a9a846a3c57ad86e1730e6696dbfb6664d25afc"
+      "bytes": 58892,
+      "sha256": "b10540c762e5e7eabc5bec14b0c4ab9c6aa6a88c27be3e2e6ec7fc62d8ae91fe"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 66199,
-      "sha256": "2db05a0109073d9acc223690c500cf958ba8b370857f3aae9536fe84dbf109c6"
+      "bytes": 66155,
+      "sha256": "d2268895dbdedb3cadbd361aaedc7713b7354584592da6b308d9ffc49118eab8"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 193355,
-      "sha256": "9bcd1fb9b37a1a761a422e01b124736735c7b3594ac6d6c8f0f82d26b129e2a9"
+      "bytes": 194715,
+      "sha256": "fb73d46231d6680fcbc97143df3d5ce7348926d5184d0b9d5573c796f01a1b08"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -209,12 +209,12 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29959,
-      "sha256": "e0484f53504687de35cf724dfc76bb6adcf3dbc7bdb5e33651e702d80c659766"
+      "sha256": "d90a6337e1a3e133d2fa6fa5bc6294961f78e3cce31ddbe6a351d4f54b316af3"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 130750,
-      "sha256": "4159cf565f7490a8f03cc1044e4738da2b77448915a9f2ad44fb787b95f240ca"
+      "bytes": 131492,
+      "sha256": "9d74d2705045df35d08ef7277ed86df2aa4ad32ba45b58c8cc1e5264ff4a47be"
     },
     {
       "path": "tools/build_matrix.py",
