@@ -1,9 +1,15 @@
-import { cn, ErrorState, formatLocalDate } from '@jornada/ui-web';
-import { ArrowLeft } from 'lucide-react';
+import { getEmployeesGetQueryKey } from '@jornada/api-client';
+import { Button, cn, ErrorState, formatLocalDate } from '@jornada/ui-web';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Mail } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useParams } from 'react-router';
+import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { WORKDAYS_PERMISSION, employeeWeekPath } from '../workdays/workdays';
+import { useEmailInvitations } from './EmailInvitations';
+import { canInviteByEmail, lacksEmail } from './emailInvitation';
 import { PersonDataForm } from './PersonDataForm';
 import { PersonMoves } from './PersonMoves';
 import { PersonWork } from './PersonWork';
@@ -43,14 +49,26 @@ function BackToPeople() {
 
 /**
  * UX-078, the record of a worker: their name, number and status, and the tabs that exist so far, "Datos" (the personal data, which the person may
- * change), "Laboral" (the labour relation, the adscriptions and the direct manager) and "Movimientos" (the termination). Reading it asks for Organization.Manage (07: GET
- * /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with the blocks that give them.
+ * change), "Laboral" (the labour relation, the adscriptions and the direct manager), "Movimientos" (the termination) and, for whoever reads the
+ * workdays of others (Punch.View), "Jornada", which opens UX-055 (BLK-F1-022 part 22b; its own page, out of the record). Reading it asks for
+ * Organization.Manage (07: GET /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with
+ * the blocks that give them.
+ *
+ * Under the name, "Invitar por correo" (BLK-F1-009 part 9e-2; RF-ADM-008, 05 §8.4 step 1) for a worker in force with an e-mail who does not mark only
+ * at a kiosk; one without an e-mail is told where to add it. It asks the same permission as the record (07: POST /employees/{employeeId}/invitations,
+ * Organization.Manage), and the API decides anyway: whether the account is already active, and whether e-mail is on in the environment (D58).
  */
 export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
   const { t } = useTranslation();
   const { employeeId = '' } = useParams();
   const headingId = useId();
   const employee = useEmployee(employeeId);
+  const canViewWorkdays = useHoldsOverOthers(WORKDAYS_PERMISSION);
+  const queryClient = useQueryClient();
+  // An invitation by e-mail may find the worker terminated meanwhile: the record is read again with the lists.
+  const email = useEmailInvitations(() => {
+    void queryClient.invalidateQueries({ queryKey: getEmployeesGetQueryKey(employeeId) });
+  });
   const [saved, setSaved] = useState<string | null>(null);
   // The change of an adscription comes back to "Laboral" with its first day, a termination to "Movimientos" with its last day worked, and a rehire
   // or a transfer to "Movimientos" with the first day of the new relation.
@@ -110,6 +128,29 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
           {statusLabel(t, person.status)}
         </p>
       </div>
+      {canInviteByEmail(person) && (
+        <div>
+          <Button
+            onClick={() => {
+              email.ask({
+                kind: 'invite',
+                worker: { employeeId: person.id, name: person.displayName },
+              });
+            }}
+            type="button"
+            variant="outline"
+          >
+            <Mail aria-hidden="true" />
+            {t(($) => $.page.people.invitations.email.invite)}
+          </Button>
+        </div>
+      )}
+      {lacksEmail(person) && (
+        <p className="max-w-prose text-muted-foreground">
+          {t(($) => $.page.people.invitations.email.noEmail)}
+        </p>
+      )}
+      {email.view}
       <nav
         aria-label={t(($) => $.page.people.record.tabs.label)}
         className="flex gap-2 border-b border-border"
@@ -123,6 +164,11 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
         <NavLink className={tabClasses} to={movesPath(person.id)}>
           {t(($) => $.page.people.record.tabs.moves)}
         </NavLink>
+        {canViewWorkdays && (
+          <Link className={tabClasses({ isActive: false })} to={employeeWeekPath(person.id, null)}>
+            {t(($) => $.page.people.record.tabs.workdays)}
+          </Link>
+        )}
       </nav>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">

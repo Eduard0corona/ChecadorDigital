@@ -511,6 +511,12 @@ describe('UX-078, the record of a worker', () => {
       'aria-current',
       'page',
     );
+    // "Jornada" (UX-055) only for whoever reads the workdays of others (Punch.View).
+    expect(
+      within(tabs)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Datos', 'Laboral', 'Movimientos']);
     expect(await screen.findByLabelText(/^Nombre o nombres/)).toHaveValue('Ana');
     expect(screen.getByLabelText(/^Segundo apellido/)).toHaveValue('Pérez');
     // The short name the API made shows empty: a change of the name changes it too.
@@ -522,6 +528,24 @@ describe('UX-078, the record of a worker', () => {
     expect(screen.getByLabelText('No puede trabajar horas extra')).not.toBeChecked();
     // With email or phone, the kiosk is not asked.
     expect(screen.queryByLabelText('Solo marcará en un kiosco')).not.toBeInTheDocument();
+  });
+
+  it('leads from the tab "Jornada" to the workdays of the worker (UX-055) for whoever reads them (Punch.View)', async () => {
+    const user = userEvent.setup();
+    const { router } = renderRecord(
+      RECORD,
+      tenantSession(['Organization.View', 'Organization.Manage', 'Punch.View']),
+    );
+
+    const tabs = await screen.findByRole('navigation', { name: 'Secciones de la ficha' });
+    const workdays = within(tabs).getByRole('link', { name: 'Jornada' });
+    expect(workdays).toHaveAttribute('href', '/personas/emp-ana/jornada');
+    await user.click(workdays);
+
+    expect(router.state.location.pathname).toBe('/personas/emp-ana/jornada');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Jornada de un trabajador' }),
+    ).toBeInTheDocument();
   });
 
   it('never opens the record to whoever only reads the structure, and never reads the worker for them', async () => {

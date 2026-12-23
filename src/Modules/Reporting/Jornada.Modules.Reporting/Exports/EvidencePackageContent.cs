@@ -31,6 +31,18 @@ internal static class EvidencePackageContent
     public static string DataPath(string fileName) => DataFolder + fileName;
 
     /// <summary>
+    /// The rows the manifest declares of a file of the template in <c>datos/</c>: those of a CSV, and none (null) for an XLSX (BLK-F1-029 part 29h-1),
+    /// since <c>jornada-manifest/v1</c> gives rows only to a <c>.csv</c> or a <c>.jsonl</c>, the files whose lines <c>jornada-verify</c> counts. The
+    /// rows of an XLSX still count in the rows of the export (06 ENT-ExportJob <c>RowCount</c>).
+    /// </summary>
+    /// <param name="file">A file of the template as the generator wrote it.</param>
+    public static long? ManifestRows(GeneratedExportFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return file.FileName.EndsWith(".csv", StringComparison.Ordinal) ? file.RowCount : null;
+    }
+
+    /// <summary>
     /// The path of the template version in the package: <c>plantilla/{id}.json</c>, with the id of the version (06 ENT-AuthorityExportTemplate) as a
     /// lowercase UUID. <c>SUPUESTO:</c> the <c>{id}</c> of REP-028 is the id of the version the request chose, the one <c>rep.ExportJob.TemplateId</c>
     /// keeps; its code and number are in the <c>template</c> of the manifest.

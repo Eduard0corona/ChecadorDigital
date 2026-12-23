@@ -7,7 +7,9 @@
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y cifrado) y proyectos .Contracts: el propio y,
     desde BLK-F1-003 (parte 3c-2b), Integrity.Contracts, del que solo usa el espacio Ledger (regla 6): el puerto de la cadena de la bitácora (IAuditChain)
     y, desde BLK-F1-033 (parte 33a-2), ICanonicalJson para el SHA-256 sobre JCS de la resolución ARCO autorizada;
-    desde BLK-F1-020 (parte 20c), Organization.Contracts (núcleo, 05 §3.4), para implementar IDpaStatus, la guardia de PRV-001 que Organization declara.
+    desde BLK-F1-020 (parte 20c), Organization.Contracts (núcleo, 05 §3.4), para implementar IDpaStatus, la guardia de PRV-001 que Organization declara;
+    desde BLK-F1-033 (parte 33i-1a), Reporting.Contracts, del que solo usa el espacio Exports (puerto de 05 §3.4): el comando RequestExportV1 con el que
+    el acceso ARCO pide su paquete al motor de exportación.
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (ComplianceModule.MapComplianceEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -27,6 +29,7 @@
     <ProjectReference Include="..\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
     <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Reporting\Jornada.Modules.Reporting.Contracts\Jornada.Modules.Reporting.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -45,8 +45,8 @@ public sealed partial class NotificationCatalogTests
             }
         }
 
-        // N-07, N-08, N-10, N-12, N-14 and N-25 have push and e-mail (fallback); N-09 and N-29 have e-mail only.
-        checkedTemplates.ShouldBe(14);
+        // N-07, N-08, N-10, both N-12, N-14 and N-25 have push and e-mail (fallback); N-09 and N-29 have e-mail only.
+        checkedTemplates.ShouldBe(16);
     }
 
     [Theory]
@@ -97,7 +97,9 @@ public sealed partial class NotificationCatalogTests
     [InlineData(nameof(NotificationEventCode.CorrectionResponded), "N-09", false, "InApp, Email", "Hay respuesta a una corrección")]
     [InlineData(nameof(NotificationEventCode.CorrectionEmployerResolved), "N-10", true, "Push, InApp, Email", "Hay una actualización en tu registro")]
     [InlineData(nameof(NotificationEventCode.PunchReviewed), "N-12", false, "Push, InApp", "Tu registro fue revisado")]
+    [InlineData(nameof(NotificationEventCode.PunchInvalidated), "N-12", false, "Push, InApp", "Tu registro fue revisado")]
     [InlineData(nameof(NotificationEventCode.MissingPunchDetected), "N-14", false, "Push, InApp", "Te falta un registro")]
+    [InlineData(nameof(NotificationEventCode.MissingPunchEscalated), "N-14", false, "InApp", "Registro faltante sin corregir")]
     [InlineData(nameof(NotificationEventCode.AgreementPending), "N-25", true, "Push, InApp", "Tu empresa tiene un documento para ti")]
     [InlineData(nameof(NotificationEventCode.ExportReady), "N-29", false, "InApp, Email", "Tu archivo está listo")]
     public void Each_event_has_the_channels_the_mandatory_flag_and_the_generic_text_of_09(
@@ -117,6 +119,13 @@ public sealed partial class NotificationCatalogTests
             definition.Render(NotificationChannel.Push, values).ShouldBe(new RenderedMessage(NotificationCatalog.PushTitle, genericText));
         }
 
+        if (definition.TemplateFor(NotificationChannel.Email) is null)
+        {
+            // Only in-app (the escalated N-14, D59): its generic text is its in-app title, which carries no variable.
+            definition.Render(NotificationChannel.InApp, values).Title.ShouldBe(genericText);
+            return;
+        }
+
         var email = definition.Render(NotificationChannel.Email, values);
         email.Title.ShouldBe(genericText);
         email.Body.ShouldBe(
@@ -127,8 +136,35 @@ public sealed partial class NotificationCatalogTests
     [Fact]
     public void The_catalog_has_each_event_of_F1_once_in_the_order_of_09()
     {
+        // The escalated N-14 (D59) is an event of its own after the N-14 of the worker: the same row of 09 §7.2, another recipient and another text. The
+        // invalidated N-12 (RF-MAR-012 CA2, PA-027-20) is an event of its own after the validated one: the same row and recipient, another text.
         NotificationCatalog.All.Select(static definition => definition.Code).ShouldBe(Enum.GetValues<NotificationEventCode>());
-        NotificationCatalog.All.Select(static definition => definition.CatalogId).ShouldBe(["N-07", "N-08", "N-09", "N-10", "N-12", "N-14", "N-25", "N-29"]);
+        NotificationCatalog.All.Select(static definition => definition.CatalogId)
+            .ShouldBe(["N-07", "N-08", "N-09", "N-10", "N-12", "N-12", "N-14", "N-14", "N-25", "N-29"]);
+        NotificationCatalog.All.Select(static definition => definition.EventCode).ShouldBeUnique();
+    }
+
+    [Theory]
+    [InlineData("ClockIn", "Una persona a tu cargo no registró su entrada del jue 12/11 y sigue sin corregirse. Revisa su jornada para proponer la corrección.")]
+    [InlineData("ClockOut", "Una persona a tu cargo no registró su salida del jue 12/11 y sigue sin corregirse. Revisa su jornada para proponer la corrección.")]
+    [InlineData("BreakStart", "Una persona a tu cargo no registró su inicio de pausa del jue 12/11 y sigue sin corregirse. Revisa su jornada para proponer la corrección.")]
+    [InlineData("BreakEnd", "Una persona a tu cargo no registró su regreso de pausa del jue 12/11 y sigue sin corregirse. Revisa su jornada para proponer la corrección.")]
+    public void The_escalated_missing_punch_names_its_type_and_its_workday_and_not_the_worker_only_in_app(string kind, string expected)
+    {
+        var definition = NotificationCatalog.MissingPunchEscalated;
+        var values = definition.NewValues().Choice("tipo_registro", kind).Date("fecha_jornada", new LocalDate(2026, 11, 12));
+
+        definition.Render(NotificationChannel.InApp, values).ShouldBe(new RenderedMessage("Registro faltante sin corregir", expected));
+        definition.DefaultChannels.ShouldBe([NotificationChannel.InApp]);
+        definition.TemplateChannels.ShouldBe([NotificationChannel.InApp]);
+        definition.TemplateFor(NotificationChannel.Push).ShouldBeNull("D59: by web");
+        definition.TemplateFor(NotificationChannel.Email).ShouldBeNull("D59: by web");
+
+        // Only the type and the date, both personal: no name, no number of employee, no link variable (the link is the deep link of the notification).
+        definition.Variables.Select(static variable => (variable.Name, variable.Classification))
+            .ShouldBe([("tipo_registro", VariableClassification.Personal), ("fecha_jornada", VariableClassification.Personal)], ignoreOrder: true);
+        definition.IsMandatory.ShouldBeFalse();
+        definition.IsCritical.ShouldBeFalse();
     }
 
     [Fact]
@@ -144,6 +180,9 @@ public sealed partial class NotificationCatalogTests
             .ShouldBe("Se aplicó un cambio en tu registro del jue 12/11 sin tu acuerdo. Queda marcado como en disputa y el motivo está en el detalle.");
         Render(NotificationCatalog.PunchReviewed, static _ => { })
             .ShouldBe(new RenderedMessage("Registro revisado", "Uno de tus registros fue revisado y quedó como válido."));
+        Render(NotificationCatalog.PunchInvalidated, static _ => { }).ShouldBe(new RenderedMessage(
+            "Registro revisado",
+            "Uno de tus registros que estaba en revisión quedó como invalidado: ya no cuenta en tu jornada y su comprobante se conserva con ese estado."));
         Render(NotificationCatalog.AgreementPending, static _ => { }).Body
             .ShouldBe("Tu empresa tiene un convenio de registro de jornada pendiente de tu respuesta. Revísalo y responde.");
     }
@@ -174,9 +213,11 @@ public sealed partial class NotificationCatalogTests
     [Fact]
     public void The_choices_cover_the_members_of_the_enumerations_of_the_events_they_come_from()
     {
-        // MissingPunchKind of MissingPunchDetectedV1 (four members) and the answers of the worker in CorrectionStatusCode of CorrectionRespondedV1.
+        // MissingPunchKind of MissingPunchDetectedV1 and MissingPunchEscalatedV1 (four members) and the answers of the worker in CorrectionStatusCode of CorrectionRespondedV1.
         NotificationCatalog.MissingPunchDetected.Variables.Single(static v => v.Name == "tipo_registro").Choices.Keys
             .ShouldBe(["ClockIn", "ClockOut", "BreakStart", "BreakEnd"], ignoreOrder: true);
+        NotificationCatalog.MissingPunchEscalated.Variables.Single(static v => v.Name == "tipo_registro").Choices.Keys
+            .ShouldBe(Enum.GetNames<Jornada.Modules.Attendance.Contracts.IntegrationEvents.MissingPunchKind>(), ignoreOrder: true);
         NotificationCatalog.CorrectionResponded.Variables.Single(static v => v.Name == "respuesta").Choices.Keys
             .ShouldBe(["Accepted", "Rejected", "NoResponse"], ignoreOrder: true);
 

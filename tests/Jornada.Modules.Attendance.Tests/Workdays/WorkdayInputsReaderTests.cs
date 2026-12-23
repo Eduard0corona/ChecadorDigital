@@ -34,7 +34,7 @@ public sealed class WorkdayInputsReaderTests
     private static readonly Guid Department = Guid.CreateVersion7();
     private static readonly WorkdayPolicies Policies = new(
         Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
-        null, Duration.FromMinutes(10));
+        null, Duration.FromMinutes(10), Duration.FromDays(2));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -391,6 +391,13 @@ public sealed class WorkdayInputsReaderTests
             LocalDate day,
             Instant asOf,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+            EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<DayRecord> GetDayRecordAsync(
+            EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, on any day; the keys and days it was asked.</summary>
@@ -453,7 +460,14 @@ public sealed class WorkdayInputsReaderTests
         public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public ValueTask<TimesheetPolicies?> GetTimesheetPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+            EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>

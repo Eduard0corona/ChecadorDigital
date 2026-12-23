@@ -1,7 +1,7 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-17 01:37 UTC** y revisada a mano (§5).
-> **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1102 IDs definidos, 0 duplicados, 0 referencias rotas.
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-23 06:42 UTC** y revisada a mano (§5).
+> **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1104 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D63. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
 ## 1. Cómo leerla
@@ -52,7 +52,7 @@
 | NRM-032 | MVP | RF-HEX-006, RF-INT-002, RF-REP-007 | RN-084, RN-090 | ENT-ExportFile, ENT-ExportJob, ENT-PayrollExportLayout, ENT-WeeklyEmployeeFact, ENT-WorkweekRecord · API-Admin-Policies, API-Exports, API-Metrics (+2) | BLK-F2-011, BLK-F3-002, BLK-F3-004 | TST-011, TST-012, TST-015, TST-091 |
 | NRM-033 | MVP | RF-HEX-007, RF-REP-009, RF-TUR-003, RF-TUR-008 | RN-041, RN-047, RN-050 | ENT-ComplianceAlert, ENT-ShiftOverride, ENT-WeeklyEmployeeFact, ENT-WorkSchedule, ENT-WorkScheduleVersion (+1) · API-Admin-Policies, API-Metrics, API-Reports | BLK-F1-004, BLK-F2-003, BLK-F2-011, BLK-F3-004 | TST-016, TST-018, TST-019, TST-090 |
 | NRM-034 | MVP | RF-HEX-007, RF-TUR-008 | RN-049 | ENT-WorkdayRecord · — | BLK-F1-004, BLK-F2-003, BLK-F2-011 | TST-019 |
-| NRM-035 | MVP | RF-TUR-009 | RN-041, RN-048 | ENT-HolidayCalendar, ENT-ShiftOverride, ENT-StatutoryHoliday, ENT-WorkdayRecord · API-Admin-Policies, API-Platform, API-SupportAccess | BLK-F1-001, BLK-F1-004, BLK-F2-003 | TST-018, TST-019 |
+| NRM-035 | MVP | RF-TUR-009 | RN-041, RN-048 | ENT-HolidayCalendar, ENT-ShiftOverride, ENT-StatutoryHoliday, ENT-WorkdayRecord · API-Admin-Policies, API-Platform, API-SupportAccess | BLK-F1-001, BLK-F1-004, BLK-F2-003, BLK-F2-004 | TST-018, TST-019 |
 | NRM-036 | MVP | RF-HEX-007, RF-TUR-009 | RN-049 | ENT-HolidayCalendar, ENT-WorkdayRecord · API-Admin-Policies | BLK-F1-004, BLK-F2-003, BLK-F2-011 | TST-019 |
 | NRM-037 | MVP | RF-VAC-001, RF-VAC-002 | RN-101 | ENT-VacationEntitlementPeriod · — | BLK-F2-008 | TST-020 |
 | NRM-038 | MVP | RF-VAC-005, RF-VAC-012 | RN-104, RN-121 | ENT-Absence, ENT-LeaveRequest, ENT-VacationRequest · API-Requests, API-Vacations | BLK-F2-008, BLK-F2-009, BLK-F2-010 | TST-020, TST-090 |
@@ -116,10 +116,10 @@
 | PRV-036 | Módulo Compliance: plantillas versionadas (aviso, convenio), generación de PDF, eventos PrivacyNoticeShown… (§3.2, 5.2) | BLK-F1-020 | TST-093 |
 | PRV-037 | Defaults de política del tenant nuevo en `Platform`/`Organization` (§—) | BLK-F1-005 | TST-093 |
 | SEC-001 | `docs/security/threat-model.md` revisado por release mayor (checklist en la plantilla de release) (§18.5) | BLK-F1-034, BLK-F3-010 | TST-093 |
-| SEC-002 | RLS con `SESSION_CONTEXT` read-only, filtro + bloqueo, prueba de cobertura (§4.2) | BLK-F0-004 | TST-048, TST-049, TST-051 |
+| SEC-002 | RLS con `SESSION_CONTEXT` read-only, filtro + bloqueo, prueba de cobertura (§4.2) | BLK-F0-004 | TST-048, TST-049, TST-051, TST-119 |
 | SEC-003 | Filtros EF + suite de aislamiento generada del OpenAPI (§4.5) | BLK-F0-007 | TST-050 |
-| SEC-004 | Principales `jornada_api/identity/worker/retention/reader/migrator` con identidades administradas (§4.4) | BLK-F0-004 | TST-093 |
-| SEC-005 | `DENY` + triggers `INSTEAD OF` + auditoría SQL en tablas probatorias (§5.2) | BLK-F0-004, BLK-F1-003 | TST-046 |
+| SEC-004 | Principales `jornada_api/identity/worker/retention/reader/migrator` con identidades administradas (§4.4) | BLK-F0-004 | TST-093, TST-119 |
+| SEC-005 | `DENY` + triggers `INSTEAD OF` + auditoría SQL en tablas probatorias (§5.2) | BLK-F0-004, BLK-F1-003 | TST-046, TST-119 |
 | SEC-006 | Cadena SHA-256 por trabajador, JCS, `seq` único, inserción serializada por trabajador (§5.3–5.5) | BLK-F1-003 | TST-041, TST-047 |
 | SEC-007 | Raíz Merkle diaria por razón social en cuenta WORM separada con política bloqueada (§5.6) | BLK-F1-015 | TST-042, TST-043 |
 | SEC-009 | `VerifyIntegrityJob`, `jornada-verify` (offline/online), página `/verify` (§5.7) | BLK-F1-015, BLK-F1-031 | TST-041 |

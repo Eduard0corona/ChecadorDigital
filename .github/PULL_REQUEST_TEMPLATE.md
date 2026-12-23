@@ -85,7 +85,7 @@ python3 tools/check_sec_tests.py
 - [ ] Superficie nueva reflejada en `docs/security/threat-model.md` cuando aplica.
 
 **Aislamiento multi-tenant**
-- [ ] Tablas nuevas con `TenantId` y cobertura RLS (filtro + 3 bloqueos) verificada por DbMigrator.
+- [ ] Tablas nuevas con `TenantId` y cobertura RLS (filtro + 3 bloqueos; una tabla de historia, solo el filtro: 06 §4.2) verificada por DbMigrator.
 - [ ] Endpoints con IDs incluidos en la suite de aislamiento; acceso cruzado → 404.
 - [ ] Jobs y mensajes de outbox con `TenantId` explícito y `TenantScope`.
 - [ ] Blobs con prefijo `{tenantId}/` verificado antes de leer; llaves de caché con `TenantId`.
@@ -97,6 +97,7 @@ python3 tools/check_sec_tests.py
 - [ ] Lo derivado (jornada, métricas) no entra a la cadena y es reconstruible.
 - [ ] Ningún cambio a la forma canónica sin `v:2`, vectores dorados nuevos y ADR.
 - [ ] Datos suprimibles fuera de la cadena, con compromiso con sal.
+- [ ] Procedimiento de `retention` nuevo o cambiado: firmado con las condiciones de 06 §8 y con TST-119 (pruebas negativas del rol de retención) en verde.
 
 **Migraciones**
 - [ ] Solo aditivas (expand/contract); compatibles con el código N-1 (corren antes del *swap*).

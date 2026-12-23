@@ -16,6 +16,8 @@ export * from './api-publicverify/api-publicverify.zod';
 export * from './api-punches/api-punches.zod';
 export * from './api-punchreviews/api-punchreviews.zod';
 export * from './api-reports/api-reports.zod';
+export * from './api-requests/api-requests.zod';
 export * from './api-session/api-session.zod';
 export * from './api-system/api-system.zod';
 export * from './api-team/api-team.zod';
+export * from './api-timesheets/api-timesheets.zod';

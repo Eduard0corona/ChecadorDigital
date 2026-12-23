@@ -32,6 +32,9 @@ public sealed partial class RecordNotificationsTests
 
     internal static PunchStatusChangedV1 Validated => new(Punch, Worker, PunchStatusCode.UnderReview, PunchStatusCode.Valid, PunchStatusChangeReasonCode.ReviewValidated);
 
+    internal static PunchStatusChangedV1 InvalidatedUnderReview =>
+        new(Punch, Worker, PunchStatusCode.UnderReview, PunchStatusCode.Invalidated, PunchStatusChangeReasonCode.InvalidatedByCorrection);
+
     internal static MissingPunchDetectedV1 MissingClockOut => new(Worker, Workday, MissingPunchRow, MissingPunchKind.ClockOut);
 
     internal static AgreementVersionPublishedV1 Published(int version, bool substantial) => new(AgreementVersion, Agreement, Employer, version, substantial);
@@ -71,6 +74,49 @@ public sealed partial class RecordNotificationsTests
             [new(NotificationChannel.Push, false, SkipReason.ChannelDisabled), new(NotificationChannel.Email, true, SkipReason.ChannelDisabled)],
             "push and its fallback e-mail are off (D58, D60): it arrives in-app, and the record of deliveries says why");
         draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp]);
+    }
+
+    [Fact]
+    public void Only_a_punch_under_review_invalidated_by_a_correction_notifies_its_worker_of_the_invalidation()
+    {
+        foreach (var from in Enum.GetValues<PunchStatusCode>())
+        {
+            foreach (var to in Enum.GetValues<PunchStatusCode>())
+            {
+                foreach (var reason in Enum.GetValues<PunchStatusChangeReasonCode>())
+                {
+                    var changed = new PunchStatusChangedV1(Punch, Worker, from, to, reason);
+                    var notifies = from == PunchStatusCode.UnderReview && to == PunchStatusCode.Invalidated
+                        && reason == PunchStatusChangeReasonCode.InvalidatedByCorrection;
+                    PunchNotifications.NotifiesInvalidation(changed).ShouldBe(notifies, $"{from} → {to} by {reason} (RF-MAR-012 CA2, RN-180, PA-027-21)");
+                    if (!notifies)
+                    {
+                        Should.Throw<ArgumentException>(() => PunchNotifications.Invalidated(TenantA, changed, Lupita, OccurredAt));
+                    }
+
+                    (notifies && PunchNotifications.NotifiesReview(changed)).ShouldBeFalse("a change is never both a validation and an invalidation");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void RF_MAR_012_an_invalidation_of_a_punch_under_review_reaches_the_worker_in_app_with_the_generic_text_and_opens_their_start_page()
+    {
+        var draft = PunchNotifications.Invalidated(TenantA, InvalidatedUnderReview, Lupita, OccurredAt);
+
+        draft.Definition.ShouldBeSameAs(NotificationCatalog.PunchInvalidated);
+        draft.Definition.CatalogId.ShouldBe("N-12", "09 §7.2: Marcaje revisado (validado o propuesta de invalidar); PA-027-20");
+        (draft.Recipient, draft.SubjectId).ShouldBe((Lupita, Punch));
+        draft.PayloadJson.ShouldBe("{}", "the event carries neither the type nor the date of the punch (PA-021-5)");
+        draft.DeepLink.ShouldBe("/mi");
+        InApp(draft).ShouldBe(new RenderedMessage(
+            "Registro revisado",
+            "Uno de tus registros que estaba en revisión quedó como invalidado: ya no cuenta en tu jornada y su comprobante se conserva con ese estado."));
+        draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp], "push and its fallback e-mail are off (D58, D60)");
+        draft.Id.ShouldBe(NotificationIds.Of(TenantA, NotificationEventCode.PunchInvalidated, Punch, Lupita, InstantPattern.ExtendedIso.Format(OccurredAt)));
+        PunchNotifications.Invalidated(TenantA, InvalidatedUnderReview, Lupita, OccurredAt).Id.ShouldBe(draft.Id, "a second delivery of the same message");
+        draft.Id.ShouldNotBe(PunchNotifications.Reviewed(TenantA, Validated, Lupita, OccurredAt).Id, "the key carries the event");
     }
 
     [Fact]
@@ -185,6 +231,7 @@ public sealed partial class RecordNotificationsTests
             foreach (var draft in new[]
             {
                 PunchNotifications.Reviewed(TenantA, Validated, Lupita, OccurredAt),
+                PunchNotifications.Invalidated(TenantA, InvalidatedUnderReview, Lupita, OccurredAt),
                 PunchNotifications.MissingPunch(TenantA, MissingClockOut with { Kind = kind }, Lupita, OccurredAt),
                 AgreementNotifications.Pending(TenantA, Published(1, substantial: true), Lupita),
             })

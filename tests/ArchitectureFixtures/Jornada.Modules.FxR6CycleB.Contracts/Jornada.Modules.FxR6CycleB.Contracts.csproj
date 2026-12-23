@@ -5,6 +5,7 @@
     (cada módulo referencia los contratos del otro; los contratos no se referencian entre sí, así que MSBuild no ve un ciclo de proyectos).
     Tiene una consulta y un tipo del puerto "Approvals" para el caso de la regla de puerto, y en Holds un evento con la enumeración de su alcance,
     un hermano del mismo espacio de nombres y un tipo cuyo nombre solo empieza igual, para el puerto que nombra tipos (BLK-F1-033, MINOR de #407).
+    En Queries, IFxR6CycleBOccurrences tiene tres métodos para el puerto que acota una interfaz a dos de ellos (MINOR de #442, hilo 4958576360).
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>

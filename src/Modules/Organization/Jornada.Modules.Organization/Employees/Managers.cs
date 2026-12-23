@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -57,10 +58,17 @@ internal sealed class AssignManagerValidator : IValidator<AssignManagerCommand>
 /// Gives a worker a new direct manager from a day, under the lock of the worker and then the lock of the chain of the tenant (06 §1.4): both workers
 /// exist (404) and are in the scope of the caller (403); neither has a termination (409); the day is today or before at the work site of the worker, the
 /// two work without interruption since then, and it comes after the start of the assignment in force, which it closes (409: history is never
-/// rewritten); the manager is not the one in force (409) and is not the worker nor below them in the chain (422 <c>ManagerCycleDetected</c>).
+/// rewritten); the manager is not the one in force (409) and is not the worker nor below them in the chain (422 <c>ManagerCycleDetected</c>). The change
+/// publishes <see cref="ManagerChangedV1"/> in its transaction, so Requests moves the pending steps of the worker (RN-205); a refused one publishes nothing.
 /// </summary>
 internal sealed class AssignManagerHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, ITenantContext tenantContext, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context,
+    IEmployeeScopeFilter scopeFilter,
+    ITenantContext tenantContext,
+    IOutbox outbox,
+    IAuditTrail audit,
+    TimeProvider timeProvider,
+    IClock clock)
     : ICommandHandler<AssignManagerCommand, ManagerAssignmentView>
 {
     public async Task<Result<ManagerAssignmentView>> Handle(AssignManagerCommand command, CancellationToken cancellationToken)
@@ -183,6 +191,7 @@ internal sealed class AssignManagerHandler(
             return Error.Conflict(InvalidStateTransition, "El trabajador ya tiene un jefe directo vigente.");
         }
 
+        outbox.Add(new ManagerChangedV1(EmployeeId.From(employeeId), LocalDate.FromDateOnly(validFrom), [ManagerAssignmentField.ManagerEmployeeId]));
         await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.ManagerAssigned, othersAction: null, cancellationToken).ConfigureAwait(false);
 
         var name = await context.Employees.AsNoTracking().Where(row => row.Id == managerId).Select(static row => row.DisplayName)

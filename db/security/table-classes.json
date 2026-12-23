@@ -4,11 +4,40 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "att.AttendanceEvent": {
+      "class": "AppendOnly"
+    },
+    "att.AttendanceNote": {
+      "class": "Suppressible"
+    },
     "att.MissingPunch": {
       "class": "Projection"
     },
     "att.RecalcQueue": {
       "class": "Projection"
+    },
+    "att.Timesheet": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "SupersededById",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "att.TimesheetAcknowledgement": {
+      "class": "AppendOnly"
+    },
+    "att.TimesheetObjectionCase": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "AssignedToUserId",
+        "ResolvedAtUtc",
+        "ResolutionCode",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
     },
     "att.WorkdayRecord": {
       "class": "Projection"
@@ -136,6 +165,33 @@
     },
     "integ.LedgerEntry": {
       "class": "AppendOnly"
+    },
+    "notif.MissingPunchEscalationNotice": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "Status",
+        "Attempts",
+        "LastAttemptAtUtc",
+        "DeliveredAtUtc",
+        "ClosedReason",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "notif.MissingPunchReconciliation": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "InitialCheckpointJson",
+        "InitialCompletedAtUtc",
+        "PeriodicCheckpointJson",
+        "BackupCheckpointJson",
+        "BackupPassCompletedAtUtc",
+        "LastRunAtUtc",
+        "Attempts",
+        "LastErrorCode",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
     },
     "notif.Notification": {
       "class": "Suppressible",
@@ -268,8 +324,20 @@
         "UpdatedByUserId"
       ]
     },
+    "req.ApprovalDelegation": {
+      "class": "Mutable"
+    },
+    "req.ApprovalEscalation": {
+      "class": "AppendOnly"
+    },
     "req.ApprovalStep": {
       "class": "Mutable"
+    },
+    "req.Request": {
+      "class": "Mutable"
+    },
+    "req.RequestEvent": {
+      "class": "AppendOnly"
     },
     "req.RequestNote": {
       "class": "Suppressible"

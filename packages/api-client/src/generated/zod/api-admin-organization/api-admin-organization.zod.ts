@@ -570,6 +570,28 @@ export const EffectivePolicyGetResponse = zod.object({
 })
 
 /**
+ * channel es Email (Sms responde 422 InvitationChannelUnavailable hasta que exista su proveedor; el código impreso es POST /invitations/print). Responde 202 sin código: el worker emite un código nuevo de 7 días, revoca el anterior, mueve la invitación abierta al correo con un recordatorio más (o abre una) y envía el correo; GET /invitations la muestra al enviarse. Con el correo apagado en el ambiente, 422 InvitationChannelUnavailable (D58). Un trabajador solo de kiosco (422 EmployeeKioskOnly), sin correo (422 EmployeeWithoutEmail), dado de baja o que ya activó su cuenta (409) no se invita; a quien recibió la invitación por correo hace menos de 15 minutos, 422 InvitationSentRecently. Pide Idempotency-Key. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
+ * @summary Invitar a un trabajador por correo
+ */
+export const InvitationsInviteParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const InvitationsInviteHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const InvitationsInviteBody = zod.object({
+  "channel": zod.string().nullable()
+})
+
+export const InvitationsInviteResponse = zod.object({
+  "channel": zod.string(),
+  "employeeIds": zod.array(zod.uuid())
+})
+
+/**
  * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
  * @summary Historial de jefes directos de un trabajador con su vigencia
  */
@@ -1108,6 +1130,24 @@ export const InvitationsPrintResponse = zod.object({
   "qrPayload": zod.string(),
   "expiresAt": zod.string()
 }))
+})
+
+/**
+ * invitationIds son invitaciones abiertas (Sent, también con el código vencido) que se enviaron por correo; una activada, revocada o impresa responde 409 InvalidStateTransition con su razón (AccountActivated, InvitationRevoked, InvitationNotByEmail) y su invitationId. Todas o ninguna, con las mismas reglas que invitar por correo. Responde 202 sin código: cada trabajador recibe un código nuevo y el anterior deja de servir. Pide Idempotency-Key.
+ * @summary Reenviar por correo hasta 100 invitaciones abiertas
+ */
+export const InvitationsResendHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const InvitationsResendBody = zod.object({
+  "invitationIds": zod.array(zod.uuid()).nullable()
+})
+
+export const InvitationsResendResponse = zod.object({
+  "channel": zod.string(),
+  "employeeIds": zod.array(zod.uuid())
 })
 
 /**

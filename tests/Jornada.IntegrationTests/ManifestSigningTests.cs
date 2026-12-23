@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Formats.Asn1;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using Azure;
@@ -159,6 +161,20 @@ public sealed class ManifestSigningTests
             refused.Message.ShouldContain(Kid1, Case.Sensitive, name);
             refused.Message.ShouldContain("does not verify", Case.Sensitive, name);
         }
+    }
+
+    [Fact]
+    public void The_DER_of_a_signature_whose_r_or_s_starts_with_zero_bytes_keeps_both_values()
+    {
+        // The tamper "DER instead of r || s" above takes whatever signature the vault gives: one whose r or s started with 0x00 and then a byte below
+        // 0x80 made AsnWriter throw ArgumentException, and the test failed about once in 256 runs instead of seeing the refusal.
+        byte[] signature = [0x00, 0x7F, .. Enumerable.Repeat((byte)0x11, 30), 0x00, 0x00, 0x01, .. Enumerable.Repeat((byte)0x22, 29)];
+
+        var sequence = new AsnReader(DerOf(signature), AsnEncodingRules.DER).ReadSequence();
+
+        sequence.ReadInteger().ShouldBe(new BigInteger(signature.AsSpan(0, 32), isUnsigned: true, isBigEndian: true), "r");
+        sequence.ReadInteger().ShouldBe(new BigInteger(signature.AsSpan(32, 32), isUnsigned: true, isBigEndian: true), "s");
+        sequence.HasData.ShouldBeFalse();
     }
 
     [Fact]
@@ -330,16 +346,22 @@ public sealed class ManifestSigningTests
     private static HostingEnvironment Environment(string name) => new() { EnvironmentName = name };
 
     /// <summary>A signature r || s of P-256 in DER (the form of OpenSSL), which ES256 does not accept.</summary>
+    /// <remarks>
+    /// DER writes an integer in its fewest bytes, and <see cref="AsnWriter"/> refuses a leading <c>0x00</c> that the value does not need: about one
+    /// signature in 256 has an r or an s that starts with one, so each half goes without its leading zeros.
+    /// </remarks>
     private static byte[] DerOf(byte[] signature)
     {
-        var writer = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+        var writer = new AsnWriter(AsnEncodingRules.DER);
         using (writer.PushSequence())
         {
-            writer.WriteIntegerUnsigned(signature.AsSpan(0, 32));
-            writer.WriteIntegerUnsigned(signature.AsSpan(32, 32));
+            writer.WriteIntegerUnsigned(Minimal(signature.AsSpan(0, 32)));
+            writer.WriteIntegerUnsigned(Minimal(signature.AsSpan(32, 32)));
         }
 
         return writer.Encode();
+
+        static ReadOnlySpan<byte> Minimal(ReadOnlySpan<byte> half) => half.TrimStart((byte)0) is { IsEmpty: false } trimmed ? trimmed : half[^1..];
     }
 
     /// <summary>

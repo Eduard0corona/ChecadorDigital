@@ -9,8 +9,9 @@ namespace Jornada.Modules.Organization.Contracts.Recipients;
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO</c> (BLK-F1-021 parts 21e-1 and 21e-2): the worker an event is about (N-07, N-08, N-10, N-12 and N-14 go to the worker of the correction, the
-/// punch or the missing punch) and the workers of an employer (N-25 goes to those who must accept its agreement), by pages. The managers and HR in a scope
-/// that other events reach (N-14 escalated, D59) are added here by the parts that consume them.
+/// punch or the missing punch) and the workers of an employer (N-25 goes to those who must accept its agreement), by pages. Part 21g-1 adds the recipients of
+/// the notice of an escalated missing punch (N-14 escalated; RN-025 "Entrega del aviso", D59, D63): the direct manager with reach over the date or, when
+/// there is none, the users of HR with permission and scope over it, by pages.
 /// </remarks>
 public interface IRecipientQueries
 {
@@ -50,6 +51,41 @@ public interface IRecipientQueries
     /// <exception cref="ArgumentOutOfRangeException">The limit is out of its range.</exception>
     /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
     ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user of the direct manager of the worker <paramref name="employee"/> as the recipient of the notice of an escalated missing punch of the workday
+    /// <paramref name="workdayDate"/> (RN-025 "Entrega del aviso", D59, D63; BLK-F1-021 part 21g-1): the direct manager in force at <paramref name="at"/>
+    /// (as <c>IOrganizationQueries.GetDirectManagerAsync</c> reads it) only when they were also the direct manager on that date, the rule of
+    /// <c>IOrganizationQueries.GetEscalationRecipientAsync</c>; and only with their data in use and an active account in the tenant (as
+    /// <see cref="FindWorkerAsync"/>). Null otherwise: no direct manager now (after a termination, say), a manager now who was not the one of the date
+    /// (after a transfer: the previous one has no reach now, the new one has none over that date), a manager who cannot read it, or a worker whose data is
+    /// blocked or dissociated.
+    /// </summary>
+    /// <param name="employee">The worker of the missing punch, of the tenant of the scope.</param>
+    /// <param name="workdayDate">The date of the workday of the missing punch.</param>
+    /// <param name="at">When the notice is delivered: it picks the direct manager in force.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
+    ValueTask<UserId?> FindEscalationManagerAsync(EmployeeId employee, LocalDate workdayDate, Instant at, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A page of the users of HR who may see the workday <paramref name="workdayDate"/> of the worker <paramref name="employee"/> today, as the recipients of
+    /// the notice of an escalated missing punch when the worker has no direct manager with reach over that date (RN-025 "Entrega del aviso", D59, D63;
+    /// BLK-F1-021 part 21g-1): each user with a role <c>HR</c> in force today and not revoked, an active account in the tenant, and the scope that this
+    /// role gives over the punches of others (<c>Punch.View</c>, 07 §2.3), the same that the API resolves for them, over the worker today and over the
+    /// structure of the worker on that date (D63, as the reports read a past date). Never the worker themselves, never a user only for another role (a
+    /// tenant administrator without HR among their roles). Read by the role assignments of HR in force, by their id after <paramref name="after"/>, at most
+    /// <paramref name="limit"/> of them read; each user once across the pages. Nothing when the data of the worker is blocked or dissociated.
+    /// </summary>
+    /// <param name="employee">The worker of the missing punch, of the tenant of the scope.</param>
+    /// <param name="workdayDate">The date of the workday of the missing punch.</param>
+    /// <param name="after">The <see cref="EscalationHrRecipients.Next"/> of the previous page; null for the first one.</param>
+    /// <param name="limit">How many role assignments the page reads, from 1 to <see cref="EscalationHrRecipients.MaxLimit"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is out of its range.</exception>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
+    ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
+        EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken);
 }
 
 /// <summary>A worker as the recipient of a notification. Only ids and the zone: never a name, an address or a token (05 §3.5).</summary>
@@ -71,5 +107,17 @@ public sealed record WorkerRecipient(UserId User, string? TimeZone);
 public sealed record EmployerWorkerRecipients(IReadOnlyList<UserId> Users, EmployeeId? Next)
 {
     /// <summary>The most workers one page reads: the largest page of 07 §1.5, so the ids of its accounts go in one bounded statement.</summary>
+    public const int MaxLimit = 200;
+}
+
+/// <summary>
+/// A page of the users of HR as recipients of the notice of an escalated missing punch (<see cref="IRecipientQueries.ListEscalationHrAsync"/>). Only the
+/// users: never a name, an address or a token (05 §3.5).
+/// </summary>
+/// <param name="Users">The users of the page who may see that workday, each once across the pages.</param>
+/// <param name="Next">Where the next page starts (the last role assignment read); null when this page is the last one. Opaque to the caller.</param>
+public sealed record EscalationHrRecipients(IReadOnlyList<UserId> Users, Guid? Next)
+{
+    /// <summary>The most role assignments one page reads: the largest page of 07 §1.5, the same bound as <see cref="EmployerWorkerRecipients.MaxLimit"/>.</summary>
     public const int MaxLimit = 200;
 }

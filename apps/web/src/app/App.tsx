@@ -8,6 +8,8 @@ import { AgreementEditorPage } from '../pages/agreements/AgreementEditorPage';
 import { AgreementProgressPage } from '../pages/agreements/AgreementProgressPage';
 import { AgreementsPage } from '../pages/agreements/AgreementsPage';
 import { AgreementVersionPage } from '../pages/agreements/AgreementVersionPage';
+import { ApprovalsPage } from '../pages/approvals/ApprovalsPage';
+import { ApprovalStepPage } from '../pages/approvals/ApprovalStepPage';
 import { DpaPage } from '../pages/agreements/DpaPage';
 import { NewAgreementPage } from '../pages/agreements/NewAgreementPage';
 import { NewPrivacyNoticePage } from '../pages/agreements/NewPrivacyNoticePage';
@@ -18,6 +20,16 @@ import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { AuditExportsPage } from '../pages/audit/AuditExportsPage';
 import { AuditActionsPage } from '../pages/audit/AuditLogPage';
 import { AuthorityExportPage } from '../pages/authority/AuthorityExportPage';
+import { CorrectionPage } from '../pages/corrections/CorrectionPage';
+import { CorrectionsPage } from '../pages/corrections/CorrectionsPage';
+import {
+  NEW_CORRECTION_PERMISSIONS,
+  PROPOSAL_PERMISSIONS,
+  VIEW_PERMISSION as CORRECTION_VIEW_PERMISSION,
+} from '../pages/corrections/corrections';
+import { MyCorrectionPage } from '../pages/corrections/MyCorrectionPage';
+import { NewCorrectionPage } from '../pages/corrections/NewCorrectionPage';
+import { ProposalPage } from '../pages/corrections/ProposalPage';
 import { DownloadsPage } from '../pages/downloads/DownloadsPage';
 import { ExportDetailPage } from '../pages/downloads/ExportDetailPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
@@ -80,6 +92,8 @@ import { TerminationPage } from '../pages/people/TerminationPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
+import { DelegationsPage } from '../pages/structure/DelegationsPage';
+import { NewDelegationPage } from '../pages/structure/NewDelegationPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
 import { ManagersPage } from '../pages/structure/ManagersPage';
 import { TeamFormPage } from '../pages/structure/TeamFormPage';
@@ -88,10 +102,22 @@ import { TeamsPage } from '../pages/structure/TeamsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
 import { TeamTodayPage } from '../pages/team/TeamTodayPage';
+import {
+  EmployeeWorkdayPage,
+  EmployeeWorkdaysPage,
+  WorkdayLinkRedirect,
+} from '../pages/workdays/EmployeeWorkdayPages';
+import { MyHistoryPage } from '../pages/workdays/MyHistoryPage';
+import { MyWorkdayPage } from '../pages/workdays/MyWorkdayPages';
+import {
+  NEUTRAL_DAY_ROUTE,
+  OWN_WORKDAYS_PERMISSION,
+  WORKDAYS_PERMISSION,
+} from '../pages/workdays/workdays';
 import { VERIFY_PATH } from '../pages/verify/verification';
 import { VerifyPage } from '../pages/verify/VerifyPage';
 import { LoadingRows } from '../pages/schedules/SchedulesPage';
-import { TEAM_TODAY_PATH, menu } from './menu';
+import { APPROVALS_PATH, TEAM_TODAY_PATH, menu } from './menu';
 import { Shell } from './Shell';
 
 /** The pages of the zones of a work site carry the map (MapLibre GL JS, ADR-022): a chunk of their own, read only when one of them opens. */
@@ -120,6 +146,20 @@ function ZonesRoute({ permission, children }: { permission: string; children: Re
   );
 }
 
+/** A page for whoever holds every one of `permissions` over others (each `RequirePermission` says "Sin acceso" for the first one missing). */
+function RequireAll({
+  permissions,
+  children,
+}: {
+  permissions: readonly string[];
+  children: ReactNode;
+}) {
+  return permissions.reduceRight<ReactNode>(
+    (inner, permission) => <RequirePermission permission={permission}>{inner}</RequirePermission>,
+    children,
+  );
+}
+
 /** The reference page of the patterns (apps/web/REFERENCE.md): in development and in the builds of CI, never in production. */
 export const referenceEnabled =
   import.meta.env.DEV || import.meta.env.VITE_REFERENCE_PAGE === 'true';
@@ -128,11 +168,18 @@ export const referenceEnabled =
 const sectionPages: Partial<Record<string, ReactNode>> = {
   // UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2): the start page of a manager, and a section for whoever reads the team over others.
   [TEAM_TODAY_PATH]: <TeamTodayPage />,
+  // UX-051 (BLK-F2-004 part 4f-1): the approvals inbox, each card decided from the list.
+  [APPROVALS_PATH]: <ApprovalsPage />,
   '/mi': <MyDayPage />,
+  // UX-020 (BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): the calculated workdays of the worker by week or by month with the summary of the period and
+  // the calendar of the month, each day leading to its detail (UX-021).
+  '/mi/historial': <MyHistoryPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
   // UX-071 "Revisión de marcajes" (BLK-F1-026 part 26a): the section "Asistencia" opens on the review inbox, its list with its filters.
   '/asistencia': <PunchReviewsPage />,
+  // UX-072 "Correcciones y disputas" (BLK-F1-022 part 22c): the corrections by tab, each opening its page below.
+  '/asistencia/correcciones': <CorrectionsPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
@@ -180,6 +227,36 @@ export const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
+      // "Nueva corrección" of UX-072 (BLK-F1-022 part 22d): the worker and the day, for whoever searches the workers (07 GET /employees) and proposes;
+      // a static path, which the router ranks above the id of a correction.
+      {
+        path: 'asistencia/correcciones/nueva',
+        element: (
+          <RequireAll permissions={NEW_CORRECTION_PERMISSIONS}>
+            <NewCorrectionPage />
+          </RequireAll>
+        ),
+      },
+      // UX-052, a step of the approvals inbox (BLK-F2-004 part 4f-3a-1; 07 GET /approvals/{stepId}): with the permission of the inbox; its id only in the
+      // address, and the API answers 404 out of the scope of the person.
+      {
+        path: `${APPROVALS_PATH.slice(1)}/:stepId`,
+        element: (
+          <RequirePermission permission="Approval.Decide">
+            <ApprovalStepPage />
+          </RequirePermission>
+        ),
+      },
+      // A correction of UX-072 (BLK-F1-022 part 22c; 07 GET /corrections/{correctionId}): its id only in the address; the API answers 404 out of the
+      // scope of the person, and decides each action.
+      {
+        path: 'asistencia/correcciones/:correctionId',
+        element: (
+          <RequirePermission permission="Correction.View">
+            <CorrectionPage />
+          </RequirePermission>
+        ),
+      },
       // An export of the downloads center (UX-113; 07: GET /exports/{exportId}, "Solicitante, ADM"): its id only in the address; the API answers 404 to
       // whoever does not see it.
       {
@@ -210,6 +287,57 @@ export const routes: RouteObject[] = [
           </RequireOwnPermission>
         ),
       },
+      // UX-023, a change proposed to the worker (09 §3.2; BLK-F1-022 part 22d), where N-07, N-08 and N-10 lead: with the permission the API reads it
+      // with over themselves (07 GET /corrections/{correctionId}, Correction.View, column S); the answers ask the API for Correction.RespondOwn.
+      {
+        path: 'mi/correcciones/:correctionId',
+        element: (
+          <RequireOwnPermission permission={CORRECTION_VIEW_PERMISSION}>
+            <MyCorrectionPage />
+          </RequireOwnPermission>
+        ),
+      },
+      // UX-021, a day of the worker (BLK-F1-022 part 22b): with the permission the API reads it with (07 GET /me/workdays/{workdayDate}, Punch.ViewOwn).
+      {
+        path: 'mi/historial/:workdayDate',
+        element: (
+          <RequireOwnPermission permission={OWN_WORKDAYS_PERMISSION}>
+            <MyWorkdayPage />
+          </RequireOwnPermission>
+        ),
+      },
+      // UX-055, the workdays of a worker by week and each day (BLK-F1-022 part 22b): with the permission the API reads them with over others (07 GET
+      // /employees/{employeeId}/workdays and …/{workdayDate}, Punch.View); the API keeps to the scope and answers 404 out of it. SUPUESTO: 09 §3 gives
+      // UX-055 no route, so it hangs from the person ("Personas → Ficha → Jornada", 09 §3.5).
+      {
+        path: 'personas/:employeeId/jornada',
+        element: (
+          <RequirePermission permission={WORKDAYS_PERMISSION}>
+            <EmployeeWorkdaysPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'personas/:employeeId/jornada/:workdayDate',
+        element: (
+          <RequirePermission permission={WORKDAYS_PERMISSION}>
+            <EmployeeWorkdayPage />
+          </RequirePermission>
+        ),
+      },
+      // "Proponer corrección" on a day of UX-055 and "Nueva propuesta" of UX-072 (BLK-F1-022 part 22d; 07 POST /corrections): the read of the day and
+      // the permissions of the proposal over others; the API keeps to the scope and to the policy that lets a manager propose.
+      {
+        path: 'personas/:employeeId/jornada/:workdayDate/proponer',
+        element: (
+          <RequireAll permissions={PROPOSAL_PERMISSIONS}>
+            <ProposalPage />
+          </RequireAll>
+        ),
+      },
+      // The neutral link of N-14 escalated (`PA-021-27`, the path of the resource of 07 that the notification carries): to the day of UX-055, which
+      // checks the permission.
+      { path: NEUTRAL_DAY_ROUTE, element: <WorkdayLinkRedirect /> },
       // A new worker (UX-077): registering asks for the permission of the list of workers (07: POST /employees, "HR, ADM").
       {
         path: 'personas/nuevo',
@@ -466,6 +594,25 @@ export const routes: RouteObject[] = [
           <RequirePermission permission="Organization.Manage">
             <ManagersPage />
           </RequirePermission>
+        ),
+      },
+      // The delegations of approvals (BLK-F2-004 part 4g-1): reading and ending them ask for Approval.Decide (07 API-Approvals).
+      {
+        path: 'configuracion/estructura/delegaciones',
+        element: (
+          <RequirePermission permission="Approval.Decide">
+            <DelegationsPage />
+          </RequirePermission>
+        ),
+      },
+      // A new delegation (part 4g-2): the API asks for Approval.Decide, and finding the people asks for Organization.Manage (07: GET /employees, "HR,
+      // ADM"), so the form is for HR and the administrator (PA-F2-004-32).
+      {
+        path: 'configuracion/estructura/delegaciones/nueva',
+        element: (
+          <RequireAll permissions={['Approval.Decide', 'Organization.Manage']}>
+            <NewDelegationPage />
+          </RequireAll>
         ),
       },
       // The members of a team are workers: reading them asks for Organization.Manage (07: GET /teams/{id}/members).

@@ -127,5 +127,5 @@ public sealed class AttendanceDaysTests
 
     private static WorkdayPolicies Policies(Duration? graceIn, Duration reminderIn) => new(
         Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.Zero, true,
-        graceIn, reminderIn);
+        graceIn, reminderIn, Duration.FromDays(2));
 }

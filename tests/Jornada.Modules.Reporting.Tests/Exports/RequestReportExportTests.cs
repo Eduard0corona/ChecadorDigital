@@ -8,7 +8,7 @@ namespace Jornada.Modules.Reporting.Tests.Exports;
 /// <summary>
 /// The request of the export of a report in the background (07 <c>POST /exports/reports</c>; BLK-F1-032 part 32i-1): what <c>FiltersJson</c> keeps and
 /// its generation reads back, what its audit entry shows (the filters, never the second factor of the session), the name of its file in lower case, the
-/// shape the validator admits and the cut of the file. Synthetic ids, no personal data (11 §3.4).
+/// shape the validator admits and the cut of the file; its XLSX (part 32j-1) and its PDF, still 422. Synthetic ids, no personal data (11 §3.4).
 /// </summary>
 public sealed class RequestReportExportTests
 {
@@ -55,14 +55,31 @@ public sealed class RequestReportExportTests
         ((string?)scope["workSiteId"], (string?)scope["employeeId"]).ShouldBe((Leon.ToString("D"), Uno.ToString("D")));
         ((string?)scope["format"], (string?)scope["separator"]).ShouldBe(("csv", "comma"), "the defaults, written out");
         scope.ContainsKey("secondFactor").ShouldBeFalse();
+        ((string?)new ReportExportRequest(Draft() with { Format = "xlsx" }, SecondFactor: true).Scope()["format"]).ShouldBe("xlsx");
         JsonNode.Parse(new ReportExportRequest(Draft(), SecondFactor: false).Json())!["secondFactor"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Fact]
-    public void The_file_is_named_by_the_code_and_the_range_of_its_report_in_lower_case()
+    public void The_file_is_named_by_the_code_and_the_range_of_its_report_in_lower_case_with_the_extension_and_the_type_of_its_format()
     {
         ReportExportRequest.FileName(View("REP-005")).ShouldBe("rep-005_2027-03-01_2027-03-31.csv");
         ReportExportRequest.FileName(View("REP-004")).ShouldBe("rep-004_2027-03-01_2027-03-31.csv");
+        ReportExportRequest.FileName(View("REP-005"), ReportFileFormat.Xlsx).ShouldBe("rep-005_2027-03-01_2027-03-31.xlsx");
+        new ReportExportRequest(Draft() with { Format = "xlsx" }, SecondFactor: true).Format.ShouldBe(ReportFileFormat.Xlsx);
+        (ReportExports.ContentType(ReportFileFormat.Csv), ReportExports.ContentType(ReportFileFormat.Xlsx))
+            .ShouldBe(("text/csv; charset=utf-8", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+        Should.Throw<ArgumentOutOfRangeException>(() => ReportExports.ContentType(ReportFileFormat.Pdf));
+    }
+
+    [Fact]
+    public async Task A_report_in_PDF_is_422_before_anything_is_read_or_queued()
+    {
+        // Nothing else is needed: the format is the first thing the handler answers (29h-2 waits for the license of QuestPDF, D62).
+        var handler = new RequestReportExportHandler(null!, null!, null!, null!, null!, null!, null!);
+
+        var result = await handler.Handle(Command(Draft() with { Format = "pdf" }), TestContext.Current.CancellationToken);
+
+        (result.Error!.Type, result.Error.Code).ShouldBe((Jornada.SharedKernel.ErrorType.BusinessRule, ReportErrors.OptionNotAvailable));
     }
 
     [Fact]
@@ -71,7 +88,8 @@ public sealed class RequestReportExportTests
         var validator = new RequestReportExportValidator();
 
         validator.Validate(Command(Draft())).ShouldBeEmpty();
-        validator.Validate(Command(Draft() with { Format = "xlsx" })).ShouldBeEmpty("xlsx is of 07: 422 in the handler, not 400");
+        validator.Validate(Command(Draft() with { Format = "xlsx" })).ShouldBeEmpty("xlsx is of 07 and of this export");
+        validator.Validate(Command(Draft() with { Format = "pdf" })).ShouldBeEmpty("pdf is of 07: 422 in the handler, not 400");
         validator.Validate(Command(Draft() with { ReportCode = "REP-999" })).ShouldBeEmpty("a report that does not exist is the 404 of the handler");
         var errors = validator.Validate(Command(Draft() with { ReportCode = null, From = null, Format = "docx", Separator = "pipe" }));
         errors.SelectMany(static error => error.FieldErrors!.Keys).ShouldBe(["reportCode", "from", "format", "separator"], ignoreOrder: true);

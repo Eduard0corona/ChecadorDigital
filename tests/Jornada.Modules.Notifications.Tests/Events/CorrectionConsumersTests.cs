@@ -173,6 +173,13 @@ public sealed class CorrectionConsumersTests
         public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
             Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A consumer of the events of a correction notifies its worker, not those of an employer.");
+
+        public ValueTask<UserId?> FindEscalationManagerAsync(EmployeeId employee, LocalDate workdayDate, Instant at, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A consumer of the events of a correction notifies its worker, not a manager or HR.");
+
+        public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
+            EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A consumer of the events of a correction notifies its worker, not a manager or HR.");
     }
 
     /// <summary>The store with the key of <c>notif.Notification</c>: a notification whose id exists is not written again.</summary>
