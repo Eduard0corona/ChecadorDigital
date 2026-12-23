@@ -20,6 +20,11 @@ namespace Jornada.DbMigrator;
 /// <c>DELETE</c> on each Suppressible table, and belongs to no role.</item>
 /// <item><b>No residual grants:</b> no permission on a procedure or on the schema to any other principal, none <c>WITH GRANT OPTION</c>, and no certificate of
 /// the inventory's prefix that the inventory does not list.</item>
+/// <item><b>Nothing that reaches retention from the database level:</b> no principal but <c>dbo</c> holds a database-level permission of
+/// <see cref="DatabaseWidePermissions"/> (each one runs, changes or takes the procedures, their schema, their owner or the certificates), and no principal but
+/// <c>dbo</c> and the one deploying belongs to <c>db_owner</c>, <c>db_ddladmin</c> or <c>db_securityadmin</c>, which imply the same. The product grants none
+/// of them: its only database-level grants are the defaults of SQL Server (<c>CONNECT</c> of each user, the two <c>VIEW ANY COLUMN … KEY DEFINITION</c> of
+/// <c>public</c>), which reach nothing of <c>retention</c>.</item>
 /// </list>
 /// <para>Named <c>*Reader</c> on purpose: rule 5 of 05 §3.4 confines hand-written SQL to the reviewed <c>*Reader</c> classes. It only reads the catalog.</para>
 /// </remarks>
@@ -84,6 +89,30 @@ internal static class RetentionSignatureReader
         WHERE ((g.class = 3 AND g.major_id = SCHEMA_ID(@schema))
                OR (g.class = 1 AND OBJECTPROPERTY(g.major_id, 'SchemaId') = SCHEMA_ID(@schema)))
           AND (g.grantee_principal_id <> DATABASE_PRINCIPAL_ID(@role) OR g.class = 3 OR g.state = 'W');
+        """;
+
+    // Database-level permissions (class 0) that reach the objects of retention without naming them: EXECUTE runs every procedure; CONTROL, ALTER and
+    // TAKE OWNERSHIP cover every object and schema; ALTER ANY SCHEMA alters or takes the schema; ALTER ANY USER, ALTER ANY ROLE and ALTER ANY APPLICATION
+    // ROLE change the owner, the users of the certificates or the role; IMPERSONATE ANY USER (Azure SQL Database only) acts as the owner; ALTER ANY CERTIFICATE changes or drops the
+    // certificates. Granted (with or without grant option) to anyone but dbo, each one is a finding; a DENY is not.
+    internal static readonly string[] DatabaseWidePermissions =
+    [
+        "EXECUTE", "CONTROL", "ALTER", "TAKE OWNERSHIP", "ALTER ANY SCHEMA", "ALTER ANY USER", "ALTER ANY ROLE", "ALTER ANY APPLICATION ROLE",
+        "IMPERSONATE ANY USER", "ALTER ANY CERTIFICATE",
+    ];
+
+    // The fixed roles whose members can do the same: db_owner everything, db_ddladmin alter or drop the procedures, db_securityadmin grant themselves anything.
+    internal static readonly string[] DatabaseWideRoles = ["db_owner", "db_ddladmin", "db_securityadmin"];
+
+    private const string DatabaseWideSql = """
+        SELECT USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc + N' ON DATABASE'
+        FROM sys.database_permissions AS g
+        WHERE g.class = 0 AND g.state IN ('G', 'W') AND g.grantee_principal_id <> USER_ID(N'dbo')
+          AND g.permission_name IN (SELECT value FROM STRING_SPLIT(@permissions, N'|'));
+        SELECT USER_NAME(m.member_principal_id) + N' belongs to ' + USER_NAME(m.role_principal_id)
+        FROM sys.database_role_members AS m
+        WHERE USER_NAME(m.role_principal_id) IN (SELECT value FROM STRING_SPLIT(@roles, N'|'))
+          AND m.member_principal_id NOT IN (USER_ID(N'dbo'), DATABASE_PRINCIPAL_ID());
         """;
 
     /// <summary>Verifies and throws on any finding.</summary>
@@ -152,6 +181,23 @@ internal static class RetentionSignatureReader
             foreach (var grant in await ListAsync(command, cancellationToken).ConfigureAwait(false))
             {
                 findings.Add($"Residual grant or delegation on retention: {grant}.");
+            }
+        }
+
+        await using (var command = Command(connection, DatabaseWideSql))
+        {
+            command.Parameters.AddWithValue("@permissions", string.Join('|', DatabaseWidePermissions));
+            command.Parameters.AddWithValue("@roles", string.Join('|', DatabaseWideRoles));
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                findings.Add($"Database-level permission that reaches retention: {reader.GetString(0)}.");
+            }
+
+            await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                findings.Add($"Membership that reaches retention: {reader.GetString(0)}.");
             }
         }
 

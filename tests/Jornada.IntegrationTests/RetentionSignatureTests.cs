@@ -171,37 +171,58 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
     {
         await using var database = await CreateAsync();
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
-        string[] attempts =
+        // A certificate of its own that keeps its private key: signing fails for lack of permission on the procedure, not for lack of a key.
+        var password = "Aa1!" + Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+        await AppendOnlyTests.ExecuteAsync(connection, $"""
+            CREATE CERTIFICATE TestRoleSigning ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'test';
+            GRANT CONTROL ON CERTIFICATE::TestRoleSigning TO jornada_retention_role;
+            """);
+
+        // The number SQL Server answers with when the permission is missing (checked against SQL Server 2022): 15151, 3701, 1088 and 33268 say "does not
+        // exist or you do not have permission", 262 "permission denied", 15517 "cannot be impersonated". An attempt that the role could make would not throw.
+        (string Attempt, int Number)[] attempts =
         [
-            $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;",
-            $"GRANT EXECUTE ON {Procedure} TO jornada_app_role WITH GRANT OPTION;",
-            "EXEC (N'CREATE PROCEDURE retention.usp_Mine AS SELECT 1;');",
-            $"EXEC (N'ALTER PROCEDURE {Procedure} @TenantId uniqueidentifier, @EmployeeId uniqueidentifier AS SELECT UserId FROM [identity].TenantMembership;');",
-            $"DROP PROCEDURE {Procedure};",
-            $"DROP SIGNATURE FROM {Procedure} BY CERTIFICATE {Certificate};",
-            $"ADD SIGNATURE TO {Procedure} BY CERTIFICATE {Certificate};",
-            $"ALTER AUTHORIZATION ON SCHEMA::retention TO {RetentionUser};",
-            $"ALTER AUTHORIZATION ON OBJECT::{Procedure} TO {RetentionUser};",
-            "EXECUTE AS USER = N'jornada_retention_owner';",
+            ($"GRANT EXECUTE ON {Procedure} TO jornada_app_role;", 15151),
+            ($"GRANT EXECUTE ON {Procedure} TO jornada_app_role WITH GRANT OPTION;", 15151),
+            ("EXEC (N'CREATE PROCEDURE retention.usp_Mine AS SELECT 1;');", 262),
+            ($"EXEC (N'ALTER PROCEDURE {Procedure} @TenantId uniqueidentifier, @EmployeeId uniqueidentifier AS SELECT UserId FROM [identity].TenantMembership;');", 3701),
+            ($"DROP PROCEDURE {Procedure};", 3701),
+            ($"DROP SIGNATURE FROM {Procedure} BY CERTIFICATE {Certificate};", 15151),
+            ($"ADD SIGNATURE TO {Procedure} BY CERTIFICATE TestRoleSigning WITH PASSWORD = '{password}';", 15151),
+            ($"ALTER AUTHORIZATION ON SCHEMA::retention TO {RetentionUser};", 15151),
+            ($"ALTER AUTHORIZATION ON OBJECT::{Procedure} TO {RetentionUser};", 15151),
+            ("EXECUTE AS USER = N'jornada_retention_owner';", 15517),
             // To itself SQL Server only answers with a message and changes nothing; to its role or to another principal it refuses.
-            "GRANT CONTROL ON SCHEMA::retention TO jornada_retention_role;",
-            "GRANT SELECT ON [identity].TenantMembership TO jornada_retention_role;",
-            "GRANT IMPERSONATE ON USER::jornada_retention_owner TO jornada_retention_role;",
-            $"ALTER ROLE db_owner ADD MEMBER {RetentionUser};",
-            $"ALTER ROLE jornada_app_role ADD MEMBER {RetentionUser};",
-            "ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = OFF);",
-            "DISABLE TRIGGER [sample].[TR_SampleEvent_AppendOnly] ON sample.SampleEvent;",
+            ("GRANT CONTROL ON SCHEMA::retention TO jornada_retention_role;", 15151),
+            ("GRANT SELECT ON [identity].TenantMembership TO jornada_retention_role;", 15151),
+            ("GRANT IMPERSONATE ON USER::jornada_retention_owner TO jornada_retention_role;", 15151),
+            ($"ALTER ROLE db_owner ADD MEMBER {RetentionUser};", 15151),
+            ($"ALTER ROLE jornada_app_role ADD MEMBER {RetentionUser};", 15151),
+            ("ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = OFF);", 33268),
+            ("DISABLE TRIGGER [sample].[TR_SampleEvent_AppendOnly] ON sample.SampleEvent;", 1088),
         ];
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
         {
-            foreach (var attempt in attempts)
+            foreach (var (attempt, number) in attempts)
             {
-                await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, attempt), attempt);
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, attempt), attempt)).Number.ShouldBe(number, attempt);
             }
 
             (await FindAsync(connection, TestDatabase.TenantA, EmployeeA)).ShouldHaveSingleItem("control: the role still runs the signed procedure");
         }
 
+        // Control of the signing attempt: with ALTER on the procedure the same certificate signs it, so the refusal above was the procedure's.
+        await AppendOnlyTests.ExecuteAsync(connection, $"GRANT ALTER ON {Procedure} TO jornada_retention_role;");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"ADD SIGNATURE TO {Procedure} BY CERTIFICATE TestRoleSigning WITH PASSWORD = '{password}';");
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, $"""
+            DROP SIGNATURE FROM {Procedure} BY CERTIFICATE TestRoleSigning;
+            REVOKE ALTER ON {Procedure} FROM jornada_retention_role;
+            DROP CERTIFICATE TestRoleSigning;
+            """);
         (await FindingsAsync(connection)).ShouldBeEmpty("nothing changed");
         (await RowsAsync(connection, "SELECT name FROM sys.security_policies WHERE name = N'TenantIsolation' AND is_enabled = 1;")).ShouldHaveSingleItem();
     }
@@ -267,6 +288,15 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
             ($"CREATE CERTIFICATE Intruder ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'intruder'; ADD SIGNATURE TO {Procedure} BY CERTIFICATE Intruder WITH PASSWORD = '{password}';",
                 $"DROP SIGNATURE FROM {Procedure} BY CERTIFICATE Intruder; DROP CERTIFICATE Intruder;",
                 "retention.usp_FindEmployeeAccount carries a signature that is not the one of its certificate in the inventory (Intruder)."),
+            // Database-level grants and memberships reach the procedures without naming them (review of #515).
+            ("GRANT EXECUTE TO jornada_app_role;", "REVOKE EXECUTE FROM jornada_app_role;",
+                "Database-level permission that reaches retention: jornada_app_role: EXECUTE GRANT ON DATABASE."),
+            ("GRANT CONTROL TO jornada_reader_role;", "REVOKE CONTROL FROM jornada_reader_role;",
+                "Database-level permission that reaches retention: jornada_reader_role: CONTROL GRANT ON DATABASE."),
+            ("GRANT ALTER ANY SCHEMA TO jornada_retention_role WITH GRANT OPTION;", "REVOKE ALTER ANY SCHEMA FROM jornada_retention_role CASCADE;",
+                "Database-level permission that reaches retention: jornada_retention_role: ALTER ANY SCHEMA GRANT_WITH_GRANT_OPTION ON DATABASE."),
+            ("ALTER ROLE db_ddladmin ADD MEMBER jornada_app_role;", "ALTER ROLE db_ddladmin DROP MEMBER jornada_app_role;",
+                "Membership that reaches retention: jornada_app_role belongs to db_ddladmin."),
         ];
         foreach (var (tamper, revert, finding) in cases)
         {
@@ -283,6 +313,16 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
             RetentionInventory.Embedded.Definitions);
         (await FindingsAsync(connection, narrower)).ShouldBe(
             [$"the user of the certificate {Certificate} holds a permission outside the inventory: OBJECT_OR_COLUMN identity.TenantMembership(UserId) SELECT G."]);
+
+        // What the database-level finding guards against: with EXECUTE on the database the application runs the procedure without any grant on it.
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_app", "jornada_app_role");
+        await AppendOnlyTests.ExecuteAsync(connection, "GRANT EXECUTE TO jornada_app_role;");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_app"))
+        {
+            (await FindAsync(connection, TestDatabase.TenantA, EmployeeA)).ShouldHaveSingleItem();
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, "REVOKE EXECUTE FROM jornada_app_role;");
 
         // A delegation survives signing again, so the migrator fails on it.
         await AppendOnlyTests.ExecuteAsync(connection, $"GRANT EXECUTE ON {Procedure} TO jornada_app_role;");
