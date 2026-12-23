@@ -99,7 +99,7 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         ]);
         var changes = JsonNode.Parse((string)audited[2]["ChangesJson"]!)!.ToJsonString();
         changes.ShouldContain("NoChangeNeeded");
-        changes.ShouldNotContain("bitácora");
+        changes.ShouldNotContain("vigilancia", Case.Insensitive, "the explanation never reaches the audit log (its accents are escaped, so an ASCII word of it)");
 
         // A closed case does not change; nothing enters the chain nor the outbox (06 §5.3 and 07 §5.2 list nothing for these transitions).
         var (reassigned, refusal) = await world.SendAsync(world.Ivan, world.Case, "assign", body: null, Guid.NewGuid());
@@ -144,7 +144,7 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         (open, (string?)refusal["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
         (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
 
-        // No correction is linked to a case before part 28f-2 (PA-028-10, PA-028-45): CorrectionsResolved has none that changed the record.
+        // No correction is linked to a case before part 28f-2 (PA-028-10, PA-028-50): CorrectionsResolved has none that changed the record.
         var (corrections, problem) = await world.SendAsync(world.Hilda, world.Case, "resolve", new JsonObject { ["resolutionCode"] = "CorrectionsResolved" }, Guid.NewGuid());
         (corrections, (string?)problem["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"));
         ((string?)problem["detail"] ?? string.Empty).ShouldContain("NoChangeNeeded");
