@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 195629,
-      "sha256": "cfa9870aa6848b81626c9715b16f84a7a5fc6f1416eef6b06e3e3bc3ae9639ae"
+      "bytes": 195622,
+      "sha256": "7dca000b76fc908b0a9537058f806c649b2a2d1821a5570c8c3fa531fce6c3cb"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29791,
-      "sha256": "610c781ff3e7ee7d032ce712634fd96a8c167d12db80d19e9672085a957cab67"
+      "sha256": "12d217203dee51165cb054110c47a0cd0817b7e58dbc32b11fede5de9026148c"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
