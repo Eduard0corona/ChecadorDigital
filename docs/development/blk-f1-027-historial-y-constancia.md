@@ -1,6 +1,6 @@
 # BLK-F1-027 — Historial, comprobante y constancia PDF (Reporting, TimeTracking, Attendance y web)
 
-> **Estado (18-dic-2026):** en curso. Parte 27a (reglas del periodo de la constancia, §3) fusionada con [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377). Parte 27b-2 (resumen propio por semana o mes, §4, con el MINOR de la revisión de #377) fusionada con [#384](https://github.com/Eduard0corona/ChecadorDigital/pull/384). Parte 27c (comprobante vigente, §5) fusionada con [#387](https://github.com/Eduard0corona/ChecadorDigital/pull/387). Parte 27b-1 (la lista `GET /me/workdays`) cubierta por BLK-F1-022 22a ([#447](https://github.com/Eduard0corona/ChecadorDigital/pull/447)). Parte 27g-1 (historial por semana y mes en la web, §6) en este PR. Las demás partes no han empezado.
+> **Estado (18-dic-2026):** en curso. Parte 27a (reglas del periodo de la constancia, §3) fusionada con [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377). Parte 27b-2 (resumen propio por semana o mes, §4, con el MINOR de la revisión de #377) fusionada con [#384](https://github.com/Eduard0corona/ChecadorDigital/pull/384). Parte 27c (comprobante vigente, §5) fusionada con [#387](https://github.com/Eduard0corona/ChecadorDigital/pull/387). Parte 27b-1 (la lista `GET /me/workdays`) cubierta por BLK-F1-022 22a ([#447](https://github.com/Eduard0corona/ChecadorDigital/pull/447)). Parte 27g-1 (historial por semana y mes en la web, §6) fusionada. Parte 27c-2 (aviso del cambio de estado del comprobante, RF-MAR-012 CA2, §12) en este PR. Las demás partes no han empezado.
 >
 > **Qué es** (10 BLK-F1-027): que el trabajador tenga acceso y prueba de su registro (NRM-008, PRV-017). UX-020 (historial por semana y mes; la caché offline de 31 días es de la app), UX-042 (mis documentos), UX-043 (privacidad y mis datos), RF-MAR-012 completo (estado actualizado y búsqueda por folio para RH), y la constancia PDF de ≤ 12 meses con código de verificación, también generable por RH para extrabajadores. Implementa RF-MAR-012, 013 y 014; NRM-008; PRV-017; UX-020, 042 y 043; `ENT-ExportJob` (`EmployeeCertificate`) y `ENT-PublicVerificationRecord`; API-Me, API-Punches y API-Exports. Terminado cuando: RF-MAR-012 CA1/CA2, 013 CA1/CA2 y 014 CA1/CA2; descarga de 12 meses en < 10 s (PRV-017 CA).
 >
@@ -35,7 +35,7 @@
 
 | Requisito | Falta |
 |---|---|
-| RF-MAR-012 CA2 | La prueba de que el comprobante refleja el paso de `UnderReview` a `Valid` o `Invalidated`, y la notificación al trabajador (BLK-F1-021). |
+| RF-MAR-012 CA2 | El comprobante: 27c (§5). La notificación: N-12 de la validación (BLK-F1-021 21e-2) y N-12 de la invalidación (27c-2, §12), con las `PREGUNTA ABIERTA` `PA-027-20` a `PA-027-22`. |
 | RF-MAR-013 CA1 | La lista (`GET /me/workdays?from=&to=`) es de BLK-F1-022 22a (#447), el resumen de 27b-2 (§4, #384) y la vista UX-020 por semana de 27g-1 (§6, este PR), con el indicador "Corregido" en la fila y ambos valores, quién y cuándo en el día (UX-021, BLK-F1-022 22a-2 y 22b). Falta la respuesta del dueño a la `PREGUNTA ABIERTA` 17 (§6) y su prueba de punta a punta. |
 | RF-MAR-013 CA2 | La caché offline de 31 días con "Actualizado al dd/mm hh:mm": solo la app (la web no tiene modo offline, 09 §3.4 y S-09). Espera BLK-F1-014 (D60). |
 | RF-MAR-014 CA1 | El PDF con todas las jornadas y un código de verificación válido en `/verify`. Espera D62 (QuestPDF). |
@@ -55,6 +55,7 @@ Cada parte se fusiona sola. Las de backend con endpoint llevan la matriz de perm
 | **27b-1** (cubierta por BLK-F1-022 22a, [#447](https://github.com/Eduard0corona/ChecadorDigital/pull/447)) | `GET /me/workdays?from=&to=` (lista; RF-MAR-013, RN-031): por día, inicio y fin en la zona de referencia, total, estado y banderas (`Incompleta`, `En revisión`, `Corregida`, `En disputa`), rango de ≤ 31 días. La construyó BLK-F1-022 22a en Attendance con `Punch.ViewOwn` en lugar de `Report.View` (PA-022-2 de su nota), y 27g-1 la reutiliza. No queda nada por construir aquí. | — (la `PREGUNTA ABIERTA` 1 sigue pendiente del dueño, con 22a como la lectura que ambos bloques comparten) |
 | **27b-2** (§4, [#384](https://github.com/Eduard0corona/ChecadorDigital/pull/384)) | `GET /me/summary?granularity=week\|month&from=&to=` y el alias `GET /me/reports/summary`: trabajado contra programado, días en revisión, corregidos, en disputa e incompletos, desde `rep.DailyEmployeeFact`. Retardos, extra y ausencias van con la leyenda de D54 (DD-2) y D63 ("Sin registro", nunca "Falta") hasta BLK-F2-005, BLK-F2-011 y BLK-F2-010. | — |
 | **27c** (§5, [#387](https://github.com/Eduard0corona/ChecadorDigital/pull/387)) | Comprobante vigente (RF-MAR-012 CA2, la parte del comprobante): la prueba de integración de que `GET /punches/{id}/receipt` y `GET /me/punches` reflejan el paso a `Valid` o `Invalidated`. La notificación al trabajador se agrega cuando exista su canal. | La notificación: BLK-F1-021 |
+| **27c-2** (§12, este PR) | Aviso del cambio de estado (RF-MAR-012 CA2, la parte de la notificación): N-12 de la invalidación (`PunchInvalidated`, evento propio con el id de N-12) cuando un marcaje en revisión queda `Invalidated` por una corrección, su migración *expand* de los `CHECK` de `notif`, el icono en el centro web y la prueba de punta a punta de las dos transiciones (comprobante y aviso). | — (`PA-027-20` a `PA-027-22` para el dueño) |
 | **27d** | Núcleo puro de la constancia: el contenido de REP-002 (REP-001 del periodo, folio, código de verificación, cabeza de la cadena al corte con `seq` y `LedgerV1.Fingerprint`, fecha de generación), por razón social, armado desde los contratos de 29f con dobles, y su CSV ("CSV opcional con los mismos datos", REP-002, PRV-017). Sin PDF ni I/O. | Respuestas a las `PREGUNTA ABIERTA` 4 y 5 (una constancia por razón social; plantilla de la autoridad o diseño fijo) |
 | **27e-1** | `POST /me/certificates` (EMP, `Idempotency-Key`, `Export.Authority` con alcance propio): el trabajador sale de la sesión, nunca de la ruta ni del cuerpo; el periodo de 27a y su recorte a las relaciones laborales; `rep.ExportJob` `EmployeeCertificate` en la cola `exports`; la estrategia de constancia en `GenerateExportJob` junto a la de autoridad (y la de reportes pendiente de BLK-F1-032, D54 DD-6: migraciones `rep` coordinadas); el CSV en Blob `exports/{tenantId}/{exportId}/…`; `ExportRequested` en la bitácora; las lecturas y descargas de 29e-2 y 29i sin cambios. | Respuestas a las `PREGUNTA ABIERTA` 2, 6 y 10 |
 | **27e-2** | `POST /employees/{employeeId}/certificates` (RH): la misma constancia para un trabajador de su alcance, también dado de baja (RF-MAR-014, RF-ADM-015); 404 fuera del alcance; la oferta en el diálogo de baja de UX-078 ("¿Generar su constancia de jornada?") queda para la web de RH. | Respuestas a las `PREGUNTA ABIERTA` 8 y 9 |
@@ -401,7 +402,7 @@ Lo conservador, como `SUPUESTO:` de bloque, revisable por el dueño:
 
 ## 8. `SUPUESTO:` y `PREGUNTA ABIERTA` del bloque
 
-Los de la parte 27a están en §3, los de la 27b-2 en §4, los de la 27c en §5 y los de la 27g-1 en §6 (sus `PREGUNTA ABIERTA` siguen la numeración de esta lista, de la 16 a la 19).
+Los de la parte 27a están en §3, los de la 27b-2 en §4, los de la 27c en §5, los de la 27g-1 en §6 (sus `PREGUNTA ABIERTA` siguen la numeración de esta lista, de la 16 a la 19) y los de la 27c-2 en §12 (`PA-027-20` a `PA-027-22`, que siguen la misma numeración).
 
 1. **`GET /me/workdays?from=&to=`.** 10 da API-Me (`/me/workdays`) a BLK-F1-022; 07 traza la lista a RF-MAR-013 (este bloque) y el día (`/me/workdays/{workdayDate}`) a RF-COR-007 y UX-021 (BLK-F1-022). `SUPUESTO:` este bloque construye la lista y BLK-F1-022 el día; el que llegue primero deja la lectura de Attendance que el otro reutiliza. Llegó primero BLK-F1-022: 22a (#447) construyó la lista con `Punch.ViewOwn` (PA-022-2) y 27g-1 la reutiliza (§6). `PREGUNTA ABIERTA:` ¿se aprueba el reparto?
 2. **Constancia antes del PDF.** D62 condiciona el PDF a la licencia. `SUPUESTO:` 27e-1 genera la constancia como CSV ("mis registros", PRV-017) **sin** código de verificación ni registro público, que llegan con el PDF en 27f; así ningún código confirma en `/verify` un archivo editable. `PREGUNTA ABIERTA:` ¿se entrega así, o la solicitud espera entera a D62?
@@ -417,12 +418,12 @@ Los de la parte 27a están en §3, los de la 27b-2 en §4, los de la 27c en §5 
 12. **Textos de retención en UX-043.** UX-043 dice "la ubicación exacta se borra a los 90 días", pero hoy no corre ninguna depuración (BLK-F2-001, y D56/BLK-F1-033 piden `IsHeld()` antes de habilitarla). `SUPUESTO:` la página dice solo lo que es cierto hoy (qué se registra y para qué) y muestra los plazos cuando la depuración corra. `PREGUNTA ABIERTA:` ¿se aprueba?
 13. **PDF del convenio.** BLK-F1-020 dejó el PDF de lo aceptado "para una parte posterior o BLK-F1-027", y UX-042 lo pide. `SUPUESTO:` va con 27f, con la misma dependencia (D62). `PREGUNTA ABIERTA:` ¿se incluye en este bloque?
 14. **Lecturas del trabajador sobre su marcaje.** 07 da `GET /punches/{punchId}` y `GET /punches/{punchId}/location` al trabajador sobre lo propio (PRV-017); hoy el detalle es solo de revisores y la ubicación no tiene endpoint. `SUPUESTO:` no entran en este bloque: el detalle del día es UX-021 (BLK-F1-022) y la ubicación con reautenticación y bitácora llega con BLK-F1-026 (PRV-032), que agrega la lectura propia. `PREGUNTA ABIERTA:` ¿se aprueba?
-15. **RF-MAR-012 CA2.** `SUPUESTO:` 27c (§5) prueba el comprobante vigente; RF-MAR-012 no se registra en `implemented-rf.txt` hasta que exista la notificación (BLK-F1-021). `PREGUNTA ABIERTA:` ninguna, salvo que el dueño prefiera adelantar el aviso web sin BLK-F1-021.
+15. **RF-MAR-012 CA2.** `SUPUESTO:` 27c (§5) prueba el comprobante vigente y 27c-2 (§12) el aviso de las dos transiciones; RF-MAR-012 se registra en `implemented-rf.txt` en 27i, con CA1. `PREGUNTA ABIERTA:` `PA-027-20` a `PA-027-22` (§12).
 
 ## 9. En espera, y por qué
 
 - **PDF de la constancia y su código (27f):** D62. El dueño decide la licencia (QuestPDF Community solo si Jornada cumple sus requisitos exactos vigentes; si no, la adquiere); no se asume elegibilidad. Hasta entonces RF-MAR-014 CA1 no se acredita.
-- **Notificación del cambio de estado (RF-MAR-012 CA2) y aviso de "constancia lista" (UX-042):** BLK-F1-021 (en web, sin push, D60).
+- **Aviso de "constancia lista" (UX-042):** BLK-F1-021 (en web, sin push, D60). El aviso del cambio de estado (RF-MAR-012 CA2) lo hizo 27c-2 (§12); la push espera D60.
 - **Caché offline de 31 días y pantallas de la app (27h, RF-MAR-013 CA2):** BLK-F1-014 y los bloques de la app (D60).
 - **Retardos, extra y ausencias en el resumen (27b-2):** BLK-F2-005, BLK-F2-011 (P0, D54) y BLK-F2-010; mientras, la leyenda de D54.
 - **"Descargar mi registro (PDF)" de UX-020 (27g-1):** la constancia (27e-1, 27f con D62) y su sección de UX-042 (27g-2); el botón se agrega con ellas.
@@ -457,7 +458,7 @@ Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 | Origen | Parte |
 |---|---|
 | RF-MAR-012 CA1 (folio, hora, método, estado, huella; RH busca por folio) | Ya cubierto por BLK-F1-006 (6f-2, 6f-3); se acredita en 27i junto con CA2 |
-| RF-MAR-012 CA2 (estado actualizado y notificación) | 27c (§5: el comprobante y `/me/punches`); la notificación con BLK-F1-021 (21e, N-12) |
+| RF-MAR-012 CA2 (estado actualizado y notificación) | 27c (§5: el comprobante y `/me/punches`); la notificación: BLK-F1-021 (21e-2, N-12 validado) y 27c-2 (§12, N-12 invalidado) |
 | RF-MAR-013 CA1 (semana con un día corregido: indicador, ambos valores, quién y cuándo) | 27b-1 (BLK-F1-022 22a), 27b-2 (§4: el resumen con los días corregidos), 27g-1 (§6: el indicador en la semana; ambos valores, quién y cuándo en UX-021 de BLK-F1-022) |
 | RF-MAR-013 CA2 (31 días sin conexión) | 27h (BLK-F1-014) |
 | RF-MAR-014 CA1 (PDF con todas las jornadas y código válido) | 27d, 27e-1, 27f (D62) |
@@ -471,3 +472,95 @@ Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 | API-Me (`/me/workdays`, `/me/summary`, `/me/documents`, `/me/certificates`, `/me/data`), API-Reports (`/me/reports/summary`) | 27b-1 (BLK-F1-022 22a), 27b-2, 27e-1, 27g-1 (lee `/me/workdays` y `/me/summary`), 27g-2, 27g-3 |
 | API-Punches (comprobante vigente) | 27c (§5) |
 | API-Exports (`/employees/{employeeId}/certificates`, el tipo `EmployeeCertificate` en las lecturas y descargas existentes) | 27e-1, 27e-2 |
+
+## 12. Parte 27c-2: aviso del cambio de estado del comprobante (RF-MAR-012 CA2)
+
+La parte de la notificación de RF-MAR-012 CA2 («Dado un marcaje que pasa de `UnderReview` a `Valid` o `Invalidated`, entonces el comprobante refleja el nuevo estado y el trabajador recibe una notificación»). 27c (§5) ya probó el comprobante; esta parte agrega el aviso de la invalidación, que faltaba, y prueba de punta a punta las dos transiciones: la acción en la API, el *outbox*, el consumidor de Notifications en el *worker* y el centro del trabajador (`GET /me/notifications`, UX-040).
+
+### Brecha
+
+| Pregunta | Respuesta (antes de esta parte) |
+|---|---|
+| ¿El comprobante refleja `Invalidated`? | Sí. `GET /punches/{punchId}/receipt` y `GET /me/punches` leen `time.PunchView`, que actualizan la revisión y la corrección aceptada (27c, §5); la web lo pinta con la insignia «invalid» (`PunchReceipt.tsx`). |
+| ¿Cómo llega un marcaje a `Invalidated`? | Solo por una corrección `InvalidatePunch` (RN-170: validar es revisión; invalidar es corrección). RN-180: `UnderReview` o `Valid` → `Invalidated` cuando la corrección queda `Accepted` (el trabajador acepta la propuesta del empleador, RN-161, o el aprobador aprueba la solicitud del trabajador, RN-187) o `EmployerResolved` (RN-164). TimeTracking publica `PunchStatusChangedV1` con `Reason = InvalidatedByCorrection` en los tres casos; el evento no dice cuál fue (07 §5.2 no enumera `reason`). |
+| ¿Qué aviso recibía el trabajador? | N-07 al **proponer** la corrección (no al invalidarse), N-10 si RH la resolvió sin su acuerdo, y **nada** cuando el marcaje quedaba `Invalidated` porque él aceptó o porque se aprobó su solicitud: N-12 era solo la validación (`SUPUESTO` de BLK-F1-021 21e-2) y N-05 (solicitud resuelta) no está en el catálogo de F1. |
+| ¿Hay un código de 09 §7.2 para un marcaje invalidado? | No uno propio. N-12 es «Marcaje revisado (validado o propuesta de invalidar)» → trabajador, push e in-app, «Tu registro fue revisado». La propuesta ya la cubre N-07 (21e-1), y CA2 pide el aviso cuando el estado cambia, no cuando se propone. |
+
+Se pudo hacer sin tocar documentos normativos: 09 da el código (N-12), el destinatario, los canales y el texto visible; lo no resuelto queda como `PREGUNTA ABIERTA`.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Evento N-12 invalidado | `Notifications/Domain/Templating/NotificationEventDefinition.cs` (`NotificationEventCode.PunchInvalidated`), `Templates/NotificationCatalog.cs` (`PunchInvalidated`) | Un evento propio con el id de catálogo `N-12` (como el N-14 escalado comparte `N-14`): mismos canales (push e in-app; correo como caída), mismo texto visible («Tu registro fue revisado»), no obligatorio, no crítico. In-app: «Registro revisado» / «Uno de tus registros que estaba en revisión quedó como invalidado: ya no cuenta en tu jornada y su comprobante se conserva con ese estado.» Sin variables (el evento no trae tipo, fecha ni motivo, `PA-021-5`); enlace `/mi` (`PA-021-16`). |
+| Cuándo avisa | `Events/PunchNotifications.cs` (`NotifiesInvalidation`, `Invalidated`) | Solo `UnderReview` → `Invalidated` por `InvalidatedByCorrection`. Uno por hecho: el id es el de 21e-2 (tenant, evento, marcaje, usuario, `OccurredAt`), distinto del de la validación por el código del evento. |
+| Consumidor | `Events/RecordConsumers.cs` (`PunchReviewedConsumer`) | El mismo consumidor de `PunchStatusChangedV1` escribe N-12 validado o N-12 invalidado; cualquier otro cambio no pregunta por nadie ni escribe nada. Sin destinatario, el log dice el código del evento y el motivo, sin ids ni fechas (D26). |
+| Asunto, acceso ARCO | `Domain/NotificationSubject.cs` (`Punch`), `Retention/NotificationAccess.cs` (sobre el propio registro: `true`) | Como N-12. |
+| Migración (*expand*) | `Persistence/Migrations/20261223024247_NotificationPunchInvalidated.cs` | Generada con `dotnet ef migrations add NotificationPunchInvalidated --project src/Modules/Notifications/Jornada.Modules.Notifications --startup-project tests/Jornada.IntegrationTests --context NotificationsDbContext --configuration Release` y hecha `internal`. Solo ensancha `CK_Notification_EventCode`, `_IsCritical`, `_Subject` y `_TitleKey` para `PunchInvalidated` / `PunchInvalidated.v1`: toda fila que escribe el código N-1 sigue pasando. |
+| Web | `apps/web/src/pages/notifications/notifications.ts` | Icono `CircleX` para `PunchInvalidated` en el centro (UX-040: «icono por tipo»); sin él mostraría la campana. Sin cambios de OpenAPI ni del cliente: el centro ya entrega `eventCode`, título y cuerpo. |
+
+### Pruebas
+
+| Prueba | Qué prueba |
+|---|---|
+| `tests/Jornada.IntegrationTests/PunchReceiptStatusTests.cs`, `RF_MAR_012_…_say_valid_once_HR_validates_a_punch_under_review` | Además de 27c: el *worker* entrega el *outbox* y el trabajador lee en su centro una N-12 `PunchReviewed` sobre ese marcaje, sin leer, con «Uno de tus registros fue revisado y quedó como válido.», enlace `/mi`, y su push y su correo `Skipped` (D58, D60). |
+| `PunchReceiptStatusTests.RF_MAR_012_…_say_invalidated_once_the_worker_accepts_the_invalidation_of_a_punch_under_review` | Además de 27c: la N-12 `PunchInvalidated` sobre ese marcaje con su texto, enlace y entregas `Skipped`, junto a la N-07 de la propuesta que respondió. |
+| `tests/Jornada.Modules.Notifications.Tests/Events/RecordNotificationsTests.cs` (`Only_a_punch_under_review_invalidated_by_a_correction_…`, `RF_MAR_012_an_invalidation_of_a_punch_under_review_reaches_the_worker_…`, TST-075 de N-12) | La tabla completa origen × destino × motivo; el borrador (definición, asunto, *payload* `{}`, texto, enlace, canales, id estable y distinto del de la validación); ni la push ni el correo llevan valores. |
+| `RecordConsumersTests.cs` (`Consumers` con «N-12 invalidado», `A_change_of_status_other_than_…`, `N12_a_validation_and_an_invalidation_…`, `N12_without_a_recipient_the_log_names_…`) | Una por mensaje, por tenant, ninguna sin destinatario y un log sin ids; ningún otro cambio de estado escribe. |
+| `Templates/NotificationCatalogTests.cs` | Canales, banderas y textos de 09 para la nueva fila; el orden del catálogo; TST-075 sobre 16 plantillas. |
+| `apps/web/src/pages/notifications/notifications.test.ts` | El icono de `PunchInvalidated`. |
+
+### Mutaciones
+
+Cada mutación se aplicó a mano, se corrió la suite y se revirtió.
+
+| Mutación | La mata |
+|---|---|
+| `NotifiesInvalidation` sin la condición de origen (`From == UnderReview`) | `Only_a_punch_under_review_invalidated_by_a_correction_…` |
+| `NotifiesInvalidation` sin la condición de motivo | la misma |
+| El consumidor ignora la invalidación (`if (!validated)`) | 4 pruebas de `RecordConsumersTests` y `PunchReceiptStatusTests.…_say_invalidated_…` (integración) |
+| El consumidor escribe el borrador de la validación para la invalidación | 3 pruebas de `RecordConsumersTests` |
+| El log sin destinatario nombra siempre `PunchReviewed` | `N12_without_a_recipient_the_log_names_the_event_that_was_not_created` |
+| `Invalidated` usa la definición de N-12 validado | `RF_MAR_012_an_invalidation_…` y `N12_a_validation_and_an_invalidation_…` |
+
+### Decisiones, `SUPUESTO:` y `PREGUNTA ABIERTA`
+
+- `PA-027-20` (`PREGUNTA ABIERTA`): **el aviso de la invalidación es N-12, como evento propio, al cambiar el estado.** 09 §7.2 N-12 dice «validado o propuesta de invalidar» y 02 RF-MAR-012 CA2 pide el aviso cuando el marcaje pasa a `Invalidated`. `SUPUESTO:` se avisa al cambiar el estado (lo que pide CA2, de mayor precedencia que 09), con el código de N-12, porque la propuesta ya llega como N-07. Es un evento propio y no una versión 2 de la plantilla de N-12 porque el texto dice otra cosa y `NotificationCatalog.For` admite una sola plantilla por evento. Opciones para el dueño: (a) lo construido; (b) que N-07 y N-10 cuenten como el aviso de CA2 (la aceptación del propio trabajador quedaría sin aviso) y quitar esto; (c) otro código en 09 §7.2.
+- `PA-027-21` (`PREGUNTA ABIERTA`): **un marcaje `Valid` invalidado por una corrección no avisa con N-12.** `SUPUESTO:` CA2 habla de un marcaje que sale de `UnderReview` y N-12 es el resultado de una revisión; el trabajador ya participó en esa corrección (N-07, o N-10 si RH la resolvió). ¿Debe avisar también?
+- `PA-027-22` (`PREGUNTA ABIERTA`): **un marcaje en revisión que RH invalida con `EmployerResolved` recibe dos avisos**: N-10 (cambio aplicado sin acuerdo, en disputa) y N-12 invalidado (el estado del marcaje). `PunchStatusChangedV1` no distingue `Accepted` de `EmployerResolved` (`InvalidatedByCorrection` en ambos), y Notifications no puede preguntarle a TimeTracking (05 §3.4). `SUPUESTO:` se aceptan los dos, porque dicen hechos distintos y es lo conservador (nadie se queda sin saber). Opciones: (a) así; (b) un motivo nuevo en el evento para el caso de RH (cambio de contrato, 07 §5.2) y suprimir N-12 ahí.
+- `SUPUESTO:` **el trabajador que aceptó la invalidación también recibe el aviso**: CA2 no distingue quién causó el cambio, y el aviso confirma que la corrección ya se aplicó (puede pasar tiempo entre la aceptación y la entrega del evento).
+- `SUPUESTO:` **mismos canales, banderas y texto visible que N-12** (09 §7.2: push e in-app, no obligatoria, diferible, «Tu registro fue revisado»); el texto in-app es genérico y el detalle (el comprobante con su estado y la corrección) está tras el enlace (`PA-021-5`, `PA-021-16`).
+
+### Registro en los gates
+
+**No se acredita RF-MAR-012** en `tools/gates/implemented-rf.txt`, y las pruebas siguen sin `CA` en el nombre (§5, §8 punto 15):
+
+- El registro es por RF y pide **todos** sus CA; la acreditación de RF-MAR-012 está planeada para 27i (§2, §11), junto con CA1, cuyas pruebas no llevan `CA1` en el nombre.
+- La app no muestra todavía el comprobante ni recibe el aviso (el comprobante provisional que se actualiza al sincronizar, RF-MAR-012, y las push esperan BLK-F1-011 a BLK-F1-014, D60); en la web el aviso llega in-app y el correo de caída está apagado (D58).
+- `PA-027-20` a `PA-027-22` deciden si este aviso es el que pide CA2.
+
+### Cambios a docs propuestos de la parte
+
+1. **09 §7.2 N-12:** «Marcaje revisado (validado o invalidado)», con el texto in-app de la invalidación, y decir si la propuesta de invalidar avisa con N-07 o con N-12 (`PA-027-20`).
+2. **03 RN-180:** la columna «Efectos» de la fila `InvalidatePunch` → `Invalidated` con «Notif. al trabajador; comprobante actualizado», como la de «Validar» (`PA-027-20`, `PA-027-21`).
+3. **07 §5.2 `PunchStatusChangedV1`:** enumerar `reason` y, si el dueño elige (b) en `PA-027-22`, distinguir la invalidación resuelta por RH.
+
+### Rollback
+
+Revertir el PR. La migración solo ensancha los `CHECK`; su `Down` los vuelve a estrechar y falla si ya hay filas de `PunchInvalidated` en `notif.Notification`: antes de bajarla se borran esas notificaciones (avisos de 90 días, sin valor probatorio; la corrección y el comprobante siguen en TimeTracking).
+
+### Verificación local
+
+Con el SDK de `global.json` en Linux y Docker (Testcontainers):
+
+| Comando | Resultado |
+|---|---|
+| `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | 0 advertencias, 0 errores; `openapi/v1.json` sin cambios |
+| `dotnet test --project tests/Jornada.Modules.Notifications.Tests -c Release --no-build` | 441/441 |
+| `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build` / `Jornada.Repo.Tests` | 241/241 / 42/42 |
+| `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.PunchReceiptStatusTests" --filter-class "*.PunchAndAgreementNotificationsTests" --filter-class "*.NotificationSchemaTests" --filter-class "*.MigrationsModelTests" --filter-class "*.NotificationCenterTests" --filter-class "*.CorrectionNotificationsTests" --filter-class "*.PunchReadTests" --filter-class "*.CorrectionAcceptanceTests"` | 52/52 |
+| `pnpm --filter web exec vitest run src/pages/notifications`, `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm run format:check` | 47/47, OK, OK, OK |
+| `dotnet format whitespace Jornada.slnx --verify-no-changes --include <archivos tocados>` | sin cambios |
+| `python3 tools/check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` | OK (TST-090 con 25 RF, TST-093 con 24 requisitos, sin paquetes prohibidos) |
+| `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | OK |
+| `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-027] Notificar el cambio de estado del comprobante (RF-MAR-012 CA2)"` | OK |

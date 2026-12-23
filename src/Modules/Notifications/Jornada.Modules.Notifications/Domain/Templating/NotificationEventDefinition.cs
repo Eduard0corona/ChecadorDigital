@@ -24,6 +24,12 @@ internal enum NotificationEventCode
     /// <summary>N-12: a punch under review was validated (<c>PunchStatusChangedV1</c>).</summary>
     PunchReviewed,
 
+    /// <summary>
+    /// N-12 invalidated: a punch under review left the calculation because a correction that invalidates it was accepted or resolved
+    /// (<c>PunchStatusChangedV1</c> from <c>UnderReview</c> to <c>Invalidated</c>; RF-MAR-012 CA2, BLK-F1-027 part 27c-2).
+    /// </summary>
+    PunchInvalidated,
+
     /// <summary>N-14: a workday lacks a punch (<c>MissingPunchDetectedV1</c>).</summary>
     MissingPunchDetected,
 

@@ -9,8 +9,8 @@ using NodaTime.Text;
 namespace Jornada.Modules.Notifications.Events;
 
 /// <summary>
-/// The notifications of the record of the worker (BLK-F1-021 part 21e-2; 09 §7.2): N-12 when a review validated a punch of theirs (RN-170) and N-14 when a
-/// workday of theirs lacks a punch (RN-025, RF-MAR-010). Pure: which events notify, the values of their in-app templates, the screen they open and the key
+/// The notifications of the record of the worker (BLK-F1-021 part 21e-2; 09 §7.2): N-12 when a review validated a punch of theirs (RN-170) or a correction
+/// invalidated a punch of theirs under review (RF-MAR-012 CA2; BLK-F1-027 part 27c-2), and N-14 when a workday of theirs lacks a punch (RN-025, RF-MAR-010). Pure: which events notify, the values of their in-app templates, the screen they open and the key
 /// that keeps one notification per event.
 /// </summary>
 /// <remarks>
@@ -35,9 +35,9 @@ internal static class PunchNotifications
     private const string MissingPunchType = "tipo_registro";
 
     /// <summary>
-    /// Whether a change of status notifies the worker: only a punch under review that a manager or HR validated (RN-170; N-12). A validation of the system
-    /// (<see cref="PunchStatusChangeReasonCode.AutoRevalidated"/>, RN-145), a review reopened, a punch invalidated by a correction (which reaches the worker as
-    /// N-07 or N-10) or sent to review by a signal notify no one.
+    /// Whether a change of status notifies the worker that a review validated it: only a punch under review that a manager or HR validated (RN-170; N-12).
+    /// A validation of the system (<see cref="PunchStatusChangeReasonCode.AutoRevalidated"/>, RN-145), a review reopened or a punch sent to review by a signal
+    /// notify no one; a punch under review invalidated by a correction is <see cref="NotifiesInvalidation"/>.
     /// </summary>
     /// <param name="changed">The event.</param>
     public static bool NotifiesReview(PunchStatusChangedV1 changed)
@@ -60,6 +60,41 @@ internal static class PunchNotifications
         }
 
         var definition = NotificationCatalog.PunchReviewed;
+        var payload = new NotificationPayloadBuilder(definition).ToJson();
+        return NotificationDraft.Of(tenant, definition, recipient, changed.PunchId, Occurrence(occurredAt), payload, DeepLink);
+    }
+
+    /// <summary>
+    /// Whether a change of status notifies the worker that their punch under review was invalidated (RF-MAR-012 CA2; N-12 invalidated, BLK-F1-027 part
+    /// 27c-2): from <see cref="PunchStatusCode.UnderReview"/> to <see cref="PunchStatusCode.Invalidated"/> by a correction (RN-164, RN-180), accepted by the
+    /// worker, approved at their request or resolved by HR.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (<c>PA-027-21</c>): a valid punch invalidated by a correction notifies no one here, because RF-MAR-012 CA2 speaks of the punch that
+    /// leaves <c>UnderReview</c>, and N-12 is the result of a review; the worker already took part in its correction (N-07, or N-10 when HR resolved it).
+    /// </remarks>
+    /// <param name="changed">The event.</param>
+    public static bool NotifiesInvalidation(PunchStatusChangedV1 changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        return changed.From == PunchStatusCode.UnderReview && changed.To == PunchStatusCode.Invalidated
+            && changed.Reason == PunchStatusChangeReasonCode.InvalidatedByCorrection;
+    }
+
+    /// <summary>N-12 invalidated · one per invalidation: the generic text, without a value (<c>PA-021-5</c>).</summary>
+    /// <param name="tenant">The tenant of the event.</param>
+    /// <param name="changed">The event, of a punch under review invalidated by a correction (<see cref="NotifiesInvalidation"/>).</param>
+    /// <param name="recipient">The user of the worker.</param>
+    /// <param name="occurredAt">When the change happened (the occurrence).</param>
+    /// <exception cref="ArgumentException">The change does not notify the worker.</exception>
+    public static NotificationDraft Invalidated(TenantId tenant, PunchStatusChangedV1 changed, UserId recipient, Instant occurredAt)
+    {
+        if (!NotifiesInvalidation(changed))
+        {
+            throw new ArgumentException("Only a punch under review invalidated by a correction notifies the worker of its invalidation (N-12).", nameof(changed));
+        }
+
+        var definition = NotificationCatalog.PunchInvalidated;
         var payload = new NotificationPayloadBuilder(definition).ToJson();
         return NotificationDraft.Of(tenant, definition, recipient, changed.PunchId, Occurrence(occurredAt), payload, DeepLink);
     }

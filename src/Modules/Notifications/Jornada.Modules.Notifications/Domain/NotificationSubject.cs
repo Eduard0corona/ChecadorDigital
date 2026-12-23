@@ -46,7 +46,7 @@ internal static class NotificationSubjects
             or NotificationEventCode.CorrectionReminder
             or NotificationEventCode.CorrectionResponded
             or NotificationEventCode.CorrectionEmployerResolved => NotificationSubjectType.PunchCorrection,
-        NotificationEventCode.PunchReviewed => NotificationSubjectType.Punch,
+        NotificationEventCode.PunchReviewed or NotificationEventCode.PunchInvalidated => NotificationSubjectType.Punch,
         NotificationEventCode.MissingPunchDetected => NotificationSubjectType.MissingPunch,
         NotificationEventCode.MissingPunchEscalated => NotificationSubjectType.MissingPunchOccurrence,
         NotificationEventCode.AgreementPending => NotificationSubjectType.TimeRecordingAgreementVersion,

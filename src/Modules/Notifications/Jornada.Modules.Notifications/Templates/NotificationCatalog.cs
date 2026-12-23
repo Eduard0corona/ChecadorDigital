@@ -154,6 +154,35 @@ internal static class NotificationCatalog
         push: Push("Tu registro fue revisado"),
         email: Email("Tu registro fue revisado"));
 
+    /// <summary>
+    /// N-12 invalidado · Marcaje en revisión que una corrección sacó del cómputo → trabajador · push, in-app (RF-MAR-012 CA2: "el comprobante refleja el
+    /// nuevo estado y el trabajador recibe una notificación"; BLK-F1-027 part 27c-2).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>SUPUESTO</c> (<c>PA-027-20</c>): 09 §7.2 has one row for N-12, "Marcaje revisado (validado o propuesta de invalidar)", and 02 RF-MAR-012 CA2 asks
+    /// for a notification when the punch reaches <c>Invalidated</c>, not when the invalidation is proposed (that one is N-07). This is that notification, an
+    /// event of its own with the catalog id of N-12, as the escalated N-14 shares N-14: its in-app text says another thing than the validation, so it cannot
+    /// be <see cref="PunchReviewed"/> without a second version of its template. Same channels, push text and flags as <see cref="PunchReviewed"/>.
+    /// </para>
+    /// <para>
+    /// The text says only what the event carries (<c>PA-021-5</c>): neither the type, the date nor the reason; the receipt and the correction are behind the
+    /// link. "Su comprobante se conserva" because the invalidation never erases the punch (D18, RN-170).
+    /// </para>
+    /// </remarks>
+    public static NotificationEventDefinition PunchInvalidated { get; } = new(
+        NotificationEventCode.PunchInvalidated,
+        "N-12",
+        isMandatory: false,
+        isCritical: false,
+        [NotificationChannel.Push, NotificationChannel.InApp],
+        [Link],
+        inApp: ChannelTemplate.Of(
+            "Registro revisado",
+            "Uno de tus registros que estaba en revisión quedó como invalidado: ya no cuenta en tu jornada y su comprobante se conserva con ese estado."),
+        push: Push("Tu registro fue revisado"),
+        email: Email("Tu registro fue revisado"));
+
     /// <summary>N-14 · Falta un marcaje (jornada incompleta) → trabajador · push, in-app (RF-MAR-010 CA1, RN-025).</summary>
     public static NotificationEventDefinition MissingPunchDetected { get; } = new(
         NotificationEventCode.MissingPunchDetected,
@@ -244,6 +273,7 @@ internal static class NotificationCatalog
         CorrectionResponded,
         CorrectionEmployerResolved,
         PunchReviewed,
+        PunchInvalidated,
         MissingPunchDetected,
         MissingPunchEscalated,
         AgreementPending,

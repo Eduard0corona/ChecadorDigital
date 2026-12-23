@@ -12,8 +12,9 @@ using NodaTime;
 namespace Jornada.Modules.Notifications.Events;
 
 /// <summary>
-/// N-12 · Marcaje revisado (validado) → trabajador (RF-VER-014 CA1, RN-170; BLK-F1-021 part 21e-2): a punch under review that a manager or HR validated
-/// notifies its worker in-app, once per validation, in the tenant of the event. Any other change of status writes nothing and asks for no one.
+/// N-12 · Marcaje revisado → trabajador (RF-VER-014 CA1, RN-170; BLK-F1-021 part 21e-2; RF-MAR-012 CA2, BLK-F1-027 part 27c-2): a punch under review that a
+/// manager or HR validated, or that a correction invalidated, notifies its worker in-app, once per change, in the tenant of the event. Any other change of
+/// status writes nothing and asks for no one.
 /// </summary>
 internal sealed class PunchReviewedConsumer(IRecipientQueries recipients, INotificationWriter writer, IClock clock, ILogger<PunchReviewedConsumer> logger)
     : IIntegrationEventConsumer<PunchStatusChangedV1>
@@ -22,7 +23,8 @@ internal sealed class PunchReviewedConsumer(IRecipientQueries recipients, INotif
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
         ArgumentNullException.ThrowIfNull(context);
-        if (!PunchNotifications.NotifiesReview(integrationEvent))
+        var validated = PunchNotifications.NotifiesReview(integrationEvent);
+        if (!validated && !PunchNotifications.NotifiesInvalidation(integrationEvent))
         {
             return;
         }
@@ -30,12 +32,14 @@ internal sealed class PunchReviewedConsumer(IRecipientQueries recipients, INotif
         var now = clock.GetCurrentInstant();
         if (await recipients.FindWorkerAsync(integrationEvent.EmployeeId, now, cancellationToken).ConfigureAwait(false) is not { } worker)
         {
-            NotificationLog.NotCreated(logger, NotificationEventCode.PunchReviewed, NotCreatedReason.NoRecipient);
+            NotificationLog.NotCreated(logger, validated ? NotificationEventCode.PunchReviewed : NotificationEventCode.PunchInvalidated, NotCreatedReason.NoRecipient);
             return;
         }
 
-        await writer.WriteAsync(PunchNotifications.Reviewed(context.TenantId, integrationEvent, worker.User, context.OccurredAt), now, cancellationToken)
-            .ConfigureAwait(false);
+        var draft = validated
+            ? PunchNotifications.Reviewed(context.TenantId, integrationEvent, worker.User, context.OccurredAt)
+            : PunchNotifications.Invalidated(context.TenantId, integrationEvent, worker.User, context.OccurredAt);
+        await writer.WriteAsync(draft, now, cancellationToken).ConfigureAwait(false);
     }
 }
 
