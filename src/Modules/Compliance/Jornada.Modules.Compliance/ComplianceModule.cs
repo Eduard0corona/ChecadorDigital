@@ -60,6 +60,10 @@ public static class ComplianceModule
         services.AddScoped<IComplianceQueries, ComplianceQueries>();
         services.AddScoped<ILegalHoldQueries, LegalHoldQueries>();
 
+        // What the pipeline and IsHeld() read: through the context and Organization here; through the signed procedures only in the retention host
+        // (AddComplianceRetentionHost, BLK-F1-033 part 33g-1b).
+        services.TryAddScoped<IRetentionReads, ContextRetentionReads>();
+
         // The package of the access of an ARCO request, which the export engine of Reporting writes and records (part 33i-1a).
         services.AddScoped<IArcoAccessPackages, ArcoAccessPackages>();
 
@@ -84,6 +88,22 @@ public static class ComplianceModule
         services.AddIntegrationEventWithoutConsumer<LegalHoldPlacedV1>();
         services.AddIntegrationEventWithoutConsumer<LegalHoldReleasedV1>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
+    }
+
+    /// <summary>
+    /// What only the retention host registers of the module (05 §4.4: <c>jornada_retention</c>, in the Worker, on a connection of its own; 06 §8;
+    /// ADR-IMP-015; BLK-F1-033 part 33g-1b), after <see cref="AddComplianceModule"/>: the pipeline of personal data and <c>IsHeld()</c> read the run, the
+    /// ARCO request with its resolution, what a measure already executed, the legal holds and the placements of the worker through the signed procedures
+    /// of <c>retention</c>, because the role of that connection reads none of those tables directly. No other host calls it: their roles read them
+    /// through the context of the module. The writes of the pipeline (parts 33g-1c and 33g-1d) are not here yet, so the host stays disabled
+    /// (ADR-IMP-015, point 3).
+    /// </summary>
+    /// <param name="services">The services of the retention host, with the module already added.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddComplianceRetentionHost(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.Replace(ServiceDescriptor.Scoped<IRetentionReads, SignedRetentionReader>());
     }
 
     /// <summary>Applies the migrations of the <c>compl</c> schema (06 §9.1: after <c>plat</c>, <c>identity</c> and <c>org</c>). Called by the DbMigrator.</summary>

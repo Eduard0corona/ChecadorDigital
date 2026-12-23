@@ -2,12 +2,9 @@ using System.Diagnostics.Metrics;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
-using Jornada.Modules.Compliance.Domain.Retention;
-using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Telemetry;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NodaTime;
 
@@ -15,8 +12,9 @@ namespace Jornada.Modules.Compliance.Retention;
 
 /// <summary>
 /// <see cref="ILegalHoldQueries"/> over <c>compl.LegalHold</c> and <c>compl.LegalHoldCategory</c> (BLK-F1-033 part 33c-1): in the scope of the tenant of
-/// the datum (its row-level security and the filter of EF), the person resolved to their worker and placed by Organization, the holds that are not
-/// released read in one statement with their categories, and <see cref="LegalHoldVerdicts"/> decides. It fails closed, and reports what it resolved by
+/// the datum, the person resolved to their worker and placed, the holds that are not released read in one statement with their categories
+/// (<see cref="IRetentionReads"/>: through the context and Organization in every host, through the signed procedures in the retention host, part 33g-1b),
+/// and <see cref="LegalHoldVerdicts"/> decides. It fails closed, and reports what it resolved by
 /// holding without ids or personal data: a counter by kind and, for a hold read with something wrong, a warning.
 /// </summary>
 /// <remarks>
@@ -25,8 +23,7 @@ namespace Jornada.Modules.Compliance.Retention;
 /// members to resolve (the Worker), no user is resolved and their data is held.
 /// </remarks>
 internal sealed partial class LegalHoldQueries(
-    ComplianceDbContext context,
-    IOrganizationQueries organization,
+    IRetentionReads reads,
     ITenantMembers members,
     TimeProvider timeProvider,
     ILogger<LegalHoldQueries> logger) : ILegalHoldQueries
@@ -44,8 +41,8 @@ internal sealed partial class LegalHoldQueries(
     {
         ArgumentNullException.ThrowIfNull(subject);
         using var tenantScope = TenantScope.Begin(tenant);
-        var placements = await PlacementsAsync(subject, cancellationToken).ConfigureAwait(false);
-        var holds = placements is null ? [] : await ActiveHoldsAsync(cancellationToken).ConfigureAwait(false);
+        var placements = await PlacementsAsync(tenant, subject, cancellationToken).ConfigureAwait(false);
+        var holds = placements is null ? [] : await reads.ActiveHoldsAsync(tenant, cancellationToken).ConfigureAwait(false);
         var evaluation = LegalHoldVerdicts.Evaluate(holds, placements, category, dataDays, Instant.FromDateTimeOffset(timeProvider.GetUtcNow()));
         foreach (var group in evaluation.Anomalies.GroupBy(static anomaly => anomaly))
         {
@@ -59,7 +56,7 @@ internal sealed partial class LegalHoldQueries(
         return evaluation.Verdict;
     }
 
-    private async ValueTask<EmployeePlacements?> PlacementsAsync(PersonalDataSubject subject, CancellationToken cancellationToken)
+    private async ValueTask<EmployeePlacements?> PlacementsAsync(TenantId tenant, PersonalDataSubject subject, CancellationToken cancellationToken)
     {
         var employee = subject.Employee;
         if (employee is null && subject.User is { } user)
@@ -67,53 +64,7 @@ internal sealed partial class LegalHoldQueries(
             employee = (await members.FindAsync(user, cancellationToken).ConfigureAwait(false))?.Employee;
         }
 
-        return employee is { } worker ? await organization.GetEmployeePlacementsAsync(worker, cancellationToken).ConfigureAwait(false) : null;
-    }
-
-    /// <summary>
-    /// The holds of the tenant that are not released, each with all its categories, in the order they were placed: one statement, so that a hold placed
-    /// or released meanwhile is read whole or not at all (a hold left without its categories would be held anyway, and reported for nothing).
-    /// </summary>
-    private async Task<IReadOnlyList<LegalHoldRow>> ActiveHoldsAsync(CancellationToken cancellationToken)
-    {
-        const string released = nameof(LegalHoldStatus.Released);
-        var rows = await (
-                from hold in context.LegalHolds.AsNoTracking()
-                where hold.Status != released
-                join category in context.LegalHoldCategories.AsNoTracking() on hold.Id equals category.LegalHoldId into categories
-                from category in categories.DefaultIfEmpty()
-                orderby hold.PlacedAtUtc, hold.Id
-                select new
-                {
-                    hold.Id,
-                    hold.ScopeType,
-                    hold.ScopeId,
-                    hold.PeriodFrom,
-                    hold.PeriodTo,
-                    hold.Status,
-                    hold.PlacedByUserId,
-                    hold.PlacedAtUtc,
-                    DataCategory = category == null ? null : category.DataCategory,
-                })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return
-        [
-            .. rows.GroupBy(static row => row.Id).Select(static hold =>
-            {
-                var first = hold.First();
-                return new LegalHoldRow(
-                    first.Id,
-                    first.ScopeType,
-                    first.ScopeId,
-                    first.PeriodFrom,
-                    first.PeriodTo,
-                    first.Status,
-                    first.PlacedByUserId,
-                    first.PlacedAtUtc,
-                    [.. hold.Select(static row => row.DataCategory).OfType<string>()]);
-            }),
-        ];
+        return employee is { } worker ? await reads.FindPlacementsAsync(tenant, worker, cancellationToken).ConfigureAwait(false) : null;
     }
 
     private static string Status(LegalHoldAnomaly anomaly) => anomaly switch

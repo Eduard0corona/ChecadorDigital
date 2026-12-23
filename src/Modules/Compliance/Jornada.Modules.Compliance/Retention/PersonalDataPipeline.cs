@@ -9,7 +9,6 @@ using Jornada.Modules.Compliance.Domain.Retention;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.SharedKernel;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NodaTime;
 
@@ -53,6 +52,7 @@ internal sealed record PersonalDataReport(bool AlreadyDone, int ItemCount, int H
 /// </remarks>
 internal sealed class PersonalDataPipeline(
     ComplianceDbContext context,
+    IRetentionReads reads,
     ITenantContext tenantContext,
     ILegalHoldQueries legalHolds,
     IEnumerable<IPersonalDataHandler> handlers,
@@ -99,7 +99,7 @@ internal sealed class PersonalDataPipeline(
             return Busy();
         }
 
-        var run = await context.RetentionRuns.SingleOrDefaultAsync(row => row.Id == command.RetentionRunId, cancellationToken).ConfigureAwait(false);
+        var run = await reads.FindRunAsync(command.Tenant, command.RetentionRunId, cancellationToken).ConfigureAwait(false);
         if (run is null)
         {
             return Error.NotFound(RetentionRunNotFound, "No existe esa corrida de retención en esta organización.");
@@ -159,7 +159,11 @@ internal sealed class PersonalDataPipeline(
                     ["outputSha256"] = Convert.ToHexStringLower(output),
                     ["stores"] = stores,
                 };
-                run.SummaryJson = summary.ToJsonString();
+
+                // The run was read without tracking (IRetentionReads): only its summary is written, by its key, in the transaction of the command.
+                var recorded = new RetentionRun { Id = command.RetentionRunId, TenantId = command.Tenant, Status = run.Status, SummaryJson = run.SummaryJson };
+                context.RetentionRuns.Attach(recorded);
+                recorded.SummaryJson = summary.ToJsonString();
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -191,21 +195,16 @@ internal sealed class PersonalDataPipeline(
             return Busy();
         }
 
-        var request = await context.ArcoRequests.AsNoTracking()
-            .Where(row => row.Id == command.ArcoRequestId)
-            .Select(static row => new { row.Status, row.SubjectEmployeeId })
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var request = await reads.FindArcoRequestAsync(command.Tenant, command.ArcoRequestId, cancellationToken).ConfigureAwait(false);
         if (request is null)
         {
             return Error.NotFound(ArcoRequestNotFound, "No existe esa solicitud ARCO en esta organización.");
         }
 
-        var resolution = await context.ArcoResolutions.AsNoTracking()
-            .SingleOrDefaultAsync(row => row.ArcoRequestId == command.ArcoRequestId, cancellationToken).ConfigureAwait(false);
-        var content = resolution is null ? null : Parse(resolution.CanonicalJson);
-        if (resolution is null || content is null || command.ResolutionSha256.Length != PersonalDataOutcome.DigestLength
-            || !CryptographicOperations.FixedTimeEquals(resolution.ResolutionSha256, command.ResolutionSha256.Span)
-            || !CryptographicOperations.FixedTimeEquals(canonical.Sha256(content), resolution.ResolutionSha256)
+        var content = request.ResolutionJson is { } json ? Parse(json) : null;
+        if (request.ResolutionSha256 is not { } resolutionSha256 || content is null || command.ResolutionSha256.Length != PersonalDataOutcome.DigestLength
+            || !CryptographicOperations.FixedTimeEquals(resolutionSha256, command.ResolutionSha256.Span)
+            || !CryptographicOperations.FixedTimeEquals(canonical.Sha256(content), resolutionSha256)
             || Text(content["requestId"]) != command.ArcoRequestId.ToString("D"))
         {
             return Error.Conflict(ArcoResolutionMismatch, "La resolución indicada no es la resolución autorizada de esta solicitud: no se ejecuta nada.");
@@ -219,10 +218,7 @@ internal sealed class PersonalDataPipeline(
         var category = command.Category.ToString();
         if (!command.DryRun)
         {
-            var executed = await context.ArcoCommandRuns.AsNoTracking()
-                .Where(row => row.ArcoRequestId == command.ArcoRequestId && row.Measure == measure && row.DataCategory == category && !row.IsDryRun)
-                .Select(static row => new { row.ItemCount, row.HeldCount, row.OutputSha256 })
-                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            var executed = await reads.FindExecutionAsync(command.Tenant, command.ArcoRequestId, measure, category, cancellationToken).ConfigureAwait(false);
             if (executed is not null)
             {
                 return new PersonalDataReport(AlreadyDone: true, executed.ItemCount, executed.HeldCount, executed.OutputSha256, []);
