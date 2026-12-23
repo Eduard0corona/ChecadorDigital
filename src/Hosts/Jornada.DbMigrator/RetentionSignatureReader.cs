@@ -18,7 +18,8 @@ namespace Jornada.DbMigrator;
 /// each certificate is gone.</item>
 /// <item><b>Effective permissions and inventory:</b> the user of each certificate holds exactly the permissions of the inventory and belongs to no role; the
 /// role holds exactly <c>EXECUTE</c> on each deployed procedure and, while the transitional difference of 06 §8 lasts, <c>SELECT</c>, <c>UPDATE</c> and
-/// <c>DELETE</c> on each Suppressible table, and belongs to no role.</item>
+/// <c>DELETE</c> on each table of the frozen transitional list that is still Suppressible (PA-107,
+/// <see cref="PermissionScriptBuilder.TransitionalRetentionTables"/>), and belongs to no role.</item>
 /// <item><b>No residual grants:</b> no permission on a procedure or on the schema to any other principal, none <c>WITH GRANT OPTION</c>, and no certificate of
 /// the inventory's prefix that the inventory does not list.</item>
 /// <item><b>Nothing that reaches retention from the database level:</b> no principal but <c>dbo</c> holds a database-level permission of
@@ -284,10 +285,10 @@ internal static class RetentionSignatureReader
                 .ConfigureAwait(false);
         }
 
-        // 06 §8: only EXECUTE, procedure by procedure, plus the transitional SELECT, UPDATE and DELETE on the Suppressible tables while it lasts.
+        // 06 §8: only EXECUTE, procedure by procedure, plus the transitional SELECT, UPDATE and DELETE while it lasts, on the frozen list ∩ Suppressible (PA-107).
         var roleExpected = expectedProcedures.Values.Select(static procedure => Key("OBJECT_OR_COLUMN", procedure.Name, string.Empty, "EXECUTE", "G"))
             .Concat(classification.Rules.Values
-                .Where(rule => rule.Class == TableClass.Suppressible && catalog.TryGetValue(rule.Table, out var shape) && !shape.IsHistory)
+                .Where(rule => PermissionScriptBuilder.HasTransitionalGrant(rule) && catalog.TryGetValue(rule.Table, out var shape) && !shape.IsHistory)
                 .SelectMany(static rule => TransitionalOperations.Select(permission => Key("OBJECT_OR_COLUMN", rule.Table, string.Empty, permission, "G"))))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         await ComparePermissionsAsync(connection, RetentionProceduresReader.RetentionRole, roleExpected, "the role jornada_retention_role", findings, cancellationToken)

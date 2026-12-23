@@ -509,6 +509,43 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task SEC_004_a_new_suppressible_table_gets_no_direct_dml_and_a_table_classified_out_of_suppressible_loses_it()
+    {
+        // PA-107 (resolution of the owner of 23-dic-2026 on #515): the transitional grant is the frozen list ∩ the tables still Suppressible.
+        await using var database = await CreateAsync(withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        Task Migrate(TableClassification classification) =>
+            new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], classification)
+                .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        TableClassification Reclassified(string table, TableClass to) =>
+            new(TestDatabase.Classification.Rules.Values.Select(rule => rule.Table == table ? new TableRule(table, to) : rule));
+        Task<List<string>> RoleOn(string table) => RowsAsync(connection, $"""
+            SELECT permission_name FROM sys.database_permissions
+            WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'jornada_retention_role') AND major_id = OBJECT_ID(N'{table}') ORDER BY 1;
+            """);
+
+        PermissionScriptBuilder.TransitionalRetentionTables.ShouldNotContain("sample.SampleRecord");
+        (await RoleOn("time.PunchNote")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "control: a listed Suppressible table keeps the transitional grant");
+
+        await Migrate(Reclassified("sample.SampleRecord", TableClass.Suppressible)); // a new Suppressible table
+        (await RoleOn("sample.SampleRecord")).ShouldBeEmpty("a table that is not in the frozen list never gets direct DML");
+
+        await Migrate(Reclassified("time.PunchNote", TableClass.Mutable)); // listed, but no longer Suppressible
+        (await RoleOn("time.PunchNote")).ShouldBeEmpty("a table classified out of Suppressible loses the transitional grant");
+
+        await MigrateAsync(database)();
+        (await RoleOn("time.PunchNote")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "back in the classification of the product");
+
+        // A residual grant on any other table is a finding, and the next deployment revokes it.
+        await AppendOnlyTests.ExecuteAsync(connection, "GRANT DELETE ON sample.SampleRecord TO jornada_retention_role;");
+        (await FindingsAsync(connection)).ShouldBe(
+            ["the role jornada_retention_role holds a permission outside the inventory: OBJECT_OR_COLUMN sample.SampleRecord DELETE G."]);
+        await MigrateAsync(database)();
+        (await RoleOn("sample.SampleRecord")).ShouldBeEmpty();
+        (await FindingsAsync(connection)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task SEC_004_a_clean_certificate_the_inventory_no_longer_lists_is_retired_and_reported_by_name()
     {
         await using var database = await CreateAsync();
@@ -579,8 +616,9 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         tampered.Output.ShouldContain($"jornada_app_role: EXECUTE GRANT ON {Procedure}");
     }
 
+    // The tables of the transitional grant: the frozen list ∩ Suppressible (PA-107).
     private static IReadOnlyList<string> Suppressible { get; } =
-        [.. TestDatabase.Classification.Rules.Values.Where(static rule => rule.Class == TableClass.Suppressible).Select(static rule => rule.Table)];
+        [.. TestDatabase.Classification.Rules.Values.Where(PermissionScriptBuilder.HasTransitionalGrant).Select(static rule => rule.Table)];
 
     private async Task<TestDatabase> CreateAsync(bool withPunches = false)
     {
