@@ -156,27 +156,34 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016). The process uses the classification embedded in the
         // product, which lists the business tables the blocks created (db/security/table-classes.json).
         var connectionString = await sql.CreateDatabaseAsync();
-        (await RunMigratorAsync(connectionString)).ExitCode.ShouldBe(0);
-
-        await using var connection = new SqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using (var check = connection.CreateCommand())
+        try
         {
-            check.CommandText = "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = N'outbox' AND name IN (N'OutboxMessage', N'InboxMessage');";
-            ((int)(await check.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(2, "the migrator process applied the migration of the outbox schema (06 §9.1)");
+            (await RunMigratorAsync(connectionString)).ExitCode.ShouldBe(0);
+
+            await using var connection = new SqlConnection(connectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using (var check = connection.CreateCommand())
+            {
+                check.CommandText = "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = N'outbox' AND name IN (N'OutboxMessage', N'InboxMessage');";
+                ((int)(await check.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(2, "the migrator process applied the migration of the outbox schema (06 §9.1)");
+            }
+
+            await ExecuteAsync(connection, "IF SCHEMA_ID(N'outbox') IS NULL EXEC (N'CREATE SCHEMA outbox');");
+            await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+            var unlisted = await RunMigratorAsync(connectionString);
+            unlisted.ExitCode.ShouldNotBe(0);
+            unlisted.Output.ShouldContain("outbox.Unlisted");
+
+            await ExecuteAsync(connection, "DROP TABLE outbox.Unlisted; IF SCHEMA_ID(N'org') IS NULL EXEC (N'CREATE SCHEMA org');");
+            await ExecuteAsync(connection, "CREATE TABLE org.Unclassified (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+            var unclassified = await RunMigratorAsync(connectionString);
+            unclassified.ExitCode.ShouldNotBe(0, "a business table that table-classes.json does not classify fails the deployment (06 §5.1)");
+            unclassified.Output.ShouldContain("org.Unclassified");
         }
-
-        await ExecuteAsync(connection, "IF SCHEMA_ID(N'outbox') IS NULL EXEC (N'CREATE SCHEMA outbox');");
-        await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        var unlisted = await RunMigratorAsync(connectionString);
-        unlisted.ExitCode.ShouldNotBe(0);
-        unlisted.Output.ShouldContain("outbox.Unlisted");
-
-        await ExecuteAsync(connection, "DROP TABLE outbox.Unlisted; IF SCHEMA_ID(N'org') IS NULL EXEC (N'CREATE SCHEMA org');");
-        await ExecuteAsync(connection, "CREATE TABLE org.Unclassified (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        var unclassified = await RunMigratorAsync(connectionString);
-        unclassified.ExitCode.ShouldNotBe(0, "a business table that table-classes.json does not classify fails the deployment (06 §5.1)");
-        unclassified.Output.ShouldContain("org.Unclassified");
+        finally
+        {
+            await sql.DropDatabaseAsync(connectionString);
+        }
     }
 
     private static string AllFourPredicates(string function, string column, string table) =>
