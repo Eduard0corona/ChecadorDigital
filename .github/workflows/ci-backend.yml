@@ -90,8 +90,20 @@ jobs:
       # Modo nativo de Microsoft.Testing.Platform (.NET 10, xUnit v3). Cuando existan, las pruebas de arquitectura
       # (Jornada.ArchitectureTests, BLK-F0-003) y las de integración con Testcontainers (BLK-F0-004) forman parte de
       # esta misma solución y corren en este paso sin cambios al workflow.
+      # Observabilidad del disco del runner: una corrida se cayó con "No space left on device" porque las bases de datos de
+      # las pruebas de integración (una por prueba, en el contenedor de SQL Server) nunca se borraban. SqlServerFixture ya
+      # borra cada una al terminar su prueba; estos dos pasos solo imprimen el espacio libre antes y después (sin limpiar nada).
+      - name: Disco libre (antes de las pruebas)
+        run: df -h
+
       - name: Pruebas
         run: dotnet test --solution Jornada.slnx -c Release --no-build
+
+      - name: Disco libre (después de las pruebas)
+        if: always()
+        run: |
+          df -h
+          docker system df || true
 
       # Contrato OpenAPI (05 §14.1, §18.4): el Build regenera openapi/v1.json (Jornada.Api, GenerateDocumentsOnBuild). El archivo
       # versionado debe ser exactamente el generado: falla si cambió (hay que commitearlo con el cambio de API) o si nunca se
