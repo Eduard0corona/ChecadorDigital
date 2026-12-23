@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 34477,
-      "sha256": "05f9b076ae373b749587ed4b982f68eaa7571cba49dc52c8a2093b7e5dfc7fea"
+      "bytes": 35401,
+      "sha256": "caa1ca2388e48e2d4f7fcfb9e188c050936e801bb1970a3778cc6aabd309ed32"
     },
     {
       "path": "README.md",
@@ -43,18 +43,18 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 150572,
-      "sha256": "53d95442940a05176b3b5f725b294708ee16442bdb142d34b97531bdb749689d"
+      "bytes": 150826,
+      "sha256": "99565ea06f51e6b0ac122fdb7234164384fcf788bdd9cdaebe146b5f96678995"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 232915,
-      "sha256": "8dfbc53c7ec2d9d11c9c775b925f5061f717b89058a34c44d8a05a8487614432"
+      "bytes": 234843,
+      "sha256": "7723e2e1cefd7e3ae626b22e1453c30ff8ad50183f52418241ef59d561728fc9"
     },
     {
       "path": "decision-log.md",
-      "bytes": 19553,
-      "sha256": "f00d55ee51d675da298e1a9cecd4d0592095e3a5dc5adc19c19df0da4c4a2fd0"
+      "bytes": 20692,
+      "sha256": "35abd325c7be019b62dc8c0a6841dfeb9e4d0a932891c32ba07feb1b87e79d6e"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 168927,
-      "sha256": "69437dad838c7907b708d82dc8890a5cf6c7a2d1f8551fdd26f57e6c12ebf8f1"
+      "bytes": 169172,
+      "sha256": "39d243b33dbe73c39aa55d688f264cb9d1fd63a5d779cbfb5da1099e0668892e"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 192538,
-      "sha256": "b059e1f0adf84f7dc71686ff342f5c700ea8e5db306da8d2e8620a2405015269"
+      "bytes": 193058,
+      "sha256": "204767fe4c952f0e66fb2706f396cc8fc7de0ea7a98d3beec38640f0a2354b7b"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29791,
-      "sha256": "29544b394ab8475241d24cfe069235eea0ae52b749c1541d171511f5026c4913"
+      "sha256": "bdd2a673d2f421287ead6b498f3c30adfca687013bb2c743cc3b669bd1113cf1"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
