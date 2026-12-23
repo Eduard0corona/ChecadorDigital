@@ -181,7 +181,7 @@ erDiagram
   Punch ||--|| PunchView : "estado vigente"
   Punch ||--o{ PunchCorrection : "objetivo"
   PunchCorrection ||--o{ PunchCorrectionEvent : ciclo
-  PunchCorrection ||--o| PunchCorrectionOperationOutcome : "resultado del puerto"
+  PunchCorrection |o--o| PunchCorrectionOperationOutcome : "resultado del puerto"
   PunchCorrection ||--o| Punch : "crea (AddPunch)"
   CorrectionBatch ||--o{ PunchCorrection : "masiva"
   EmployeePunchState ||..|| Punch : "último marcaje"
