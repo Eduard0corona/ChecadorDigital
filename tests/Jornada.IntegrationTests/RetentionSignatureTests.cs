@@ -436,6 +436,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
                 CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
                 GRANT SELECT ON [identity].TenantMembership TO {certificate};
                 ADD SIGNATURE TO dbo.usp_Elsewhere BY CERTIFICATE {certificate} WITH PASSWORD = '{password}';
+                ALTER CERTIFICATE {certificate} REMOVE PRIVATE KEY;
                 """);
             evidence = $"""
                 SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint
@@ -449,6 +450,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
                 CREATE CERTIFICATE {certificate} ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'x';
                 CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
                 GRANT DELETE ON sample.SampleEvent TO {certificate};
+                ALTER CERTIFICATE {certificate} REMOVE PRIVATE KEY; -- only the append-only rule keeps it (not the private key of the later rule)
                 """);
             evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.database_permissions WHERE grantee_principal_id = USER_ID(N'{certificate}') AND permission_name = N'DELETE';";
         }
@@ -641,6 +643,69 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         await MigrateAsync(database)(); // the next deployment passes
         (await FindingsAsync(connection)).ShouldBeEmpty(tamper);
         (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name = N'{certificate}';")).ShouldBe(certificate == Certificate ? [certificate] : [], tamper);
+    }
+
+    // A row of the inventory may shrink, go from columns to the whole table or be split (ADR-IMP-015 point 3): the certificate still rotates, and its user
+    // ends with exactly the new row. A permission a row could never grant (UPDATE on an append-only table) still keeps it in place (review of #515).
+    [Theory]
+    [InlineData("a row that drops a column")]
+    [InlineData("a row that drops an operation")]
+    [InlineData("a row that goes from columns to the whole table")]
+    [InlineData("a row split in two certificates")]
+    [InlineData("a residual permission no row may grant")]
+    public async Task SEC_004_an_inventory_row_that_shrinks_or_splits_rotates_and_a_residual_no_row_may_grant_still_blocks(string change)
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        const string X = "retention.usp_X";
+        const string Y = "retention.usp_Y";
+        var account = new RetentionGrant("identity.TenantMembership", "SELECT", ["TenantId"]);
+        var records = new RetentionGrant("sample.SampleRecord", "SELECT", []);
+        (RetentionGrant[] Before, RetentionGrant[] After, RetentionGrant[]? OfB) rows = change switch
+        {
+            "a row that drops a column" => ([new("identity.TenantMembership", "SELECT", ["TenantId", "EmployeeId"])], [account], null),
+            "a row that drops an operation" => ([records, new("sample.SampleRecord", "INSERT", [])], [records], null),
+            "a row that goes from columns to the whole table" => ([account], [new("identity.TenantMembership", "SELECT", [])], null),
+            "a row split in two certificates" => ([account, records], [account], [records]),
+            _ => ([new("sample.SampleEvent", "SELECT", [])], [new("sample.SampleEvent", "SELECT", [])], null),
+        };
+        RetentionInventory Inventory(RetentionGrant[] ofA, RetentionGrant[]? ofB) => new(
+            [
+                .. RetentionInventory.Embedded.Certificates.Values,
+                new RetentionCertificate("retention_sign_a", "p", "t", "PerDeployment", ofA),
+                .. ofB is null ? [] : new[] { new RetentionCertificate("retention_sign_b", "p", "t", "PerDeployment", ofB) },
+            ],
+            [.. RetentionInventory.Embedded.Procedures.Values, new RetentionProcedure(X, "retention_sign_a"), new RetentionProcedure(Y, ofB is null ? "retention_sign_a" : "retention_sign_b")],
+            new Dictionary<string, string>(RetentionInventory.Embedded.Definitions)
+            {
+                [X] = $"CREATE OR ALTER PROCEDURE {X} AS SELECT 1 WHERE 1 = 0;",
+                [Y] = $"CREATE OR ALTER PROCEDURE {Y} AS SELECT 1 WHERE 1 = 0;",
+            });
+        Task<MigrationReport> Migrate(RetentionInventory inventory) =>
+            new DatabaseMigrator([new PlatformSchemaMigration(), new IdentitySchemaMigration()], TestDatabase.Classification, inventory)
+                .MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        Task<List<string>> PermissionsOfA() => RowsAsync(connection, """
+            SELECT OBJECT_SCHEMA_NAME(major_id) + N'.' + OBJECT_NAME(major_id) + N'|' + ISNULL(COL_NAME(major_id, NULLIF(minor_id, 0)), N'') + N'|' + permission_name
+            FROM sys.database_permissions WHERE grantee_principal_id = USER_ID(N'retention_sign_a') AND class = 1 ORDER BY 1;
+            """);
+
+        var before = Inventory(rows.Before, null);
+        var after = Inventory(rows.After, rows.OfB);
+        await Migrate(before);
+        if (change == "a residual permission no row may grant")
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, "GRANT UPDATE ON sample.SampleEvent TO retention_sign_a;");
+            (await Should.ThrowAsync<RetentionSignatureException>(() => Migrate(after))).Findings.ShouldContain(
+                "The certificate retention_sign_a of the inventory was not rotated: dropping it would erase something outside its row.");
+            (await PermissionsOfA()).ShouldContain("sample.SampleEvent||UPDATE", "the residual is still there");
+            return;
+        }
+
+        await Migrate(after); // rotates: no hand-made drop needed
+        (await PermissionsOfA()).ShouldBe(
+            [.. rows.After.SelectMany(static grant => grant.Columns.Count == 0 ? [$"{grant.Target}||{grant.Permission}"] : grant.Columns.Select(column => $"{grant.Target}|{column}|{grant.Permission}")).Order(StringComparer.Ordinal)],
+            "exactly the new row");
+        (await FindingsAsync(connection, after)).ShouldBeEmpty();
     }
 
     [Fact]

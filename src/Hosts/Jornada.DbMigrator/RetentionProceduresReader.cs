@@ -27,7 +27,7 @@ namespace Jornada.DbMigrator;
 /// </para>
 /// <list type="bullet">
 /// <item>a certificate of the inventory is rotated only if it signs nothing but procedures of the inventory in <c>retention</c> (its own, or one that the
-/// inventory now gives to another of its certificates, which is created again and re-signed in this same step anyway), and its user (the one created from it) holds nothing but permissions of its row, granted without grant option, and belongs to no role;</item>
+/// inventory now gives to another of its certificates, which is created again and re-signed in this same step anyway), and its user (the one created from it) belongs to no role and holds nothing but permissions of its row or permissions a row may grant (below) on a table that some row of the inventory still names, so a row can shrink, go from columns to the whole table or be split, while a permission on any other table still keeps it (review of #515);</item>
 /// <item>either kind is dropped only if nobody holds a grant on it or on its user, it belongs to <c>dbo</c> and its private key is gone (review of #515):
 /// dropping it would erase each of them;</item>
 /// <item>a certificate with the prefix that the inventory no longer lists is retired only if it signs nothing outside <c>retention</c>, and its user belongs to no role and holds only what a row of the inventory may grant (<c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c> or
@@ -86,7 +86,7 @@ internal static class RetentionProceduresReader
         foreach (var certificate in inventory.Certificates.Values.OrderBy(static certificate => certificate.Name, StringComparer.OrdinalIgnoreCase))
         {
             var found = await Inspect(connection, transaction, certificate.Name, cancellationToken).ConfigureAwait(false);
-            if (!found.IsRotatable(certificate, inventory))
+            if (!found.IsRotatable(certificate, inventory, classification))
             {
                 notRotated.Add(certificate.Name); // tampered: left as it is with its procedures; the deployment stops on it
                 continue;
@@ -276,8 +276,10 @@ internal static class RetentionProceduresReader
         private static readonly string[] Operations = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 
         // A certificate of the inventory: it signs only procedures of the inventory (its own, or one moved to another of its certificates), and its user
-        // holds only permissions of its row (a subset: the row may have grown).
-        public bool IsRotatable(RetentionCertificate certificate, RetentionInventory inventory)
+        // holds only permissions of its row, or permissions a row may grant on a table that some row of the inventory still names (the row may have grown,
+        // shrunk, gone from columns to the whole table or been split; rotation re-creates the user with exactly the new row). A permission on a table that no
+        // row names is not a shrink but a tamper, and keeps the certificate in place.
+        public bool IsRotatable(RetentionCertificate certificate, RetentionInventory inventory, TableClassification classification)
         {
             var listed = inventory.Procedures.Values.Select(static procedure => RetentionInventory.Split(procedure.Name).Name)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -286,13 +288,16 @@ internal static class RetentionProceduresReader
                     ? [(permission.Target, Column: string.Empty, permission.Permission)]
                     : permission.Columns.Select(column => (permission.Target, Column: column, permission.Permission)))
                 .ToList();
+            var targets = inventory.Certificates.Values.SelectMany(static row => row.Permissions).Select(static grant => grant.Target)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             return Untouched
                 && Memberships == 0
                 && Signed.All(module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase) && listed.Contains(module.Name))
                 && Permissions.All(permission => permission.Class == 1 && permission.State == "G"
-                    && allowed.Any(grant => string.Equals(grant.Target, permission.Target, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(grant.Column, permission.Column, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(grant.Permission, permission.Permission, StringComparison.Ordinal)));
+                    && (allowed.Any(grant => string.Equals(grant.Target, permission.Target, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(grant.Column, permission.Column, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(grant.Permission, permission.Permission, StringComparison.Ordinal))
+                        || (IsGrantableByARow(permission, classification) && targets.Contains(permission.Target))));
         }
 
         // A retired certificate: it signs nothing outside retention, and its user holds only what a row of the inventory may grant, never UPDATE or DELETE
@@ -301,11 +306,16 @@ internal static class RetentionProceduresReader
             Untouched
             && Memberships == 0
             && Signed.All(static module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase))
-            && Permissions.All(permission => permission.Class == 1 && permission.State == "G" && permission.ObjectType == "U"
-                && Operations.Contains(permission.Permission, StringComparer.Ordinal)
-                && (permission.Column.Length == 0 || permission.Permission is "SELECT" or "UPDATE")
-                && !(permission.Permission is "UPDATE" or "DELETE"
-                    && classification.Rules.TryGetValue(permission.Target, out var rule) && rule.Class == TableClass.AppendOnly));
+            && Permissions.All(permission => IsGrantableByARow(permission, classification));
+
+        // What a row of the inventory may grant: SELECT, INSERT, UPDATE or DELETE on a table (by column only SELECT or UPDATE), granted without grant option,
+        // never UPDATE or DELETE on an append-only table.
+        private static bool IsGrantableByARow(CertificatePermission permission, TableClassification classification) =>
+            permission.Class == 1 && permission.State == "G" && permission.ObjectType == "U"
+            && Operations.Contains(permission.Permission, StringComparer.Ordinal)
+            && (permission.Column.Length == 0 || permission.Permission is "SELECT" or "UPDATE")
+            && !(permission.Permission is "UPDATE" or "DELETE"
+                && classification.Rules.TryGetValue(permission.Target, out var rule) && rule.Class == TableClass.AppendOnly);
     }
 }
 
