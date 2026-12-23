@@ -105,17 +105,24 @@ internal abstract class AttendanceStoreHandler(AttendanceDbContext context) : IP
     /// touches nothing (<see cref="Dissociation"/>); the block of the term is of BLK-F2-001 and R-LAB never deletes.
     /// </summary>
     /// <exception cref="InvalidOperationException">The measure blocks or deletes.</exception>
-    public Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
+    public virtual Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Measure switch
         {
             RetentionMeasure.Dissociate => Task.FromResult(Dissociation),
-            RetentionMeasure.Block => throw new InvalidOperationException(
-                $"The block by term of {Store} (DataLifecycleState = 'Blocked', past the active phase) comes with the retention job of BLK-F2-001; nothing is blocked."),
-            _ => throw new InvalidOperationException($"06 §8 (R-LAB) dissociates {Store}, it never deletes it; the measure {context.Measure} does not apply to it."),
+            RetentionMeasure.Block => throw BlockByTermPending(Store),
+            _ => throw NeverDeleted(Store, context.Measure),
         };
     }
+
+    /// <summary>The block by term comes with the retention job of BLK-F2-001.</summary>
+    protected static InvalidOperationException BlockByTermPending(PersonalDataStore store) => new(
+        $"The block by term of {store} (DataLifecycleState = 'Blocked', past the active phase) comes with the retention job of BLK-F2-001; nothing is blocked.");
+
+    /// <summary>R-LAB dissociates, it never deletes.</summary>
+    protected static InvalidOperationException NeverDeleted(PersonalDataStore store, RetentionMeasure measure) => new(
+        $"06 §8 (R-LAB) dissociates {store}, it never deletes it; the measure {measure} does not apply to it.");
 
     /// <summary>The records of the worker in this store, each with its id (<see cref="PersonalDataItems"/>) and its fields.</summary>
     /// <param name="worker">The worker of the titular.</param>

@@ -332,6 +332,88 @@ public sealed class AttendanceAccessTests
             .ShouldBe(((object)false, (string?)null, (string?)null), "nobody took it yet: nothing to withhold");
     }
 
+    [Fact]
+    public void PRV_018_an_event_of_a_case_goes_with_its_transition_and_its_note_by_id_and_withholds_who_of_HR_made_it()
+    {
+        var subject = Guid.CreateVersion7();
+        var note = Guid.CreateVersion7();
+        var hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000f6"));
+        var record = AttendanceAccess.Record(new AttendanceEventRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            SubjectType = AttendanceVocabulary.TimesheetObjectionCaseSubject,
+            SubjectId = subject,
+            EmployeeId = Worker,
+            EventType = nameof(TimesheetCaseResolution.NoChangeNeeded),
+            FromStatus = nameof(TimesheetObjectionCaseStatus.InProgress),
+            ToStatus = nameof(TimesheetObjectionCaseStatus.Resolved),
+            NoteId = note,
+            RecordedAtUtc = new DateTime(2027, 1, 22, 17, 0, 0, 7, DateTimeKind.Utc),
+            ActorUserId = hr,
+            ActorKind = AttendanceVocabulary.UserActor,
+        });
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(["actorKind", "actorWithheld", "eventType", "fromStatus", "noteId", "recordedAt", "subjectId", "subjectType", "toStatus"]);
+        record.Fields.Count.ShouldBe(
+            typeof(AttendanceEventRecord).GetProperties().Length - 4, "every column but the id, the tenant, the titular and the two users of the block [E], with a mark for who acted");
+        (Text(record, "subjectType"), Text(record, "subjectId"), Text(record, "eventType"), Text(record, "fromStatus"), Text(record, "toStatus"))
+            .ShouldBe(("TimesheetObjectionCase", subject.ToString("D"), "NoChangeNeeded", "InProgress", "Resolved"));
+        (Text(record, "noteId"), Text(record, "recordedAt"), Text(record, "actorKind")).ShouldBe((note.ToString("D"), "2027-01-22T17:00:00.007Z", "User"));
+        record.Fields["actorWithheld"].Written.ShouldBe(true, "someone of HR made it, and who is withheld: another person (Audit, §2)");
+        Values(record).ShouldNotContain(hr.Value.ToString("D"));
+        NeverTheTitularNorTheTenant(record);
+    }
+
+    [Fact]
+    public void PRV_018_a_note_of_a_case_goes_with_its_text_and_commitment_and_never_its_salt_nor_who_wrote_it_and_a_suppressed_one_without_text()
+    {
+        var subject = Guid.CreateVersion7();
+        var salt = Enumerable.Repeat((byte)0x5a, 32).ToArray();
+        var commitment = Enumerable.Repeat((byte)0xc3, 32).ToArray();
+        var note = new AttendanceNoteRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            EmployeeId = Worker,
+            Kind = AttendanceVocabulary.CaseResolutionNote,
+            SubjectId = subject,
+            Text = "Los marcajes del martes coinciden con el registro.",
+            Salt = salt,
+            Commitment = commitment,
+            AuthorUserId = Writer,
+            CreatedAtUtc = new DateTime(2027, 1, 22, 17, 0, 0, 7, DateTimeKind.Utc),
+            RetainUntilUtc = new DateTime(2032, 1, 22, 0, 0, 0, DateTimeKind.Utc),
+        };
+        var record = AttendanceAccess.Record(note);
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(["commitment", "createdAt", "kind", "retainUntil", "subjectId", "suppressedAt", "text", "textWithheld"]);
+        (Text(record, "kind"), Text(record, "subjectId"), Text(record, "text"), Text(record, "commitment"))
+            .ShouldBe(("CaseResolution", subject.ToString("D"), note.Text, Convert.ToHexStringLower(commitment)));
+        (Text(record, "createdAt"), Text(record, "retainUntil"), Text(record, "suppressedAt"))
+            .ShouldBe(("2027-01-22T17:00:00.007Z", "2032-01-22T00:00:00.000Z", null));
+        record.Fields["textWithheld"].Written.ShouldBe(false, "the explanation answers the objection of the titular: it is addressed to them");
+        Values(record).ShouldNotContain(Convert.ToHexStringLower(salt), "the salt is the secret of the commitment");
+        Values(record).ShouldNotContain(Writer.Value.ToString("D"), "who wrote it is another person (Audit, §2)");
+        NeverTheTitularNorTheTenant(record);
+
+        var suppressed = AttendanceAccess.Record(new AttendanceNoteRecord
+        {
+            Id = Row,
+            EmployeeId = Worker,
+            Kind = AttendanceVocabulary.CaseResolutionNote,
+            SubjectId = subject,
+            Commitment = commitment,
+            AuthorUserId = Writer,
+            CreatedAtUtc = note.CreatedAtUtc,
+            SuppressedAtUtc = new DateTime(2032, 1, 23, 0, 0, 0, DateTimeKind.Utc),
+        });
+        (Text(suppressed, "text"), suppressed.Fields["textWithheld"].Written, Text(suppressed, "commitment"), Text(suppressed, "suppressedAt"))
+            .ShouldBe(((string?)null, (object)false, Convert.ToHexStringLower(commitment), "2032-01-23T00:00:00.000Z"), "the commitment stays, and the event");
+    }
+
     // The canonical UTF-8 of a document of part 28a of the week of 11 January 2027 of the titular, as a version keeps it before compressing it.
     private static byte[] Shown(int version, ChainCut? chainHead)
     {
