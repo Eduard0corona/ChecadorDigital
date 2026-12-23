@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 93861,
-      "sha256": "615e911da3a50ba83b9572fcf5225b24d9ce73046f4d3e31314303ff5ab1b3fe"
+      "bytes": 95119,
+      "sha256": "51e3a5a9ed7c2ea3f533064b5608a63d0daee1ae31d89e25634859d520ea0a39"
     },
     {
       "path": "README.md",
@@ -43,18 +43,18 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 183195,
-      "sha256": "d2639d7c7a4cad462668c6cef493d975a01318776fa4869a05beff48d2c607f4"
+      "bytes": 183461,
+      "sha256": "dfc3ab1b74a877673b88c239e0e320380124bf87c2dbe55712e8edcb4f35c9e5"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 319830,
-      "sha256": "003f4b149f633ca788ae622d6ddaf60d93ac5c72b53909699b7e2d6d0c004705"
+      "bytes": 320036,
+      "sha256": "44be1bf5af1bc19590510c893ae5f6ce2fee365e7daab7e7eee0a4ca2e4a668f"
     },
     {
       "path": "decision-log.md",
-      "bytes": 53793,
-      "sha256": "54fb20584e3a391eeea1fa077f4043e04264c7d2a768d033cecaf97e1ce273e6"
+      "bytes": 54039,
+      "sha256": "f43b089d9aba12a8bf16b780ba579574458c86aee468741f1f84c319cdd1b693"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 185886,
-      "sha256": "f1f002bd334f0d1a22257acb943755cd6f18bbf4c3c0f608f8a83e88118f67f9"
+      "bytes": 186553,
+      "sha256": "be53370dd24ebd60acb7bcf22676730426e7fa5f7368c6c993aa4fde23c3bc8d"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -208,13 +208,13 @@
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29954,
-      "sha256": "058ffeb735568e1ca0ea4d494ab9e54b52a76b923e1ffae5ce675eda252a1970"
+      "bytes": 29959,
+      "sha256": "ea0aecbaf963b81c20991f0f257dc927be32b362c462707d0036ec100043eb86"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 118880,
-      "sha256": "272ecbd7dad14a2d82bc448e50d7166a3ab77ec51b0bc98011607d31f4f84e4f"
+      "bytes": 120170,
+      "sha256": "24af7e683d8dbd53c2a03e9be4cab3be6f17a9615755accd65109410d37513db"
     },
     {
       "path": "tools/build_matrix.py",
