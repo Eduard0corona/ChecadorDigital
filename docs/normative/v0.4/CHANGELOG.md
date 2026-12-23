@@ -48,6 +48,8 @@ Atiende la auditoría comparativa de la v0.3 (V3-01…V3-08).
 
 - 2026-12-23 — **BLK-F1-028, revisión del PR #496 (sin `D##` nueva):** 06 §10.2 agrega a `time.PunchCorrection` el `CHECK` `CK_PunchCorrection_ObjectionOperation`: `ObjectionOperationId` solo con caso y obligatoria en toda corrección `Objection`, para que la reconciliación del puerto siempre encuentre la corrección por su operación (ADR-IMP-014). La DDL también escribe `CK_PunchCorrection_Objection`, que `main` ya aplica. `SUPUESTO:` se agrega validado en 28f-2 porque ningún camino crea correcciones `Objection` antes del puerto.
 
+- 2026-12-23 — **BLK-F1-028, revisión del PR #496 (sin `D##` nueva):** en el punto 7.5 de ADR-IMP-014, 06 ENT-TimesheetObjectionCaseLink y TST-070, la regla de jornada cambiada prevalece (`SUPUESTO`): una jornada distinta de la que validó el `Origin` deja `ReferenceReview` aunque ahora caiga fuera de los días objetados; «fuera de los días objetados no deja nada» aplica solo si la jornada no cambió.
+
 ## v0.3 — 2026-11-13
 
 Atiende la auditoría comparativa de la v0.2 (V2-01…V2-08): separación de custodia probatoria y recuperación operativa (D48), política de destinos por instrucción del responsable (D47, SEC-060), matriz ARCO de los cuatro derechos (08 §4.10), orden del gate F1 (BLK-F1-033 privacidad antes de BLK-F1-034), modelo de confianza de la hora offline, métricas de marcajes huérfanos, metadatos de decisión en los ADR y `registro-de-aprobaciones.md`.
