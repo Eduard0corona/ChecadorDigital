@@ -5,8 +5,8 @@ namespace Jornada.Modules.Attendance.Persistence;
 /// <summary>
 /// A row of <c>att.AttendanceEvent</c> (06 ENT-AttendanceEvent; 03 §10: "toda transición es un evento append-only con actor, hora confiable y motivo"): one
 /// transition of a subject of <c>att</c>, today a case of objection taken or closed by HR (<c>PA-028-40</c>). Append-only (06 §5.1): the application inserts
-/// it and never updates nor deletes it (<c>DENY UPDATE, DELETE</c> and the trigger of its class). BLK-F1-028 part 28f-1b-1 creates the table; nothing writes
-/// it until <c>/assign</c> and <c>/resolve</c> (part 28f-1b-2).
+/// it and never updates nor deletes it (<c>DENY UPDATE, DELETE</c> and the trigger of its class). BLK-F1-028 part 28f-1b-1 creates the table, and
+/// <c>/assign</c> and <c>/resolve</c> write it since part 28f-1b-2 (<c>Timesheets.ObjectionCaseTransitions</c>).
 /// </summary>
 internal sealed class AttendanceEventRecord : ITenantOwned
 {

@@ -240,6 +240,55 @@ export const TimesheetObjectionCasesGetResponse = zod.object({
 })
 
 /**
+ * Te asignas el caso (D29, RN-188): queda InProgress contigo como responsable. Un caso que ya tomó otra persona de RH se reasigna igual, y un caso cerrado no cambia. Sin cuerpo. Responde el caso, su evento, el estado anterior y el nuevo, y cuándo. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
+ * @summary Tomar un caso de objeción del resumen semanal (Open o InProgress → InProgress)
+ */
+export const TimesheetObjectionCasesAssignParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const TimesheetObjectionCasesAssignHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TimesheetObjectionCasesAssignResponse = zod.object({
+  "objectionCaseId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string(),
+  "resolutionCode": zod.string().nullable()
+})
+
+/**
+ * Cierras un caso que ya se tomó (D29, RN-188). resolutionCode es NoChangeNeeded, con explanation (de 1 a 1,000 caracteres, obligatoria) cuando el registro no necesita cambios, o CorrectionsResolved cuando las correcciones ligadas al caso quedaron resueltas y al menos una cambió el registro (sin explanation). Por ahora ninguna corrección se liga a un caso (POST /corrections aún no acepta objectionCaseId), así que CorrectionsResolved da 409 InvalidStateTransition. La explicación queda aparte, como texto que el trabajador recibe en su acceso a sus datos, y el cierre la referencia. Un cuerpo fuera de forma da 400 ValidationFailed. Responde el caso, su evento, el estado anterior y el nuevo, cuándo y el código. Un caso de un trabajador fuera de tu alcance (hoy o en las fechas de su semana), de otra empresa o que no existe da 404. Nadie actúa sobre el caso de su propia objeción: 403 ConflictOfInterest. Una transición que el estado del caso no permite da 409 InvalidStateTransition, y si otro cambio del resumen o del caso de esa semana estaba en curso, 409 TimesheetBusy sin escribir nada. Cada transición queda como un evento que no se borra, con quién y cuándo por el reloj del servidor. Pide Idempotency-Key: reenviar la misma llave con el mismo cuerpo devuelve la misma respuesta; con otro cuerpo, 422 IdempotencyKeyReused.
+ * @summary Cerrar un caso de objeción del resumen semanal (InProgress → Resolved)
+ */
+export const TimesheetObjectionCasesResolveParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const TimesheetObjectionCasesResolveHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TimesheetObjectionCasesResolveBody = zod.object({
+  "resolutionCode": zod.string().nullable(),
+  "explanation": zod.string().nullable()
+})
+
+export const TimesheetObjectionCasesResolveResponse = zod.object({
+  "objectionCaseId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string(),
+  "resolutionCode": zod.string().nullable()
+})
+
+/**
  * Para la semana de weekStart (aaaa-mm-dd, obligatorio: el primer día de la semana de los resúmenes), los trabajadores que alcanzas hoy con Timesheet.View y también en alguna fecha de esa semana (D63: el jefe nuevo desde la semana del traslado, el anterior ninguna; RH, nómina y auditoría su alcance), y con workSiteId solo los adscritos hoy a ese centro (uno que no existe da 404). counts trae los conteos de MET-046 sobre la última versión de cada uno: issued, pending, acknowledged, objected, noResponse, closed (respondidos o vencidos, el denominador de los porcentajes), acknowledgedAnyVersion (alguna versión de la semana confirmada) y objectedDates; los porcentajes los calcula quien los muestra. items trae, en páginas con cursor (limit de 1 a 200, 50 por omisión) y por id del trabajador, la última versión de cada uno con su trabajador, su número, su estado, su entrega, su plazo y el caso de objeción que abrió. Una versión Pending con el plazo vencido cuenta y se muestra como NoResponse aunque el sistema aún no la marque: nunca se da por aceptada (D14). status filtra los items por uno o varios estados; los conteos no cambian con él. Un parámetro inválido, o un cursor de una consulta con otros filtros, da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
  * @summary El avance de conformidad de una semana: conteos y la última versión de cada trabajador a tu alcance
  */
