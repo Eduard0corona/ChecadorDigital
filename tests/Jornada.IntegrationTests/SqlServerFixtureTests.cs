@@ -7,8 +7,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The support of the tests drops the database of each test when it is done (<see cref="SqlServerFixture.DropDatabaseAsync"/>), so that the disk of the
 /// runner does not fill with one database per test of the whole suite: disposing a <see cref="TestDatabase"/> drops it, even with connections in the pool
-/// or still open; a bare database of <see cref="SqlServerFixture.CreateDatabaseAsync"/> is dropped through its connection string; and it never drops a
-/// database that is not one of the tests.
+/// or still open; a bare database of <see cref="SqlServerFixture.CreateDatabaseAsync"/> is dropped through its connection string; one that its test never
+/// disposed is dropped as a leftover once the test has finished, and not before; and it never drops a database that is not one of the tests.
 /// </summary>
 public sealed class SqlServerFixtureTests(SqlServerFixture sql)
 {
@@ -42,6 +42,24 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
 
         (await ExistsAsync(bare)).ShouldBeFalse();
         (await sql.DropDatabaseAsync(bare)).ShouldBeTrue("dropping it again finds it gone");
+    }
+
+    [Fact]
+    public async Task A_database_its_test_never_disposed_is_dropped_as_a_leftover_once_the_test_has_finished()
+    {
+        // Only the leftovers of this test, with no margin: those of the tests that run in parallel keep theirs.
+        var self = TestContext.Current.Test!.UniqueID;
+        var leftover = await TestDatabase.CreateAsync(sql);
+
+        await sql.DropLeftoversAsync(TimeSpan.Zero, self);
+        (await ExistsAsync(leftover.ConnectionString)).ShouldBeTrue("control: its test is still running");
+
+        // What RecordFinishedTestsAttribute does after the test method.
+        SqlServerFixture.TestFinished(self);
+        await sql.DropLeftoversAsync(TimeSpan.Zero, self);
+
+        (await ExistsAsync(leftover.ConnectionString)).ShouldBeFalse();
+        await leftover.Services.DisposeAsync();
     }
 
     [Fact]
