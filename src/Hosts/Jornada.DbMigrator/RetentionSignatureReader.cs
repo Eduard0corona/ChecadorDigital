@@ -39,6 +39,12 @@ namespace Jornada.DbMigrator;
 /// it, a module that runs as it, a key or certificate mapped to it, a membership) is checked for every principal of the closure, and so is everything
 /// they own, which a module <c>EXECUTE AS OWNER</c> could run as.
 /// </para>
+/// <para>
+/// <b>The privileged context</b> (review of #515): <c>dbo</c>, the roles of <see cref="DatabaseWideRoles"/> and every member of them, nested roles and the one
+/// deploying included, reach retention by what they are. Nobody may act as them: no module runs as one of them (by name, as <c>SELF</c> or as an
+/// <c>OWNER</c> that is one of them), no key or certificate maps to one of them, and nobody holds a class-4 grant on one of them. The one deploying is
+/// exempt only from the membership rule, never from these.
+/// </para>
 /// <list type="table">
 /// <listheader><term>Path</term><description>Why it reaches retention, and the check</description></listheader>
 /// <item><term>Class 0 (database)</term><description>a permission of <see cref="DatabaseWidePermissions"/> covers every object, schema, principal or
@@ -47,7 +53,7 @@ namespace Jornada.DbMigrator;
 /// <c>EXECUTE</c>, procedure by procedure, never with grant option.</description></item>
 /// <item><term>Class 4 (database principal)</term><description><c>ALTER</c>, <c>CONTROL</c> or <c>TAKE OWNERSHIP</c> on the role adds members to it;
 /// <c>IMPERSONATE</c>, <c>CONTROL</c> or <c>ALTER</c> on a member, the owner or the user of a certificate acts as them or changes them: no grant at all
-/// on any principal of the closure.</description></item>
+/// on any principal of the closure, nor on <c>dbo</c> or a member of a fixed role.</description></item>
 /// <item><term>Class 25 (certificate)</term><description><c>CONTROL</c> or <c>ALTER</c> on a certificate of the prefix changes or drops it: no grant at all
 /// on any of them.</description></item>
 /// <item><term>Members of the role</term><description>a member runs the procedures: only users (SQL, Windows or Entra; the identity of the retention host,
@@ -61,11 +67,13 @@ namespace Jornada.DbMigrator;
 /// without any permission on them, and a module <c>EXECUTE AS OWNER</c> in a schema of a member runs as the member: none of them owns any schema, object,
 /// role, certificate or key but the owner's <c>retention</c>.</description></item>
 /// <item><term>Keys and certificates mapped to a principal</term><description>a module signed by a key or certificate mapped to a principal gets its
-/// permissions: none is mapped to a principal of the closure but the certificates of the prefix to their own users.</description></item>
+/// permissions: none is mapped to a principal of the closure or of the privileged context but the certificates of the prefix to their own
+/// users.</description></item>
 /// <item><term>Signatures by a certificate of the prefix elsewhere</term><description>a module signed by one gets its user's permissions: none outside
 /// <c>retention</c>, and no countersignature.</description></item>
-/// <item><term><c>EXECUTE AS</c></term><description>a module (T-SQL, CLR or the activation of a queue) that runs as a principal of the closure, by name
-/// or as <c>OWNER</c>, reaches what it reaches: none, anywhere (and none in <c>retention</c> at all).</description></item>
+/// <item><term><c>EXECUTE AS</c></term><description>a module (T-SQL, CLR or the activation of a queue) that runs as a principal of the closure or of the
+/// privileged context, by name, as <c>SELF</c> or as <c>OWNER</c>, reaches what it reaches: none, anywhere (and none in <c>retention</c> at
+/// all).</description></item>
 /// <item><term>The role and the users of the certificates as grantees</term><description>compared exactly with the inventory, in every class, and they
 /// belong to no role.</description></item>
 /// </list>
@@ -175,11 +183,27 @@ internal static class RetentionSignatureReader
         INSERT INTO @core SELECT @roleId UNION SELECT @ownerId UNION SELECT user_id FROM @certificates WHERE user_id IS NOT NULL;
         DECLARE @principals TABLE (principal_id int);
         INSERT INTO @principals SELECT principal_id FROM @core UNION SELECT member_principal_id FROM sys.database_role_members WHERE role_principal_id = @roleId;
+        -- The privileged context: dbo, the fixed roles that reach everything and every member of them, nested roles included, the one deploying too.
+        -- Acting as any of them reaches retention, so nothing may run as them or impersonate, control or alter them (review of #515).
+        DECLARE @privileged TABLE (principal_id int);
+        WITH fixed AS (SELECT DATABASE_PRINCIPAL_ID(value) AS principal_id FROM STRING_SPLIT(@roles, N'|')),
+             members AS (SELECT m.member_principal_id AS principal_id FROM sys.database_role_members AS m WHERE m.role_principal_id IN (SELECT principal_id FROM fixed)
+                         UNION ALL
+                         SELECT m.member_principal_id FROM sys.database_role_members AS m JOIN members AS x ON m.role_principal_id = x.principal_id)
+        INSERT INTO @privileged SELECT @dbo UNION SELECT principal_id FROM fixed WHERE principal_id IS NOT NULL UNION SELECT principal_id FROM members
+        OPTION (MAXRECURSION 32);
+        DECLARE @reach TABLE (principal_id int);
+        INSERT INTO @reach SELECT principal_id FROM @principals UNION SELECT principal_id FROM @privileged;
 
         SELECT N'Grant on a principal of retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
                + N' ON ' + USER_NAME(g.major_id) + N'.'
         FROM sys.database_permissions AS g
         WHERE g.class = 4 AND g.major_id IN (SELECT principal_id FROM @principals) AND g.major_id <> @ownerId AND g.state IN ('G', 'W')
+        UNION ALL
+        SELECT N'Grant on a privileged principal: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
+               + N' ON ' + USER_NAME(g.major_id) + N'.'
+        FROM sys.database_permissions AS g
+        WHERE g.class = 4 AND g.major_id IN (SELECT principal_id FROM @privileged) AND g.major_id NOT IN (SELECT principal_id FROM @principals) AND g.state IN ('G', 'W')
         UNION ALL
         SELECT N'Grant on a certificate of retention: ' + USER_NAME(g.grantee_principal_id) + N': ' + g.permission_name + N' ' + g.state_desc
                + N' ON CERTIFICATE::' + c.name COLLATE DATABASE_DEFAULT + N'.'
@@ -214,10 +238,10 @@ internal static class RetentionSignatureReader
               UNION ALL SELECT name, principal_id FROM sys.symmetric_keys) AS k
         WHERE k.principal_id IN (SELECT principal_id FROM @principals)
         UNION ALL
-        SELECT N'The key or certificate ' + k.name COLLATE DATABASE_DEFAULT + N' maps to ' + p.name COLLATE DATABASE_DEFAULT + N', a principal of retention.'
+        SELECT N'The key or certificate ' + k.name COLLATE DATABASE_DEFAULT + N' maps to ' + p.name COLLATE DATABASE_DEFAULT + N', a principal that reaches retention.'
         FROM (SELECT name, sid, thumbprint FROM sys.certificates UNION ALL SELECT name, sid, thumbprint FROM sys.asymmetric_keys) AS k
         JOIN sys.database_principals AS p ON p.sid = k.sid
-        WHERE p.principal_id IN (SELECT principal_id FROM @principals) AND k.thumbprint NOT IN (SELECT thumbprint FROM @certificates)
+        WHERE p.principal_id IN (SELECT principal_id FROM @reach) AND k.thumbprint NOT IN (SELECT thumbprint FROM @certificates)
         UNION ALL
         SELECT N'The certificate ' + c.name COLLATE DATABASE_DEFAULT + N' signs ' + ISNULL(OBJECT_SCHEMA_NAME(cp.major_id) + N'.' + OBJECT_NAME(cp.major_id), cp.class_desc COLLATE DATABASE_DEFAULT)
                + N' outside retention or countersigns it.'
@@ -230,7 +254,7 @@ internal static class RetentionSignatureReader
               FROM (SELECT object_id, execute_as_principal_id FROM sys.sql_modules UNION ALL SELECT object_id, execute_as_principal_id FROM sys.assembly_modules
                     UNION ALL SELECT object_id, execute_as_principal_id FROM sys.service_queues) AS x
               LEFT JOIN sys.objects AS o ON o.object_id = x.object_id LEFT JOIN sys.schemas AS s ON s.schema_id = o.schema_id) AS m (object_id, principal_id)
-        WHERE m.principal_id IN (SELECT principal_id FROM @principals);
+        WHERE m.principal_id IN (SELECT principal_id FROM @reach);
         """;
 
     private const string DatabaseWideSql = """
@@ -348,6 +372,7 @@ internal static class RetentionSignatureReader
             command.Parameters.AddWithValue("@prefix", RetentionInventory.CertificatePrefix);
             command.Parameters.AddWithValue("@role", RetentionProceduresReader.RetentionRole);
             command.Parameters.AddWithValue("@owner", Owner);
+            command.Parameters.AddWithValue("@roles", string.Join('|', DatabaseWideRoles));
             findings.AddRange(await ListAsync(command, cancellationToken).ConfigureAwait(false));
         }
 

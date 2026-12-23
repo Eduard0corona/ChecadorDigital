@@ -339,7 +339,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
                 "DROP PROCEDURE dbo.usp_AsItsOwner;", $"dbo.usp_AsItsOwner runs as {RetentionUser} (EXECUTE AS)."),
             ($"EXEC (N'CREATE SCHEMA member_owned AUTHORIZATION {RetentionUser};');", "DROP SCHEMA member_owned;", $"{RetentionUser} owns the schema member_owned."),
             ($"CREATE CERTIFICATE test_mapped ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'mapped'; CREATE USER test_mapped FROM CERTIFICATE test_mapped; ALTER ROLE jornada_retention_role ADD MEMBER test_mapped;",
-                "DROP USER test_mapped; DROP CERTIFICATE test_mapped;", "The key or certificate test_mapped maps to test_mapped, a principal of retention."),
+                "DROP USER test_mapped; DROP CERTIFICATE test_mapped;", "The key or certificate test_mapped maps to test_mapped, a principal that reaches retention."),
         ];
         foreach (var (tamper, revert, finding) in cases)
         {
@@ -469,6 +469,66 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
 
         (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name = N'{certificate}';")).ShouldBe([certificate], "the certificate is still there");
         (await RowsAsync(connection, evidence)).ShouldBe(["1"], "and so is what it was given");
+    }
+
+    // The privileged context reaches retention by what it is: nothing may run as dbo or a member of a fixed role, nobody may impersonate, control or alter
+    // one of them, and no key may map to one (review of #515). A finding that starts with "!" must not appear: a DENY reaches nothing.
+    [Theory]
+    [InlineData(
+        "EXEC (N'CREATE PROCEDURE dbo.usp_Bridge @TenantId uniqueidentifier, @EmployeeId uniqueidentifier WITH EXECUTE AS OWNER AS EXEC retention.usp_FindEmployeeAccount @TenantId = @TenantId, @EmployeeId = @EmployeeId;'); GRANT EXECUTE ON dbo.usp_Bridge TO jornada_app_role;",
+        "DROP PROCEDURE dbo.usp_Bridge;", "dbo.usp_Bridge runs as dbo (EXECUTE AS).")]
+    [InlineData("EXEC (N'CREATE PROCEDURE dbo.usp_AsDbo WITH EXECUTE AS N''dbo'' AS SELECT 1;');", "DROP PROCEDURE dbo.usp_AsDbo;", "dbo.usp_AsDbo runs as dbo (EXECUTE AS).")]
+    [InlineData("EXEC (N'CREATE PROCEDURE dbo.usp_AsSelf WITH EXECUTE AS SELF AS SELECT 1;');", "DROP PROCEDURE dbo.usp_AsSelf;", "dbo.usp_AsSelf runs as dbo (EXECUTE AS).")]
+    [InlineData(
+        "CREATE USER test_admin WITHOUT LOGIN; ALTER ROLE db_ddladmin ADD MEMBER test_admin; EXEC (N'CREATE PROCEDURE dbo.usp_AsAdmin WITH EXECUTE AS N''test_admin'' AS SELECT 1;');",
+        "DROP PROCEDURE dbo.usp_AsAdmin; DROP USER test_admin;", "dbo.usp_AsAdmin runs as test_admin (EXECUTE AS).")]
+    [InlineData(
+        "CREATE USER test_admin WITHOUT LOGIN; ALTER ROLE db_owner ADD MEMBER test_admin; GRANT IMPERSONATE ON USER::test_admin TO jornada_app_role;",
+        "REVOKE IMPERSONATE ON USER::test_admin FROM jornada_app_role; DROP USER test_admin;", "Grant on a privileged principal: jornada_app_role: IMPERSONATE GRANT ON test_admin.")]
+    [InlineData(
+        "CREATE ROLE test_nested; ALTER ROLE db_owner ADD MEMBER test_nested; CREATE USER test_deep WITHOUT LOGIN; ALTER ROLE test_nested ADD MEMBER test_deep; GRANT CONTROL ON USER::test_deep TO jornada_app_role;",
+        "REVOKE CONTROL ON USER::test_deep FROM jornada_app_role; DROP USER test_deep; ALTER ROLE db_owner DROP MEMBER test_nested; DROP ROLE test_nested;", "Grant on a privileged principal: jornada_app_role: CONTROL GRANT ON test_deep.")]
+    [InlineData(
+        "CREATE CERTIFICATE test_mapped ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'mapped'; CREATE USER test_mapped FROM CERTIFICATE test_mapped; ALTER ROLE db_owner ADD MEMBER test_mapped;",
+        "DROP USER test_mapped; DROP CERTIFICATE test_mapped;", "The key or certificate test_mapped maps to test_mapped, a principal that reaches retention.")]
+    [InlineData(
+        "CREATE USER test_admin WITHOUT LOGIN; ALTER ROLE db_owner ADD MEMBER test_admin; DENY IMPERSONATE ON USER::test_admin TO jornada_app_role;",
+        "REVOKE IMPERSONATE ON USER::test_admin FROM jornada_app_role; DROP USER test_admin;", "!Grant on a privileged principal")]
+    public async Task SEC_004_the_verification_finds_any_way_to_act_as_dbo_or_a_member_of_a_fixed_role(string tamper, string revert, string finding)
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var password = "Aa1!" + Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+        await AppendOnlyTests.ExecuteAsync(connection, tamper.Replace("{password}", password, StringComparison.Ordinal));
+        var findings = await FindingsAsync(connection);
+        if (finding.StartsWith('!'))
+        {
+            var absent = finding[1..];
+            findings.ShouldNotContain(found => found.StartsWith(absent, StringComparison.Ordinal), tamper);
+        }
+        else
+        {
+            findings.ShouldContain(finding, tamper);
+        }
+
+        if (tamper.Contains("usp_Bridge", StringComparison.Ordinal))
+        {
+            // What the finding guards against: the application reaches the procedure through the bridge without any grant on it.
+            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_app", "jornada_app_role");
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_app"))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "EXEC dbo.usp_Bridge @TenantId = @tenant, @EmployeeId = @employee;";
+                command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+                command.Parameters.AddWithValue("@employee", EmployeeA);
+                (await ReadAsync(command)).ShouldHaveSingleItem();
+            }
+
+            await AppendOnlyTests.ExecuteAsync(connection, "DROP USER test_app;");
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, revert);
+        (await FindingsAsync(connection)).ShouldBeEmpty(revert);
     }
 
     // What sits on the certificate itself, not on its user's grants: dropping the certificate would erase it, so the step leaves it and the deployment
