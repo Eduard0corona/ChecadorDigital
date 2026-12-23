@@ -471,6 +471,82 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         (await RowsAsync(connection, evidence)).ShouldBe(["1"], "and so is what it was given");
     }
 
+    // What sits on the certificate itself, not on its user's grants: dropping the certificate would erase it, so the step leaves it and the deployment
+    // fails; once it is undone, the next deployment passes (review of #515).
+    [Theory]
+    [InlineData("a grant on the certificate of the inventory")]
+    [InlineData("a grant on the user of the certificate of the inventory")]
+    [InlineData("the certificate of the inventory owned by another user")]
+    [InlineData("the certificate of the inventory rebuilt with its private key kept")]
+    [InlineData("a grant on a retired certificate")]
+    public async Task SEC_004_the_deployment_never_drops_a_retention_certificate_that_carries_a_grant_a_foreign_owner_or_its_private_key(string tamper)
+    {
+        await using var database = await CreateAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var password = "Aa1!" + Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+        var certificate = Certificate;
+        string apply, evidence, revert;
+        switch (tamper)
+        {
+            case "a grant on the certificate of the inventory":
+                apply = $"GRANT CONTROL ON CERTIFICATE::{certificate} TO jornada_app_role;";
+                evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.database_permissions WHERE class = 25 AND major_id = CERT_ID(N'{certificate}') AND state = 'G';";
+                revert = $"REVOKE CONTROL ON CERTIFICATE::{certificate} FROM jornada_app_role;";
+                break;
+            case "a grant on the user of the certificate of the inventory":
+                apply = $"GRANT CONTROL ON USER::{certificate} TO jornada_app_role;";
+                evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.database_permissions WHERE class = 4 AND major_id = USER_ID(N'{certificate}') AND state = 'G';";
+                revert = $"REVOKE CONTROL ON USER::{certificate} FROM jornada_app_role;";
+                break;
+            case "the certificate of the inventory owned by another user":
+                apply = $"CREATE USER test_owner WITHOUT LOGIN; ALTER AUTHORIZATION ON CERTIFICATE::{certificate} TO test_owner;";
+                evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.certificates WHERE name = N'{certificate}' AND principal_id = USER_ID(N'test_owner');";
+                revert = $"ALTER AUTHORIZATION ON CERTIFICATE::{certificate} TO dbo; DROP USER test_owner;";
+                break;
+            case "the certificate of the inventory rebuilt with its private key kept":
+                // Same name, user, permissions and signature as after a deployment, but whoever rebuilt it can still sign anything with it.
+                apply = $"""
+                    DROP SIGNATURE FROM {Procedure} BY CERTIFICATE {certificate};
+                    DROP USER {certificate};
+                    DROP CERTIFICATE {certificate};
+                    CREATE CERTIFICATE {certificate} ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'rebuilt';
+                    CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
+                    GRANT SELECT (TenantId, EmployeeId, UserId) ON [identity].TenantMembership TO {certificate};
+                    ADD SIGNATURE TO {Procedure} BY CERTIFICATE {certificate} WITH PASSWORD = '{password}';
+                    """;
+                evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.certificates WHERE name = N'{certificate}' AND pvt_key_encryption_type <> 'NA';";
+                revert = $"ALTER CERTIFICATE {certificate} REMOVE PRIVATE KEY;";
+                break;
+            default:
+                // Otherwise clean, so without the grant the step would retire it.
+                certificate = "retention_sign_x";
+                apply = $"""
+                    CREATE CERTIFICATE {certificate} ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'x';
+                    CREATE USER {certificate} FROM CERTIFICATE {certificate}; REVOKE CONNECT FROM {certificate};
+                    ALTER CERTIFICATE {certificate} REMOVE PRIVATE KEY;
+                    GRANT CONTROL ON CERTIFICATE::{certificate} TO jornada_app_role;
+                    """;
+                evidence = $"SELECT CONVERT(nvarchar(8), COUNT(*)) FROM sys.database_permissions WHERE class = 25 AND major_id = CERT_ID(N'{certificate}') AND state = 'G';";
+                revert = $"REVOKE CONTROL ON CERTIFICATE::{certificate} FROM jornada_app_role;";
+                break;
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, apply);
+        var failure = await Should.ThrowAsync<RetentionSignatureException>(MigrateAsync(database), tamper);
+        failure.Findings.ShouldContain(finding => finding.Contains(certificate, StringComparison.Ordinal), tamper);
+        if (certificate == Certificate)
+        {
+            failure.Findings.ShouldContain(
+                $"The certificate {certificate} of the inventory was not rotated: dropping it would erase something outside its row.", tamper);
+        }
+
+        (await RowsAsync(connection, evidence)).ShouldBe(["1"], "the tamper is still there");
+        await AppendOnlyTests.ExecuteAsync(connection, revert);
+        await MigrateAsync(database)(); // the next deployment passes
+        (await FindingsAsync(connection)).ShouldBeEmpty(tamper);
+        (await RowsAsync(connection, $"SELECT name FROM sys.certificates WHERE name = N'{certificate}';")).ShouldBe(certificate == Certificate ? [certificate] : [], tamper);
+    }
+
     [Fact]
     public async Task SEC_004_a_procedure_moved_to_another_certificate_deploys_cleanly_and_no_procedure_keeps_an_earlier_text()
     {

@@ -28,6 +28,8 @@ namespace Jornada.DbMigrator;
 /// <list type="bullet">
 /// <item>a certificate of the inventory is rotated only if it signs nothing but procedures of the inventory in <c>retention</c> (its own, or one that the
 /// inventory now gives to another of its certificates, which is created again and re-signed in this same step anyway), and its user (the one created from it) holds nothing but permissions of its row, granted without grant option, and belongs to no role;</item>
+/// <item>either kind is dropped only if nobody holds a grant on it or on its user, it belongs to <c>dbo</c> and its private key is gone (review of #515):
+/// dropping it would erase each of them;</item>
 /// <item>a certificate with the prefix that the inventory no longer lists is retired only if it signs nothing outside <c>retention</c>, and its user belongs to no role and holds only what a row of the inventory may grant (<c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c> or
 /// <c>DELETE</c> on a table, by column only <c>SELECT</c> or <c>UPDATE</c>, granted without grant option) and never <c>UPDATE</c> or <c>DELETE</c> on an
 /// append-only table. Each retirement is reported by the name of the certificate.</item>
@@ -180,7 +182,8 @@ internal static class RetentionProceduresReader
         return names;
     }
 
-    // What dropping a certificate would erase: the modules it signs, and its user's role memberships and permissions.
+    // What dropping a certificate would erase: the modules it signs, its user's role memberships and permissions, and what is on the certificate itself:
+    // grants on it or on its user (GRANT or WITH GRANT OPTION; a DENY reaches nothing), an owner other than dbo, and a private key still there.
     private static async Task<CertificateFootprint> Inspect(
         SqlConnection connection, SqlTransaction transaction, string certificate, CancellationToken cancellationToken)
     {
@@ -198,11 +201,16 @@ internal static class RetentionProceduresReader
             FROM sys.database_permissions AS g
             LEFT JOIN sys.objects AS o ON g.class = 1 AND o.object_id = g.major_id
             WHERE g.grantee_principal_id = @user;
+            SELECT (SELECT COUNT(*) FROM sys.database_permissions AS g
+                    WHERE g.state IN ('G', 'W') AND ((g.class = 25 AND g.major_id = CERT_ID(@certificate)) OR (g.class = 4 AND g.major_id = @user))),
+                   CASE WHEN EXISTS (SELECT 1 FROM sys.certificates WHERE name = @certificate AND principal_id <> USER_ID(N'dbo')) THEN 1 ELSE 0 END,
+                   CASE WHEN EXISTS (SELECT 1 FROM sys.certificates WHERE name = @certificate AND pvt_key_encryption_type <> 'NA') THEN 1 ELSE 0 END;
             """;
         command.Parameters.AddWithValue("@certificate", certificate);
         var signed = new List<(int Class, string Schema, string Name)>();
         var permissions = new List<CertificatePermission>();
         int memberships;
+        bool untouched;
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -219,9 +227,13 @@ internal static class RetentionProceduresReader
                 permissions.Add(new CertificatePermission(
                     reader.GetByte(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4).Trim(), reader.GetString(5).Trim()));
             }
+
+            await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+            await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            untouched = reader.GetInt32(0) == 0 && reader.GetInt32(1) == 0 && reader.GetInt32(2) == 0;
         }
 
-        return new CertificateFootprint(signed, memberships, permissions);
+        return new CertificateFootprint(signed, memberships, permissions, untouched);
     }
 
     // The public identity of the certificate just made (PA-108): its thumbprint and serial number, read from the catalog. Never the password or a key.
@@ -259,7 +271,7 @@ internal static class RetentionProceduresReader
     private sealed record CertificatePermission(byte Class, string Target, string Column, string Permission, string State, string ObjectType);
 
     private sealed record CertificateFootprint(
-        IReadOnlyList<(int Class, string Schema, string Name)> Signed, int Memberships, IReadOnlyList<CertificatePermission> Permissions)
+        IReadOnlyList<(int Class, string Schema, string Name)> Signed, int Memberships, IReadOnlyList<CertificatePermission> Permissions, bool Untouched)
     {
         private static readonly string[] Operations = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 
@@ -274,7 +286,8 @@ internal static class RetentionProceduresReader
                     ? [(permission.Target, Column: string.Empty, permission.Permission)]
                     : permission.Columns.Select(column => (permission.Target, Column: column, permission.Permission)))
                 .ToList();
-            return Memberships == 0
+            return Untouched
+                && Memberships == 0
                 && Signed.All(module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase) && listed.Contains(module.Name))
                 && Permissions.All(permission => permission.Class == 1 && permission.State == "G"
                     && allowed.Any(grant => string.Equals(grant.Target, permission.Target, StringComparison.OrdinalIgnoreCase)
@@ -285,7 +298,8 @@ internal static class RetentionProceduresReader
         // A retired certificate: it signs nothing outside retention, and its user holds only what a row of the inventory may grant, never UPDATE or DELETE
         // on an append-only table.
         public bool IsRetirable(TableClassification classification) =>
-            Memberships == 0
+            Untouched
+            && Memberships == 0
             && Signed.All(static module => module.Class == 1 && string.Equals(module.Schema, RetentionInventory.Schema, StringComparison.OrdinalIgnoreCase))
             && Permissions.All(permission => permission.Class == 1 && permission.State == "G" && permission.ObjectType == "U"
                 && Operations.Contains(permission.Permission, StringComparer.Ordinal)
