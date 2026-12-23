@@ -1030,7 +1030,7 @@ Revertir el PR mientras la migración no se haya aplicado en ningún ambiente. S
 
 La parte agrega las dos escrituras de RH sobre un caso de objeción: `POST /timesheet-objection-cases/{caseId}/assign` (`Open` o `InProgress` → `InProgress`) y `POST /timesheet-objection-cases/{caseId}/resolve` (`InProgress` → `Resolved`) (07 API-Timesheets, RN-188, D29). Cada transición escribe una fila de `att.AttendanceEvent` con quién y la hora confiable (03 §10, `PA-028-40`). Un cierre `NoChangeNeeded` guarda además su explicación en `att.AttendanceNote` (`Kind` = `CaseResolution`), y el evento la referencia por `NoteId` (`PA-028-15`). El caso, el evento, la nota y la entrada de la bitácora se confirman juntos o no se escribe nada. Las dos operaciones piden `Idempotency-Key` (07: Idem. `K`) y `Timesheet.Manage` ("HR, ADM"), y llevan OpenAPI, cliente y _fixtures_ de TST-050. El enlace de las correcciones con el caso sigue en 28f-2 (`PA-028-10`), así que aquí `CorrectionsResolved` solo puede rechazarse (`PA-028-50`). La parte también corrige el MINOR `5025431562` de la revisión de #512: §9 y `PA-028-19` ya no dan por resuelto el comentario de una objeción.
 
-**Tamaño:** contra `3879cb1d` (28f-1b-1), 1 025 líneas agregadas a mano: 362 de código y 663 de pruebas, más esta nota. Aparte, lo generado: 366 líneas de `openapi/v1.json` y 236 del cliente. Sin migración. Cabe en un PR, así que no se divide (plan, punto 6).
+**Tamaño:** contra `main` (`7a451bb9`, con 28f-1b-1 ya fusionada como #512), 1 025 líneas agregadas a mano: 362 de código y 663 de pruebas, más esta nota. Aparte, lo generado: 366 líneas de `openapi/v1.json` y 236 del cliente. Sin migración. Cabe en un PR, así que no se divide (plan, punto 6).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -1060,7 +1060,7 @@ La parte agrega las dos escrituras de RH sobre un caso de objeción: `POST /time
 | Origen | Código | Prueba |
 |---|---|---|
 | 07 API-Timesheets, RN-188, D29, 03 §10, `PA-028-40` | `ObjectionCaseTransitions`, `TimesheetEndpoints` | `TimesheetCaseTransitionTests.RN_188_HR_takes_the_case_…`, `RN_188_a_case_closes_only_once_taken_…` |
-| `PA-028-15` (explicación obligatoria en `att.AttendanceNote`, referenciada por `NoteId`) | `ResolveObjectionCaseValidator`, `ApplyAsync` | `ResolveObjectionCaseValidatorTests` (4, con 10 casos), `RN_188_HR_takes_the_case_…` (fila, compromiso), `RN_188_a_case_closes_only_once_taken_…` (`400` por campo) |
+| `PA-028-15` (explicación obligatoria en `att.AttendanceNote`, referenciada por `NoteId`) | `ResolveObjectionCaseValidator`, `ApplyAsync` | `ResolveObjectionCaseValidatorTests` (4, con 12 casos), `RN_188_HR_takes_the_case_…` (fila, compromiso), `RN_188_a_case_closes_only_once_taken_…` (`400` por campo) |
 | `PA-028-10`, `PA-028-50` | `ApplyAsync` (sin correcciones ligadas) | `RN_188_a_case_closes_only_once_taken_…` |
 | 07 §1.4 (Idem. `K`) | `.RequireIdempotencyKey()` | `RN_188_HR_takes_the_case_…` (repetición y `422 IdempotencyKeyReused`), `RN_188_a_case_closes_…` (`428`), `OpenApiDocumentTests.SEC_029_HR_and_the_administration_…`, `Tst050Tests` (`SameKey`) |
 | `PA-028-16` (candado de la semana), `RowVersion` | `TimesheetLocks`, `ApplyAsync` | `PA_028_16_two_transitions_of_a_case_take_turns_…` |
@@ -1085,15 +1085,38 @@ Esta parte no acredita ningún RF ni CA. RF-COR-009 queda incompleto hasta 28f-2
   - **Falla al confirmar:** no queda ni el caso cerrado, ni el evento, ni la nota, ni la entrada de la bitácora; el reintento con la misma llave cierra.
 - `Tst050/OperationFixtures.cs`: `TimesheetObjectionCases_Assign` (caso `Open`) y `TimesheetObjectionCases_Resolve` (caso `InProgress`, con el nuevo parámetro `caseStatus` de `ObjectedTimesheetAsync`), los dos con `SameKey`. Con ellos, `Tst050Tests` cubre el aislamiento entre tenants y la matriz de permisos de las dos operaciones, que están en la lista de SEC-003 en el orden del documento.
 - `OpenApiDocumentTests.SEC_029_HR_and_the_administration_take_and_close_a_case_…`: permiso, roles, RF, SEC y llave obligatoria.
-- `ResolveObjectionCaseValidatorTests` (4 pruebas, 13 casos).
+- `ResolveObjectionCaseValidatorTests` (4 pruebas, 12 casos).
 
 ### Mutaciones manuales
 
-MUTATIONS_TABLE
+Continúan la numeración de §9. Cada una se aplicó sola, se compiló, se corrieron las clases indicadas y se revirtió:
+
+| # | Mutación | Dónde | Fallan |
+|---|---|---|---|
+| 153 | Quien llama nunca cuenta como el trabajador afectado | `ApplyAsync` (actores) | 1 (`SEC_003_a_case_out_of_reach_…`: `ConflictOfInterest`) |
+| 154 | Sin el alcance de las fechas de la semana (D63) | `ApplyAsync` (`TimesheetWeekReach`) | 1 (`SEC_003_a_case_out_of_reach_…`: la semana del 4 de Gabi) |
+| 155 | Sin el candado de la semana | `ApplyAsync` | 1 (`PA_028_16_two_transitions_…`) |
+| 156 | El compromiso sobre UTF-16 en lugar de UTF-8 | `ApplyAsync` (nota) | 1 (`RN_188_HR_takes_the_case_…`) |
+| 157 | `RetainUntilUtc` a cinco años | `ApplyAsync` (nota) | 1 (`RN_188_HR_takes_the_case_…`) |
+| 158 | Sin `UpdatedByUserId` | `ApplyAsync` (caso) | 1 (`RN_188_HR_takes_the_case_…`) |
+| 159 | Sin la entrada de la bitácora | `ApplyAsync` | 1 (`RN_188_HR_takes_the_case_…`) |
+| 160 | La explicación en los cambios de la bitácora | `ApplyAsync` | 1 (`RN_188_HR_takes_the_case_…`); sobrevivió a la primera versión de la prueba, que buscaba "bitácora" en un JSON que escapa los acentos, y ahora busca una palabra ASCII de la explicación |
+| 161 | `NoCorrectionApplied` como `400` en lugar de `409` | `Refused` | 1 (`RN_188_a_case_closes_only_once_taken_…`) |
+| 162 | `/resolve` sin `Idempotency-Key` obligatoria | `TimesheetEndpoints` | 3 de integración (`RN_188_HR_takes_the_case_…`, `RN_188_a_case_closes_…`, `Tst050Tests.SEC_003_an_operation_with_ids_…`) y 1 de `OpenApiDocumentTests` |
+| 163 | `/assign` con `Timesheet.View` | `TimesheetEndpoints` | 1 de integración (`SEC_003_a_case_out_of_reach_…`: nómina actúa) y 1 de `OpenApiDocumentTests` |
+| 164 | `NoChangeNeeded` con solo espacios pasa la validación | `ResolveObjectionCaseValidator` | 1 unitaria (`PA_028_15_a_body_out_of_its_shape_…`); la de integración sigue en `400` porque el núcleo rechaza el cierre sin explicación (`ExplanationMissing`), una segunda barrera |
+| 165 | Una explicación con `CorrectionsResolved` pasa la validación | `ResolveObjectionCaseValidator` | 2 casos unitarios y 1 de integración (`RN_188_a_case_closes_…`) |
+
+Ninguna sobrevivió a las pruebas finales.
 
 ### Comandos y evidencia
 
-EVIDENCE
+- `dotnet build -c Release -warnaserror` después de fusionar `main` (`7a451bb9`, con 28f-1b-1 fusionada como #512) y de revertir las mutaciones: 0 advertencias, 0 errores.
+- `dotnet test` de `Jornada.Modules.Attendance.Tests` (656), `Jornada.Api.Tests` (315), `Jornada.ArchitectureTests` (241) y `Jornada.Modules.Compliance.Tests` (503): sin fallas.
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.Timesheet*" --filter-class "*.AttendanceEvent*" --filter-class "*.ArcoAccessExport*" --filter-class "*.Tst050*"`: 109 pruebas, todas correctas (incluye `TimesheetCaseTransitionTests`, 6).
+- `dotnet format whitespace --verify-no-changes --include` sobre los `.cs` tocados: sin cambios. `pnpm -r typecheck`, `pnpm -r lint` y `pnpm run format:check`: correctos.
+- `pnpm --filter @jornada/api-client generate` y la compilación de la API: `openapi/v1.json` y el cliente sin diferencias con lo confirmado.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD` con el título `[BLK-F1-028] Asignar y cerrar casos de objeción (28f-1b-2)`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py --base origin/main --head HEAD` (sin migraciones nuevas): OK.
 
 ### Cambios a docs propuestos
 
