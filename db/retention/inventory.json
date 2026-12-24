@@ -8,9 +8,58 @@
       "permissions": [
         { "object": "identity.TenantMembership", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "UserId" ] }
       ]
+    },
+    "retention_sign_run_read": {
+      "purpose": "Leer la corrida de retención de la operación para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] }
+      ]
+    },
+    "retention_sign_arco_read": {
+      "purpose": "Leer la solicitud ARCO de la operación y su resolución autorizada para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SubjectEmployeeId" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "ResolutionSha256", "CanonicalJson" ] }
+      ]
+    },
+    "retention_sign_arco_run_read": {
+      "purpose": "Leer lo ya ejecutado de una medida ARCO para la idempotencia de la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun", "ItemCount", "HeldCount", "OutputSha256" ] }
+      ]
+    },
+    "retention_sign_hold_read": {
+      "purpose": "Leer los legal holds vigentes y sus categorías para IsHeld() (D28, PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.LegalHold", "permission": "SELECT", "columns": [ "Id", "TenantId", "ScopeType", "ScopeId", "PeriodFrom", "PeriodTo", "Status", "PlacedByUserId", "PlacedAtUtc" ] },
+        { "object": "compl.LegalHoldCategory", "permission": "SELECT", "columns": [ "TenantId", "LegalHoldId", "DataCategory" ] }
+      ]
+    },
+    "retention_sign_placement_read": {
+      "purpose": "Leer las adscripciones y relaciones laborales de un trabajador que necesita IsHeld() (D28; resolución del 22-dic-2026)",
+      "trustScope": "Lectura de org con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "org.Employee", "permission": "SELECT", "columns": [ "Id", "TenantId" ] },
+        { "object": "org.Employment", "permission": "SELECT", "columns": [ "Id", "TenantId", "EmployeeId", "EmployerId", "HireDate", "TerminationDate" ] },
+        { "object": "org.EmployeeAssignment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "WorkSiteId", "ValidFrom", "ValidTo" ] }
+      ]
     }
   },
   "procedures": {
-    "retention.usp_FindEmployeeAccount": { "certificate": "retention_sign_account_read" }
+    "retention.usp_FindEmployeeAccount": { "certificate": "retention_sign_account_read" },
+    "retention.usp_GetRetentionRun": { "certificate": "retention_sign_run_read" },
+    "retention.usp_GetArcoResolution": { "certificate": "retention_sign_arco_read" },
+    "retention.usp_FindArcoCommandRun": { "certificate": "retention_sign_arco_run_read" },
+    "retention.usp_ListLegalHolds": { "certificate": "retention_sign_hold_read" },
+    "retention.usp_GetHoldPlacements": { "certificate": "retention_sign_placement_read" }
   }
 }
