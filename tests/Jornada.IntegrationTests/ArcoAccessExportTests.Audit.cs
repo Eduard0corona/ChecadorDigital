@@ -42,6 +42,9 @@ public sealed partial class ArcoAccessExportTests
         ("Audit", "Sql:compl.AuditEntry"), ("Audit", "Sql:compl.LegalHold"), ("Audit", "Sql:compl.PurgeLogEntry"), ("Network", "Sql:compl.AuditEntryNetwork"),
     ];
 
+    // The network of the punches and the rejected submissions (part 33g-1e).
+    private static readonly string[] TimeNetworkStores = ["Sql:time.PunchNetwork", "Sql:time.RejectedSubmission"];
+
     [Fact]
     public async Task PRV_018_the_access_delivers_the_part_of_the_logs_that_identifies_the_worker_and_nothing_of_who_else_acted_a_colleague_or_tenant_B()
     {
@@ -54,8 +57,10 @@ public sealed partial class ArcoAccessExportTests
         (job.Status, job.ErrorCode, job.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), null, 11));
         var text = Encoding.UTF8.GetString(world.Blobs.Read((await FilesAsync(database, job.Id)).Single().BlobPath, "application/json"));
         var package = JsonNode.Parse(text)!.AsObject();
-        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 11), "the network of the punches waits for 33g-1");
+        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((true, 11), "the network of the punches and the rejected submissions has its handler (part 33g-1e)");
         Categories(package).ShouldBe(["Audit", "Network"]);
+        TimeNetworkStores.Select(name => $"{name}|{(string?)Store(Category(package, "Network")["stores"]!.AsArray(), name)["status"]}|{(int?)Store(Category(package, "Network")["stores"]!.AsArray(), name)["items"]}")
+            .ShouldBe(["Sql:time.PunchNetwork|Delivered|0", "Sql:time.RejectedSubmission|Delivered|0"], "she has no web punch nor rejected submission here");
         AuditStores.Select(pair => $"{pair.Store}|{(string?)Store(Category(package, pair.Category)["stores"]!.AsArray(), pair.Store)["status"]}|"
             + $"{(int?)Store(Category(package, pair.Category)["stores"]!.AsArray(), pair.Store)["items"]}").ShouldBe(
             ["Sql:compl.AuditEntry|Delivered|5", "Sql:compl.LegalHold|Delivered|2", "Sql:compl.PurgeLogEntry|Delivered|2", "Sql:compl.AuditEntryNetwork|Delivered|2"]);
