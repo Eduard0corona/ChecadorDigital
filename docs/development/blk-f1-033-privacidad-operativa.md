@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (24-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27), y una corrección (PR #474: una sola entrega de acceso a la vez por solicitud ARCO, §26), y la parte **33i-1e-4** (PR #478: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4e-1, las solicitudes y sus eventos, con su acceso, §28), y la parte **33g-1a** (PR #515: el cimiento de la supresión privilegiada: el dueño dedicado del esquema `retention`, la firma y la verificación de firmas del DbMigrator con el inventario de ADR-IMP-015, y el primer procedimiento firmado, con el plan de las rebanadas de 33g-1, §29). y la parte **33g-1b** (PR #518: las lecturas de la tubería y de `IsHeld()` por cinco procedimientos firmados más y la composición, deshabilitada, del *host* de retención, con los dos seguimientos de #515 en §29, §30). En este PR: la parte **33g-1c** (las escrituras de la operación, la bitácora de purga, el resumen de la corrida y la ejecución ARCO, por cuatro procedimientos firmados más, §31).
+> **Estado (24-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27), y una corrección (PR #474: una sola entrega de acceso a la vez por solicitud ARCO, §26), y la parte **33i-1e-4** (PR #478: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4e-1, las solicitudes y sus eventos, con su acceso, §28), y la parte **33g-1a** (PR #515: el cimiento de la supresión privilegiada: el dueño dedicado del esquema `retention`, la firma y la verificación de firmas del DbMigrator con el inventario de ADR-IMP-015, y el primer procedimiento firmado, con el plan de las rebanadas de 33g-1, §29). y la parte **33g-1b** (PR #518: las lecturas de la tubería y de `IsHeld()` por cinco procedimientos firmados más y la composición, deshabilitada, del *host* de retención, con los dos seguimientos de #515 en §29, §30) y la parte **33g-1c** (PR #519: las escrituras de la operación, la bitácora de purga, el resumen de la corrida y la ejecución ARCO, por cuatro procedimientos firmados más, §31). En este PR: la parte **33g-1d** (la bitácora de auditoría de la tubería, la cabeza, la entrada y su red, por tres procedimientos firmados más, y los dos MINOR de la revisión de #519, §32).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -24,8 +24,8 @@
 > 10. **33g-1 — supresión privilegiada:** procedimientos `retention.*` firmados con certificado (decisión del dueño del 29-nov-2026, nota de BLK-F0-004 §7, y PR #48) y los handlers de TimeTracking para `Location` y `Network` (omiten disputas, revisiones abiertas y lo retenido), con TST-119 (a)–(k) (11, desde #48). El dueño del esquema ya no está pendiente: es `jornada_retention_owner` (resolución del 17-dic-2026; §5, pregunta 10), y el mecanismo lo fijan las del 19 y del 22-dic-2026 y ADR-IMP-015. Partida en seis rebanadas (§29):
 >     - **33g-1a** (§29, PR #515): el dueño del esquema, la firma y la verificación del DbMigrator con el inventario, y el primer procedimiento (la cuenta del trabajador);
 >     - **33g-1b** (§30, PR #518): las lecturas de la tubería y la composición del *host* de retención;
->     - **33g-1c** (§31, este PR): las escrituras de la operación (`ArcoCommandRun`, `PurgeLogEntry`, `SummaryJson`);
->     - **33g-1d:** la bitácora (`AuditEntry`, `AuditEntryNetwork`, `AuditChainHead`);
+>     - **33g-1c** (§31, PR #519): las escrituras de la operación (`ArcoCommandRun`, `PurgeLogEntry`, `SummaryJson`);
+>     - **33g-1d** (§32, este PR): la bitácora (`AuditEntry`, `AuditEntryNetwork`, `AuditChainHead`);
 >     - **33g-1e:** `Location` y `Network` de TimeTracking;
 >     - **33g-1f:** las demás Suppressible y el retiro de la concesión directa. **[#48]** para staging.
 > 11. **33g-2 — TST-073** con un job de supresión de prueba (solo en pruebas) y RF-AUT-008 CA1 en su parte mínima. **[#48]** para repetirla en staging.
@@ -3761,3 +3761,121 @@ Desde la raíz, con .NET 10.0.404 y Docker:
 ### Rollback
 
 Revertir los commits de esta parte; no hay migraciones de EF. En una base ya desplegada quedan los cuatro procedimientos, sus certificados con sus usuarios y el `EXECUTE` del rol; con el código anterior nadie los llama. Como en §30, antes de desplegar el código anterior se quitan a mano, por cada uno: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de su certificado, y luego `DROP PROCEDURE`. Revertir esta parte nunca amplía permisos: el rol nunca recibió nada sobre las tablas.
+
+## 32. Supresión privilegiada: la bitácora de auditoría de la tubería (parte 33g-1d)
+
+Cuarta rebanada de 33g-1 (§29, «El plan de 33g-1 en rebanadas»). En el *host* de retención, la bitácora de auditoría de la tubería de datos personales ya no pasa por los contextos de los módulos: el rol `jornada_retention_role` no puede usarlos. Tres procedimientos firmados de `retention` hacen ese trabajo, en la transacción de la operación (06 §8, escrituras de la tubería; TST-119 (k)):
+
+- uno bloquea y lee la cabeza del tenant (`integ.AuditChainHead`);
+- otro la avanza a la entrada siguiente;
+- el tercero escribe esa entrada con su red.
+
+El hash de `jornada-audit/v1` sigue en C#. Los procedimientos solo aceptan la entrada que sigue a la cabeza.
+
+Con un inicio de sesión real del rol, la tubería termina ya una operación completa: sus lecturas, sus escrituras y su bitácora. Una operación que falla después de su entrada se revierte entera.
+
+La composición del *host* de retención registra esto, y solo ella. Ese *host* sigue deshabilitado: ningún *host* desplegado la llama y no se habilita ninguna purga real (ADR-IMP-015, punto 3).
+
+El PR lleva también los dos MINOR de la revisión de #519.
+
+### Qué construye 33g-1d
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Tres procedimientos | `db/retention/usp_LockAuditChainHead.sql`, `usp_AdvanceAuditChainHead.sql`, `usp_RecordAuditEntry.sql` (nuevos) | Los tres cotejan el contexto (52000) y sus parámetros (52001), como los anteriores. Fuera de una transacción dan 52002: sin ella, el candado de la cabeza no duraría. Los tres leen la cabeza con `UPDLOCK, ROWLOCK, HOLDLOCK`; `HOLDLOCK` bloquea también la llave mientras no existe. `usp_LockAuditChainHead` devuelve la posición, el hash y el instante de la cabeza, o nada antes de la primera entrada. `usp_AdvanceAuditChainHead` mueve la cabeza solo a la entrada que la sigue: la posición siguiente, el hash anterior igual al de la cabeza y un instante que no retrocede. La primera entrada crea la cabeza con la posición 1, y su hash anterior debe ser la génesis del tenant: SHA-256 de `jornada-audit/v1\|genesis\|<tenant>`, calculada en T-SQL. `usp_RecordAuditEntry` solo escribe la entrada a la que la cabeza acaba de avanzar (misma posición, mismo hash, mismo instante). Su hash anterior debe ser la génesis, o el hash de la entrada anterior si la retención no la ha borrado. La red va completa con su compromiso, o no va. El procedimiento devuelve el id de la entrada. |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Tres filas y tres certificados nuevos, `PerDeployment`, uno por procedimiento, cada uno con permisos efectivos distintos (punto 4 del ADR). Lectura de la cabeza: `SELECT` de sus columnas. Avance: lo mismo, más `INSERT` y `UPDATE (LastSeq, LastEntryHash, UpdatedAtUtc)`. Entrada: `SELECT` de la cabeza y de `TenantId, Seq, EntryHash` de la bitácora, más `INSERT` en `AuditEntry` y en `AuditEntryNetwork`. El rol no recibe nada sobre esas tablas. |
+| La cabeza, en Integrity | `Ledger/AuditChainHeads.cs` y `Ledger/SignedAuditChainHeadReader.cs` (nuevos), `Ledger/AuditChain.cs`, `IntegrityModule.cs` | La cadena bloquea y mueve la cabeza a través de `IAuditChainHeads`. `ContextAuditChainHeads` lo hace con el contexto del módulo, como antes, en todos los *hosts*. `SignedAuditChainHeadReader` llama a los dos procedimientos de la cabeza. `IntegrityModule.AddIntegrityRetentionHost` (pública y nueva) hace el reemplazo. La cadena canonicaliza, calcula el hash y entrega el recibo igual que antes. |
+| La entrada, en Compliance | `Auditing/AuditEntryWrites.cs` y `Retention/SignedRetentionReader.Audit.cs` (nuevos), `Auditing/AuditTrail.cs`, `ComplianceModule.cs` | `AuditTrail` escribe la entrada y su red a través de `IAuditEntryWrites`. `ContextAuditEntryWrites` lo hace con el contexto, como antes, y no deja filas seguidas. La versión firmada escribe las dos en una sola llamada. `AddComplianceRetentionHost` la registra. |
+| Composición del *host* | `Jornada.Worker/RetentionHost.cs` | `AddRetentionReads` agrega `AddIntegrityRetentionHost`. `WorkerHost` no la llama. |
+
+### Los dos MINOR de la revisión de #519
+
+- **Hilo 5041384277, el tenant en las comprobaciones** (commit `6941a4ff`). Los casos «de B, para A» de `RetentionWritesTests` usaban ids que no existían. Ahora B tiene filas reales: una solicitud respondida con su resolución y una corrida en `Running`. Los cuatro `usp_Record*` se llaman con sus ids, con el tenant y el contexto de A. Cada uno da 52002, y B no gana ninguna fila. Las llamadas corren con RLS encendida y apagada, así que el filtro `TenantId = @TenantId` de las consultas de validación queda probado por sí solo. Los casos de ids desconocidos siguen como «una solicitud desconocida» y «una corrida desconocida».
+- **Hilo 5041388669, comparaciones binarias** (commit `a62d88af`). Los cuatro `usp_Record*` comparan la categoría, la medida y la acción con `COLLATE Latin1_General_100_BIN2`:
+  - los `IN` de `usp_RecordRunSummary` y `usp_RecordRunPurgeLog`;
+  - los filtros `d.category = @DataCategory` y `@resolved <> @Measure` de los dos de ARCO;
+  - la comprobación de la acción.
+
+  Una grafía en minúsculas da el 52002 estable, nunca un 547 ni una fila. Hay un caso en minúsculas por procedimiento.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Tres procedimientos y no uno.** La cabeza es de Integrity y la entrada es de Compliance. Cada módulo llama al suyo, y la regla de que un módulo no ve las tablas de otro se mantiene. Además, la lectura de la cabeza no necesita escribir. Con un solo procedimiento, cada parte tendría los permisos de las otras.
+- `SUPUESTO:` **La entrada repite la comprobación de la cabeza.** Si `usp_RecordAuditEntry` confiara en el avance, cualquiera que pudiera ejecutarlo escribiría una entrada que no está en la cadena. Al exigir que la cabeza ya apunte a esa posición, hash e instante, la cabeza y la bitácora no pueden divergir. Al exigir también que el hash anterior sea el de la entrada previa, una cabeza movida fuera de la cadena tampoco cuela una entrada.
+- `SUPUESTO:` **La génesis se comprueba en T-SQL.** Es un SHA-256 de un texto fijo con el tenant en minúsculas (`AuditV1.Genesis`). Sin esa comprobación, la primera entrada podría empezar otra cadena. El resto del hash, la forma canónica de `jornada-audit/v1`, no se recalcula en SQL, por la misma razón que en §31.
+- `SUPUESTO:` **52002 para toda entrada que no sigue a la cabeza.** Cubre otra posición, otro hash anterior, otra génesis, un instante anterior, una red incompleta y la falta de transacción. La cadena en C# nunca los provoca, porque lee la cabeza bajo el mismo candado.
+- `SUPUESTO:` **`AuditEntryNetwork` se inserta por el procedimiento.** La concesión directa transitoria del rol sobre esa tabla (`SELECT`, `UPDATE`, `DELETE`, para la supresión de 33g-1e y 33g-1f) no incluye `INSERT`, y no se amplía.
+- `SUPUESTO:` **`UPDLOCK` dentro del procedimiento firmado solo necesita `SELECT`.** Las pruebas de carrera con el inicio de sesión real lo confirman.
+
+### `PREGUNTA ABIERTA`
+
+Ninguna nueva.
+
+### Pruebas
+
+`tests/Jornada.IntegrationTests/RetentionAuditTests.cs` (nuevo, `[Trait("TST", "TST-119")]`, 4 casos), con los permisos que da el DbMigrator:
+
+- **Acceso directo:** el rol, con el contexto de su tenant, no lee, no crea ni mueve la cabeza, y no inserta en `AuditEntry` ni en `AuditEntryNetwork` (229). Otra identidad de la aplicación no ejecuta los tres procedimientos (229).
+- **TST-119 (k), la cadena:** se rechazan:
+  - las llamadas fuera de una transacción, sin contexto, con el tenant de B o con un parámetro nulo;
+  - una primera entrada en la posición 2 o con la génesis de B;
+  - una entrada sin su cabeza, o con otro hash o instante que la cabeza;
+  - una red sin su compromiso, o un compromiso sin su red;
+  - una posición saltada, otro hash anterior, un instante anterior o una segunda primera entrada;
+  - una entrada cuyo hash anterior no es el de la entrada previa, cuando el dueño movió la cabeza.
+
+  Revertida, la operación no deja nada. Confirmada, la entrada lleva su red, y la cabeza avanza.
+- **TST-119 (k), acceso cruzado:** la cabeza de B existe. Con el tenant y el contexto de A, con RLS encendida y apagada, la lectura no la ve, el avance no la sigue y la entrada de B no es cabeza de A. Nada de B cambia.
+- **TST-119 (k), carreras:** cien operaciones simultáneas de dos tenants con un inicio de sesión real del rol, por la composición del *host* de retención, con *read committed snapshot*. La mitad lleva IP. Cada tenant tiene posiciones continuas del 1 al 50, instantes que crecen y 25 redes, y su bitácora se verifica con `AuditChainVerifier` contra su cabeza.
+- `RetentionWritesTests`, la tubería en el *host* de retención: con el inicio de sesión real del rol, una expiración y un simulacro ARCO terminan. Una expiración que falla después de su entrada no deja nada: ni bitácora, ni resumen, ni entrada, ni avance de la cabeza. La siguiente vuelve a tomar esa posición. La bitácora entera se verifica.
+- `RetentionReadsTests`: el inventario tiene 13 procedimientos. El usuario de cada certificado tiene exactamente sus columnas y sus operaciones.
+- `HostsSmokeTests` (Api.Tests): el Worker registra la cabeza y la entrada del contexto; con `RetentionHost.AddRetentionReads`, las firmadas.
+
+**Mutaciones** (cada una revertida; la clase falla con el cambio y pasa sin él):
+
+1. `usp_RecordArcoCommandRun` sin `TenantId = @TenantId` en sus consultas de validación: falla 1 (SEC-002 de #519, con RLS apagada).
+2. `usp_RecordArcoPurgeLog`, lo mismo: falla 1.
+3. `usp_RecordRunPurgeLog`, lo mismo: falla 1.
+4. `usp_RecordRunSummary`, lo mismo: falla 1.
+5. `usp_RecordRunSummary` sin el `COLLATE` de la categoría y la medida: falla 1 (D28 de la corrida, el caso en minúsculas).
+6. `usp_LockAuditChainHead` sin exigir la transacción: falla 1.
+7. `usp_LockAuditChainHead` sin filtrar la cabeza por `@TenantId`: falla 1 (acceso cruzado, con RLS apagada).
+8. `usp_AdvanceAuditChainHead` sin exigir la transacción: falla 1.
+9. `usp_AdvanceAuditChainHead` sin filtrar la cabeza por `@TenantId`: falla 1 (acceso cruzado).
+10. `usp_AdvanceAuditChainHead` sin comprobar la génesis: falla 1.
+11. `usp_AdvanceAuditChainHead` sin exigir la posición 1 en la primera entrada: falla 1.
+12. `usp_AdvanceAuditChainHead` sin exigir la posición siguiente: falla 1.
+13. `usp_AdvanceAuditChainHead` sin comparar el hash anterior: falla 1.
+14. `usp_AdvanceAuditChainHead` sin impedir un instante anterior: falla 1.
+15. `usp_RecordAuditEntry` sin exigir la transacción: falla 1.
+16. `usp_RecordAuditEntry` sin comprobar la cabeza: falla 1.
+17. `usp_RecordAuditEntry` sin comparar el hash de la cabeza: falla 1.
+18. `usp_RecordAuditEntry` sin comparar el instante de la cabeza: falla 1.
+19. `usp_RecordAuditEntry` sin la coherencia de la red: falla 1.
+20. `usp_RecordAuditEntry` sin el enlace con la entrada anterior: falla 1.
+21. `usp_RecordAuditEntry` sin filtrar la cabeza por `@TenantId`: falla 1 (acceso cruzado).
+22. `AddIntegrityRetentionHost` sin el reemplazo: fallan 2 (las carreras y la tubería con el rol real), además de `HostsSmokeTests`.
+23. `AddComplianceRetentionHost` sin el reemplazo de la entrada: fallan 2, además de `HostsSmokeTests`.
+
+Las mutaciones 15 y 21 sobrevivieron en la primera pasada, porque otra comprobación rechazaba antes las mismas llamadas. El commit `3e2f4371` agrega los casos que aíslan cada comprobación, y con él ambas se detectan.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316, `Jornada.Repo.Tests` 42 y `Jornada.Modules.Compliance.Tests` 503.
+- `RetentionAuditTests`, `RetentionWritesTests`, `RetentionReadsTests`, `AuditTrailTests`, `AuditChainTests` y `AuditLogEndpointTests` por clase: en verde. Las 23 mutaciones corrieron sobre `RetentionAuditTests` y `RetentionWritesTests`.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1472 en 113 minutos, sin fallos; ninguna prueba pasó de 5 minutos.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 13 archivos C# tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:** agregar los tres procedimientos de la bitácora, con sus parámetros, sus comprobaciones (la entrada que sigue a la cabeza, la génesis, la red completa) y el 52002.
+- **06 ENT-AuditChainHead:** fuera de la API, la cabeza también se mueve por `retention.usp_AdvanceAuditChainHead`.
+- **11 TST-119 (k):** las carreras se prueban con un inicio de sesión real del rol, y la reversión incluye la cabeza.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF. En una base ya desplegada quedan los tres procedimientos, sus certificados con sus usuarios y el `EXECUTE` del rol; con el código anterior nadie los llama. Como en §30, antes de desplegar el código anterior se quitan a mano, uno por uno: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` del certificado, y luego `DROP PROCEDURE`. El `COLLATE` de los cuatro `usp_Record*` se revierte con su commit. Revertir esta parte nunca amplía permisos.
