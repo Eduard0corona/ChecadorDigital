@@ -226,7 +226,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
     });
 
     // Ana at Mérida and Bruno at Cancún, Bruno under a hold of Location; three coordinates of Ana, two of Bruno and one of a worker no one can place.
-    private static async Task<(Guid Ana, Guid Bruno, Guid Stranger)> WorldAsync(TestDatabase database, LocationStore store)
+    internal static async Task<(Guid Ana, Guid Bruno, Guid Stranger)> WorldAsync(TestDatabase database, LocationStore store)
     {
         var (ana, bruno, stranger, hold) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantA, ana, bruno);
@@ -306,7 +306,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
     }
 
     /// <summary>The coordinates a fake store keeps in memory, by item and worker; <see cref="During"/> runs while a handler works.</summary>
-    private sealed class LocationStore
+    internal sealed class LocationStore
     {
         public List<(long Id, Guid Employee)> Items { get; } = [];
 
@@ -316,7 +316,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
     }
 
     /// <summary>A handler of <c>Location</c> in <c>time.PunchLocation</c>, as a module would write it: it asks the filter for each person and skips the held.</summary>
-    private sealed class LocationHandler(LocationStore store) : IPersonalDataHandler
+    internal sealed class LocationHandler(LocationStore store) : IPersonalDataHandler
     {
         public DataCategory Category => DataCategory.Location;
 

@@ -5,18 +5,19 @@ namespace Jornada.Worker;
 
 /// <summary>
 /// The composition of the retention host (05 §4.4: <c>jornada_retention</c>, in the Worker, on a connection of its own; 06 §8; ADR-IMP-015; BLK-F1-033
-/// part 33g-1b): over the modules of the Worker, the reads of the pipeline of personal data and of <c>IsHeld()</c> go through the signed procedures of
-/// <c>retention</c> (the account of the worker, the run, the ARCO request with its resolution, what a measure already executed, the legal holds and the
-/// placements), the only access its role has to those tables. They are registered here and nowhere else.
+/// parts 33g-1b and 33g-1c): over the modules of the Worker, the reads of the pipeline of personal data and of <c>IsHeld()</c> (the account of the
+/// worker, the run, the ARCO request with its resolution, what a measure already executed, the legal holds and the placements) and the writes of the
+/// pipeline (its purge log, the summary of the run and the execution of an ARCO measure) go through the signed procedures of <c>retention</c>, the only
+/// access its role has to those tables. They are registered here and nowhere else.
 /// </summary>
 /// <remarks>
-/// Disabled (ADR-IMP-015, point 3; resolution of the owner of 22-dic-2026): <see cref="WorkerHost"/> does not call it, and no job runs with it. The writes of
-/// the pipeline (parts 33g-1c and 33g-1d), the handlers that suppress through signed procedures (33g-1e and 33g-1f), its connection and the removal of the
+/// Disabled (ADR-IMP-015, point 3; resolution of the owner of 22-dic-2026): <see cref="WorkerHost"/> does not call it, and no job runs with it. The audit log of
+/// the pipeline (part 33g-1d), the handlers that suppress through signed procedures (33g-1e and 33g-1f), its connection and the removal of the
 /// direct grant come first; until then no real purge runs with the role.
 /// </remarks>
 internal static class RetentionHost
 {
-    /// <summary>Registers the signed reads over the services of the Worker (after its modules).</summary>
+    /// <summary>Registers the signed reads and writes of the pipeline over the services of the Worker (after its modules).</summary>
     /// <param name="services">The services of the Worker, with its modules.</param>
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddRetentionReads(this IServiceCollection services)

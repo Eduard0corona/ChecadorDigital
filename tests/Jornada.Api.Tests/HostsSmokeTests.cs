@@ -97,13 +97,13 @@ public sealed class HostsSmokeTests
     [Fact]
     public async Task The_signed_reads_of_retention_are_registered_only_by_the_composition_of_the_retention_host_and_it_builds()
     {
-        // BLK-F1-033 part 33g-1b (06 §8, ADR-IMP-015): the Worker reads the account of a worker and what the pipeline and IsHeld() need through the
-        // context of each module; only the composition of the retention host (disabled until 33g-1f) replaces them with the signed procedures of retention.
+        // BLK-F1-033 parts 33g-1b and 33g-1c (06 §8, ADR-IMP-015): the Worker reads the account of a worker and what the pipeline and IsHeld() need,
+        // and writes what the pipeline records, through the context of each module; only the composition of the retention host (disabled until 33g-1f) replaces them with the signed procedures of retention.
         // Development validates the whole graph when the host is built; neither host is started.
         var worker = WorkerHost.CreateBuilder(["--environment", "Development"]);
         worker.Logging.ClearProviders();
         worker.WebHost.UseTestServer();
-        Implementations(worker.Services).ShouldBe(("EmployeeAccounts", "ContextRetentionReads"), "the Worker as it is deployed");
+        Implementations(worker.Services).ShouldBe(("EmployeeAccounts", "ContextRetentionReads", "ContextRetentionWrites"), "the Worker as it is deployed");
         await using (WorkerHost.Build(worker))
         {
         }
@@ -112,16 +112,19 @@ public sealed class HostsSmokeTests
         retention.Logging.ClearProviders();
         retention.WebHost.UseTestServer();
         retention.Services.AddRetentionReads();
-        Implementations(retention.Services).ShouldBe(("SignedEmployeeAccountReader", "SignedRetentionReader"), "the retention host");
+        Implementations(retention.Services).ShouldBe(("SignedEmployeeAccountReader", "SignedRetentionReader", "SignedRetentionReader"), "the retention host");
         await using var host = WorkerHost.Build(retention);
         host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(Jornada.Modules.Compliance.Contracts.Retention.ILegalHoldQueries)).ShouldBeTrue();
 
-        static (string Accounts, string Reads) Implementations(IServiceCollection services)
+        static (string Accounts, string Reads, string Writes) Implementations(IServiceCollection services)
         {
-            var reads = typeof(Jornada.Modules.Compliance.ComplianceModule).Assembly.GetType("Jornada.Modules.Compliance.Retention.IRetentionReads", throwOnError: true);
+            var module = typeof(Jornada.Modules.Compliance.ComplianceModule).Assembly;
+            var reads = module.GetType("Jornada.Modules.Compliance.Retention.IRetentionReads", throwOnError: true);
+            var writes = module.GetType("Jornada.Modules.Compliance.Retention.IRetentionWrites", throwOnError: true);
             return (
                 services.Single(static descriptor => descriptor.ServiceType == typeof(Jornada.Infrastructure.Identity.Accounts.IEmployeeAccounts)).ImplementationType!.Name,
-                services.Single(descriptor => descriptor.ServiceType == reads).ImplementationType!.Name);
+                services.Single(descriptor => descriptor.ServiceType == reads).ImplementationType!.Name,
+                services.Single(descriptor => descriptor.ServiceType == writes).ImplementationType!.Name);
         }
     }
 

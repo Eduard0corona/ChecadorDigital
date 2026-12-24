@@ -52,6 +52,46 @@
         { "object": "org.Employment", "permission": "SELECT", "columns": [ "Id", "TenantId", "EmployeeId", "EmployerId", "HireDate", "TerminationDate" ] },
         { "object": "org.EmployeeAssignment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "WorkSiteId", "ValidFrom", "ValidTo" ] }
       ]
+    },
+    "retention_sign_run_purge_write": {
+      "purpose": "Registrar la bitácora de purga de una medida de una corrida para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "compl.PurgeLogEntry", "permission": "INSERT" }
+      ]
+    },
+    "retention_sign_run_summary_write": {
+      "purpose": "Registrar una medida en el resumen de una corrida para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "compl.RetentionRun", "permission": "UPDATE", "columns": [ "SummaryJson" ] }
+      ]
+    },
+    "retention_sign_arco_run_write": {
+      "purpose": "Registrar la ejecución de una medida ARCO para la tubería de datos personales (D56, PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "ResolutionSha256", "CanonicalJson" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "INSERT" }
+      ]
+    },
+    "retention_sign_arco_purge_write": {
+      "purpose": "Registrar la bitácora de purga de una medida ARCO para la tubería de datos personales (D56, PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "ResolutionSha256", "CanonicalJson" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
+        { "object": "compl.PurgeLogEntry", "permission": "INSERT" }
+      ]
     }
   },
   "procedures": {
@@ -60,6 +100,10 @@
     "retention.usp_GetArcoResolution": { "certificate": "retention_sign_arco_read" },
     "retention.usp_FindArcoCommandRun": { "certificate": "retention_sign_arco_run_read" },
     "retention.usp_ListLegalHolds": { "certificate": "retention_sign_hold_read" },
-    "retention.usp_GetHoldPlacements": { "certificate": "retention_sign_placement_read" }
+    "retention.usp_GetHoldPlacements": { "certificate": "retention_sign_placement_read" },
+    "retention.usp_RecordRunPurgeLog": { "certificate": "retention_sign_run_purge_write" },
+    "retention.usp_RecordRunSummary": { "certificate": "retention_sign_run_summary_write" },
+    "retention.usp_RecordArcoCommandRun": { "certificate": "retention_sign_arco_run_write" },
+    "retention.usp_RecordArcoPurgeLog": { "certificate": "retention_sign_arco_purge_write" }
   }
 }
