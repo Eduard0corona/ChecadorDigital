@@ -6,6 +6,10 @@
 -- La operación la autoriza el procedimiento, no quien llama (06 §8, condición 1; TST-119 (e)): una corrida del tenant en Running cuyo resumen todavía no
 -- registra Network/Delete, con su fecha de corte; o una solicitud ARCO del tenant, respondida, con su resolución autorizada que ordena una sola vez
 -- Suppress para Network y que todavía no se ejecutó de verdad. El titular de la solicitud lo lee el procedimiento, nunca quien llama.
+-- FALLA CERRADO (corrección de la revisión 1, resolución del dueño del 24-dic-2026 en el PR #522): una corrida da 52002 en las dos llamadas, porque la
+-- base no tiene todavía una política de retención verificable con que acotar el corte que da quien llama (compl.RetentionPolicy llega con BLK-F2-001);
+-- y el borrado de una solicitud (con @PunchIds) da 52002, porque la cobertura de los legal holds todavía no se evalúa aquí dentro (parte 33g-1e2). La
+-- lista de una solicitud sigue (el simulacro la cuenta). El código posterior a esos THROW queda para esas partes y hoy no se alcanza con un borrado.
 -- Candidata es una fila del tenant cuyo marcaje tiene su proyección, no está en disputa, no está en revisión y no tiene una corrección abierta: el
 -- estado vigente debe ser Valid o Invalidated (comparación binaria), así que un estado desconocido también la conserva (SUPUESTO de la parte 33g-1e: la
 -- red sigue la regla de la ubicación, la más conservadora).
@@ -13,7 +17,8 @@
 -- usuario del certificado; además el procedimiento filtra cada consulta por @TenantId. El usuario del certificado tiene DELETE en time.PunchNetwork y
 -- SELECT de las columnas que lee; nada más.
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo, una combinación que no es una corrida ni una solicitud, o ids que
--- no son un arreglo JSON de ids; 52002 fuera de la operación (sin su candado, una corrida que no existe o terminó, una solicitud que no existe, no
+-- no son un arreglo JSON de ids; 52002 fuera de la operación (sin su candado, cualquier corrida mientras falla cerrado, un borrado de una solicitud
+-- mientras falla cerrado, una corrida que no existe o terminó, una solicitud que no existe, no
 -- respondida, sin resolución autorizada, que no ordena Suppress para Network, o un id que no es candidato); 52003 la medida ya está registrada.
 -- Las comparaciones de la categoría, la medida y el estado son binarias (COLLATE Latin1_General_100_BIN2): «network» no es «Network».
 -- Un solo lote: CREATE OR ALTER debe ser su primera instrucción. Cambiarlo borra su firma; el DbMigrator lo vuelve a firmar y verifica la firma.
@@ -52,6 +57,9 @@ BEGIN
         IF @runStatus IS NULL OR @runStatus COLLATE Latin1_General_100_BIN2 <> 'Running'
             THROW 52002, N'retention.usp_SuppressPunchNetworks: la corrida no existe en esta organización o ya terminó.', 1;
 
+        -- Falla cerrado: sin una política verificable en la base, ninguna corrida acota su corte (BLK-F2-001).
+        THROW 52002, N'retention.usp_SuppressPunchNetworks: la supresión por plazo está diferida hasta que la base tenga la política de retención vigente (BLK-F2-001).', 1;
+
         IF @PunchIds IS NOT NULL
             AND (JSON_QUERY(@summary, N'$."Network"."Delete"') IS NOT NULL OR JSON_VALUE(@summary, N'$."Network"."Delete"') IS NOT NULL)
             THROW 52003, N'retention.usp_SuppressPunchNetworks: la medida ya está registrada en el resumen de la corrida.', 1;
@@ -84,6 +92,10 @@ BEGIN
 
         IF @requestStatus COLLATE Latin1_General_100_BIN2 <> 'Answered' OR @subject IS NULL
             THROW 52002, N'retention.usp_SuppressPunchNetworks: la solicitud no está respondida o no identifica a un trabajador.', 1;
+
+        -- Falla cerrado: el borrado espera a que la cobertura de los legal holds se evalúe en este procedimiento (parte 33g-1e2).
+        IF @PunchIds IS NOT NULL
+            THROW 52002, N'retention.usp_SuppressPunchNetworks: el borrado está diferido hasta que el procedimiento evalúe los legal holds (parte 33g-1e2).', 1;
     END;
 
     DECLARE @candidates TABLE (PunchId uniqueidentifier NOT NULL PRIMARY KEY, EmployeeId uniqueidentifier NOT NULL);

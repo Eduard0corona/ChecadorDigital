@@ -198,11 +198,11 @@ public sealed class TimeTrackingHandlersTests
                     Task<PersonalDataResult> Expire() => handler.ExpireAsync(Retention(measure, selection, holds), Token);
                     if (Signed.Contains(pair))
                     {
-                        // R-GEO and R-IP: a run by age deletes the row through its procedure, which outside the operation fails before reading anything;
-                        // by people, a block or a dissociation, nothing is erased (06 §8 deletes these rows whole, D34).
+                        // R-GEO and R-IP: a run by age fails closed before calling anything, until the database has the retention policy in force
+                        // (BLK-F2-001; correction of review 1); by people, a block or a dissociation, nothing is erased (06 §8 deletes these rows whole, D34).
                         var expected = (measure, selection) switch
                         {
-                            (RetentionMeasure.Delete, RetentionSelection.RecordedBefore) => "inside the transaction of a command",
+                            (RetentionMeasure.Delete, RetentionSelection.RecordedBefore) => "verifiable retention policy",
                             (RetentionMeasure.Delete, _) => "fixed term",
                             (RetentionMeasure.Block, _) => "BLK-F2-001",
                             _ => "deletes",
@@ -261,7 +261,7 @@ public sealed class TimeTrackingHandlersTests
         new EmployeePunchStateHandler(context), new PunchViewHandler(context), new PunchCorrectionHandler(context), new PunchCorrectionEventHandler(context),
         new PunchNoteHandler(context), new RiskSignalHandler(context),
         new PunchLocationHandler(context, new RefusingEncryptor(), Suppression()), new PunchNetworkHandler(context, Suppression()),
-        new RejectedSubmissionHandler(context, Suppression()),
+        new RejectedSubmissionHandler(context),
     ];
 
     // Outside a command: the procedure is never reached (RetentionProcedureReader refuses before opening a connection).

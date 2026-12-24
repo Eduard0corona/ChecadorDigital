@@ -6,10 +6,14 @@
 -- Solo una corrida lo autoriza (la cancelación ARCO no aplica a una bitácora de seguridad: SUPUESTO de la parte 33g-1e): una corrida del tenant en Running
 -- cuyo resumen todavía no registra Network/Delete, con su fecha de corte. Candidato es un envío del tenant recibido antes del corte y atribuido a un
 -- trabajador (ClaimedEmployeeId); uno sin trabajador no se puede preguntar a IsHeld(), así que se conserva (SUPUESTO de la parte 33g-1e).
+-- FALLA CERRADO (corrección de la revisión 1, resolución del dueño del 24-dic-2026 en el PR #522): toda llamada con una corrida válida da 52002, porque
+-- la base no tiene todavía una política de retención verificable con que acotar el corte que da quien llama (BLK-F2-001), ni este procedimiento evalúa
+-- los legal holds (parte 33g-1e2). El código posterior al THROW queda para esas partes y hoy no se alcanza.
 -- Las tablas tienen RLS (06 §4.2), que aplica también al usuario del certificado; además el procedimiento filtra cada consulta por @TenantId. El usuario
 -- del certificado tiene DELETE en time.RejectedSubmission y SELECT de las columnas que lee; nada más.
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo o ids que no son un arreglo JSON de ids; 52002 fuera de la
--- operación (sin su candado, una corrida que no existe o terminó, o un id que no es candidato); 52003 la medida ya está registrada.
+-- operación (sin su candado, una corrida que no existe o terminó, cualquier corrida mientras falla cerrado, o un id que no es candidato); 52003 la
+-- medida ya está registrada.
 -- La comparación del estado de la corrida es binaria (COLLATE Latin1_General_100_BIN2).
 -- Un solo lote: CREATE OR ALTER debe ser su primera instrucción. Cambiarlo borra su firma; el DbMigrator lo vuelve a firmar y verifica la firma.
 CREATE OR ALTER PROCEDURE retention.usp_DeleteRejectedSubmissions
@@ -39,6 +43,9 @@ BEGIN
     WHERE r.TenantId = @TenantId AND r.Id = @RetentionRunId;
     IF @runStatus IS NULL OR @runStatus COLLATE Latin1_General_100_BIN2 <> 'Running'
         THROW 52002, N'retention.usp_DeleteRejectedSubmissions: la corrida no existe en esta organización o ya terminó.', 1;
+
+    -- Falla cerrado: sin una política verificable en la base ni los legal holds evaluados aquí (BLK-F2-001, parte 33g-1e2).
+    THROW 52002, N'retention.usp_DeleteRejectedSubmissions: el borrado por plazo está diferido hasta la política de retención vigente (BLK-F2-001) y la evaluación de los legal holds en el procedimiento (parte 33g-1e2).', 1;
 
     IF @Ids IS NOT NULL
         AND (JSON_QUERY(@summary, N'$."Network"."Delete"') IS NOT NULL OR JSON_VALUE(@summary, N'$."Network"."Delete"') IS NOT NULL)

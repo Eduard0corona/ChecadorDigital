@@ -20,6 +20,12 @@ namespace Jornada.Modules.TimeTracking.Retention;
 /// audit entry in the same transaction, through the signed writes of the retention host (parts 33g-1c and 33g-1d).
 /// </para>
 /// <para>
+/// It fails closed for now (correction of review 1; resolution of the owner of 2026-12-24 in PR #522): a run by term throws before calling anything,
+/// because the database has no verifiable retention policy to bound its cutoff yet (BLK-F2-001); and a real suppression of an ARCO request throws after
+/// listing and asking <c>IsHeld()</c>, before anything is erased, because the procedure does not evaluate the legal holds itself yet (part 33g-1e2). Only
+/// the dry run of a request answers, with what it would erase and what is held. The procedures refuse both with 52002 anyway, whoever calls them.
+/// </para>
+/// <para>
 /// <c>SUPUESTO</c> (part 33g-1e): the filter is asked with no days of the datum (<c>dataDays: null</c>), so any period of a hold of the worker keeps all their
 /// rows of the category: it fails closed, as the notifications and the invitations (D28).
 /// </para>
@@ -37,7 +43,8 @@ internal static class SignedSuppression
     /// <param name="legalHolds">The filter of legal holds of the operation.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <exception cref="InvalidOperationException">
-    /// The procedure gave a row of another person than the titular, or erased fewer or more rows than chosen: the pipeline rolls the operation back.
+    /// The procedure gave a row of another person than the titular, or the suppression is real (not <paramref name="dryRun"/>): it is deferred to part
+    /// 33g-1e2 and nothing is erased; the pipeline rolls the operation back.
     /// </exception>
     public static async Task<PersonalDataResult> RunAsync(
         SignedPunchSuppressionReader reader,
@@ -72,13 +79,11 @@ internal static class SignedSuppression
             }
         }
 
-        if (!dryRun && free.Count > 0)
+        if (!dryRun)
         {
-            var deleted = await reader.DeleteAsync(procedure, tenant, order, free, cancellationToken).ConfigureAwait(false);
-            if (deleted != free.Count)
-            {
-                throw new InvalidOperationException($"{store}: {deleted} rows were erased where {free.Count} were chosen; the pipeline rolls the operation back.");
-            }
+            // Fails closed (part 33g-1e2): never a partial success nor a Deleted credited; not even a real run that would erase nothing, which would record
+            // the measure as executed.
+            throw SuppressionDeferred(store);
         }
 
         List<PersonalDataOutcome> outcomes = [];
@@ -95,29 +100,31 @@ internal static class SignedSuppression
     /// The retention by term of a store of a fixed term (06 §8: R-GEO, R-IP): <see cref="RetentionMeasure.Delete"/> over what was recorded before the
     /// cutoff; the block of the term is of BLK-F2-001, and 06 §8 never dissociates these rows (it deletes them whole, D34).
     /// </summary>
-    /// <exception cref="InvalidOperationException">The measure blocks or dissociates, or the selection is not by age.</exception>
-    public static Task<PersonalDataResult> ExpireAsync(
-        SignedPunchSuppressionReader reader, SuppressionProcedure procedure, PersonalDataStore store, RetentionContext context, CancellationToken cancellationToken)
+    /// <remarks>
+    /// It fails closed for now, dry run included (correction of review 1): the cutoff comes from the caller and the database has no verifiable policy to bound
+    /// it with yet (06 ENT-RetentionPolicy, BLK-F2-001), so no run reaches the procedure, which refuses it with 52002 anyway.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Always: the retention by term is deferred, or the measure blocks or dissociates, or the selection is not by age.</exception>
+    public static Task<PersonalDataResult> ExpireAsync(PersonalDataStore store, RetentionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Measure switch
         {
-            RetentionMeasure.Delete when context.Selection is RetentionSelection.RecordedBefore before => RunAsync(
-                reader,
-                procedure,
-                store,
-                context.Tenant,
-                new SuppressionOrder.OfRun(context.RetentionRunId, before.Cutoff.ToDateTimeUtc()),
-                titular: null,
-                context.DryRun,
-                context.LegalHolds,
-                cancellationToken),
+            RetentionMeasure.Delete when context.Selection is RetentionSelection.RecordedBefore => throw TermDeferred(store),
             RetentionMeasure.Delete => throw new InvalidOperationException(
                 $"{store} has a fixed term (06 §8): a run selects it by its age, never by people; nothing is erased."),
             RetentionMeasure.Block => throw TimeTrackingStoreHandler.BlockByTermPending(store),
             _ => throw new InvalidOperationException($"06 §8 deletes {store} whole; the measure {context.Measure} does not apply to it and nothing is erased."),
         };
     }
+
+    /// <summary>The retention by term, deferred until the database has the retention policy in force (BLK-F2-001): it fails closed.</summary>
+    internal static InvalidOperationException TermDeferred(PersonalDataStore store) => new(
+        $"The retention by term of {store} waits for a verifiable retention policy in the database (06 ENT-RetentionPolicy, BLK-F2-001); nothing is erased.");
+
+    /// <summary>The real suppression, deferred until the procedure evaluates the legal holds itself (part 33g-1e2): it fails closed.</summary>
+    internal static InvalidOperationException SuppressionDeferred(PersonalDataStore store) => new(
+        $"The suppression of {store} waits for the procedure to evaluate the legal holds itself (part 33g-1e2); nothing is erased.");
 }
 
 /// <summary>
@@ -125,8 +132,8 @@ internal static class SignedSuppression
 /// captured, with its coordinates decrypted (<see cref="TimeTrackingAccess.Record(PunchLocation, string?)"/>).
 /// </summary>
 /// <remarks>
-/// The suppression of the titular (08 §4.10: "Procede salvo disputa o legal hold") and the deletion of R-GEO (90 days, D34) delete the row through
-/// <c>retention.usp_SuppressPunchLocations</c> (<see cref="SignedSuppression"/>), skipping the disputed punches, those under review or with an open correction
+/// The suppression of the titular (08 §4.10: "Procede salvo disputa o legal hold") and the deletion of R-GEO (90 days, D34) are to delete the row through
+/// <c>retention.usp_SuppressPunchLocations</c> (<see cref="SignedSuppression"/>; both fail closed today, only the dry run of a request answers), skipping the disputed punches, those under review or with an open correction
 /// and what is held. The punch keeps its commitment, the result of the geofence, the distance at 100 m and the municipality (append-only); with the salt gone
 /// the commitment is irreversible. The coordinates are a datum the device captured: rectifying them does not apply.
 /// </remarks>
@@ -162,7 +169,7 @@ internal sealed class PunchLocationHandler(TimeTrackingDbContext context, IField
 
     /// <inheritdoc />
     public override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken) =>
-        SignedSuppression.ExpireAsync(suppression, SuppressionProcedure.PunchLocations, Store, context, cancellationToken);
+        SignedSuppression.ExpireAsync(Store, context);
 
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(EmployeeId worker, CancellationToken cancellationToken)
@@ -193,8 +200,8 @@ internal sealed class PunchLocationHandler(TimeTrackingDbContext context, IField
 /// in the order it was received.
 /// </summary>
 /// <remarks>
-/// The suppression of the titular (08 §4.10: "Procede salvo disputa o legal hold") and the deletion of R-IP (a year) delete the row through
-/// <c>retention.usp_SuppressPunchNetworks</c> (<see cref="SignedSuppression"/>). <c>SUPUESTO</c> (part 33g-1e): the network follows the rule of the
+/// The suppression of the titular (08 §4.10: "Procede salvo disputa o legal hold") and the deletion of R-IP (a year) are to delete the row through
+/// <c>retention.usp_SuppressPunchNetworks</c> (<see cref="SignedSuppression"/>; both fail closed today, only the dry run of a request answers). <c>SUPUESTO</c> (part 33g-1e): the network follows the rule of the
 /// location, the most conservative: the disputed punches, those under review or with an open correction are skipped too. The punch keeps its commitment;
 /// with the salt gone it is irreversible. The address is a datum the server captured: rectifying it does not apply.
 /// </remarks>
@@ -229,7 +236,7 @@ internal sealed class PunchNetworkHandler(TimeTrackingDbContext context, SignedP
 
     /// <inheritdoc />
     public override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken) =>
-        SignedSuppression.ExpireAsync(suppression, SuppressionProcedure.PunchNetworks, Store, context, cancellationToken);
+        SignedSuppression.ExpireAsync(Store, context);
 
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(EmployeeId worker, CancellationToken cancellationToken)
@@ -252,8 +259,9 @@ internal sealed class PunchNetworkHandler(TimeTrackingDbContext context, SignedP
 /// </summary>
 /// <remarks>
 /// <para>
-/// A log of security, append-only with the deletion of retention (06 §5.1): after a year (R-IP) <c>retention.usp_DeleteRejectedSubmissions</c> deletes
-/// the rows of the run with <c>Jornada.PurgeMode = 'Retention'</c>, skipping what is held (<see cref="SignedSuppression"/>).
+/// A log of security, append-only with the deletion of retention (06 §5.1): after a year (R-IP) <c>retention.usp_DeleteRejectedSubmissions</c> is to
+/// delete the rows of the run with <c>Jornada.PurgeMode = 'Retention'</c>, skipping what is held. Today the retention by term fails closed here and in the
+/// procedure (<see cref="SignedSuppression.TermDeferred"/>; BLK-F2-001, part 33g-1e2).
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (part 33g-1e): the cancellation of the titular does not apply during that year: it is a log of security (08 §4.10, the logs of audit and
@@ -261,7 +269,7 @@ internal sealed class PunchNetworkHandler(TimeTrackingDbContext context, SignedP
 /// submission that names no worker cannot be asked to <c>IsHeld()</c>, so the procedure keeps it (open question 110 of the note).
 /// </para>
 /// </remarks>
-internal sealed class RejectedSubmissionHandler(TimeTrackingDbContext context, SignedPunchSuppressionReader suppression) : TimeTrackingStoreHandler(context)
+internal sealed class RejectedSubmissionHandler(TimeTrackingDbContext context) : TimeTrackingStoreHandler(context)
 {
     /// <inheritdoc />
     public override DataCategory Category => DataCategory.Network;
@@ -281,7 +289,7 @@ internal sealed class RejectedSubmissionHandler(TimeTrackingDbContext context, S
 
     /// <inheritdoc />
     public override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken) =>
-        SignedSuppression.ExpireAsync(suppression, SuppressionProcedure.RejectedSubmissions, Store, context, cancellationToken);
+        SignedSuppression.ExpireAsync(Store, context);
 
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(EmployeeId worker, CancellationToken cancellationToken)

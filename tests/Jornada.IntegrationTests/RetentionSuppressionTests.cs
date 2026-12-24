@@ -32,6 +32,12 @@ namespace Jornada.IntegrationTests;
 /// <c>IsHeld()</c> per worker before erasing, leaves its purge log and its audit entry, rolls back whole, and the audit log verifies. The punches are never
 /// touched.
 /// </summary>
+/// <remarks>
+/// Correction of review 1 (resolution of the owner of 2026-12-24 in PR #522): the procedures fail closed. A run gets 52002 in both calls, whatever its
+/// cutoff (no verifiable retention policy in the database yet, BLK-F2-001), and the erasing call of an ARCO request gets 52002 (the legal holds are not
+/// evaluated inside the procedure yet, part 33g-1e2); only the listing of a request answers, which the dry run counts. The handlers fail closed before
+/// erasing anything and never credit a deletion.
+/// </remarks>
 [Trait("TST", "TST-119")]
 public sealed class RetentionSuppressionTests(SqlServerFixture sql)
 {
@@ -119,9 +125,9 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
             (await CallAsync(database, procedure, Run(world.Run), transaction: false)).Error.ShouldBe(52002, $"{procedure}: outside a transaction");
             (await CallAsync(database, procedure, Run(Guid.CreateVersion7()))).Error.ShouldBe(52002, $"{procedure}: a run that does not exist");
             (await CallAsync(database, procedure, Run(completed))).Error.ShouldBe(52002, $"{procedure}: a run that ended");
-            (await CallAsync(database, procedure, Run(recorded))).Error.ShouldBeNull($"{procedure}: listing a run whose measure is recorded changes nothing");
-            (await CallAsync(database, procedure, Run(recorded, [Guid.CreateVersion7()]))).Error.ShouldBe(52003, $"{procedure}: {category}/Delete already recorded");
-            (await CallAsync(database, procedure, Run(world.Run, []))).Error.ShouldBe(52001, $"{procedure}: an empty set to erase");
+            (await CallAsync(database, procedure, Run(recorded))).Error.ShouldBe(52002, $"{procedure}: every run fails closed, {category}/Delete recorded or not");
+            (await CallAsync(database, procedure, Run(recorded, [Guid.CreateVersion7()]))).Error.ShouldBe(52002, $"{procedure}: every run fails closed");
+            (await CallAsync(database, procedure, Run(world.Run, []))).Error.ShouldBe(52002, $"{procedure}: every run fails closed, before the ids are read");
             if (procedure == Rejected)
             {
                 (await CallAsync(database, procedure, [("@TenantId", TestDatabase.TenantA.Value), ("@ArcoRequestId", request)])).Error
@@ -135,54 +141,32 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
             (await CallAsync(database, procedure, Request(lower))).Error.ShouldBe(52002, $"{procedure}: 'location' and 'suppress' are not the category and the measure");
             (await CallAsync(database, procedure, Request(twice))).Error.ShouldBe(52002, $"{procedure}: Location twice, or no Network at all");
             (await CallAsync(database, procedure, Request(request))).Error.ShouldBeNull($"{procedure}: the authorized resolution");
+            (await CallAsync(database, procedure, Request(request, []))).Error.ShouldBe(52002, $"{procedure}: every erasing call of a request fails closed");
         }
 
         (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "nothing was erased");
     }
 
     [Fact]
-    public async Task D34_a_run_lists_and_erases_only_the_rows_of_the_tenant_before_the_cutoff_that_are_not_disputed_under_review_or_with_an_open_correction()
+    public async Task D34_a_run_fails_closed_in_both_calls_whatever_its_cutoff_even_called_directly_with_the_lock()
     {
+        // Correction of review 1: the cutoff comes from the caller and the database has no verifiable retention policy to bound it with yet (06
+        // ENT-RetentionPolicy, BLK-F2-001). So every run of the three procedures, called directly by the role in the transaction with the lock (no handler, no
+        // IsHeld() before), gets 52002 to list and to erase, with the cutoff of these cases, a generous one or one in the future; nothing is erased and the
+        // mode of the purge is never left set.
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
-
-        // The candidates: Ana's old valid and old invalidated punches and Bruno's old one; never the disputed one, the one under review, the one with an open
-        // correction, nor a recent one. The rejected submissions: the old ones that name a worker.
-        var free = new[] { $"{world.AnaOld}|{world.Ana}", $"{world.AnaInvalidated}|{world.Ana}", $"{world.BrunoOld}|{world.Bruno}" };
-        foreach (var procedure in new[] { Locations, Networks })
+        foreach (var procedure in new[] { Locations, Networks, Rejected })
         {
-            var listed = await CallAsync(database, procedure, Run(world.Run));
-            (listed.Error, listed.PurgeMode).ShouldBe((null, null), procedure);
-            listed.Rows.ShouldBe(free, ignoreOrder: true, procedure);
+            var free = procedure == Rejected ? world.AnaRejected : world.AnaOld;
+            foreach (var cutoff in new[] { Cutoff, Recent.AddDays(1), new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc) })
+            {
+                (await CallAsync(database, procedure, Run(world.Run, cutoff: cutoff))).Error.ShouldBe(52002, $"{procedure}: listing up to {cutoff:O}");
+                (await CallAsync(database, procedure, Run(world.Run, [free], cutoff))).Error.ShouldBe(52002, $"{procedure}: erasing up to {cutoff:O}");
+            }
         }
 
-        var rejected = await CallAsync(database, Rejected, Run(world.Run));
-        rejected.Rows.ShouldBe([$"{world.AnaRejected}|{world.Ana}", $"{world.BrunoRejected}|{world.Bruno}"], ignoreOrder: true);
-
-        // A row that is not a candidate fails the call whole: nothing of the set is erased.
-        foreach (var kept in new[] { world.AnaDisputed, world.AnaUnderReview, world.AnaOpenCorrection, world.AnaRecent, world.BAnaOld })
-        {
-            (await CallAsync(database, Locations, Run(world.Run, [world.AnaOld, kept]))).Error.ShouldBe(52002, $"{kept}");
-            (await CallAsync(database, Networks, Run(world.Run, [world.AnaOld, kept]))).Error.ShouldBe(52002, $"{kept}");
-        }
-
-        (await CallAsync(database, Rejected, Run(world.Run, [world.AnaRejected, world.AnonymousRejected]))).Error.ShouldBe(52002, "a submission without a worker");
-        (await CallAsync(database, Rejected, Run(world.Run, [world.AnaRejected, world.RecentRejected]))).Error.ShouldBe(52002, "a recent submission");
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4");
-
-        // The free ones go, with the mode of the purge set only while they are erased; the punches stay (append-only), and so does each kept row.
-        foreach (var procedure in new[] { Locations, Networks })
-        {
-            var erased = await CallAsync(database, procedure, Run(world.Run, [world.AnaOld, world.AnaInvalidated]));
-            (erased.Error, erased.PurgeMode).ShouldBe((null, null), procedure);
-            erased.Rows.ShouldBe(["2"], procedure);
-        }
-
-        var erasedRejected = await CallAsync(database, Rejected, Run(world.Run, [world.AnaRejected]));
-        (erasedRejected.Error, erasedRejected.Rows.Single(), erasedRejected.PurgeMode).ShouldBe((null, "1", null));
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|5|5|3");
-        (await RowsAsync(database, TestDatabase.TenantA, "SELECT PunchId FROM [time].PunchLocation WHERE PunchId IN (@a, @b);", world.AnaOld, world.AnaInvalidated))
-            .ShouldBeEmpty();
+        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "nothing was erased");
         (await CountsAsync(database, TestDatabase.TenantB)).ShouldBe("1|1|1|1", "nothing of B");
 
         // Without the procedure, the mode of the purge alone lets the role erase nothing of the append-only log (06 §8: it is no authorization).
@@ -196,18 +180,24 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task D56_an_ARCO_suppression_erases_only_the_free_rows_of_the_titular_the_procedure_reads_from_the_request()
+    public async Task D56_an_ARCO_request_lists_only_the_free_rows_of_the_titular_the_procedure_reads_from_it_and_its_erasing_call_fails_closed()
     {
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
         var (request, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 1, "Cancellation", ("Location", "Suppress"), ("Network", "Suppress"));
 
-        // Every free punch of Ana, whatever its age; nothing of Bruno or of B.
+        // Every free punch of Ana, whatever its age; nothing of Bruno or of B; never the disputed one, the one under review or with an open correction.
         var ana = new[] { world.AnaOld, world.AnaInvalidated, world.AnaRecent }.Select(id => $"{id}|{world.Ana}").ToArray();
         (await CallAsync(database, Locations, Request(request))).Rows.ShouldBe(ana, ignoreOrder: true);
         (await CallAsync(database, Networks, Request(request))).Rows.ShouldBe(ana, ignoreOrder: true);
-        (await CallAsync(database, Locations, Request(request, [world.BrunoOld]))).Error.ShouldBe(52002, "a punch of another titular");
-        (await CallAsync(database, Locations, Request(request, [world.AnaRecent]))).Rows.ShouldBe(["1"]);
+
+        // Correction of review 1: erasing fails closed (52002) until the procedure evaluates the legal holds itself (part 33g-1e2), even for a free punch of
+        // the titular called directly with the lock; a punch of another titular, too.
+        foreach (var procedure in new[] { Locations, Networks })
+        {
+            (await CallAsync(database, procedure, Request(request, [world.AnaRecent]))).Error.ShouldBe(52002, $"{procedure}: a free punch of the titular");
+            (await CallAsync(database, procedure, Request(request, [world.BrunoOld]))).Error.ShouldBe(52002, $"{procedure}: a punch of another titular");
+        }
 
         // A real execution of the measure is recorded once (usp_RecordArcoCommandRun): the procedure then refuses to erase again.
         await ExecuteAsync(database, TestDatabase.TenantA, $"""
@@ -217,8 +207,8 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
                 0x{new string('a', 64)} FROM compl.ArcoResolution WHERE ArcoRequestId = '{request}';
             """);
         (await CallAsync(database, Locations, Request(request, [world.AnaOld]))).Error.ShouldBe(52003);
-        (await CallAsync(database, Networks, Request(request, [world.AnaOld]))).Rows.ShouldBe(["1"], "the network is its own measure");
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|6|6|4");
+        (await CallAsync(database, Networks, Request(request, [world.AnaOld]))).Error.ShouldBe(52002, "the network is its own measure, and it fails closed");
+        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "nothing was erased");
     }
 
     [Fact]
@@ -227,6 +217,7 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
         var bRun = await RunAsync(database, TestDatabase.TenantB, "Running");
+        var (aRequest, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 1, "Cancellation", ("Location", "Suppress"), ("Network", "Suppress"));
         var (bRequest, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantB, world.BAna, 1, "Cancellation", ("Location", "Suppress"), ("Network", "Suppress"));
 
         foreach (var rowLevelSecurity in new[] { true, false })
@@ -238,13 +229,15 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
                 foreach (var procedure in new[] { Locations, Networks, Rejected })
                 {
                     (await CallAsync(database, procedure, Run(bRun))).Error.ShouldBe(52002, $"{procedure}: the run of B, {state}");
-                    var listed = await CallAsync(database, procedure, Run(world.Run));
-                    listed.Rows.ShouldNotBeEmpty();
-                    listed.Rows.ShouldAllBe(row => !row.Contains(world.BAna.ToString(), StringComparison.Ordinal), $"{procedure}: {state}");
                     var bRow = procedure == Rejected ? world.BRejected : world.BAnaOld;
                     (await CallAsync(database, procedure, Run(world.Run, [bRow]))).Error.ShouldBe(52002, $"{procedure}: a row of B, {state}");
                     if (procedure != Rejected)
                     {
+                        // Only the listing of a request answers (a run fails closed): it never gives a row of B.
+                        var listed = await CallAsync(database, procedure, Request(aRequest));
+                        listed.Rows.ShouldNotBeEmpty();
+                        listed.Rows.ShouldAllBe(row => !row.Contains(world.BAna.ToString(), StringComparison.Ordinal), $"{procedure}: {state}");
+                        (await CallAsync(database, procedure, Request(aRequest, [world.BAnaOld]))).Error.ShouldBe(52002, $"{procedure}: a row of B, {state}");
                         (await CallAsync(database, procedure, Request(bRequest))).Error.ShouldBe(52002, $"{procedure}: the request of B, {state}");
                     }
                 }
@@ -260,8 +253,12 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task D28_in_the_retention_host_the_pipeline_skips_what_is_held_logs_and_audits_through_the_signed_procedures_and_rolls_back_whole()
+    public async Task D28_in_the_retention_host_the_pipeline_only_simulates_and_every_real_operation_fails_closed_before_erasing()
     {
+        // Correction of review 1: behind the composition of the retention host, with a real login of the role and TimeTracking registered, a run of Location
+        // or Network fails closed before calling a procedure (real or dry, BLK-F2-001), and a real ARCO suppression fails closed after listing and asking
+        // IsHeld(), before erasing (part 33g-1e2): nothing is erased, logged or recorded as executed. The dry run of a request, with free and held rows, counts
+        // them, changes nothing and leaves only its audit entry.
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
         var hold = Guid.CreateVersion7();
@@ -269,105 +266,99 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
             database, TestDatabase.TenantA, LegalHoldQueriesTests.HoldOf(hold, ("ScopeId", $"'{world.Bruno}'")), LegalHoldQueriesTests.CategoryOf(hold, "Location"),
             LegalHoldQueriesTests.CategoryOf(hold, "Network"));
         var (request, sha) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 1, "Cancellation", ("Location", "Suppress"));
-        var other = await RunAsync(database, TestDatabase.TenantA, "Running");
+        var (held, heldSha) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Bruno, 2, "Cancellation", ("Location", "Suppress"));
         var audited = new List<string>();
-        var failAfterAudit = false;
 
         await using (var retention = RetentionReadsTests.RetentionHost(await RetentionReadsTests.LoginAsync(database), signed: true, services =>
         {
             services.AddSchedulingModule().AddTimeTrackingModule();
             services.Replace(ServiceDescriptor.Scoped<IAuditTrail>(
-                scope => new RetentionWritesTests.ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited, () => failAfterAudit)));
+                scope => new RetentionWritesTests.ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited, static () => false)));
         }))
         {
-            // TST-119 (k): an operation that fails after its audit entry leaves nothing: the rows it erased, its purge log, its summary and its entry.
-            failAfterAudit = true;
-            await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(retention, Expire(world.Run, DataCategory.Location)));
-            failAfterAudit = false;
-            (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "the erased locations came back");
-            (await RowsAsync(database, TestDatabase.TenantA, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.AuditEntry), (SELECT SummaryJson FROM compl.RetentionRun WHERE Id = @a);", world.Run))
-                .ShouldBe(["0|0|{}"]);
+            // A run by term, real or dry, of each category: it fails closed.
+            foreach (var category in new[] { DataCategory.Location, DataCategory.Network })
+            {
+                foreach (var dryRun in new[] { false, true })
+                {
+                    await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(retention, Expire(world.Run, category, dryRun)), $"{category} dry {dryRun}");
+                }
+            }
 
-            // R-GEO: Ana's two free old punches go; Bruno's, held, is skipped after IsHeld() and logged as such.
-            var expired = (await SendAsync(retention, Expire(world.Run, DataCategory.Location))).Value;
-            (expired.ItemCount, expired.HeldCount).ShouldBe((2, 1));
+            // The dry run of the cancellation of Ana, while her three free punches are there; and of Bruno, held: counted, nothing erased.
+            var simulated = (await SendAsync(retention, new ExecuteArcoMeasureCommand(
+                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: true))).Value;
+            (simulated.ItemCount, simulated.HeldCount).ShouldBe((3, 0), "Ana's free punches");
+            (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "a dry run erases nothing");
+            var simulatedHeld = (await SendAsync(retention, new ExecuteArcoMeasureCommand(
+                TestDatabase.TenantA, held, heldSha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: true))).Value;
+            (simulatedHeld.ItemCount, simulatedHeld.HeldCount).ShouldBe((0, 1), "Bruno is held");
 
-            // The cancellation of Ana: the rest of her free punches, the recent one; never the disputed, under review or with an open correction ones.
-            var suppressed = (await SendAsync(retention, new ExecuteArcoMeasureCommand(
-                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: false))).Value;
-            (suppressed.ItemCount, suppressed.HeldCount).ShouldBe((1, 0));
-
-            // A dry run erases nothing.
-            var simulated = (await SendAsync(retention, Expire(other, DataCategory.Location, dryRun: true))).Value;
-            (simulated.ItemCount, simulated.HeldCount).ShouldBe((0, 1), "nothing is left of Ana to erase, and Bruno is still held");
-
-            // Network fails closed as a whole until part 33g-1f (the network of the audit log): nothing of the punches or the rejected ones is erased.
-            await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(retention, Expire(other, DataCategory.Network)));
+            // The real cancellation fails closed before erasing: no deletion is credited, and the measure is not recorded as executed.
+            await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(retention, new ExecuteArcoMeasureCommand(
+                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: false)));
         }
 
-        (await RowsAsync(database, TestDatabase.TenantA, "SELECT PunchId FROM [time].PunchLocation;")).ShouldBe(
-            [.. new[] { world.AnaDisputed, world.AnaUnderReview, world.AnaOpenCorrection, world.BrunoOld }.Select(static id => id.ToString())],
-            ignoreOrder: true);
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|4|7|4", "the punches and the network stay");
+        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "the punches, the locations and the networks stay");
         (await CountsAsync(database, TestDatabase.TenantB)).ShouldBe("1|1|1|1");
-        (await RowsAsync(database, TestDatabase.TenantA, "SELECT RetentionRunId, ArcoRequestId, DataCategory, Store, Action, SubjectRef, ItemCount, ItemsSha256 FROM compl.PurgeLogEntry;"))
-            .ShouldBe(
-                [
-                    $"{world.Run}|null|Location|Sql|Deleted|null|2|{Hex(world.AnaOld, world.AnaInvalidated)}",
-                    $"{world.Run}|null|Location|Sql|HeldSkipped|{world.Bruno}|1|{Hex(world.BrunoOld)}",
-                    $"null|{request}|Location|Sql|Deleted|{world.Ana}|1|{Hex(world.AnaRecent)}",
-                ],
-                ignoreOrder: true);
-        audited.ShouldBe(
-            [PersonalDataPipeline.Processed, PersonalDataPipeline.Processed, PersonalDataPipeline.Processed, PersonalDataPipeline.Simulated],
-            "the rolled-back one, the run, the cancellation and the dry run; the network failed before its entry");
+        (await RowsAsync(database, TestDatabase.TenantA, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.ArcoCommandRun WHERE IsDryRun = 0), (SELECT COUNT(*) FROM compl.ArcoCommandRun WHERE IsDryRun = 1), (SELECT SummaryJson FROM compl.RetentionRun WHERE Id = @a);", world.Run))
+            .ShouldBe(["0|0|2|{}"], "no purge log, no real execution, the two simulations, an untouched run");
+        audited.ShouldBe([PersonalDataPipeline.Simulated, PersonalDataPipeline.Simulated], "only the two dry runs reach the audit log");
         var entries = await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA);
-        entries.Select(static entry => entry.Seq).ShouldBe([1L, 2L, 3L]);
+        entries.Select(static entry => entry.Seq).ShouldBe([1L, 2L]);
         var verification = AuditChainVerifier.Verify(
             TestDatabase.TenantA.Value, entries.Select(AuditLogRows.Rebuild), await AuditLogRows.ReadHeadAsync(database, TestDatabase.TenantA));
         verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
     }
 
     [Fact]
-    public async Task D28_the_handlers_of_the_network_ask_IsHeld_per_worker_and_erase_with_the_real_role_only_what_is_free_the_rejected_log_with_the_mode_of_the_purge()
+    public async Task D28_the_handlers_of_the_network_ask_IsHeld_per_worker_in_a_dry_run_and_fail_closed_before_erasing_anything()
     {
-        // The handlers of Network, called as the pipeline calls them (with the lock, in the transaction of the operation, with a real login of the role):
-        // the network of the audit log still fails closed in the pipeline until part 33g-1f, so they are called here one by one.
+        // The handlers of Network, called as the pipeline calls them (with the lock, in the transaction of the operation, with a real login of the role).
+        // Correction of review 1: the run by term fails closed for the three before calling anything; a dry suppression of the punches asks IsHeld() once
+        // per worker and reports, and a real one fails closed after asking, before erasing; the rejected submissions are a log of security.
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
+        var (request, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Bruno, 1, "Cancellation", ("Network", "Suppress"));
         await using var retention = RetentionReadsTests.RetentionHost(await RetentionReadsTests.LoginAsync(database), signed: true, static services => services.AddSchedulingModule().AddTimeTrackingModule());
         var holds = new Holds(world.Bruno);
 
-        var results = await InOperationAsync(retention, async provider =>
+        var dry = await InOperationAsync(retention, async provider =>
         {
             var handlers = provider.GetServices<IPersonalDataHandler>().Where(static handler => handler.Category == DataCategory.Network && handler.Store.Name.StartsWith("time.", StringComparison.Ordinal))
                 .OrderBy(static handler => handler.Store.Name, StringComparer.Ordinal).ToList();
             handlers.Select(static handler => handler.Store.Name).ShouldBe(["time.PunchNetwork", "time.RejectedSubmission"]);
             var context = new RetentionContext(
                 TestDatabase.TenantA, world.Run, RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Instant.FromDateTimeUtc(Cutoff)), false, holds);
-            List<PersonalDataResult> list = [];
             foreach (var handler in handlers)
             {
-                list.Add(await handler.ExpireAsync(context, Token));
+                (await Should.ThrowAsync<InvalidOperationException>(() => handler.ExpireAsync(context, Token))).Message.ShouldContain("BLK-F2-001", Case.Sensitive);
             }
 
-            return list;
+            var bruno = new PersonalDataContext(TestDatabase.TenantA, request, PersonalDataSubject.Of(EmployeeId.From(world.Bruno)), true, holds);
+            return await handlers[0].SuppressAsync(bruno, Token);
         });
 
-        results[0].Outcomes.Select(static outcome => $"{outcome.Action}|{outcome.SubjectRef}|{outcome.ItemCount}").ShouldBe(["Deleted||2", $"HeldSkipped|{world.Bruno}|1"]);
-        results[1].Outcomes.Select(static outcome => $"{outcome.Action}|{outcome.SubjectRef}|{outcome.ItemCount}").ShouldBe(["Deleted||1", $"HeldSkipped|{world.Bruno}|1"]);
-        holds.Asked.ShouldBe([world.Ana, world.Bruno, world.Ana, world.Bruno], ignoreOrder: true, "once per worker of each store, before erasing");
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|5|3", "the punches and the locations stay");
-        (await RowsAsync(database, TestDatabase.TenantA, "SELECT Id FROM [time].RejectedSubmission;"))
-            .ShouldBe([world.BrunoRejected.ToString(), world.AnonymousRejected.ToString(), world.RecentRejected.ToString()], ignoreOrder: true);
+        // The request is Bruno's, held: the procedure reads its titular, so a dry run lists only his punch, reported as held.
+        dry.Outcomes.Select(static outcome => $"{outcome.Action}|{outcome.SubjectRef}|{outcome.ItemCount}").ShouldBe([$"HeldSkipped|{world.Bruno}|1"]);
+        holds.Asked.ShouldBe([world.Bruno], "once per worker, before anything would be erased");
+
+        await Should.ThrowAsync<InvalidOperationException>(() => InOperationAsync(retention, async provider =>
+        {
+            var network = provider.GetServices<IPersonalDataHandler>().Single(static handler => handler.Store.Name == "time.PunchNetwork");
+            var real = new PersonalDataContext(TestDatabase.TenantA, request, PersonalDataSubject.Of(EmployeeId.From(world.Bruno)), false, new Holds());
+            return await network.SuppressAsync(real, Token);
+        }));
+        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("7|7|7|4", "nothing was erased");
         (await CountsAsync(database, TestDatabase.TenantB)).ShouldBe("1|1|1|1");
 
         // Outside the transaction of a command the procedures are not reached.
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = retention.CreateAsyncScope();
         var location = scope.ServiceProvider.GetServices<IPersonalDataHandler>().Single(static handler => handler.Store.Name == "time.PunchLocation");
-        await Should.ThrowAsync<InvalidOperationException>(() => location.ExpireAsync(
-            new RetentionContext(TestDatabase.TenantA, world.Run, RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Instant.FromDateTimeUtc(Cutoff)), false, holds), Token));
+        (await Should.ThrowAsync<InvalidOperationException>(() => location.SuppressAsync(
+            new PersonalDataContext(TestDatabase.TenantA, request, PersonalDataSubject.Of(EmployeeId.From(world.Bruno)), true, holds), Token)))
+            .Message.ShouldContain("inside the transaction of a command", Case.Sensitive);
     }
 
     [Fact]
@@ -414,9 +405,9 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
         TestDatabase.TenantA, run, category, RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Instant.FromDateTimeUtc(Cutoff)), dryRun);
 
     // The ids to erase go as @PunchIds; CallAsync names them @Ids for usp_DeleteRejectedSubmissions.
-    private static (string, object?)[] Run(Guid run, Guid[]? ids = null) =>
+    private static (string, object?)[] Run(Guid run, Guid[]? ids = null, DateTime? cutoff = null) =>
     [
-        ("@TenantId", TestDatabase.TenantA.Value), ("@RetentionRunId", run), ("@RecordedBefore", Cutoff),
+        ("@TenantId", TestDatabase.TenantA.Value), ("@RetentionRunId", run), ("@RecordedBefore", cutoff ?? Cutoff),
         .. ids is null ? Array.Empty<(string, object?)>() : [("@PunchIds", "[" + string.Join(',', ids.Select(static id => $"\"{id}\"")) + "]")],
     ];
 

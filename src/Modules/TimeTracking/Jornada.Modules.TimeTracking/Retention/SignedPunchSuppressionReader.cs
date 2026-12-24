@@ -50,7 +50,11 @@ internal sealed record SuppressionProcedure(string Name, string IdsParameter, bo
 /// of the module. Only the role of retention executes them; any other identity gets error 229 and the pipeline rolls the operation back (it fails closed).
 /// Outside a command they fail.
 /// </summary>
-/// <remarks>Its name ends in <c>Reader</c> because ADO.NET is allowed only there (rule 5 of 05 §3.4).</remarks>
+/// <remarks>
+/// Its name ends in <c>Reader</c> because ADO.NET is allowed only there (rule 5 of 05 §3.4). For now no handler calls <see cref="DeleteAsync"/> and no run
+/// is ordered: the suppression fails closed until the procedures evaluate the legal holds (part 33g-1e2) and the database has the retention policy in force
+/// (BLK-F2-001), and the procedures refuse both with 52002 anyway (correction of review 1).
+/// </remarks>
 internal sealed class SignedPunchSuppressionReader(UnitOfWorkConnection unitOfWork)
 {
     /// <summary>The rows the operation may erase, each with its worker, in the order of the worker and the key.</summary>
