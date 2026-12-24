@@ -56,6 +56,9 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
 | `retention.usp_RecordRunSummary` | `retention_sign_run_summary_write` | Registrar una medida en el resumen de una corrida para la tubería de datos personales (PA-021-19) | Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación | `PerDeployment` | `compl.RetentionRun`: `SELECT` (`Id`, `TenantId`, `Status`, `SummaryJson`); `compl.RetentionRun`: `UPDATE` (`SummaryJson`) |
 | `retention.usp_RecordArcoCommandRun` | `retention_sign_arco_run_write` | Registrar la ejecución de una medida ARCO para la tubería de datos personales (D56, PA-021-19) | Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación | `PerDeployment` | `compl.ArcoRequest`: `SELECT` (`Id`, `TenantId`, `Status`); `compl.ArcoResolution`: `SELECT` (`TenantId`, `ArcoRequestId`, `ResolutionSha256`, `CanonicalJson`); `compl.ArcoCommandRun`: `SELECT` (`TenantId`, `ArcoRequestId`, `Measure`, `DataCategory`, `IsDryRun`); `compl.ArcoCommandRun`: `INSERT` |
 | `retention.usp_RecordArcoPurgeLog` | `retention_sign_arco_purge_write` | Registrar la bitácora de purga de una medida ARCO para la tubería de datos personales (D56, PA-021-19) | Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación | `PerDeployment` | `compl.ArcoRequest`: `SELECT` (`Id`, `TenantId`, `Status`); `compl.ArcoResolution`: `SELECT` (`TenantId`, `ArcoRequestId`, `ResolutionSha256`, `CanonicalJson`); `compl.ArcoCommandRun`: `SELECT` (`TenantId`, `ArcoRequestId`, `Measure`, `DataCategory`, `IsDryRun`); `compl.PurgeLogEntry`: `INSERT` |
+| `retention.usp_LockAuditChainHead` | `retention_sign_audit_head_read` | Bloquear y leer la cabeza de la bitácora de auditoría del tenant para la tubería de datos personales (05 §5.2, PA-021-19) | Lectura de integ con RLS, en la transacción de la operación: el procedimiento además coteja el contexto de tenant | `PerDeployment` | `integ.AuditChainHead`: `SELECT` (`TenantId`, `LastSeq`, `LastEntryHash`, `UpdatedAtUtc`) |
+| `retention.usp_AdvanceAuditChainHead` | `retention_sign_audit_head_write` | Avanzar la cabeza de la bitácora de auditoría del tenant a la entrada calculada para la tubería de datos personales (05 §5.2, PA-021-19) | Escritura de la bitácora de auditoría con RLS, en la transacción de la operación que guarda el candado de su cabeza: el procedimiento además coteja el contexto de tenant y que la entrada siga a la cabeza | `PerDeployment` | `integ.AuditChainHead`: `SELECT` (`TenantId`, `LastSeq`, `LastEntryHash`, `UpdatedAtUtc`); `integ.AuditChainHead`: `INSERT`; `integ.AuditChainHead`: `UPDATE` (`LastSeq`, `LastEntryHash`, `UpdatedAtUtc`) |
+| `retention.usp_RecordAuditEntry` | `retention_sign_audit_entry_write` | Registrar una entrada de la bitácora de auditoría y su red para la tubería de datos personales (06 ENT-AuditEntry, PA-021-19) | Escritura de la bitácora de auditoría con RLS, en la transacción de la operación que guarda el candado de su cabeza: el procedimiento además coteja el contexto de tenant y que la entrada siga a la cabeza | `PerDeployment` | `integ.AuditChainHead`: `SELECT` (`TenantId`, `LastSeq`, `LastEntryHash`, `UpdatedAtUtc`); `compl.AuditEntry`: `SELECT` (`TenantId`, `Seq`, `EntryHash`); `compl.AuditEntry`: `INSERT`; `compl.AuditEntryNetwork`: `INSERT` |
 
 ## Alternativas
 
@@ -80,17 +83,20 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
   - las escrituras de `PersonalDataPipeline` por cuatro procedimientos más, cada uno con su certificado (la bitácora de purga de una corrida y la de una solicitud ARCO, el resumen de la corrida y la ejecución de una medida ARCO), en la tabla de arriba; cada uno exige el candado de los legal holds del tenant en su transacción;
   - la composición del *host* de retención registra también esas escrituras, y ningún *host* la usa todavía;
   - TST-119 (j), y (e) en los procedimientos (resolución no autorizada, medida no resuelta u otra operación); `SummaryJson` de (k), de escritura.
-- Pendiente de código, en las partes 33g-1d a 33g-1f de la nota del bloque (§29):
-  - los demás procedimientos firmados;
-  - la migración de `AuditTrail` y `AuditChain` a los procedimientos;
+- Hecho en la parte 33g-1d (nota de BLK-F1-033, §32):
+  - la bitácora de auditoría de la tubería por tres procedimientos más, cada uno con su certificado (el candado y la lectura de la cabeza `integ.AuditChainHead`, su avance a la entrada siguiente, y la entrada con su red), en la tabla de arriba; el hash de `jornada-audit/v1` sigue en C#;
+  - `AuditChain` y `AuditTrail` escriben por esos procedimientos solo en la composición del *host* de retención, que ningún *host* usa todavía; con un inicio de sesión real del rol, la tubería termina ya una operación;
+  - TST-119 (k) sobre la bitácora: carreras, reversión y acceso cruzado.
+- Pendiente de código, en las partes 33g-1e y 33g-1f de la nota del bloque (§29):
+  - los procedimientos de supresión de cada almacén;
   - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`, al final;
-  - TST-119 (e) con la herramienta y `Jornada.PurgeMode`, (f), (k) sobre la bitácora, y los casos de (a), (b) y (h) sin la diferencia transitoria.
+  - TST-119 (e) con la herramienta y `Jornada.PurgeMode`, (f), y los casos de (a), (b) y (h) sin la diferencia transitoria.
 - El *host* operativo queda deshabilitado hasta que se cumpla el punto 3.
 - Nada de esto acredita los requisitos de ARCO y legal hold de D56, la prueba en staging real ni el piloto.
 
 ## Estado
 
-Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería y la 33g-1c sus escrituras. Los demás procedimientos, la migración de los consumidores y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería, la 33g-1c sus escrituras y la 33g-1d su bitácora de auditoría. Los procedimientos de supresión, la migración de los *handlers* y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
 
 ## Trazabilidad
 

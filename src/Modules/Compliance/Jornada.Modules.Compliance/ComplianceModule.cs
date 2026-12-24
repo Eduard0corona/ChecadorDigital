@@ -53,6 +53,10 @@ public static class ComplianceModule
         services.AddTenantDbContext<ComplianceDbContext>(Schema);
         services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
         services.TryAddScoped<IAuditTrail, AuditTrail>();
+
+        // How the audit log writes its entry and its network: through the context here; through the signed procedure only in the retention host
+        // (AddComplianceRetentionHost, BLK-F1-033 part 33g-1d).
+        services.TryAddScoped<IAuditEntryWrites, ContextAuditEntryWrites>();
         services.Replace(ServiceDescriptor.Scoped<IDpaStatus, DpaStatus>());
         services.AddScoped<AgreementStandingProjector>();
         services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementVersionsChangedConsumer>();
@@ -96,11 +100,12 @@ public static class ComplianceModule
 
     /// <summary>
     /// What only the retention host registers of the module (05 §4.4: <c>jornada_retention</c>, in the Worker, on a connection of its own; 06 §8;
-    /// ADR-IMP-015; BLK-F1-033 parts 33g-1b and 33g-1c), after <see cref="AddComplianceModule"/>: the pipeline of personal data and <c>IsHeld()</c> read
+    /// ADR-IMP-015; BLK-F1-033 parts 33g-1b to 33g-1d), after <see cref="AddComplianceModule"/>: the pipeline of personal data and <c>IsHeld()</c> read
     /// the run, the ARCO request with its resolution, what a measure already executed, the legal holds and the placements of the worker, and the pipeline
-    /// writes its purge log, the summary of the run and the execution of an ARCO measure, through the signed procedures of <c>retention</c>, because the
-    /// role of that connection has no direct access to any of those tables. No other host calls it: their roles go through the context of the module. The
-    /// audit log of the pipeline (part 33g-1d) is not here yet, so the host stays disabled (ADR-IMP-015, point 3).
+    /// writes its purge log, the summary of the run, the execution of an ARCO measure and the entry of the audit log with its network, through the signed
+    /// procedures of <c>retention</c>, because the role of that connection has no direct access to any of those tables. The head of the audit log is the
+    /// part of Integrity (<c>IntegrityModule.AddIntegrityRetentionHost</c>). No other host calls it: their roles go through the context of the module. The
+    /// handlers that suppress through signed procedures (33g-1e and 33g-1f) are not here yet, so the host stays disabled (ADR-IMP-015, point 3).
     /// </summary>
     /// <param name="services">The services of the retention host, with the module already added.</param>
     /// <returns>The same collection.</returns>
@@ -108,7 +113,8 @@ public static class ComplianceModule
     {
         ArgumentNullException.ThrowIfNull(services);
         return services.Replace(ServiceDescriptor.Scoped<IRetentionReads, SignedRetentionReader>())
-            .Replace(ServiceDescriptor.Scoped<IRetentionWrites, SignedRetentionReader>());
+            .Replace(ServiceDescriptor.Scoped<IRetentionWrites, SignedRetentionReader>())
+            .Replace(ServiceDescriptor.Scoped<IAuditEntryWrites, SignedRetentionReader>());
     }
 
     /// <summary>Applies the migrations of the <c>compl</c> schema (06 §9.1: after <c>plat</c>, <c>identity</c> and <c>org</c>). Called by the DbMigrator.</summary>

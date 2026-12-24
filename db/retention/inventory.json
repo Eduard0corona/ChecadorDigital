@@ -92,6 +92,35 @@
         { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
         { "object": "compl.PurgeLogEntry", "permission": "INSERT" }
       ]
+    },
+    "retention_sign_audit_head_read": {
+      "purpose": "Bloquear y leer la cabeza de la bitácora de auditoría del tenant para la tubería de datos personales (05 §5.2, PA-021-19)",
+      "trustScope": "Lectura de integ con RLS, en la transacción de la operación: el procedimiento además coteja el contexto de tenant",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "integ.AuditChainHead", "permission": "SELECT", "columns": [ "TenantId", "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] }
+      ]
+    },
+    "retention_sign_audit_head_write": {
+      "purpose": "Avanzar la cabeza de la bitácora de auditoría del tenant a la entrada calculada para la tubería de datos personales (05 §5.2, PA-021-19)",
+      "trustScope": "Escritura de la bitácora de auditoría con RLS, en la transacción de la operación que guarda el candado de su cabeza: el procedimiento además coteja el contexto de tenant y que la entrada siga a la cabeza",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "integ.AuditChainHead", "permission": "SELECT", "columns": [ "TenantId", "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] },
+        { "object": "integ.AuditChainHead", "permission": "INSERT" },
+        { "object": "integ.AuditChainHead", "permission": "UPDATE", "columns": [ "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] }
+      ]
+    },
+    "retention_sign_audit_entry_write": {
+      "purpose": "Registrar una entrada de la bitácora de auditoría y su red para la tubería de datos personales (06 ENT-AuditEntry, PA-021-19)",
+      "trustScope": "Escritura de la bitácora de auditoría con RLS, en la transacción de la operación que guarda el candado de su cabeza: el procedimiento además coteja el contexto de tenant y que la entrada siga a la cabeza",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "integ.AuditChainHead", "permission": "SELECT", "columns": [ "TenantId", "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] },
+        { "object": "compl.AuditEntry", "permission": "SELECT", "columns": [ "TenantId", "Seq", "EntryHash" ] },
+        { "object": "compl.AuditEntry", "permission": "INSERT" },
+        { "object": "compl.AuditEntryNetwork", "permission": "INSERT" }
+      ]
     }
   },
   "procedures": {
@@ -104,6 +133,9 @@
     "retention.usp_RecordRunPurgeLog": { "certificate": "retention_sign_run_purge_write" },
     "retention.usp_RecordRunSummary": { "certificate": "retention_sign_run_summary_write" },
     "retention.usp_RecordArcoCommandRun": { "certificate": "retention_sign_arco_run_write" },
-    "retention.usp_RecordArcoPurgeLog": { "certificate": "retention_sign_arco_purge_write" }
+    "retention.usp_RecordArcoPurgeLog": { "certificate": "retention_sign_arco_purge_write" },
+    "retention.usp_LockAuditChainHead": { "certificate": "retention_sign_audit_head_read" },
+    "retention.usp_AdvanceAuditChainHead": { "certificate": "retention_sign_audit_head_write" },
+    "retention.usp_RecordAuditEntry": { "certificate": "retention_sign_audit_entry_write" }
   }
 }
