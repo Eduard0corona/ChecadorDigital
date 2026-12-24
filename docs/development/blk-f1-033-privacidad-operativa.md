@@ -26,7 +26,7 @@
 >     - **33g-1b** (§30, PR #518): las lecturas de la tubería y la composición del *host* de retención;
 >     - **33g-1c** (§31, PR #519): las escrituras de la operación (`ArcoCommandRun`, `PurgeLogEntry`, `SummaryJson`);
 >     - **33g-1d** (§32, PR #520): la bitácora (`AuditEntry`, `AuditEntryNetwork`, `AuditChainHead`);
->     - **33g-1e** (§33, este PR): `Location` y `Network` de TimeTracking (`time.PunchLocation`, `time.PunchNetwork` y `time.RejectedSubmission`);
+>     - **33g-1e** (§33, este PR): `Location` y `Network` de TimeTracking (`time.PunchLocation`, `time.PunchNetwork` y `time.RejectedSubmission`): acceso, autorización y simulacro; la supresión falla cerrada hasta 33g-1e2 y BLK-F2-001;
 >     - **33g-1f:** las demás Suppressible y el retiro de la concesión directa. **[#48]** para staging.
 > 11. **33g-2 — TST-073** con un job de supresión de prueba (solo en pruebas) y RF-AUT-008 CA1 en su parte mínima. **[#48]** para repetirla en staging.
 > 12. **33h-1 — herramienta administrativa:** `jornada-admin` como **contenedor privado en Azure** con identidad administrada y permisos mínimos, sin acceso SQL general (D56); `arco suprimir|bloquear` con tenant, alcance, folio, resolución autorizada, `dry-run`, `IsHeld()`, control de concurrencia, idempotencia, `AuditEntry` y resultado verificable (salida canónica con su SHA-256); Bicep del contenedor. **[#48]** **[espera 8c-2b]** (acceso a la red privada, decisión del dueño en BLK-F0-008).

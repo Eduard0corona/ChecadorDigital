@@ -90,10 +90,13 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
   - la bitácora de auditoría de la tubería por tres procedimientos más, cada uno con su certificado (el candado y la lectura de la cabeza `integ.AuditChainHead`, su avance a la entrada siguiente, y la entrada con su red), en la tabla de arriba; el hash de `jornada-audit/v1` sigue en C#;
   - `AuditChain` y `AuditTrail` escriben por esos procedimientos solo en la composición del *host* de retención, que ningún *host* usa todavía; con un inicio de sesión real del rol, la tubería termina ya una operación;
   - TST-119 (k) sobre la bitácora: carreras, reversión y acceso cruzado.
-- Hecho en la parte 33g-1e (nota de BLK-F1-033, §33):
-  - la supresión de `Location` y `Network` de TimeTracking por tres procedimientos más, cada uno con su certificado (las coordenadas de los marcajes, su red y los envíos rechazados), en la tabla de arriba. Cada uno autoriza la operación (la corrida en curso o la resolución autorizada), exige el candado de los legal holds del tenant en su transacción, solo borra filas candidatas (del tenant, sin disputa, sin revisión ni corrección abierta) y fija `Jornada.PurgeMode` mientras borra; el *handler* pregunta `IsHeld()` por cada trabajador antes de borrar;
-  - los tres *handlers* de TimeTracking se registran en todos los *hosts*, pero solo el rol de retención ejecuta los procedimientos: en cualquier otro *host* fallan cerrados. `Network` sigue fallando cerrado en la tubería hasta 33g-1f, por `compl.AuditEntryNetwork`;
-  - TST-119 (b) y (e) de supresión.
+- Hecho en la parte 33g-1e (nota de BLK-F1-033, §33): acceso, autorización y simulacro de `Location` y `Network` de TimeTracking; **la supresión falla cerrada**:
+  - tres procedimientos más, cada uno con su certificado (las coordenadas de los marcajes, su red y los envíos rechazados), en la tabla de arriba. Cada uno valida el tenant, exige el candado de los legal holds del tenant en su transacción y autoriza la operación (la corrida en curso o la resolución autorizada); con una corrida responde 52002 en la lista y en el borrado, con cualquier corte, porque la base aún no tiene una política de retención verificable (BLK-F2-001); con una solicitud ARCO lista los candidatos del titular (para el simulacro), pero el borrado responde 52002 hasta que el procedimiento evalúe la cobertura de los legal holds (33g-1e2);
+  - los tres *handlers* de TimeTracking se registran en todos los *hosts*, pero solo el rol de retención ejecuta los procedimientos: en cualquier otro *host* fallan cerrados. El *handler* falla cerrado antes de borrar y nunca acredita `Deleted`; solo el simulacro de una solicitud informa resultados, tras preguntar `IsHeld()` por cada trabajador. `Network` sigue fallando cerrado en la tubería hasta 33g-1f, por `compl.AuditEntryNetwork`;
+  - TST-119 (b) y (e) de autorización (rol, contexto, operación y candado). La supresión, no.
+- Pendiente de código antes de habilitar la supresión de `time`:
+  - parte 33g-1e2: la cobertura de los legal holds evaluada dentro de cada procedimiento de borrado, bajo el mismo candado y con pruebas de paridad con el dominio (D28, pregunta 111 de la nota); la regla de R-IP para los envíos sin trabajador (pregunta 110); el borrado por solicitud ARCO; TST-119 (b) y (e) de supresión;
+  - BLK-F2-001: la política de retención verificable de la que se deriva el corte máximo de una corrida (06 §8, condición 1; pregunta 112); hasta entonces, el camino por plazo falla cerrado.
 - Pendiente de código, en la parte 33g-1f de la nota del bloque (§29):
   - los procedimientos de supresión de los demás almacenes;
   - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`, al final;
@@ -103,7 +106,7 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
 
 ## Estado
 
-Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería, la 33g-1c sus escrituras, la 33g-1d su bitácora de auditoría y la 33g-1e la supresión de `Location` y `Network` de TimeTracking. Los procedimientos de supresión de los demás almacenes, la migración de los *handlers* y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería, la 33g-1c sus escrituras, la 33g-1d su bitácora de auditoría y la 33g-1e el acceso, la autorización y el simulacro de `Location` y `Network` de TimeTracking, con la supresión fallando cerrada hasta la 33g-1e2 y BLK-F2-001. Los procedimientos de supresión de los demás almacenes, la migración de los *handlers* y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
 
 ## Trazabilidad
 
