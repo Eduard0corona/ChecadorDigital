@@ -8,6 +8,8 @@
 -- corrida que lee; nada más.
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo o sin filas; 52002 fuera de la operación (sin su candado, otra
 -- corrida, cerrada, otra medida, otra categoría o una acción que la medida no ordena); 52003 la medida ya está registrada.
+-- Las comparaciones de la categoría, la medida y la acción son binarias (COLLATE Latin1_General_100_BIN2, revisión de #519): «location» no es
+-- «Location» y da 52002, nunca una fila con otra grafía ni un error de restricción.
 -- Un solo lote: CREATE OR ALTER debe ser su primera instrucción. Cambiarlo borra su firma; el DbMigrator lo vuelve a firmar y verifica la firma.
 CREATE OR ALTER PROCEDURE retention.usp_RecordRunPurgeLog
     @TenantId uniqueidentifier,
@@ -32,8 +34,8 @@ BEGIN
         OR APPLOCK_MODE(N'public', N'compl.LegalHold/' + LOWER(REPLACE(CONVERT(nchar(36), @TenantId), N'-', N'')), N'Transaction') <> N'Exclusive'
         THROW 52002, N'retention.usp_RecordRunPurgeLog: se llama dentro de la transacción de la operación, con el candado de los legal holds del tenant.', 1;
 
-    IF @DataCategory NOT IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')
-        OR @Measure NOT IN ('Block', 'Dissociate', 'Delete')
+    IF @DataCategory COLLATE Latin1_General_100_BIN2 NOT IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')
+        OR @Measure COLLATE Latin1_General_100_BIN2 NOT IN ('Block', 'Dissociate', 'Delete')
         THROW 52002, N'retention.usp_RecordRunPurgeLog: la categoría o la medida no son de una corrida de retención.', 1;
 
     DECLARE @status varchar(16), @summary nvarchar(max);
@@ -62,7 +64,7 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM @rows AS e
         WHERE e.Action IS NULL
-            OR e.Action NOT IN ('HeldSkipped', CASE @Measure WHEN 'Delete' THEN 'Deleted' WHEN 'Dissociate' THEN 'Dissociated' ELSE 'Blocked' END))
+            OR e.Action COLLATE Latin1_General_100_BIN2 NOT IN ('HeldSkipped', CASE @Measure COLLATE Latin1_General_100_BIN2 WHEN 'Delete' THEN 'Deleted' WHEN 'Dissociate' THEN 'Dissociated' ELSE 'Blocked' END))
         THROW 52002, N'retention.usp_RecordRunPurgeLog: una fila registra una acción que la medida no ordena.', 1;
 
     INSERT INTO compl.PurgeLogEntry (TenantId, RetentionRunId, ArcoRequestId, DataCategory, Store, Action, SubjectRef, ItemCount, ItemsSha256, RecordedAtUtc)

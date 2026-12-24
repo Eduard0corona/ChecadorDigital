@@ -11,6 +11,7 @@ using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Compliance.Domain.Arco;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Compliance.Retention;
+using Jornada.Modules.Integrity;
 using Jornada.Modules.Organization;
 using Jornada.Modules.Platform;
 using Jornada.SharedKernel;
@@ -30,7 +31,7 @@ namespace Jornada.IntegrationTests;
 /// request with its resolution, what a measure already executed, the legal holds with their categories and where a worker was placed, each procedure with
 /// a certificate whose user holds exactly the columns of the inventory. Every case runs with the permissions the migrator gives, never with those of a
 /// test helper: as a member of <c>jornada_retention_role</c> impersonated, or as a real login of the role behind the composition of the retention host.
-/// The writes of the operation (TST-119 (e), (j)) are in <see cref="RetentionWritesTests"/> (part 33g-1c); the audit log ((k) on it) comes with part 33g-1d.
+/// The writes of the operation (TST-119 (e), (j)) are in <see cref="RetentionWritesTests"/> (part 33g-1c); the audit log ((k) on it), in <see cref="RetentionAuditTests"/> (part 33g-1d).
 /// </summary>
 [Trait("TST", "TST-119")]
 public sealed class RetentionReadsTests(SqlServerFixture sql)
@@ -58,7 +59,7 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         await using var database = await DatabaseAsync();
         await using var connection = await database.OpenAsync();
         var inventory = RetentionInventory.Embedded;
-        inventory.Procedures.Count.ShouldBe(10, "the account of 33g-1a, the five reads of 33g-1b and the four writes of 33g-1c");
+        inventory.Procedures.Count.ShouldBe(13, "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c and the three of the audit log of 33g-1d");
 
         var role = await PermissionsAsync(connection, "jornada_retention_role");
         foreach (var procedure in inventory.Procedures.Values)
@@ -349,7 +350,7 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
         if (signed)
         {
-            services.AddSignedEmployeeAccounts().AddComplianceRetentionHost();
+            services.AddSignedEmployeeAccounts().AddComplianceRetentionHost().AddIntegrityRetentionHost();
         }
 
         more?.Invoke(services);

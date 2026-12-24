@@ -12,6 +12,7 @@ using Jornada.Modules.Compliance.Domain.Arco;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Compliance.Retention;
 using Jornada.SharedKernel;
+using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -25,7 +26,7 @@ namespace Jornada.IntegrationTests;
 /// ADR-IMP-015; BLK-F1-033 part 33g-1c): the purge log of a run or of an ARCO request, the summary of the run and the execution of an ARCO measure, each
 /// procedure in the transaction of the operation, with the lock of the legal holds of the tenant, and each writing only the rows of that operation. Every
 /// case runs with the permissions the migrator gives: as a member of <c>jornada_retention_role</c> impersonated in its own transaction, or as a real
-/// login of the role behind the composition of the retention host. The audit log of the pipeline ((k) on it) comes with part 33g-1d.
+/// login of the role behind the composition of the retention host. The audit log of the pipeline ((k) on it) is in <see cref="RetentionAuditTests"/> (part 33g-1d).
 /// </summary>
 [Trait("TST", "TST-119")]
 public sealed class RetentionWritesTests(SqlServerFixture sql)
@@ -109,10 +110,13 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             ("a delivery leaves no purge log", 52002, true, true, ArcoLog(access, accessSha, "Deliver", "Location", Line("Deleted"))),
             ("a request no longer answered", 52002, true, true, ArcoRun(closed, closedSha, "Suppress", "Location", dryRun: true)),
             ("a request no longer answered, purge log", 52002, true, true, ArcoLog(closed, closedSha, "Suppress", "Location", Line("Deleted"))),
-            ("an unknown request (of B, for A)", 52002, true, true, ArcoRun(Guid.CreateVersion7(), sha, "Suppress", "Location", dryRun: true)),
+            ("an unknown request", 52002, true, true, ArcoRun(Guid.CreateVersion7(), sha, "Suppress", "Location", dryRun: true)),
             ("an action the measure does not order", 52002, true, true, ArcoLog(request, sha, "Suppress", "Location", Line("Blocked"))),
             ("a delivery in the purge log", 52002, true, true, ArcoLog(request, sha, "Suppress", "Location", Line("Delivered"))),
             ("no lines", 52001, true, true, ArcoLog(request, sha, "Suppress", "Location", "[]")),
+            ("a measure in lowercase (the comparison is binary)", 52002, true, true, ArcoRun(request, sha, "suppress", "Location", dryRun: true)),
+            ("a category in lowercase, purge log", 52002, true, true, ArcoLog(request, sha, "Suppress", "location", Line("Deleted"))),
+            ("an action in lowercase", 52002, true, true, ArcoLog(request, sha, "Suppress", "Location", Line("deleted"))),
             ("the tenant of B with the context of A", 52000, true, true, ArcoRun(request, sha, "Suppress", "Location", dryRun: true, TestDatabase.TenantB)),
             ("no context of tenant", 52000, false, false, ArcoRun(request, sha, "Suppress", "Location", dryRun: true)),
             ("no tenant", 52001, true, true, ArcoLog(request, sha, "Suppress", "Location", Line("Deleted"), noTenant: true)),
@@ -170,12 +174,15 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             ("no lock, summary", 52002, true, false, RunSummary(run, "Delete")),
             ("a completed run", 52002, true, true, RunLog(completed, "Delete", Line("Deleted"))),
             ("a completed run, summary", 52002, true, true, RunSummary(completed, "Delete")),
-            ("an unknown run (of B, for A)", 52002, true, true, RunSummary(Guid.CreateVersion7(), "Delete")),
+            ("an unknown run", 52002, true, true, RunSummary(Guid.CreateVersion7(), "Delete")),
             ("a measure of no run", 52002, true, true, RunLog(run, "Suppress", Line("Deleted"))),
             ("a measure of no run, summary", 52002, true, true, RunSummary(run, "Suppress")),
             ("a category of no run", 52002, true, true, RunSummary(run, "Delete", category: "Location\".\"x")),
             ("an action the measure does not order", 52002, true, true, RunLog(run, "Delete", Line("Dissociated"))),
             ("a truncation", 52002, true, true, RunLog(run, "Delete", Line("Truncated"))),
+            ("a measure in lowercase (the comparison is binary)", 52002, true, true, RunLog(run, "delete", Line("Deleted"))),
+            ("a category in lowercase, summary", 52002, true, true, RunSummary(run, "Delete", category: "location")),
+            ("an action in lowercase", 52002, true, true, RunLog(run, "Delete", Line("deleted"))),
             ("an entry that is no object", 52001, true, true, RunSummary(run, "Delete", entry: "[1]")),
             ("lines that are no array", 52001, true, true, RunLog(run, "Delete", "{}")),
             ("the tenant of B with the context of A", 52000, true, true, RunSummary(run, "Delete", tenant: TestDatabase.TenantB)),
@@ -246,7 +253,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task D56_in_the_retention_host_the_pipeline_writes_only_through_the_signed_procedures_and_its_operation_rolls_back_whole()
+    public async Task D56_in_the_retention_host_the_pipeline_runs_whole_with_the_real_role_only_through_the_signed_procedures_and_rolls_back_whole()
     {
         await using var database = await DatabaseAsync();
         var store = new PersonalDataPipelineTests.LocationStore();
@@ -255,8 +262,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
         var run = await PersonalDataPipelineTests.RunningRunAsync(database);
         void Handler(IServiceCollection services) => services.AddScoped<IPersonalDataHandler>(_ => new PersonalDataPipelineTests.LocationHandler(store));
 
-        // The composition of the retention host over a connection that may also write the audit log (until part 33g-1d): the pipeline writes the same
-        // rows as through the context of the module.
+        // The composition of the retention host over the connection of the owner: the pipeline writes the same rows as through the context of the module.
         await using (var signed = RetentionReadsTests.RetentionHost(database.ConnectionString, signed: true, Handler))
         {
             var suppressed = (await SendAsync(signed, new ExecuteArcoMeasureCommand(
@@ -282,27 +288,44 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             (await SendAsync(signed, Expire(run, RetentionMeasure.Delete))).Value.AlreadyDone.ShouldBeTrue("the summary written by the procedure is read back");
         }
 
-        // With a real login of the role, its writes go through and the pipeline gets to the audit log: still through the context of the module, it is what
-        // the role cannot write yet (33g-1d), and the whole operation rolls back with it, its signed writes too. Through the context, the writes themselves
-        // would have failed, and the audit log would never be reached.
+        // With a real login of the role the whole operation runs (part 33g-1d): its reads, its writes and its audit log (the head, the entry and its
+        // network) go only through the signed procedures. An operation that fails after its audit entry rolls back whole (TST-119 (k)): its purge log, its
+        // summary, its entry and the head; the next one goes on from where the audit log was.
+        var other = Guid.CreateVersion7();
+        await ExecuteAsync(database, "INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson) "
+            + $"VALUES ('{other}', @tenant, '2026-12-15', '2026-12-15T09:00:00', NULL, 'Running', N'{{}}');");
         var audited = new List<string>();
+        var failAfterAudit = false;
         await using (var retention = RetentionReadsTests.RetentionHost(await RetentionReadsTests.LoginAsync(database), signed: true, services =>
         {
             Handler(services);
-            services.Replace(ServiceDescriptor.Scoped<IAuditTrail>(scope => new ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited)));
+            services.Replace(ServiceDescriptor.Scoped<IAuditTrail>(
+                scope => new ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited, () => failAfterAudit)));
         }))
         {
-            (await Should.ThrowAsync<SqlException>(() => SendAsync(retention, Expire(run, RetentionMeasure.Dissociate)))).Number.ShouldBe(229);
-            (await Should.ThrowAsync<SqlException>(() => SendAsync(retention, new ExecuteArcoMeasureCommand(
-                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: true)))).Number.ShouldBe(229);
+            var dissociated = (await SendAsync(retention, Expire(run, RetentionMeasure.Dissociate))).Value;
+            var simulated = (await SendAsync(retention, new ExecuteArcoMeasureCommand(
+                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: true))).Value;
+            (dissociated.AlreadyDone, dissociated.HeldCount, simulated.AlreadyDone).ShouldBe((false, 3, false));
+
+            failAfterAudit = true;
+            await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(retention, Expire(other, RetentionMeasure.Delete)));
+            failAfterAudit = false;
+            (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry WHERE RetentionRunId = @run), (SELECT SummaryJson FROM compl.RetentionRun WHERE Id = @run), (SELECT COUNT(*) FROM compl.AuditEntry);", other))
+                .ShouldBe(["0|{}|4"], "the failed operation left nothing, its audit entry included");
+            (await SendAsync(retention, Expire(other, RetentionMeasure.Delete))).Value.AlreadyDone.ShouldBeFalse();
         }
 
-        audited.ShouldBe([PersonalDataPipeline.Processed, PersonalDataPipeline.Simulated], "both operations wrote through the procedures and failed at the audit log");
-
+        audited.ShouldBe([PersonalDataPipeline.Processed, PersonalDataPipeline.Simulated, PersonalDataPipeline.Processed, PersonalDataPipeline.Processed]);
         (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.ArcoCommandRun), (SELECT COUNT(*) FROM compl.AuditEntry);"))
-            .ShouldBe(["3|1|2"]);
+            .ShouldBe(["7|2|5"]);
         JsonNode.Parse((await RowsAsync(database, "SELECT SummaryJson FROM compl.RetentionRun WHERE Id = @run;", run)).Single())!["Location"]!.AsObject()
-            .Select(static pair => pair.Key).ShouldBe(["Delete"]);
+            .Select(static pair => pair.Key).ShouldBe(["Delete", "Dissociate"], ignoreOrder: true);
+        var entries = await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA);
+        entries.Select(static entry => entry.Seq).ShouldBe([1L, 2L, 3L, 4L, 5L], "the seq of the rolled-back entry was given again");
+        var verification = AuditChainVerifier.Verify(
+            TestDatabase.TenantA.Value, entries.Select(AuditLogRows.Rebuild), await AuditLogRows.ReadHeadAsync(database, TestDatabase.TenantA));
+        verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
 
         // Outside the transaction of a command the signed writes refuse to run.
         await using var services = RetentionReadsTests.RetentionHost(database.ConnectionString, signed: true);
@@ -310,6 +333,48 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
         await using var scope = services.CreateAsyncScope();
         await Should.ThrowAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<IRetentionWrites>().RecordArcoExecutionAsync(
             new ArcoExecutionWrite(new ArcoCommandRun { TenantId = TestDatabase.TenantA, Measure = "Suppress", DataCategory = "Location" }, [], DateTime.UnixEpoch), Token));
+    }
+
+    [Fact]
+    public async Task SEC_002_with_the_tenant_and_the_context_of_A_no_write_reaches_the_run_or_the_request_of_B_even_without_row_level_security()
+    {
+        // Review of #519 (thread 5041384277): the run and the request of B exist, open and answered, and each procedure is called with their ids, the
+        // tenant of A and the context of A. Row-level security already hides them; with the policy off, the filter of each procedure by @TenantId still
+        // does (defense in depth), so no row of A points to B and nothing of B changes.
+        await using var database = await DatabaseAsync();
+        await PeopleAsync(database);
+        var (bAna, bBruno) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantB, bAna, bBruno);
+        var (request, sha) = await RequestAsync(database, TestDatabase.TenantB, bAna, 1, "Cancellation", ("Location", "Suppress"));
+        var run = Guid.CreateVersion7();
+        await ExecuteAsync(database, TestDatabase.TenantB, "INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson) "
+            + $"VALUES ('{run}', @tenant, '2026-12-14', '2026-12-14T09:00:00', NULL, 'Running', N'{{}}');");
+        var calls = new[]
+        {
+            RunLog(run, "Delete", Line("Deleted")), RunSummary(run, "Delete"), ArcoLog(request, sha, "Suppress", "Location", Line("Deleted")),
+            ArcoRun(request, sha, "Suppress", "Location", dryRun: false),
+        };
+
+        foreach (var rowLevelSecurity in new[] { true, false })
+        {
+            await PolicyAsync(database, rowLevelSecurity);
+            try
+            {
+                foreach (var (procedure, parameters) in calls)
+                {
+                    (await OperationAsync(database, (connection, transaction) => CallAsync(connection, transaction, procedure, parameters)))
+                        .ShouldBe(52002, $"{procedure}, row-level security {(rowLevelSecurity ? "on" : "off")}");
+                }
+            }
+            finally
+            {
+                await PolicyAsync(database, on: true);
+            }
+        }
+
+        const string Counts = "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.ArcoCommandRun), (SELECT COUNT(*) FROM compl.RetentionRun WHERE SummaryJson <> N'{}');";
+        (await RowsAsync(database, Counts, tenant: TestDatabase.TenantB)).ShouldBe(["0|0|0"], "nothing of B changed");
+        (await RowsAsync(database, Counts)).ShouldBe(["0|0|0"], "and A got nothing");
     }
 
     // The entry every summary case records.
@@ -350,6 +415,15 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             ("@StartedAtUtc", new DateTime(2027, 7, 16, 10, 0, 0, DateTimeKind.Utc)), ("@CompletedAtUtc", new DateTime(2027, 7, 16, 10, 0, 1, DateTimeKind.Utc)),
             ("@ItemCount", 3), ("@HeldCount", 1), ("@OutputSha256", Convert.FromHexString(Digest)),
         ]);
+
+    // Row-level security of the database on or off (only this test database; dbo).
+    private static async Task PolicyAsync(TestDatabase database, bool on)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = {(on ? "ON" : "OFF")});";
+        await command.ExecuteNonQueryAsync(Token);
+    }
 
     // The procedures given, one after the other, in one operation.
     private static Func<SqlConnection, SqlTransaction, Task> Both(params (string Procedure, (string, object?)[] Parameters)[] calls) => async (connection, transaction) =>
@@ -435,13 +509,14 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
         return await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(command, Token);
     }
 
-    // The audit log of the module, noting each record it is asked for before writing it.
-    private sealed class ReachedAudit(IAuditTrail inner, List<string> reached) : IAuditTrail
+    // The audit log of the module, noting each record it is asked for before writing it, and failing the command after it when asked.
+    private sealed class ReachedAudit(IAuditTrail inner, List<string> reached, Func<bool>? failAfter = null) : IAuditTrail
     {
-        public Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken)
+        public async Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken)
         {
             reached.Add(record.Action);
-            return inner.RecordAsync(record, cancellationToken);
+            var seq = await inner.RecordAsync(record, cancellationToken);
+            return failAfter?.Invoke() == true ? throw new InvalidOperationException("The command fails after its audit entry.") : seq;
         }
     }
 
@@ -462,13 +537,17 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
     }
 
     // An answered request of the worker, with its authorized resolution in canonical form (JCS) ordering the decisions given, and its SHA-256.
-    private static async Task<(Guid Request, byte[] Sha)> RequestAsync(TestDatabase database, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions)
+    private static Task<(Guid Request, byte[] Sha)> RequestAsync(TestDatabase database, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions) =>
+        RequestAsync(database, TestDatabase.TenantA, subject, folio, kind, decisions);
+
+    private static async Task<(Guid Request, byte[] Sha)> RequestAsync(
+        TestDatabase database, TenantId tenant, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions)
     {
         var request = Guid.CreateVersion7();
         var ordered = string.Join(',', decisions.Select(static decision => $$"""{"admissibility":"Admissible","category":"{{decision.Category}}","grounds":[],"measure":"{{decision.Measure}}"}"""));
         var json = $$"""{"controller":"Employer","decidedAt":"2027-07-15T17:00:00.000Z","decidedBy":"{{Hr}}","decisions":[{{ordered}}],"folio":"A-{{folio:D4}}","requestId":"{{request}}","right":"{{kind}}","v":1}""";
         var sha = SHA256.HashData(Encoding.UTF8.GetBytes(json));
-        await ExecuteAsync(database, $"""
+        await ExecuteAsync(database, tenant, $"""
             INSERT INTO compl.ArcoRequest (Id, TenantId, FolioNumber, Folio, Kind, Controller, Intake, Channel, SubjectEmployeeId, RequesterIsSubject,
                 ReceivedAtUtc, ReceivedDate, Status, PreventiveAlertDate, ResponseDueDate, AnsweredAtUtc, OutcomeCode, EffectDueDate, CreatedByUserId)
             VALUES ('{request}', @tenant, {folio}, 'A-{folio:D4}', '{kind}', 'Employer', 'HumanResources', 'Email', '{subject}', 1, '2027-07-01T15:00:00', '2027-07-01',
@@ -490,19 +569,22 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             """);
     }
 
-    private static async Task ExecuteAsync(TestDatabase database, string statement)
+    private static Task ExecuteAsync(TestDatabase database, string statement) => ExecuteAsync(database, TestDatabase.TenantA, statement);
+
+    private static async Task ExecuteAsync(TestDatabase database, TenantId tenant, string statement)
     {
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = statement;
-        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBeGreaterThan(0, statement);
     }
 
-    // Each row of tenant A as its columns joined by '|': null, lower-case hex for binary, invariant text for the rest (@run is the run given).
-    private static async Task<List<string>> RowsAsync(TestDatabase database, string query, Guid? run = null)
+    // Each row of the tenant (A by default) as its columns joined by '|': null, lower-case hex for binary, invariant text for the rest (@run is the run
+    // given).
+    private static async Task<List<string>> RowsAsync(TestDatabase database, string query, Guid? run = null, TenantId? tenant = null)
     {
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var connection = await database.OpenAsync(tenant ?? TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
         command.CommandText = query;
         command.Parameters.AddWithValue("@run", run ?? Guid.Empty);
