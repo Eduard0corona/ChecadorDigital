@@ -126,6 +126,8 @@ public sealed class RetentionAuditTests(SqlServerFixture sql)
         (await SessionAsync(database, whole)).ShouldBeNull();
         (await RowsAsync(database, "SELECT e.Seq, e.EntryHash, n.IpAddress, n.UserAgent FROM compl.AuditEntry AS e JOIN compl.AuditEntryNetwork AS n ON n.AuditEntryId = e.Id;"))
             .ShouldBe([$"1|{Convert.ToHexStringLower(first)}|7f000001|agent"]);
+        (await SessionAsync(database, Calls((Record, EntryOf(1, Noon, genesis, first))), transaction: false))
+            .ShouldBe(52002, "the entry of the head, outside a transaction");
 
         // Then the next one follows the head: the seq after it, its hash as the previous one and an instant that does not go back.
         (await SessionAsync(database, Calls((Advance, AdvanceOf(3, first, second, Noon))))).ShouldBe(52002, "a seq skipped");
@@ -162,7 +164,7 @@ public sealed class RetentionAuditTests(SqlServerFixture sql)
                 (await SessionAsync(database, Calls(read, (Lock, [])), commit: false)).ShouldBeNull();
                 read.ShouldBeEmpty("A has no head yet");
                 (await SessionAsync(database, Calls((Advance, AdvanceOf(2, bHash, aHash, Noon))))).ShouldBe(52002, "the head of B does not follow for A");
-                (await SessionAsync(database, Calls((Record, EntryOf(1, Noon, Genesis(TestDatabase.TenantB), bHash))))).ShouldBe(52002, "the entry of B is no head of A");
+                (await SessionAsync(database, Calls((Record, EntryOf(1, Noon, Genesis(TestDatabase.TenantA), bHash))))).ShouldBe(52002, "the head of B is no head of A");
             }
             finally
             {
