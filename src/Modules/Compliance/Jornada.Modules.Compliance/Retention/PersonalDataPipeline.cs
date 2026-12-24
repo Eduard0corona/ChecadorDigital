@@ -53,6 +53,7 @@ internal sealed record PersonalDataReport(bool AlreadyDone, int ItemCount, int H
 internal sealed class PersonalDataPipeline(
     ComplianceDbContext context,
     IRetentionReads reads,
+    IRetentionWrites writes,
     ITenantContext tenantContext,
     ILegalHoldQueries legalHolds,
     IEnumerable<IPersonalDataHandler> handlers,
@@ -133,8 +134,9 @@ internal sealed class PersonalDataPipeline(
             operation,
             (handler, filter) => handler.ExpireAsync(
                 new RetentionContext(command.Tenant, command.RetentionRunId, command.Measure, command.Selection, command.DryRun, filter), cancellationToken),
-            (outcomes, totals, output, _) =>
+            async (outcomes, totals, output, _, purgeLog, recordedAt) =>
             {
+                // A dry run writes nothing of the run: it is in the audit log only.
                 if (operation.DryRun)
                 {
                     return;
@@ -146,32 +148,16 @@ internal sealed class PersonalDataPipeline(
                     stores[outcome.Store.ToString()] = PersonalDataOperations.Counts(outcome);
                 }
 
-                if (summary[category] is not JsonObject entry)
-                {
-                    entry = new JsonObject();
-                    summary[category] = entry;
-                }
-
-                entry[measure] = new JsonObject
+                var entry = new JsonObject
                 {
                     ["items"] = totals.Items,
                     ["held"] = totals.Held,
                     ["outputSha256"] = Convert.ToHexStringLower(output),
                     ["stores"] = stores,
                 };
-
-                // The run was read without tracking (IRetentionReads): only its summary is written, by its key, in the transaction of the command. An earlier
-                // command of the same scope may have left the run tracked (the unit of work keeps what it committed): that entry is reused, never a second
-                // instance with the same key.
-                var recorded = context.RetentionRuns.Local.FirstOrDefault(tracked => tracked.Id == command.RetentionRunId);
-                if (recorded is null)
-                {
-                    recorded = new RetentionRun { Id = command.RetentionRunId, TenantId = command.Tenant, Status = run.Status, SummaryJson = run.SummaryJson };
-                    context.RetentionRuns.Attach(recorded);
-                }
-
-                recorded.SummaryJson = summary.ToJsonString();
-                context.Entry(recorded).Property(static tracked => tracked.SummaryJson).IsModified = true;
+                await writes.RecordExpiryAsync(
+                    new RunExpiryWrite(command.Tenant, command.RetentionRunId, run, category, measure, entry, purgeLog, recordedAt), cancellationToken)
+                    .ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -259,22 +245,26 @@ internal sealed class PersonalDataPipeline(
                     _ => handler.SuppressAsync(personal, cancellationToken),
                 };
             },
-            (_, totals, output, completed) => context.ArcoCommandRuns.Add(new ArcoCommandRun
+            (_, totals, output, completed, purgeLog, recordedAt) =>
             {
-                Id = Guid.CreateVersion7(started),
-                TenantId = command.Tenant,
-                ArcoRequestId = command.ArcoRequestId,
-                ResolutionSha256 = command.ResolutionSha256.ToArray(),
-                Measure = measure,
-                DataCategory = category,
-                IsDryRun = command.DryRun,
-                OperatorUserId = command.Operator,
-                StartedAtUtc = Utc(started),
-                CompletedAtUtc = Utc(completed),
-                ItemCount = totals.Items,
-                HeldCount = totals.Held,
-                OutputSha256 = output,
-            }),
+                var executed = new ArcoCommandRun
+                {
+                    Id = Guid.CreateVersion7(started),
+                    TenantId = command.Tenant,
+                    ArcoRequestId = command.ArcoRequestId,
+                    ResolutionSha256 = command.ResolutionSha256.ToArray(),
+                    Measure = measure,
+                    DataCategory = category,
+                    IsDryRun = command.DryRun,
+                    OperatorUserId = command.Operator,
+                    StartedAtUtc = Utc(started),
+                    CompletedAtUtc = Utc(completed),
+                    ItemCount = totals.Items,
+                    HeldCount = totals.Held,
+                    OutputSha256 = output,
+                };
+                return writes.RecordArcoExecutionAsync(new ArcoExecutionWrite(executed, purgeLog, recordedAt), cancellationToken);
+            },
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -364,7 +354,7 @@ internal sealed class PersonalDataPipeline(
     private async Task<Result<PersonalDataReport>> ProcessAsync(
         Operation operation,
         Func<IPersonalDataHandler, ILegalHoldFilter, Task<PersonalDataResult>> call,
-        Action<IReadOnlyList<StoreOutcome>, (int Items, int Held), byte[], DateTimeOffset> record,
+        Func<IReadOnlyList<StoreOutcome>, (int Items, int Held), byte[], DateTimeOffset, IReadOnlyList<PurgeLogLine>, DateTime, Task> record,
         CancellationToken cancellationToken)
     {
         var selected = Of(handlers, operation.Category);
@@ -391,12 +381,10 @@ internal sealed class PersonalDataPipeline(
             operation.Tenant, operation.Origin, operation.OriginId, operation.ResolutionSha256, operation.Kind, operation.Measure, operation.Category,
             operation.DryRun, outcomes));
         var now = Now();
-        if (!operation.DryRun)
-        {
-            context.PurgeLogEntries.AddRange(PurgeLog(operation, outcomes, Utc(now)));
-        }
 
-        record(outcomes, totals, output, now);
+        // The purge log, and the record of the run or of the tool, through IRetentionWrites: the context of the module in every host (saved here), the signed
+        // procedures in the retention host (written at once, in the same transaction).
+        await record(outcomes, totals, output, now, operation.DryRun ? [] : [.. PurgeLog(outcomes)], Utc(now)).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // IAuditTrail: last, in the same transaction (a dry run is audited too: it read the data of a person).
@@ -418,24 +406,12 @@ internal sealed class PersonalDataPipeline(
         return new PersonalDataReport(AlreadyDone: false, totals.Items, totals.Held, output, outcomes);
     }
 
-    /// <summary>One entry per outcome that touched or kept something; a delivery is in the audit log only.</summary>
-    private static IEnumerable<PurgeLogEntry> PurgeLog(Operation operation, IEnumerable<StoreOutcome> outcomes, DateTime recordedAt) =>
+    /// <summary>One line per outcome that touched or kept something; a delivery is in the audit log only.</summary>
+    private static IEnumerable<PurgeLogLine> PurgeLog(IEnumerable<StoreOutcome> outcomes) =>
         from outcome in outcomes
         from line in outcome.Result.Outcomes
         where line.ItemCount > 0 && line.Action != PersonalDataAction.Delivered
-        select new PurgeLogEntry
-        {
-            TenantId = operation.Tenant,
-            RetentionRunId = operation.Origin == RunOrigin ? operation.OriginId : null,
-            ArcoRequestId = operation.Origin == ArcoOrigin ? operation.OriginId : null,
-            DataCategory = operation.Category.ToString(),
-            Store = outcome.Store.Medium.ToString(),
-            Action = line.Action.ToString(),
-            SubjectRef = line.SubjectRef,
-            ItemCount = line.ItemCount,
-            ItemsSha256 = line.ItemsSha256.ToArray(),
-            RecordedAtUtc = recordedAt,
-        };
+        select new PurgeLogLine(outcome.Store.Medium.ToString(), line.Action.ToString(), line.SubjectRef, line.ItemCount, line.ItemsSha256.ToArray());
 
     private sealed record Operation(
         TenantId Tenant, string Origin, Guid OriginId, ReadOnlyMemory<byte>? ResolutionSha256, PersonalDataOperation Kind, RetentionMeasure? RetentionMeasure,

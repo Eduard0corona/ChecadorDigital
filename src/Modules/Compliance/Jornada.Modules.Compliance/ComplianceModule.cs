@@ -64,6 +64,10 @@ public static class ComplianceModule
         // (AddComplianceRetentionHost, BLK-F1-033 part 33g-1b).
         services.TryAddScoped<IRetentionReads, ContextRetentionReads>();
 
+        // What the pipeline writes of an operation (the purge log, the summary of the run, the execution of an ARCO measure): through the context here; through
+        // the signed procedures only in the retention host (AddComplianceRetentionHost, BLK-F1-033 part 33g-1c).
+        services.TryAddScoped<IRetentionWrites, ContextRetentionWrites>();
+
         // The package of the access of an ARCO request, which the export engine of Reporting writes and records (part 33i-1a).
         services.AddScoped<IArcoAccessPackages, ArcoAccessPackages>();
 
@@ -92,18 +96,19 @@ public static class ComplianceModule
 
     /// <summary>
     /// What only the retention host registers of the module (05 §4.4: <c>jornada_retention</c>, in the Worker, on a connection of its own; 06 §8;
-    /// ADR-IMP-015; BLK-F1-033 part 33g-1b), after <see cref="AddComplianceModule"/>: the pipeline of personal data and <c>IsHeld()</c> read the run, the
-    /// ARCO request with its resolution, what a measure already executed, the legal holds and the placements of the worker through the signed procedures
-    /// of <c>retention</c>, because the role of that connection reads none of those tables directly. No other host calls it: their roles read them
-    /// through the context of the module. The writes of the pipeline (parts 33g-1c and 33g-1d) are not here yet, so the host stays disabled
-    /// (ADR-IMP-015, point 3).
+    /// ADR-IMP-015; BLK-F1-033 parts 33g-1b and 33g-1c), after <see cref="AddComplianceModule"/>: the pipeline of personal data and <c>IsHeld()</c> read
+    /// the run, the ARCO request with its resolution, what a measure already executed, the legal holds and the placements of the worker, and the pipeline
+    /// writes its purge log, the summary of the run and the execution of an ARCO measure, through the signed procedures of <c>retention</c>, because the
+    /// role of that connection has no direct access to any of those tables. No other host calls it: their roles go through the context of the module. The
+    /// audit log of the pipeline (part 33g-1d) is not here yet, so the host stays disabled (ADR-IMP-015, point 3).
     /// </summary>
     /// <param name="services">The services of the retention host, with the module already added.</param>
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddComplianceRetentionHost(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.Replace(ServiceDescriptor.Scoped<IRetentionReads, SignedRetentionReader>());
+        return services.Replace(ServiceDescriptor.Scoped<IRetentionReads, SignedRetentionReader>())
+            .Replace(ServiceDescriptor.Scoped<IRetentionWrites, SignedRetentionReader>());
     }
 
     /// <summary>Applies the migrations of the <c>compl</c> schema (06 §9.1: after <c>plat</c>, <c>identity</c> and <c>org</c>). Called by the DbMigrator.</summary>

@@ -58,7 +58,7 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         await using var database = await DatabaseAsync();
         await using var connection = await database.OpenAsync();
         var inventory = RetentionInventory.Embedded;
-        inventory.Procedures.Count.ShouldBe(6, "the account of 33g-1a and the five reads of 33g-1b");
+        inventory.Procedures.Count.ShouldBe(10, "the account of 33g-1a, the five reads of 33g-1b and the four writes of 33g-1c");
 
         var role = await PermissionsAsync(connection, "jornada_retention_role");
         foreach (var procedure in inventory.Procedures.Values)
@@ -66,9 +66,13 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
             role.ShouldContain($"{procedure.Name} EXECUTE G");
             var certificate = inventory.Certificates[procedure.Certificate];
             (await PermissionsAsync(connection, certificate.Name)).ShouldBe(
-                [.. certificate.Permissions.SelectMany(static permission => permission.Columns.Select(column => $"{permission.Target}({column}) {permission.Permission} G"))],
+                [
+                    .. certificate.Permissions.SelectMany(static permission => permission.Columns.Count == 0
+                        ? [$"{permission.Target} {permission.Permission} G"]
+                        : permission.Columns.Select(column => $"{permission.Target}({column}) {permission.Permission} G")),
+                ],
                 ignoreOrder: true,
-                $"{certificate.Name}: the columns its procedure reads, and not even CONNECT");
+                $"{certificate.Name}: the columns its procedure reads, the operation it writes, and not even CONNECT");
             (await RowsAsync(connection, $"""
                 SELECT c.name, CONVERT(nvarchar(1), IS_OBJECTSIGNED('OBJECT', cp.major_id, 'certificate', cp.thumbprint)), c.pvt_key_encryption_type
                 FROM sys.crypt_properties AS cp JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint WHERE cp.major_id = OBJECT_ID(N'{procedure.Name}');
@@ -332,7 +336,8 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
 
     // The modules of the Worker over a connection of the real role, with the reads of the retention host (Jornada.Worker RetentionHost.AddRetentionReads)
     // or without them (the reads of every other host).
-    private static ServiceProvider RetentionHost(string connectionString, bool signed) => TestDatabase.BuildServices(connectionString, services =>
+    internal static ServiceProvider RetentionHost(string connectionString, bool signed, Action<IServiceCollection>? more = null) =>
+        TestDatabase.BuildServices(connectionString, services =>
     {
         services.AddLogging();
         services.AddMetrics();
@@ -346,6 +351,8 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         {
             services.AddSignedEmployeeAccounts().AddComplianceRetentionHost();
         }
+
+        more?.Invoke(services);
     });
 
     // Platform, Organization, the identity, Compliance and Integrity: every object of the six procedures exists, so the migrator signs them all; and a
@@ -359,7 +366,7 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
     }
 
     /// <summary>A login of <c>jornada_retention_role</c> and only of it, and its connection string.</summary>
-    private static async Task<string> LoginAsync(TestDatabase database)
+    internal static async Task<string> LoginAsync(TestDatabase database)
     {
         var login = "ret_" + Guid.NewGuid().ToString("N")[..12];
         var password = "Aa1!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));

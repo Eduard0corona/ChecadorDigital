@@ -19,7 +19,7 @@ namespace Jornada.Modules.Compliance.Retention;
 /// the department of an adscription, the teams, the groups and the managers are not read (the resolution of 22-dic-2026: the adscriptions strictly
 /// needed), so <see cref="AdscriptionPeriod.TimeZone"/> is empty and the other lists are empty. These placements are only for <c>IsHeld()</c>.
 /// </remarks>
-internal sealed class SignedRetentionReader(UnitOfWorkConnection unitOfWork) : IRetentionReads
+internal sealed partial class SignedRetentionReader(UnitOfWorkConnection unitOfWork) : IRetentionReads, IRetentionWrites
 {
     public async Task<RetentionRunRead?> FindRunAsync(TenantId tenant, Guid run, CancellationToken cancellationToken)
     {
