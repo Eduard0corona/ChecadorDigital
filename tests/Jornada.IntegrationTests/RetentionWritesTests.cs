@@ -417,7 +417,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
         ]);
 
     // Row-level security of the database on or off (only this test database; dbo).
-    private static async Task PolicyAsync(TestDatabase database, bool on)
+    internal static async Task PolicyAsync(TestDatabase database, bool on)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -510,7 +510,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
     }
 
     // The audit log of the module, noting each record it is asked for before writing it, and failing the command after it when asked.
-    private sealed class ReachedAudit(IAuditTrail inner, List<string> reached, Func<bool>? failAfter = null) : IAuditTrail
+    internal sealed class ReachedAudit(IAuditTrail inner, List<string> reached, Func<bool>? failAfter = null) : IAuditTrail
     {
         public async Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken)
         {
@@ -540,7 +540,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
     private static Task<(Guid Request, byte[] Sha)> RequestAsync(TestDatabase database, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions) =>
         RequestAsync(database, TestDatabase.TenantA, subject, folio, kind, decisions);
 
-    private static async Task<(Guid Request, byte[] Sha)> RequestAsync(
+    internal static async Task<(Guid Request, byte[] Sha)> RequestAsync(
         TestDatabase database, TenantId tenant, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions)
     {
         var request = Guid.CreateVersion7();
