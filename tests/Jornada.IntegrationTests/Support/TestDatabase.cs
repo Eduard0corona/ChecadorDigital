@@ -16,7 +16,8 @@ using Microsoft.Extensions.Hosting.Internal;
 namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
-/// A fresh database with the sample table, migrated by the real <see cref="DatabaseMigrator"/> (security scripts and gate), and the services of a host: the
+/// A fresh database with the sample table, migrated by the real <see cref="DatabaseMigrator"/> (security scripts and gate; once per combination of
+/// migrations, into a template that each test gets a copy of: <see cref="SqlServerFixture.CreateDatabaseFromTemplateAsync"/>), and the services of a host: the
 /// persistence of <c>AddJornadaPersistence</c> and the sample context over the shared connection of each scope. Disposing it disposes the services and then
 /// drops the database (<see cref="SqlServerFixture.DropDatabaseAsync"/>).
 /// </summary>
@@ -200,7 +201,91 @@ public sealed class TestDatabase : IAsyncDisposable
         bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false,
         bool withPlatform = false, bool withNotifications = false)
     {
-        var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
+        // With row-level security, the database is a copy of a template that the real migrator built once for these migrations (and the isolation of the
+        // reads): the sample tables and the migrator, as before, but once per combination instead of once per test (SqlServerFixture.CreateDatabaseFromTemplateAsync).
+        string connectionString;
+        if (withRowLevelSecurity)
+        {
+            var migrations = new List<ISchemaMigration>();
+            // The platform first (06 §9.1). Jornada.Identity reads the names of the tenants from its view plat.TenantName (05 §4.4), so a database of the
+            // identity has it too.
+            if (withRoles || withIdentity || withPlatform)
+            {
+                migrations.Add(new PlatformSchemaMigration());
+            }
+
+            if (withRoles)
+            {
+                migrations.Add(new OrganizationSchemaMigration());
+            }
+
+            if (withIdentity)
+            {
+                migrations.Add(new IdentitySchemaMigration());
+            }
+
+            if (withDataKeys)
+            {
+                migrations.Add(new ComplianceSchemaMigration());
+            }
+
+            if (withSchedules)
+            {
+                migrations.Add(new SchedulingSchemaMigration());
+            }
+
+            if (withPunches)
+            {
+                migrations.Add(new TimeTrackingSchemaMigration());
+            }
+
+            if (withAttendance)
+            {
+                migrations.Add(new AttendanceSchemaMigration());
+            }
+
+            if (withRequests)
+            {
+                migrations.Add(new RequestsSchemaMigration());
+            }
+
+            if (withNotifications)
+            {
+                migrations.Add(new NotificationsSchemaMigration());
+            }
+
+            if (withLedger)
+            {
+                migrations.Add(new IntegritySchemaMigration());
+            }
+
+            if (withReporting)
+            {
+                migrations.Add(new ReportingSchemaMigration());
+            }
+
+            if (withOutbox)
+            {
+                migrations.Add(new OutboxSchemaMigration());
+            }
+
+            if (withJobs)
+            {
+                migrations.Add(new HangfireSchemaMigration());
+            }
+
+            if (withApi)
+            {
+                migrations.Add(new ApiSchemaMigration());
+            }
+
+            connectionString = await sql.CreateDatabaseFromTemplateAsync(TemplateKey(migrations), readCommittedSnapshot, TemplateBuild(migrations));
+        }
+        else
+        {
+            connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
+        }
+
         if (connectionStringSuffix is not null)
         {
             connectionString += ";" + connectionStringSuffix;
@@ -220,99 +305,49 @@ public sealed class TestDatabase : IAsyncDisposable
         }
 
         var database = new TestDatabase(sql, connectionString, services);
-        try
+        if (!withRowLevelSecurity)
         {
-            await using (var scope = services.CreateAsyncScope())
+            try
             {
-                var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
-                await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
+                await CreateSampleTablesAsync(services);
             }
-
-            if (withRowLevelSecurity)
+            catch
             {
-                var migrations = new List<ISchemaMigration>();
-                // The platform first (06 §9.1). Jornada.Identity reads the names of the tenants from its view plat.TenantName (05 §4.4), so a database of the
-                // identity has it too.
-                if (withRoles || withIdentity || withPlatform)
-                {
-                    migrations.Add(new PlatformSchemaMigration());
-                }
-
-                if (withRoles)
-                {
-                    migrations.Add(new OrganizationSchemaMigration());
-                }
-
-                if (withIdentity)
-                {
-                    migrations.Add(new IdentitySchemaMigration());
-                }
-
-                if (withDataKeys)
-                {
-                    migrations.Add(new ComplianceSchemaMigration());
-                }
-
-                if (withSchedules)
-                {
-                    migrations.Add(new SchedulingSchemaMigration());
-                }
-
-                if (withPunches)
-                {
-                    migrations.Add(new TimeTrackingSchemaMigration());
-                }
-
-                if (withAttendance)
-                {
-                    migrations.Add(new AttendanceSchemaMigration());
-                }
-
-                if (withRequests)
-                {
-                    migrations.Add(new RequestsSchemaMigration());
-                }
-
-                if (withNotifications)
-                {
-                    migrations.Add(new NotificationsSchemaMigration());
-                }
-
-                if (withLedger)
-                {
-                    migrations.Add(new IntegritySchemaMigration());
-                }
-
-                if (withReporting)
-                {
-                    migrations.Add(new ReportingSchemaMigration());
-                }
-
-                if (withOutbox)
-                {
-                    migrations.Add(new OutboxSchemaMigration());
-                }
-
-                if (withJobs)
-                {
-                    migrations.Add(new HangfireSchemaMigration());
-                }
-
-                if (withApi)
-                {
-                    migrations.Add(new ApiSchemaMigration());
-                }
-
-                await new DatabaseMigrator(migrations, Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+                await database.DisposeAsync();
+                throw;
             }
-        }
-        catch
-        {
-            await database.DisposeAsync();
-            throw;
         }
 
         return database;
+    }
+
+    /// <summary>
+    /// Replaces this database, which nobody has used yet, with the copy of the template of <paramref name="migrations"/> under the same name (the connection
+    /// string and the services stay valid): what <see cref="CreateAsync"/> with those migrations gives. Its users of logins are not kept.
+    /// </summary>
+    internal Task ReplaceWithTemplateAsync(IReadOnlyList<ISchemaMigration> migrations, bool readCommittedSnapshot) =>
+        _sql.ReplaceWithTemplateAsync(ConnectionString, TemplateKey(migrations), readCommittedSnapshot, TemplateBuild(migrations));
+
+    /// <summary>The key of the template of some migrations: the same migrations, in any order, share it (the migrator orders them).</summary>
+    private static string TemplateKey(IEnumerable<ISchemaMigration> migrations) =>
+        "sample+" + string.Join(",", migrations.OrderBy(static migration => migration.Order).Select(static migration => migration.GetType().Name));
+
+    /// <summary>What a template of <see cref="TestDatabase"/> holds: the sample tables and then the real migrator with the migrations.</summary>
+    private static Func<string, Task> TemplateBuild(IReadOnlyList<ISchemaMigration> migrations) => async template =>
+    {
+        await using (var services = BuildServices(template))
+        {
+            await CreateSampleTablesAsync(services);
+        }
+
+        await new DatabaseMigrator(migrations, Classification).MigrateAsync(template, TestContext.Current.CancellationToken);
+    };
+
+    private static async Task CreateSampleTablesAsync(ServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+        await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
     }
 
     public static ServiceProvider BuildServices(string connectionString, Action<IServiceCollection>? configure = null)

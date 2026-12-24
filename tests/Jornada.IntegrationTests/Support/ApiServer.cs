@@ -56,14 +56,19 @@ internal sealed class ApiServer : IAsyncDisposable
         // (integ, BLK-F1-003),
         // the exports (rep, BLK-F1-029 part 29e-1), the integration events of the commands (outbox, BLK-F0-005; the first ones, of the assignments of
         // schedule, in BLK-F1-004) and the idempotency keys (api, BLK-F0-005) in the database of the identity host, which the API shares in the tests.
-        await new DatabaseMigrator(
-                [
-                    new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new ComplianceSchemaMigration(), new SchedulingSchemaMigration(),
-                    new TimeTrackingSchemaMigration(), new AttendanceSchemaMigration(), new RequestsSchemaMigration(), new NotificationsSchemaMigration(),
-                    new IntegritySchemaMigration(), new ReportingSchemaMigration(), new OutboxSchemaMigration(), new ApiSchemaMigration(),
-                ],
-                TestDatabase.Classification)
-            .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
+        // Right after IdentityServer.StartAsync, nothing has used the database yet: it becomes the copy of a template with these schemas and those of the
+        // identity (IdentityServer.TryMigrateUnusedAsync). Otherwise the migrator runs on it in place, as a deployment over a database in use does.
+        ISchemaMigration[] migrations =
+        [
+            new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new ComplianceSchemaMigration(), new SchedulingSchemaMigration(),
+            new TimeTrackingSchemaMigration(), new AttendanceSchemaMigration(), new RequestsSchemaMigration(), new NotificationsSchemaMigration(),
+            new IntegritySchemaMigration(), new ReportingSchemaMigration(), new OutboxSchemaMigration(), new ApiSchemaMigration(),
+        ];
+        if (!await identity.TryMigrateUnusedAsync(migrations))
+        {
+            await new DatabaseMigrator(migrations, TestDatabase.Classification).MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
+        }
+
         if (dpaAccepted)
         {
             await AcceptDpaAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
