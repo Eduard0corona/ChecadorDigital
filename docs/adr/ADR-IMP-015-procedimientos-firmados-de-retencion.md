@@ -76,17 +76,21 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
   - las lecturas de la tubería y de `IsHeld()` por cinco procedimientos más, cada uno con su certificado (la corrida, la solicitud ARCO con su resolución, lo ya ejecutado de una medida, los legal holds con sus categorías y las adscripciones y relaciones laborales de `org`), en la tabla de arriba;
   - la composición del *host* de retención en el Worker, que registra solo ahí las lecturas firmadas y la cuenta del trabajador por `retention.usp_FindEmployeeAccount`, y que ningún *host* usa todavía;
   - TST-119 (i) con su consumidor y (k) para las adscripciones de `org`, de lectura.
-- Pendiente de código, en las partes 33g-1c a 33g-1f de la nota del bloque (§29):
+- Hecho en la parte 33g-1c (nota de BLK-F1-033, §31):
+  - las escrituras de `PersonalDataPipeline` por cuatro procedimientos más, cada uno con su certificado (la bitácora de purga de una corrida y la de una solicitud ARCO, el resumen de la corrida y la ejecución de una medida ARCO), en la tabla de arriba; cada uno exige el candado de los legal holds del tenant en su transacción;
+  - la composición del *host* de retención registra también esas escrituras, y ningún *host* la usa todavía;
+  - TST-119 (j), y (e) en los procedimientos (resolución no autorizada, medida no resuelta u otra operación); `SummaryJson` de (k), de escritura.
+- Pendiente de código, en las partes 33g-1d a 33g-1f de la nota del bloque (§29):
   - los demás procedimientos firmados;
-  - las escrituras de `PersonalDataPipeline` y la migración de `AuditTrail` y `AuditChain` a los procedimientos;
+  - la migración de `AuditTrail` y `AuditChain` a los procedimientos;
   - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`, al final;
-  - TST-119 (e), (f), (j), (k) sobre la bitácora y `SummaryJson`, y los casos de (a), (b) y (h) sin la diferencia transitoria.
+  - TST-119 (e) con la herramienta y `Jornada.PurgeMode`, (f), (k) sobre la bitácora, y los casos de (a), (b) y (h) sin la diferencia transitoria.
 - El *host* operativo queda deshabilitado hasta que se cumpla el punto 3.
 - Nada de esto acredita los requisitos de ARCO y legal hold de D56, la prueba en staging real ni el piloto.
 
 ## Estado
 
-Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería. Los demás procedimientos, la migración de los consumidores y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería y la 33g-1c sus escrituras. Los demás procedimientos, la migración de los consumidores y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
 
 ## Trazabilidad
 
