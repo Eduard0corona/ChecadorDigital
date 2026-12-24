@@ -109,7 +109,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             ("a delivery leaves no purge log", 52002, true, true, ArcoLog(access, accessSha, "Deliver", "Location", Line("Deleted"))),
             ("a request no longer answered", 52002, true, true, ArcoRun(closed, closedSha, "Suppress", "Location", dryRun: true)),
             ("a request no longer answered, purge log", 52002, true, true, ArcoLog(closed, closedSha, "Suppress", "Location", Line("Deleted"))),
-            ("an unknown request (of B, for A)", 52002, true, true, ArcoRun(Guid.CreateVersion7(), sha, "Suppress", "Location", dryRun: true)),
+            ("an unknown request", 52002, true, true, ArcoRun(Guid.CreateVersion7(), sha, "Suppress", "Location", dryRun: true)),
             ("an action the measure does not order", 52002, true, true, ArcoLog(request, sha, "Suppress", "Location", Line("Blocked"))),
             ("a delivery in the purge log", 52002, true, true, ArcoLog(request, sha, "Suppress", "Location", Line("Delivered"))),
             ("no lines", 52001, true, true, ArcoLog(request, sha, "Suppress", "Location", "[]")),
@@ -173,7 +173,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             ("no lock, summary", 52002, true, false, RunSummary(run, "Delete")),
             ("a completed run", 52002, true, true, RunLog(completed, "Delete", Line("Deleted"))),
             ("a completed run, summary", 52002, true, true, RunSummary(completed, "Delete")),
-            ("an unknown run (of B, for A)", 52002, true, true, RunSummary(Guid.CreateVersion7(), "Delete")),
+            ("an unknown run", 52002, true, true, RunSummary(Guid.CreateVersion7(), "Delete")),
             ("a measure of no run", 52002, true, true, RunLog(run, "Suppress", Line("Deleted"))),
             ("a measure of no run, summary", 52002, true, true, RunSummary(run, "Suppress")),
             ("a category of no run", 52002, true, true, RunSummary(run, "Delete", category: "Location\".\"x")),
@@ -318,6 +318,48 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             new ArcoExecutionWrite(new ArcoCommandRun { TenantId = TestDatabase.TenantA, Measure = "Suppress", DataCategory = "Location" }, [], DateTime.UnixEpoch), Token));
     }
 
+    [Fact]
+    public async Task SEC_002_with_the_tenant_and_the_context_of_A_no_write_reaches_the_run_or_the_request_of_B_even_without_row_level_security()
+    {
+        // Review of #519 (thread 5041384277): the run and the request of B exist, open and answered, and each procedure is called with their ids, the
+        // tenant of A and the context of A. Row-level security already hides them; with the policy off, the filter of each procedure by @TenantId still
+        // does (defense in depth), so no row of A points to B and nothing of B changes.
+        await using var database = await DatabaseAsync();
+        await PeopleAsync(database);
+        var (bAna, bBruno) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantB, bAna, bBruno);
+        var (request, sha) = await RequestAsync(database, TestDatabase.TenantB, bAna, 1, "Cancellation", ("Location", "Suppress"));
+        var run = Guid.CreateVersion7();
+        await ExecuteAsync(database, TestDatabase.TenantB, "INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson) "
+            + $"VALUES ('{run}', @tenant, '2026-12-14', '2026-12-14T09:00:00', NULL, 'Running', N'{{}}');");
+        var calls = new[]
+        {
+            RunLog(run, "Delete", Line("Deleted")), RunSummary(run, "Delete"), ArcoLog(request, sha, "Suppress", "Location", Line("Deleted")),
+            ArcoRun(request, sha, "Suppress", "Location", dryRun: false),
+        };
+
+        foreach (var rowLevelSecurity in new[] { true, false })
+        {
+            await PolicyAsync(database, rowLevelSecurity);
+            try
+            {
+                foreach (var (procedure, parameters) in calls)
+                {
+                    (await OperationAsync(database, (connection, transaction) => CallAsync(connection, transaction, procedure, parameters)))
+                        .ShouldBe(52002, $"{procedure}, row-level security {(rowLevelSecurity ? "on" : "off")}");
+                }
+            }
+            finally
+            {
+                await PolicyAsync(database, on: true);
+            }
+        }
+
+        const string Counts = "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.ArcoCommandRun), (SELECT COUNT(*) FROM compl.RetentionRun WHERE SummaryJson <> N'{}');";
+        (await RowsAsync(database, Counts, tenant: TestDatabase.TenantB)).ShouldBe(["0|0|0"], "nothing of B changed");
+        (await RowsAsync(database, Counts)).ShouldBe(["0|0|0"], "and A got nothing");
+    }
+
     // The entry every summary case records.
     private const string Entry = """{"items":3,"held":2,"outputSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","stores":{"Sql:time.PunchLocation":{"Deleted":3,"HeldSkipped":2}}}""";
 
@@ -356,6 +398,15 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             ("@StartedAtUtc", new DateTime(2027, 7, 16, 10, 0, 0, DateTimeKind.Utc)), ("@CompletedAtUtc", new DateTime(2027, 7, 16, 10, 0, 1, DateTimeKind.Utc)),
             ("@ItemCount", 3), ("@HeldCount", 1), ("@OutputSha256", Convert.FromHexString(Digest)),
         ]);
+
+    // Row-level security of the database on or off (only this test database; dbo).
+    private static async Task PolicyAsync(TestDatabase database, bool on)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = {(on ? "ON" : "OFF")});";
+        await command.ExecuteNonQueryAsync(Token);
+    }
 
     // The procedures given, one after the other, in one operation.
     private static Func<SqlConnection, SqlTransaction, Task> Both(params (string Procedure, (string, object?)[] Parameters)[] calls) => async (connection, transaction) =>
@@ -468,13 +519,17 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
     }
 
     // An answered request of the worker, with its authorized resolution in canonical form (JCS) ordering the decisions given, and its SHA-256.
-    private static async Task<(Guid Request, byte[] Sha)> RequestAsync(TestDatabase database, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions)
+    private static Task<(Guid Request, byte[] Sha)> RequestAsync(TestDatabase database, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions) =>
+        RequestAsync(database, TestDatabase.TenantA, subject, folio, kind, decisions);
+
+    private static async Task<(Guid Request, byte[] Sha)> RequestAsync(
+        TestDatabase database, TenantId tenant, Guid subject, int folio, string kind, params (string Category, string Measure)[] decisions)
     {
         var request = Guid.CreateVersion7();
         var ordered = string.Join(',', decisions.Select(static decision => $$"""{"admissibility":"Admissible","category":"{{decision.Category}}","grounds":[],"measure":"{{decision.Measure}}"}"""));
         var json = $$"""{"controller":"Employer","decidedAt":"2027-07-15T17:00:00.000Z","decidedBy":"{{Hr}}","decisions":[{{ordered}}],"folio":"A-{{folio:D4}}","requestId":"{{request}}","right":"{{kind}}","v":1}""";
         var sha = SHA256.HashData(Encoding.UTF8.GetBytes(json));
-        await ExecuteAsync(database, $"""
+        await ExecuteAsync(database, tenant, $"""
             INSERT INTO compl.ArcoRequest (Id, TenantId, FolioNumber, Folio, Kind, Controller, Intake, Channel, SubjectEmployeeId, RequesterIsSubject,
                 ReceivedAtUtc, ReceivedDate, Status, PreventiveAlertDate, ResponseDueDate, AnsweredAtUtc, OutcomeCode, EffectDueDate, CreatedByUserId)
             VALUES ('{request}', @tenant, {folio}, 'A-{folio:D4}', '{kind}', 'Employer', 'HumanResources', 'Email', '{subject}', 1, '2027-07-01T15:00:00', '2027-07-01',
@@ -496,19 +551,22 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             """);
     }
 
-    private static async Task ExecuteAsync(TestDatabase database, string statement)
+    private static Task ExecuteAsync(TestDatabase database, string statement) => ExecuteAsync(database, TestDatabase.TenantA, statement);
+
+    private static async Task ExecuteAsync(TestDatabase database, TenantId tenant, string statement)
     {
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = statement;
-        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBeGreaterThan(0, statement);
     }
 
-    // Each row of tenant A as its columns joined by '|': null, lower-case hex for binary, invariant text for the rest (@run is the run given).
-    private static async Task<List<string>> RowsAsync(TestDatabase database, string query, Guid? run = null)
+    // Each row of the tenant (A by default) as its columns joined by '|': null, lower-case hex for binary, invariant text for the rest (@run is the run
+    // given).
+    private static async Task<List<string>> RowsAsync(TestDatabase database, string query, Guid? run = null, TenantId? tenant = null)
     {
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var connection = await database.OpenAsync(tenant ?? TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
         command.CommandText = query;
         command.Parameters.AddWithValue("@run", run ?? Guid.Empty);
