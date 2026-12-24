@@ -10,6 +10,8 @@
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo o sin filas; 52002 fuera de la operación (sin su candado, otra
 -- solicitud, una resolución que no es la autorizada, una medida que no ordena o que no purga, una solicitud no respondida o una acción que la medida no
 -- ordena); 52003 la medida ya se ejecutó.
+-- Las comparaciones de la categoría, la medida y la acción son binarias (COLLATE Latin1_General_100_BIN2, revisión de #519): «location» no es
+-- «Location» y da 52002, nunca una fila con otra grafía ni un error de restricción.
 -- Un solo lote: CREATE OR ALTER debe ser su primera instrucción. Cambiarlo borra su firma; el DbMigrator lo vuelve a firmar y verifica la firma.
 CREATE OR ALTER PROCEDURE retention.usp_RecordArcoPurgeLog
     @TenantId uniqueidentifier,
@@ -49,8 +51,8 @@ BEGIN
     DECLARE @decisions int, @resolved varchar(32);
     SELECT @decisions = COUNT(*), @resolved = MAX(d.measure)
     FROM OPENJSON(@canonical, N'$.decisions') WITH (category varchar(32) '$.category', measure varchar(32) '$.measure') AS d
-    WHERE d.category = @DataCategory;
-    IF @decisions <> 1 OR @resolved IS NULL OR @resolved <> @Measure OR @Measure NOT IN ('Suppress', 'Block')
+    WHERE d.category COLLATE Latin1_General_100_BIN2 = @DataCategory;
+    IF @decisions <> 1 OR @resolved IS NULL OR @resolved COLLATE Latin1_General_100_BIN2 <> @Measure OR @Measure COLLATE Latin1_General_100_BIN2 NOT IN ('Suppress', 'Block')
         THROW 52002, N'retention.usp_RecordArcoPurgeLog: la resolución autorizada no ordena esa medida de supresión o bloqueo para esa categoría.', 1;
 
     IF EXISTS (
@@ -76,7 +78,7 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM @rows AS e
         WHERE e.Action IS NULL
-            OR e.Action NOT IN ('HeldSkipped', CASE @Measure WHEN 'Block' THEN 'Blocked' ELSE 'Deleted' END, CASE @Measure WHEN 'Block' THEN 'Blocked' ELSE 'Dissociated' END))
+            OR e.Action COLLATE Latin1_General_100_BIN2 NOT IN ('HeldSkipped', CASE @Measure COLLATE Latin1_General_100_BIN2 WHEN 'Block' THEN 'Blocked' ELSE 'Deleted' END, CASE @Measure COLLATE Latin1_General_100_BIN2 WHEN 'Block' THEN 'Blocked' ELSE 'Dissociated' END))
         THROW 52002, N'retention.usp_RecordArcoPurgeLog: una fila registra una acción que la medida no ordena.', 1;
 
     INSERT INTO compl.PurgeLogEntry (TenantId, RetentionRunId, ArcoRequestId, DataCategory, Store, Action, SubjectRef, ItemCount, ItemsSha256, RecordedAtUtc)

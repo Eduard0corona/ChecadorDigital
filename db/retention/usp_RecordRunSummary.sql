@@ -8,6 +8,8 @@
 -- columnas que lee; nada más.
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo o una entrada que no es un objeto JSON; 52002 fuera de la
 -- operación (sin su candado, otra corrida, cerrada, otra categoría u otra medida, o un resumen que no se puede componer); 52003 la medida ya está registrada.
+-- Las comparaciones de la categoría, la medida y la acción son binarias (COLLATE Latin1_General_100_BIN2, revisión de #519): «location» no es
+-- «Location» y da 52002, nunca una fila con otra grafía ni un error de restricción.
 -- Un solo lote: CREATE OR ALTER debe ser su primera instrucción. Cambiarlo borra su firma; el DbMigrator lo vuelve a firmar y verifica la firma.
 CREATE OR ALTER PROCEDURE retention.usp_RecordRunSummary
     @TenantId uniqueidentifier,
@@ -31,8 +33,8 @@ BEGIN
         OR APPLOCK_MODE(N'public', N'compl.LegalHold/' + LOWER(REPLACE(CONVERT(nchar(36), @TenantId), N'-', N'')), N'Transaction') <> N'Exclusive'
         THROW 52002, N'retention.usp_RecordRunSummary: se llama dentro de la transacción de la operación, con el candado de los legal holds del tenant.', 1;
 
-    IF @DataCategory NOT IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')
-        OR @Measure NOT IN ('Block', 'Dissociate', 'Delete')
+    IF @DataCategory COLLATE Latin1_General_100_BIN2 NOT IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')
+        OR @Measure COLLATE Latin1_General_100_BIN2 NOT IN ('Block', 'Dissociate', 'Delete')
         THROW 52002, N'retention.usp_RecordRunSummary: la categoría o la medida no son de una corrida de retención.', 1;
 
     IF ISJSON(@Entry) <> 1 OR LEFT(LTRIM(@Entry), 1) <> N'{'

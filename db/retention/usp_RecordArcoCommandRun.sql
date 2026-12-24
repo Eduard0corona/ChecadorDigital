@@ -8,6 +8,8 @@
 -- SELECT de las columnas que lee; nada más.
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo; 52002 fuera de la operación (sin su candado, otra solicitud, una
 -- resolución que no es la autorizada, una medida que no ordena, una solicitud no respondida o una entrega real); 52003 la medida ya se ejecutó.
+-- Las comparaciones de la categoría, la medida y la acción son binarias (COLLATE Latin1_General_100_BIN2, revisión de #519): «location» no es
+-- «Location» y da 52002, nunca una fila con otra grafía ni un error de restricción.
 -- Un solo lote: CREATE OR ALTER debe ser su primera instrucción. Cambiarlo borra su firma; el DbMigrator lo vuelve a firmar y verifica la firma.
 CREATE OR ALTER PROCEDURE retention.usp_RecordArcoCommandRun
     @TenantId uniqueidentifier,
@@ -54,8 +56,8 @@ BEGIN
     DECLARE @decisions int, @resolved varchar(32);
     SELECT @decisions = COUNT(*), @resolved = MAX(d.measure)
     FROM OPENJSON(@canonical, N'$.decisions') WITH (category varchar(32) '$.category', measure varchar(32) '$.measure') AS d
-    WHERE d.category = @DataCategory;
-    IF @decisions <> 1 OR @resolved IS NULL OR @resolved <> @Measure
+    WHERE d.category COLLATE Latin1_General_100_BIN2 = @DataCategory;
+    IF @decisions <> 1 OR @resolved IS NULL OR @resolved COLLATE Latin1_General_100_BIN2 <> @Measure
         THROW 52002, N'retention.usp_RecordArcoCommandRun: la resolución autorizada no ordena esa medida para esa categoría.', 1;
 
     IF @IsDryRun = 0 AND EXISTS (
@@ -66,7 +68,7 @@ BEGIN
     IF @status <> 'Answered'
         THROW 52002, N'retention.usp_RecordArcoCommandRun: la solicitud no está respondida: solo se ejecuta su resolución autorizada.', 1;
 
-    IF @IsDryRun = 0 AND @Measure = 'Deliver'
+    IF @IsDryRun = 0 AND @Measure COLLATE Latin1_General_100_BIN2 = 'Deliver'
         THROW 52002, N'retention.usp_RecordArcoCommandRun: una entrega real se registra solo con su paquete.', 1;
 
     INSERT INTO compl.ArcoCommandRun (Id, TenantId, ArcoRequestId, ResolutionSha256, Measure, DataCategory, IsDryRun, OperatorUserId, StartedAtUtc,
