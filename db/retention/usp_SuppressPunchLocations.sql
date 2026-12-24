@@ -18,8 +18,8 @@
 -- ese centro que cruza el periodo (ValidTo exclusivo); Employer, igual con sus relaciones laborales (TerminationDate inclusivo); Tenant, o un tipo de
 -- alcance desconocido, siempre. Un trabajador que no es de org.Employee del tenant está retenido aunque no haya holds (IsHeld() no lo puede ubicar).
 -- Si un id elegido es de un trabajador retenido, 52002 y no se borra nada: la lista de quien llama no se cree. Las pruebas de paridad de la parte
--- 33g-1e2 (RetentionHoldParityTests) comparan esta evaluación con la de C# caso por caso. Se lee en READ COMMITTED (aunque quien llama abra su
--- transacción en SNAPSHOT) y con READCOMMITTEDLOCK en los holds: un hold confirmado antes del borrado siempre se ve.
+-- 33g-1e2 (RetentionHoldParityTests) comparan esta evaluación con la de C# caso por caso. Se lee en READ COMMITTED aunque quien llama abra su
+-- transacción en SNAPSHOT: un hold confirmado antes del borrado siempre se ve, y también una disputa o una revisión abierta.
 -- Candidata es una fila del tenant cuyo marcaje tiene su proyección, no está en disputa, no está en revisión y no tiene una corrección abierta: el
 -- estado vigente debe ser Valid o Invalidated (comparación binaria), así que un estado desconocido también la conserva.
 -- Fija Jornada.PurgeMode = 'Retention' solo mientras borra (06 §8) y lo limpia aunque falle. Las tablas tienen RLS (06 §4.2), que aplica también al
@@ -42,8 +42,8 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    -- Cada lectura ve lo confirmado al empezar la instrucción, aunque quien llama haya abierto su transacción en SNAPSHOT: un hold colocado antes del
-    -- borrado nunca queda fuera de la evaluación (se restablece al volver).
+    -- Cada lectura ve lo confirmado al empezar la instrucción, aunque quien llama haya abierto su transacción en SNAPSHOT: un hold colocado, o un
+    -- marcaje disputado, antes del borrado nunca queda fuera (el nivel se restablece al volver).
     SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
     IF @TenantId IS NULL
@@ -146,15 +146,15 @@ BEGIN
         PeriodTo date NULL);
     INSERT INTO @holds (Id, ScopeType, ScopeId, PeriodFrom, PeriodTo)
     SELECT h.Id, h.ScopeType, h.ScopeId, h.PeriodFrom, h.PeriodTo
-    FROM compl.LegalHold AS h WITH (READCOMMITTEDLOCK)
+    FROM compl.LegalHold AS h
     WHERE h.TenantId = @TenantId
         AND h.Status COLLATE Latin1_General_100_BIN2 <> 'Released'
         AND (h.PeriodFrom IS NULL OR h.PeriodTo IS NULL OR h.PeriodTo >= h.PeriodFrom)
         AND (NOT EXISTS (
-                SELECT 1 FROM compl.LegalHoldCategory AS c WITH (READCOMMITTEDLOCK)
+                SELECT 1 FROM compl.LegalHoldCategory AS c
                 WHERE c.TenantId = @TenantId AND c.LegalHoldId = h.Id)
             OR EXISTS (
-                SELECT 1 FROM compl.LegalHoldCategory AS c WITH (READCOMMITTEDLOCK)
+                SELECT 1 FROM compl.LegalHoldCategory AS c
                 WHERE c.TenantId = @TenantId AND c.LegalHoldId = h.Id
                     AND (c.DataCategory COLLATE Latin1_General_100_BIN2 = 'Location'
                         OR c.DataCategory COLLATE Latin1_General_100_BIN2 NOT IN (
