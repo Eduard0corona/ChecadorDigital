@@ -111,8 +111,11 @@ internal sealed class SuppressionSession : IAsyncDisposable
 /// <param name="PurgeMode">The mode of the purge of the session after it, or null.</param>
 internal sealed record SuppressionAnswer(int? Error, string? Message, IReadOnlyList<string> Rows, string? PurgeMode)
 {
-    /// <summary>Whether the procedure refused the erasing call because a legal hold covers the worker of an id (52002, D28).</summary>
-    public bool Held => Error == 52002 && Message is { } text && text.Contains("legal hold", StringComparison.Ordinal);
+    /// <summary>
+    /// Whether the procedure refused the erasing call because a legal hold covers the worker of an id (52002, D28): the text only that THROW has,
+    /// not the 52002 of a call without the lock or of an id that is no candidate, which also name the legal holds.
+    /// </summary>
+    public bool Held => Error == 52002 && Message is { } text && text.Contains("retenido por un legal hold (D28)", StringComparison.Ordinal);
 
     /// <summary>How many rows an erasing call erased.</summary>
     public int? Deleted => Error is null && Rows.Count == 1 && int.TryParse(Rows[0], CultureInfo.InvariantCulture, out var deleted) ? deleted : null;

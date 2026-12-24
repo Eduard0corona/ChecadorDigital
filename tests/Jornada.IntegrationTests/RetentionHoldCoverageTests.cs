@@ -162,7 +162,11 @@ public sealed class RetentionHoldCoverageTests(SqlServerFixture sql)
             {
                 var answer = await session.OnceAsync(procedure, world.AnaRequest, [world.AnaOld, world.AnaRecent, other]);
                 (answer.Error, answer.Deleted).ShouldBe((52002, null), $"{procedure}: {why}");
+                answer.Held.ShouldBeFalse($"{procedure}: {why} is refused as no candidate, not as held");
             }
+
+            var unlocked = await session.CallAsync(procedure, world.BrunoRequest, [world.BrunoOld]);
+            (unlocked.Error, unlocked.Held).ShouldBe((52002, false), $"{procedure}: without the lock, refused before any hold is evaluated");
 
             (await session.OnceAsync(procedure, world.BrunoRequest, [world.BrunoOld])).Held.ShouldBeTrue($"{procedure}: Bruno's own request, held");
         }
