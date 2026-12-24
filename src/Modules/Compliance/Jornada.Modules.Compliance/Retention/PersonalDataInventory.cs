@@ -286,13 +286,14 @@ internal static class PersonalDataInventory
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
         Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");
 
-        // Location and Network of TimeTracking: their handlers come with the privileged suppression (33g-1).
-        Pending(DataCategory.Location, "33g-1", "time.PunchLocation");
+        // Location and Network of TimeTracking, with their handlers (part 33g-1e), registered by TimeTracking: they deliver through the context and erase
+        // only through the signed procedures of retention.
+        Handled(DataCategory.Location, "time.PunchLocation");
 
         Future(DataCategory.Selfie, "BLK-F1-023", "time.PunchEvidence");
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.Selfie, PersonalDataStore.Container("selfies"), "BLK-F1-023"));
 
-        Pending(DataCategory.Network, "33g-1", "time.PunchNetwork", "time.RejectedSubmission");
+        Handled(DataCategory.Network, "time.PunchNetwork", "time.RejectedSubmission");
 
         // The network of the entries of the audit log where the titular acted, with its handler (part 33i-1e-2a), registered by Compliance: it delivers;
         // its suppression waits, failing closed, for the privileged path of part 33g-1.
