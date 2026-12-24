@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
@@ -109,6 +110,26 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
         // Nothing was erased: every call was rolled back.
         (await CountAsync(database, "SELECT COUNT(*) FROM [time].PunchLocation;")).ShouldBe(world.Subjects.Count);
         (await CountAsync(database, "SELECT COUNT(*) FROM [time].PunchNetwork;")).ShouldBe(world.Subjects.Count);
+    }
+
+    [Fact]
+    public async Task D28_the_categories_each_procedure_knows_are_exactly_those_of_DataCategory_so_none_of_them_is_read_as_unknown()
+    {
+        // The procedures repeat the names of DataCategory to tell a category they do not know (which holds every category, as LegalHolds.Covers does). A name
+        // missing there would make a hold of that category hold every other one (it fails closed, but diverges); one left over would be a name 06 lacks.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withDataKeys: true, withLedger: true, withPunches: true);
+        await using var connection = await database.OpenAsync();
+        foreach (var procedure in new[] { Locations, Networks })
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT OBJECT_DEFINITION(OBJECT_ID(@procedure));";
+            command.Parameters.AddWithValue("@procedure", procedure);
+            var text = (string)(await command.ExecuteScalarAsync(Token))!;
+            var known = Regex.Match(
+                text, @"c\.DataCategory COLLATE Latin1_General_100_BIN2 NOT IN \((?<names>[^)]*)\)", RegexOptions.None, TimeSpan.FromSeconds(1));
+            known.Success.ShouldBeTrue(procedure);
+            known.Groups["names"].Value.Split(',').Select(static name => name.Trim().Trim('\'')).ShouldBe(Enum.GetNames<DataCategory>(), ignoreOrder: true, procedure);
+        }
     }
 
     // Every kind of scope (one of each subject it can name, plus one this code does not know) × five sets of categories × five periods, and every kind of
