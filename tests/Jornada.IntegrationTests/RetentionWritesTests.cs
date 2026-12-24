@@ -12,6 +12,7 @@ using Jornada.Modules.Compliance.Domain.Arco;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Compliance.Retention;
 using Jornada.SharedKernel;
+using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -25,7 +26,7 @@ namespace Jornada.IntegrationTests;
 /// ADR-IMP-015; BLK-F1-033 part 33g-1c): the purge log of a run or of an ARCO request, the summary of the run and the execution of an ARCO measure, each
 /// procedure in the transaction of the operation, with the lock of the legal holds of the tenant, and each writing only the rows of that operation. Every
 /// case runs with the permissions the migrator gives: as a member of <c>jornada_retention_role</c> impersonated in its own transaction, or as a real
-/// login of the role behind the composition of the retention host. The audit log of the pipeline ((k) on it) comes with part 33g-1d.
+/// login of the role behind the composition of the retention host. The audit log of the pipeline ((k) on it) is in <see cref="RetentionAuditTests"/> (part 33g-1d).
 /// </summary>
 [Trait("TST", "TST-119")]
 public sealed class RetentionWritesTests(SqlServerFixture sql)
@@ -252,7 +253,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task D56_in_the_retention_host_the_pipeline_writes_only_through_the_signed_procedures_and_its_operation_rolls_back_whole()
+    public async Task D56_in_the_retention_host_the_pipeline_runs_whole_with_the_real_role_only_through_the_signed_procedures_and_rolls_back_whole()
     {
         await using var database = await DatabaseAsync();
         var store = new PersonalDataPipelineTests.LocationStore();
@@ -261,8 +262,7 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
         var run = await PersonalDataPipelineTests.RunningRunAsync(database);
         void Handler(IServiceCollection services) => services.AddScoped<IPersonalDataHandler>(_ => new PersonalDataPipelineTests.LocationHandler(store));
 
-        // The composition of the retention host over a connection that may also write the audit log (until part 33g-1d): the pipeline writes the same
-        // rows as through the context of the module.
+        // The composition of the retention host over the connection of the owner: the pipeline writes the same rows as through the context of the module.
         await using (var signed = RetentionReadsTests.RetentionHost(database.ConnectionString, signed: true, Handler))
         {
             var suppressed = (await SendAsync(signed, new ExecuteArcoMeasureCommand(
@@ -288,27 +288,44 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
             (await SendAsync(signed, Expire(run, RetentionMeasure.Delete))).Value.AlreadyDone.ShouldBeTrue("the summary written by the procedure is read back");
         }
 
-        // With a real login of the role, its writes go through and the pipeline gets to the audit log: still through the context of the module, it is what
-        // the role cannot write yet (33g-1d), and the whole operation rolls back with it, its signed writes too. Through the context, the writes themselves
-        // would have failed, and the audit log would never be reached.
+        // With a real login of the role the whole operation runs (part 33g-1d): its reads, its writes and its audit log (the head, the entry and its
+        // network) go only through the signed procedures. An operation that fails after its audit entry rolls back whole (TST-119 (k)): its purge log, its
+        // summary, its entry and the head; the next one goes on from where the audit log was.
+        var other = Guid.CreateVersion7();
+        await ExecuteAsync(database, "INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson) "
+            + $"VALUES ('{other}', @tenant, '2026-12-15', '2026-12-15T09:00:00', NULL, 'Running', N'{{}}');");
         var audited = new List<string>();
+        var failAfterAudit = false;
         await using (var retention = RetentionReadsTests.RetentionHost(await RetentionReadsTests.LoginAsync(database), signed: true, services =>
         {
             Handler(services);
-            services.Replace(ServiceDescriptor.Scoped<IAuditTrail>(scope => new ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited)));
+            services.Replace(ServiceDescriptor.Scoped<IAuditTrail>(
+                scope => new ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited, () => failAfterAudit)));
         }))
         {
-            (await Should.ThrowAsync<SqlException>(() => SendAsync(retention, Expire(run, RetentionMeasure.Dissociate)))).Number.ShouldBe(229);
-            (await Should.ThrowAsync<SqlException>(() => SendAsync(retention, new ExecuteArcoMeasureCommand(
-                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: true)))).Number.ShouldBe(229);
+            var dissociated = (await SendAsync(retention, Expire(run, RetentionMeasure.Dissociate))).Value;
+            var simulated = (await SendAsync(retention, new ExecuteArcoMeasureCommand(
+                TestDatabase.TenantA, request, sha, DataCategory.Location, PersonalDataOperation.Suppress, Hr, DryRun: true))).Value;
+            (dissociated.AlreadyDone, dissociated.HeldCount, simulated.AlreadyDone).ShouldBe((false, 3, false));
+
+            failAfterAudit = true;
+            await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(retention, Expire(other, RetentionMeasure.Delete)));
+            failAfterAudit = false;
+            (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry WHERE RetentionRunId = @run), (SELECT SummaryJson FROM compl.RetentionRun WHERE Id = @run), (SELECT COUNT(*) FROM compl.AuditEntry);", other))
+                .ShouldBe(["0|{}|4"], "the failed operation left nothing, its audit entry included");
+            (await SendAsync(retention, Expire(other, RetentionMeasure.Delete))).Value.AlreadyDone.ShouldBeFalse();
         }
 
-        audited.ShouldBe([PersonalDataPipeline.Processed, PersonalDataPipeline.Simulated], "both operations wrote through the procedures and failed at the audit log");
-
+        audited.ShouldBe([PersonalDataPipeline.Processed, PersonalDataPipeline.Simulated, PersonalDataPipeline.Processed, PersonalDataPipeline.Processed]);
         (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.ArcoCommandRun), (SELECT COUNT(*) FROM compl.AuditEntry);"))
-            .ShouldBe(["3|1|2"]);
+            .ShouldBe(["7|2|5"]);
         JsonNode.Parse((await RowsAsync(database, "SELECT SummaryJson FROM compl.RetentionRun WHERE Id = @run;", run)).Single())!["Location"]!.AsObject()
-            .Select(static pair => pair.Key).ShouldBe(["Delete"]);
+            .Select(static pair => pair.Key).ShouldBe(["Delete", "Dissociate"], ignoreOrder: true);
+        var entries = await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA);
+        entries.Select(static entry => entry.Seq).ShouldBe([1L, 2L, 3L, 4L, 5L], "the seq of the rolled-back entry was given again");
+        var verification = AuditChainVerifier.Verify(
+            TestDatabase.TenantA.Value, entries.Select(AuditLogRows.Rebuild), await AuditLogRows.ReadHeadAsync(database, TestDatabase.TenantA));
+        verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
 
         // Outside the transaction of a command the signed writes refuse to run.
         await using var services = RetentionReadsTests.RetentionHost(database.ConnectionString, signed: true);
@@ -492,13 +509,14 @@ public sealed class RetentionWritesTests(SqlServerFixture sql)
         return await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(command, Token);
     }
 
-    // The audit log of the module, noting each record it is asked for before writing it.
-    private sealed class ReachedAudit(IAuditTrail inner, List<string> reached) : IAuditTrail
+    // The audit log of the module, noting each record it is asked for before writing it, and failing the command after it when asked.
+    private sealed class ReachedAudit(IAuditTrail inner, List<string> reached, Func<bool>? failAfter = null) : IAuditTrail
     {
-        public Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken)
+        public async Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken)
         {
             reached.Add(record.Action);
-            return inner.RecordAsync(record, cancellationToken);
+            var seq = await inner.RecordAsync(record, cancellationToken);
+            return failAfter?.Invoke() == true ? throw new InvalidOperationException("The command fails after its audit entry.") : seq;
         }
     }
 
