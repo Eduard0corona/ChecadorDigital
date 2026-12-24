@@ -56,6 +56,9 @@ public sealed class PersonalDataInventoryTests
                 "Account Sql:org.Employee Handled",
                 "Account Sql:compl.DpaAcceptance Handled",
                 "Network Sql:compl.AuditEntryNetwork Handled",
+                "Location Sql:time.PunchLocation Handled",
+                "Network Sql:time.PunchNetwork Handled",
+                "Network Sql:time.RejectedSubmission Handled",
                 .. ComplianceAudit.Select(static table => $"Audit Sql:{table} Handled"),
                 "Requests Sql:notif.MissingPunchEscalationNotice Handled",
                 "Requests Sql:req.ApprovalStep Handled",
@@ -66,7 +69,7 @@ public sealed class PersonalDataInventoryTests
                 "Requests Sql:req.RequestEvent Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1; the weekly summary of Attendance, BLK-F1-028 part 28c, and its events and notes, part 28f-1b-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1; the weekly summary of Attendance, BLK-F1-028 part 28c, and its events and notes, part 28f-1b-1), TimeTracking (parts 33i-1b-1, 33i-1b-2 and 33g-1e), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
@@ -92,21 +95,21 @@ public sealed class PersonalDataInventoryTests
             [
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
-                "Location Sql:time.PunchLocation HandlerPending 33g-1",
+                "Location Sql:time.PunchLocation Handled",
                 "Selfie Sql:time.PunchEvidence StorePending BLK-F1-023",
-                "Network Sql:time.PunchNetwork HandlerPending 33g-1",
-                "Network Sql:time.RejectedSubmission HandlerPending 33g-1",
+                "Network Sql:time.PunchNetwork Handled",
+                "Network Sql:time.RejectedSubmission Handled",
                 "RiskSignals Sql:time.RiskSignal Handled",
             ],
             ignoreOrder: true,
-            "the punch and what surrounds it (part 33i-1b-1), the corrections, the notes and the signals (part 33i-1b-2) handled; location and network of 33g-1");
+            "the punch and what surrounds it (part 33i-1b-1), the corrections, the notes and the signals (part 33i-1b-2) handled, and the location and the network with their signed suppression (part 33g-1e)");
         PersonalDataInventory.Of(DataCategory.RiskSignals).Select(entry => entry.ToString())
             .ShouldBe(["RiskSignals Sql:time.RiskSignal Handled"], "the one store of the category, handled by TimeTracking (part 33i-1b-2)");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)
             .ShouldBe(["org.Employee"]);
-        PersonalDataInventory.Of(DataCategory.Location).Single().ToString().ShouldBe("Location Sql:time.PunchLocation HandlerPending 33g-1");
+        PersonalDataInventory.Of(DataCategory.Location).Single().ToString().ShouldBe("Location Sql:time.PunchLocation Handled");
         PersonalDataInventory.Of(DataCategory.Selfie).Select(entry => entry.ToString())
             .ShouldBe(["Selfie Sql:time.PunchEvidence StorePending BLK-F1-023", "Selfie Blob:selfies StorePending BLK-F1-023"], ignoreOrder: true);
     }
@@ -165,8 +168,9 @@ public sealed class PersonalDataInventoryTests
     public void D56_the_stores_without_handler_of_a_category_are_the_existing_ones_still_pending_never_the_future_ones()
     {
         // What PREGUNTA ABIERTA 25 would wire into the pipeline (a category with stores that hold data and no handler); the pipeline does not use it yet.
-        PersonalDataInventory.WithoutHandler(DataCategory.Network).Select(entry => entry.Store.Name)
-            .ShouldBe(["time.PunchNetwork", "time.RejectedSubmission"], ignoreOrder: true, "the network of the audit log has its handler (part 33i-1e-2a)");
+        PersonalDataInventory.WithoutHandler(DataCategory.Network)
+            .ShouldBeEmpty("the network of the audit log has its handler (part 33i-1e-2a), and that of the punches and the rejected submissions theirs (part 33g-1e)");
+        PersonalDataInventory.WithoutHandler(DataCategory.Location).ShouldBeEmpty("the location of the punches has its handler (part 33g-1e)");
         PersonalDataInventory.WithoutHandler(DataCategory.Audit).Select(entry => entry.Store.Name).ShouldNotContain(static name => name.StartsWith("compl.", StringComparison.Ordinal));
         PersonalDataInventory.WithoutHandler(DataCategory.Selfie).ShouldBeEmpty("its stores do not exist yet (BLK-F1-023)");
         PersonalDataInventory.WithoutHandler(DataCategory.HealthDocuments).ShouldBeEmpty("its stores do not exist yet (BLK-F2-010)");

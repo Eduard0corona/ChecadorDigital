@@ -59,7 +59,8 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         await using var database = await DatabaseAsync();
         await using var connection = await database.OpenAsync();
         var inventory = RetentionInventory.Embedded;
-        inventory.Procedures.Count.ShouldBe(13, "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c and the three of the audit log of 33g-1d");
+        inventory.Procedures.Count.ShouldBe(
+            16, "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c, the three of the audit log of 33g-1d and the three suppressions of time of 33g-1e");
 
         var role = await PermissionsAsync(connection, "jornada_retention_role");
         foreach (var procedure in inventory.Procedures.Values)
@@ -356,11 +357,11 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         more?.Invoke(services);
     });
 
-    // Platform, Organization, the identity, Compliance and Integrity: every object of the six procedures exists, so the migrator signs them all; and a
-    // member of the role without login, to impersonate.
+    // Platform, Organization, the identity, Compliance, Integrity and TimeTracking: every object of the procedures exists, so the migrator signs them all;
+    // and a member of the role without login, to impersonate.
     private async Task<TestDatabase> DatabaseAsync()
     {
-        var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withDataKeys: true, withLedger: true);
+        var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withDataKeys: true, withLedger: true, withPunches: true);
         await using var connection = await database.OpenAsync();
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, RetentionUser, "jornada_retention_role");
         return database;
