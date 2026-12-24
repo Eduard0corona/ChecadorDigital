@@ -3934,6 +3934,7 @@ Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni
 - **Los *handlers* de `Network`**, llamados como la tubería, con el candado, en la transacción y con el inicio de sesión real: preguntan `IsHeld()` una vez por trabajador, borran lo libre y reportan a Bruno como retenido. El envío rechazado se borra con el modo de purga. Fuera de un comando no llegan al procedimiento.
 - **PRV-018, el acceso:** las coordenadas descifradas, la dirección como texto y el *user-agent* de los marcajes de Ana y sus envíos rechazados; nunca una sal ni algo de Bruno.
 - `RetentionReadsTests`: el inventario tiene 16 procedimientos, y su base incluye TimeTracking para que el DbMigrator los firme todos.
+- `ArcoAccessExportTests`: el paquete con `Location` y el de la bitácora con `Network` ya están completos; los almacenes de `time` se entregan vacíos.
 - `TimeTrackingHandlersTests`: trece pares, sus rectificaciones, la supresión que no lee nada fuera de un comando y la cancelación que no aplica a los envíos rechazados. `PersonalDataInventoryTests` y `PersonalDataInventoryGateTests`: los tres pares, `Handled`.
 
 **Mutaciones** (cada una revertida; la clase falla con el cambio y pasa sin él):
@@ -3950,9 +3951,9 @@ Desde la raíz, con .NET 10 y Docker:
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
 - `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316, `Jornada.Repo.Tests` 42, `Jornada.Modules.Compliance.Tests` 503 y `Jornada.Modules.TimeTracking.Tests` 539.
 - `RetentionSuppressionTests` y `RetentionReadsTests` por clase: en verde. Las cuatro mutaciones corrieron sobre `RetentionSuppressionTests`.
-- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): SUITE_RESULT.
-- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 11 archivos C# tocados: sin cambios.
-- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: GATES_RESULT.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1480 en 43 minutos, 2 fallos, los dos de `ArcoAccessExportTests` que esperaban `Location` y `Network` de `time` pendientes (`complete: false`). Corregidos (el paquete ahora está completo y esos almacenes se entregan vacíos), la clase corrió entera en verde (38).
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 13 archivos C# tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: los cinco en OK.
 
 ### Cambios a docs propuestos (PR de documentación aparte)
 
