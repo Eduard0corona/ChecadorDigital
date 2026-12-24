@@ -94,19 +94,23 @@ public sealed class RetentionHoldCoverageTests(SqlServerFixture sql)
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
         await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
-        var signer = await SignerAsync(database, Locations);
 
-        // The user of the certificate cannot read the categories of the holds: the evaluation fails, and so does the whole call, before erasing.
-        await AsOwnerAsync(database, $"DENY SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
-        var failed = await session.OnceAsync(Locations, world.AnaRequest, [world.AnaOld]);
-        failed.Error.ShouldBe(230, failed.Message);
-        failed.Deleted.ShouldBeNull();
-        (await session.OnceAsync(Locations, world.AnaRequest)).Rows.Count.ShouldBe(3, "the listing reads no hold: it still answers");
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("5|5|5", "nothing was erased");
+        foreach (var (procedure, before, after) in new[] { (Locations, "5|5|5", "5|4|5"), (Networks, "5|4|5", "5|4|4") })
+        {
+            var signer = await SignerAsync(database, procedure);
 
-        await AsOwnerAsync(database, $"REVOKE SELECT (DataCategory) ON compl.LegalHoldCategory FROM [{signer}]; GRANT SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
-        (await session.OnceAsync(Locations, world.AnaRequest, [world.AnaOld])).Deleted.ShouldBe(1, "the retry");
-        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("5|4|5");
+            // The user of the certificate cannot read the categories of the holds: the evaluation fails, and so does the whole call, before erasing.
+            await AsOwnerAsync(database, $"DENY SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
+            var failed = await session.OnceAsync(procedure, world.AnaRequest, [world.AnaOld]);
+            failed.Error.ShouldBe(230, $"{procedure}: {failed.Message}");
+            failed.Deleted.ShouldBeNull(procedure);
+            (await session.OnceAsync(procedure, world.AnaRequest)).Rows.Count.ShouldBe(3, $"{procedure}: the listing reads no hold: it still answers");
+            (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe(before, $"{procedure}: nothing was erased");
+
+            await AsOwnerAsync(database, $"REVOKE SELECT (DataCategory) ON compl.LegalHoldCategory FROM [{signer}]; GRANT SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
+            (await session.OnceAsync(procedure, world.AnaRequest, [world.AnaOld])).Deleted.ShouldBe(1, $"{procedure}: the retry");
+            (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe(after, $"{procedure}: only the retry erased");
+        }
     }
 
     [Fact]
@@ -183,18 +187,21 @@ public sealed class RetentionHoldCoverageTests(SqlServerFixture sql)
         var world = await WorldAsync(database);
         await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
 
-        foreach (var snapshot in new[] { false, true })
+        foreach (var (procedure, category) in new[] { (Locations, "Location"), (Networks, "Network") })
         {
-            // The caller lists in its transaction with the lock; a hold is then written and committed by someone who did not take it (the API takes it, so
-            // it would wait: this is the worst case); the erasing call of the listed ids, in the same transaction, finds it.
-            await session.BeginAsync(snapshot);
-            var listed = await session.CallAsync(Locations, world.AnaRequest);
-            listed.Rows.Count.ShouldBe(3);
-            var hold = await HoldAsync(database, "Employee", $"'{world.Ana}'", ["Location"]);
-            var answer = await session.CallAsync(Locations, world.AnaRequest, [.. listed.Rows.Select(static row => Guid.Parse(row.Split('|')[0]))]);
-            answer.Held.ShouldBeTrue($"snapshot {snapshot}: {answer.Error} {answer.Message}");
-            await session.RollbackAsync();
-            await RetentionHoldParityTests.ReleaseAsync(database, hold);
+            foreach (var snapshot in new[] { false, true })
+            {
+                // The caller lists in its transaction with the lock; a hold is then written and committed by someone who did not take it (the API takes it, so
+                // it would wait: this is the worst case); the erasing call of the listed ids, in the same transaction, finds it.
+                await session.BeginAsync(snapshot);
+                var listed = await session.CallAsync(procedure, world.AnaRequest);
+                listed.Rows.Count.ShouldBe(3);
+                var hold = await HoldAsync(database, "Employee", $"'{world.Ana}'", [category]);
+                var answer = await session.CallAsync(procedure, world.AnaRequest, [.. listed.Rows.Select(static row => Guid.Parse(row.Split('|')[0]))]);
+                answer.Held.ShouldBeTrue($"{procedure}, snapshot {snapshot}: {answer.Error} {answer.Message}");
+                await session.RollbackAsync();
+                await RetentionHoldParityTests.ReleaseAsync(database, hold);
+            }
         }
 
         (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe("5|5|5", "nothing was erased");
