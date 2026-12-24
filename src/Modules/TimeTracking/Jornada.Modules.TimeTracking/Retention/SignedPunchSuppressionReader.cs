@@ -51,9 +51,9 @@ internal sealed record SuppressionProcedure(string Name, string IdsParameter, bo
 /// Outside a command they fail.
 /// </summary>
 /// <remarks>
-/// Its name ends in <c>Reader</c> because ADO.NET is allowed only there (rule 5 of 05 §3.4). For now no handler calls <see cref="DeleteAsync"/> and no run
-/// is ordered: the suppression fails closed until the procedures evaluate the legal holds (part 33g-1e2) and the database has the retention policy in force
-/// (BLK-F2-001), and the procedures refuse both with 52002 anyway (correction of review 1).
+/// Its name ends in <c>Reader</c> because ADO.NET is allowed only there (rule 5 of 05 §3.4). Only the ARCO suppression of the punches calls
+/// <see cref="DeleteAsync"/>, and the procedure evaluates the legal holds again before it erases (part 33g-1e2); no run is ordered until the database has the
+/// retention policy in force (BLK-F2-001), and the procedures refuse a run with 52002 anyway (correction of review 1).
 /// </remarks>
 internal sealed class SignedPunchSuppressionReader(UnitOfWorkConnection unitOfWork)
 {

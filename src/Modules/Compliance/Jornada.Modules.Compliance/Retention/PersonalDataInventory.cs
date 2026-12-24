@@ -287,8 +287,9 @@ internal static class PersonalDataInventory
         Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");
 
         // Location and Network of TimeTracking, with their handlers (part 33g-1e), registered by TimeTracking: they deliver through the context. Handled
-        // names the registered handler, not a finished suppression: like compl.AuditEntryNetwork, their suppression and their retention by term fail closed
-        // (correction of review 1) until the signed procedures evaluate the legal holds (part 33g-1e2) and the retention policy is in the database (BLK-F2-001).
+        // names the registered handler, not a finished suppression: the ARCO suppression of the punches erases through the signed procedures, which evaluate
+        // the legal holds themselves (part 33g-1e2), but their retention by term fails closed until the retention policy is in the database (BLK-F2-001), and
+        // Network still fails closed in the pipeline because of compl.AuditEntryNetwork (part 33g-1f).
         Handled(DataCategory.Location, "time.PunchLocation");
 
         Future(DataCategory.Selfie, "BLK-F1-023", "time.PunchEvidence");
