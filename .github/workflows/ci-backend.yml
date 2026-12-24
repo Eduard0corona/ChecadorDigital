@@ -41,6 +41,10 @@ jobs:
     # 18-dic-2026 la suite siguió creciendo: en un runner normal (Jornada.Repo.Tests en 7 min) las de integración tardaron 31 min
     # y el job 34 a 35; en uno lento (Jornada.Repo.Tests en 11 min) tardaron 48 min (job de 51) y, en otro, no terminaron en 57 y
     # se canceló el PR #479 sin ninguna prueba roja. 90 min cubren con margen un runner hasta 2.5 veces más lento que el normal.
+    # El 24-dic-2026 el job pasó de 40-45 min a 60, 76 y luego más de 90 (main 9548f99 y PR #520, cancelados sin prueba roja): desde
+    # BLK-F1-033 cada corrida del migrador crea de nuevo los certificados de `retention` (unos 0.6 s de CPU de SQL Server cada uno) y las
+    # pruebas lo corrían una o dos veces por prueba. Con una plantilla migrada una vez por combinación de migraciones y restaurada por
+    # prueba (SqlServerFixture), las de integración bajaron en local (4 CPU) de 98 a 27 min. Los 90 min se quedan: vuelven a tener margen.
     timeout-minutes: 90
     steps:
       - name: Checkout

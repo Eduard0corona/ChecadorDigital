@@ -12,9 +12,9 @@ using Xunit.v3;
 namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
-/// One SQL Server 2022 container for the whole assembly (Testcontainers), with a new empty database per test, so tests run in parallel without seeing each
-/// other's rows. Each database is dropped when its test is done (<see cref="DropDatabaseAsync"/>): the files of a database stay on the disk of the runner
-/// until it is dropped, and the suite creates one per test. <see cref="TestDatabase"/> drops its own when disposed; a database that its test never
+/// One SQL Server 2022 container for the whole assembly (Testcontainers), with a new database per test (empty, or the copy of a template migrated once:
+/// <see cref="CreateDatabaseFromTemplateAsync"/>), so tests run in parallel without seeing each other's rows. Each database is dropped when its test is done
+/// (<see cref="DropDatabaseAsync"/>): the files of a database stay on the disk of the runner until it is dropped, and the suite creates one per test. <see cref="TestDatabase"/> drops its own when disposed; a database that its test never
 /// disposed (a world that holds one and is not disposable) is dropped as a leftover once its test has finished. The cumulative update is pinned and is the one of compose.yaml and of the E2E job of ci-frontend.yml (change the three together).
 /// </summary>
 public sealed partial class SqlServerFixture : IAsyncLifetime
@@ -31,9 +31,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
     /// </summary>
     public async Task<string> CreateDatabaseAsync(bool readCommittedSnapshot = false)
     {
-        await DropLeftoversAsync();
-        var name = "jornada_" + Guid.NewGuid().ToString("N");
-        _undropped[name] = TestContext.Current.Test?.UniqueID;
+        var name = await NewDatabaseNameAsync();
         await using (var connection = new SqlConnection(_container.GetConnectionString()))
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -44,6 +42,140 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
 
         return new SqlConnectionStringBuilder(_container.GetConnectionString()) { InitialCatalog = name }.ConnectionString;
     }
+
+    /// <summary>
+    /// Creates a new database of the test as a copy of a template and returns its connection string, like <see cref="CreateDatabaseAsync"/>. The first
+    /// request of each <paramref name="key"/> builds the template: a new database of <see cref="CreateDatabaseAsync"/> that <paramref name="build"/> fills
+    /// (the real <c>DatabaseMigrator</c>, for <see cref="TestDatabase"/>), saved to a backup in the container and dropped; every request, the first one too,
+    /// restores that backup under a new name. So each test still gets its own database, which it may change as it likes, with exactly what the build left,
+    /// and the migrator runs once per key instead of once per test: since BLK-F1-033 each run makes the certificates of the signed procedures of
+    /// <c>retention</c> again (06 §9.1), some 0.6 s of CPU of the server each (RSA key), and a migration of the whole product took 12 to 19 s against 0.4 s
+    /// for a restore (24-dic-2026). A build that fails is not kept: the next request of its key builds it again (and fails the same way).
+    /// </summary>
+    /// <param name="key">What the build makes: two requests with the same key must want the same database.</param>
+    /// <param name="readCommittedSnapshot">As in <see cref="CreateDatabaseAsync"/>; part of the template, so it goes with the key.</param>
+    /// <param name="build">Fills the template, given its connection string (as the administrator of the container).</param>
+    public async Task<string> CreateDatabaseFromTemplateAsync(string key, bool readCommittedSnapshot, Func<string, Task> build)
+    {
+        var template = await TemplateAsync(key, readCommittedSnapshot, build);
+        var name = await NewDatabaseNameAsync();
+        await RestoreAsync(template, name);
+        return new SqlConnectionStringBuilder(_container.GetConnectionString()) { InitialCatalog = name }.ConnectionString;
+    }
+
+    /// <summary>
+    /// Replaces a database of the test that nobody has used yet with the copy of a template (<see cref="CreateDatabaseFromTemplateAsync"/>) under the same
+    /// name, so that every connection string of it stays valid: it is dropped (with its pools) and restored. Its logins and their users are not kept.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the database to replace.</param>
+    /// <param name="key">As in <see cref="CreateDatabaseFromTemplateAsync"/>.</param>
+    /// <param name="readCommittedSnapshot">As in <see cref="CreateDatabaseFromTemplateAsync"/>.</param>
+    /// <param name="build">As in <see cref="CreateDatabaseFromTemplateAsync"/>.</param>
+    public async Task ReplaceWithTemplateAsync(string connectionString, string key, bool readCommittedSnapshot, Func<string, Task> build)
+    {
+        var name = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+        if (!DatabaseName().IsMatch(name))
+        {
+            throw new ArgumentException($"'{name}' is not a database of the tests.", nameof(connectionString));
+        }
+
+        var template = await TemplateAsync(key, readCommittedSnapshot, build);
+        if (!await DropDatabaseAsync(connectionString))
+        {
+            throw new InvalidOperationException($"{name} could not be dropped to replace it with its template.");
+        }
+
+        _undropped[name] = TestContext.Current.Test?.UniqueID;
+        await RestoreAsync(template, name);
+    }
+
+    private async Task<Template> TemplateAsync(string key, bool readCommittedSnapshot, Func<string, Task> build)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(build);
+        var templateKey = (readCommittedSnapshot ? "rcsi:" : "rc:") + key;
+        var lazy = _templates.GetOrAdd(templateKey, _ => new Lazy<Task<Template>>(() => BuildTemplateAsync(readCommittedSnapshot, build)));
+        try
+        {
+            return await lazy.Value;
+        }
+        catch
+        {
+            _templates.TryRemove(new KeyValuePair<string, Lazy<Task<Template>>>(templateKey, lazy));
+            throw;
+        }
+    }
+
+    private async Task RestoreAsync(Template template, string name)
+    {
+        await using var connection = new SqlConnection(MasterConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"RESTORE DATABASE [{name}] FROM DISK = N'{template.Backup}' WITH "
+            + string.Join(", ", template.Files.Select(file => $"MOVE N'{file.Logical}' TO N'{DataPath}{name}{file.Suffix}'"))
+            + ";";
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<Template> BuildTemplateAsync(bool readCommittedSnapshot, Func<string, Task> build)
+    {
+        var connectionString = await CreateDatabaseAsync(readCommittedSnapshot);
+        var name = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+
+        // Not a database of the test that asked first: it is dropped below, never as a leftover of that test.
+        _undropped[name] = null;
+        try
+        {
+            await build(connectionString);
+            var backup = $"{DataPath}template_{name}.bak";
+            var files = new List<(string Logical, string Suffix)>();
+            await using var connection = new SqlConnection(MasterConnectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SELECT name, type FROM sys.master_files WHERE database_id = DB_ID(@name) ORDER BY file_id;";
+                command.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 128).Value = name;
+                await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+                var data = 0;
+                while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+                {
+                    files.Add((reader.GetString(0), reader.GetByte(1) == 1 ? "_log.ldf" : data++ == 0 ? ".mdf" : $"_{data}.ndf"));
+                }
+            }
+
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandTimeout = 300;
+                command.CommandText = $"BACKUP DATABASE [{name}] TO DISK = N'{backup}' WITH COPY_ONLY, INIT, FORMAT;";
+                await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            }
+
+            return new Template(backup, files);
+        }
+        finally
+        {
+            await DropDatabaseAsync(connectionString);
+        }
+    }
+
+    /// <summary>A new name of a database of the test, recorded as not dropped yet under the test that asks for it.</summary>
+    private async Task<string> NewDatabaseNameAsync()
+    {
+        await DropLeftoversAsync();
+        var name = "jornada_" + Guid.NewGuid().ToString("N");
+        _undropped[name] = TestContext.Current.Test?.UniqueID;
+        return name;
+    }
+
+    /// <summary>The templates of <see cref="CreateDatabaseFromTemplateAsync"/>, by key, each built once.</summary>
+    private readonly ConcurrentDictionary<string, Lazy<Task<Template>>> _templates = new();
+
+    /// <summary>The backup of a template and its files: the logical name of each and the end of the name of its copy.</summary>
+    private sealed record Template(string Backup, IReadOnlyList<(string Logical, string Suffix)> Files);
+
+    /// <summary>Where SQL Server keeps the files of the databases in the container.</summary>
+    private const string DataPath = "/var/opt/mssql/data/";
 
     /// <summary>
     /// Drops a database of <see cref="CreateDatabaseAsync"/>, given its connection string, so that its files do not stay on the disk of the runner until
