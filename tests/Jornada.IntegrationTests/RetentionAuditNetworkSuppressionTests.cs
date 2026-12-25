@@ -18,28 +18,30 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The signed procedure of suppression of the network of the audit log, <c>retention.usp_SuppressAuditEntryNetworks</c> (BLK-F1-033 part 33g-1f-1;
-/// ADR-IMP-015; D28, D56; resolutions of the owner of 2026-12-24 on #522 and #523), with a real login of <c>jornada_retention_role</c>: it lists only the
-/// networks of the entries where the titular's user acted; it checks its parameters, the context of the tenant, the transaction with the lock and the
-/// authorized resolution; a run fails closed; called directly with the lock and no <c>IsHeld()</c> before, a held titular is refused by any scope and every
-/// row is kept; ids it does not authorize roll the call back whole; nothing of tenant B decides for A even without row-level security; a hold placed
-/// between the listing and the erasing call is found, also in <c>SNAPSHOT</c>; an evaluation that fails fails the call closed; and, through the pipeline,
-/// the ARCO suppression of <c>Network</c> works end to end: the dry run counts, the real one erases only what is free once, a repetition changes nothing
-/// and gives the same digest, and the entries of the audit log and its chain are never touched.
+/// The network of the audit log, <c>compl.AuditEntryNetwork</c>, under an ARCO cancellation (BLK-F1-033 part 33g-1f-1; ADR-IMP-015; 08 §4.10; resolution
+/// of the owner of 2026-12-25 on #525, open questions 115 to 117): it is the network of the audit and security log, not the evidence of the verification
+/// of a punch, so its early cancellation does not apply during its retention of security, whatever the resolution says. The signed boundary,
+/// <c>retention.usp_SuppressAuditEntryNetworks</c>, called by a real login of <c>jornada_retention_role</c>, refuses every call (52002) after checking its
+/// parameters, the context and the lock, even for an answered request whose authorized resolution orders <c>Network/Suppress</c>; its certificate holds no
+/// <c>DELETE</c>, and a residual one would not help. Through the pipeline, a generic <c>Network/Suppress</c> erases the free network of the punches and
+/// keeps every network of the audit log, with the evidence separated by store and grounds without personal data; the entries and their chain never change.
 /// </summary>
 /// <remarks>
-/// What the owner's test (3) says about the cutoff and the dry run of a run belong to the retention by term, which fails closed until BLK-F2-001: deferred
-/// with it. The parity of the evaluation with <c>LegalHolds.Covers</c> and the list of categories are in <see cref="RetentionHoldParityTests"/>, over every
-/// procedure that evaluates the holds.
+/// Not here, because they need what this part does not have (owner's tests (1), (2) and (4)): the verifiable historical attribution of the actor
+/// (open question 116, identity and 33h/TST-098) and the run of R-IP from the rows of the network with a path for the actors without a worker (open question
+/// 117, BLK-F2-001). A dispute of a punch keeps the network of that punch; it never reaches the network of the log, which nothing erases today.
 /// </remarks>
 [Trait("TST", "TST-119")]
 public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
 {
-    private const string Procedure = SignedAuditNetworkSuppressionReader.Procedure;
+    private const string Procedure = "retention.usp_SuppressAuditEntryNetworks";
 
     private const string AppUser = "test_app_net";
 
     private const string RetentionUser = "test_retention_net";
+
+    // The networks of the log seeded in tenant A (WorldAsync): every entry of A but the one without network.
+    private const int NetworksOfA = 7;
 
     private static readonly UserId Hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000004f8"));
 
@@ -48,14 +50,12 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task TST_119_e_the_procedure_needs_its_parameters_the_context_the_lock_and_the_authorized_resolution_and_a_run_fails_closed()
+    public async Task TST_119_e_the_signed_boundary_refuses_every_call_even_an_authorized_Network_Suppress_resolution_and_its_certificate_cannot_delete()
     {
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
+        var entries = await EntriesAsync(database);
         var (location, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 11, "Cancellation", ("Location", "Suppress"));
-        var (lower, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 12, "Cancellation", ("network", "Suppress"));
-        var (suppressLower, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 13, "Cancellation", ("Network", "suppress"));
-        var (twice, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 14, "Cancellation", ("Network", "Suppress"), ("Network", "Suppress"));
         var (deliver, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 15, "Access", ("Network", "Deliver"));
         var run = await RunAsync(database, "Running", "{}");
         var completed = await RunAsync(database, "Completed", "{}");
@@ -64,9 +64,8 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
             await DatabasePermissionsTests.CreateUserInRoleAsync(connection, AppUser, "jornada_app_role");
         }
 
-        // Only the role executes it: the identity of the API gets 229 before the procedure runs. And the role reaches what the procedure reads only through
-        // it: not the entries of the audit log, the accounts, the resolutions nor the holds (compl.AuditEntryNetwork keeps, until part 33g-1f-2, the
-        // transitional SELECT, UPDATE and DELETE of PA-107; never an INSERT).
+        // Only the role executes it: the identity of the API gets 229 before the procedure runs. The role reaches neither the entries of the audit log,
+        // the accounts, the resolutions nor the holds directly, and never inserts a network.
         (await RawAsync(database, Request(world.AnaRequest), user: AppUser)).Error.ShouldBe(229);
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
@@ -88,192 +87,61 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         (await RawAsync(database, [("@TenantId", TestDatabase.TenantA.Value), ("@RetentionRunId", run)])).Error.ShouldBe(52001, "a run without its cutoff");
         (await RawAsync(database, [.. Request(world.AnaRequest), ("@RecordedBefore", Old)])).Error.ShouldBe(52001, "a request with a cutoff");
         (await RawAsync(database, [.. Request(world.AnaRequest), ("@RetentionRunId", run), ("@RecordedBefore", Old)])).Error.ShouldBe(52001, "a run and a request");
-        foreach (var ids in new[] { "[]", "{}", "5", $"[\"{world.AnaSelf}\"]", "[1.5]", "[null]" })
-        {
-            (await RawAsync(database, Request(world.AnaRequest, ids))).Error.ShouldBe(52001, $"the ids {ids}");
-        }
-
         (await RawAsync(database, Request(world.AnaRequest), context: false)).Error.ShouldBe(52000, "no context");
         (await RawAsync(database, Request(world.AnaRequest), contextTenant: TestDatabase.TenantB)).Error.ShouldBe(52000, "the context of B");
         (await RawAsync(database, Request(world.AnaRequest), locked: false)).Error.ShouldBe(52002, "without the lock");
         (await RawAsync(database, Request(world.AnaRequest), transaction: false)).Error.ShouldBe(52002, "outside a transaction");
 
+        // Open question 115: Ana's request is answered and its authorized resolution orders Network/Suppress once, and she is held by nothing; the listing
+        // and the erasing call are refused all the same, with the ground of the log of security and no personal datum or id in the message. So are the
+        // requests of another kind, another category, another tenant or none.
+        foreach (var (request, why) in new[]
+        {
+            (world.AnaRequest, "an authorized Network/Suppress"), (world.BrunoRequest, "another titular"), (location, "only Location"), (deliver, "Deliver"),
+            (world.BRequest, "of tenant B"), (Guid.CreateVersion7(), "unknown"),
+        })
+        {
+            foreach (var ids in new[] { null, $"[{world.AnaSelf},{world.AnaOnBruno}]" })
+            {
+                var answer = await RawAsync(database, Request(request, ids));
+                (answer.Error, answer.Rows.Count).ShouldBe((52002, 0), $"{why}, ids {ids ?? "none"}");
+                answer.Message.ShouldContain("08 §4.10", Case.Sensitive, why);
+                foreach (var personal in new object[] { world.Ana, world.Bruno, request, "201.150.10.47", "Navegador" })
+                {
+                    answer.Message.ShouldNotContain(Convert.ToString(personal, CultureInfo.InvariantCulture)!, Case.Insensitive, why);
+                }
+            }
+        }
+
         // A run fails closed in both calls, whatever its cutoff (BLK-F2-001); one that does not exist or ended, too.
         foreach (var cutoff in new[] { Old, new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc) })
         {
-            (await RawAsync(database, Run(run, cutoff))).Error.ShouldBe(52002, "the listing of a run");
+            var listing = await RawAsync(database, Run(run, cutoff));
+            (listing.Error, listing.Message.Contains("BLK-F2-001", StringComparison.Ordinal)).ShouldBe((52002, true), "the listing of a run");
             (await RawAsync(database, Run(run, cutoff, $"[{world.AnaSelf}]"))).Error.ShouldBe(52002, "the erasing call of a run");
         }
 
         (await RawAsync(database, Run(completed, Old))).Error.ShouldBe(52002, "a run that ended");
         (await RawAsync(database, Run(Guid.CreateVersion7(), Old))).Error.ShouldBe(52002, "a run that does not exist");
 
-        // The request: unknown, of B, without the suppression of Network, with the names in other case, twice, or of another right.
-        foreach (var (request, why) in new[]
-        {
-            (Guid.CreateVersion7(), "unknown"), (world.BRequest, "of tenant B"), (location, "only Location"), (lower, "'network'"), (suppressLower, "'suppress'"),
-            (twice, "Network twice"), (deliver, "Deliver"),
-        })
-        {
-            (await RawAsync(database, Request(request))).Error.ShouldBe(52002, why);
-            (await RawAsync(database, Request(request, $"[{world.AnaSelf}]"))).Error.ShouldBe(52002, why);
-        }
+        // The user of the certificate reads the state of the runs and nothing else: no DELETE on the network, no read of identity, the log or the holds.
+        var signer = await SignerAsync(database);
+        (await PermissionsOfAsync(database, signer)).ShouldBe(
+            ["compl.RetentionRun|SELECT|Id", "compl.RetentionRun|SELECT|Status", "compl.RetentionRun|SELECT|TenantId"], ignoreOrder: true);
 
-        // A real execution of the measure already recorded: the erasing call gets 52003 (one execution per request, measure and category).
-        await ExecuteAsync(database, TestDatabase.TenantA, $"""
-            INSERT INTO compl.ArcoCommandRun (Id, TenantId, ArcoRequestId, ResolutionSha256, Measure, DataCategory, IsDryRun, OperatorUserId, StartedAtUtc,
-                CompletedAtUtc, ItemCount, HeldCount, OutputSha256)
-            VALUES (NEWID(), @tenant, '{world.BrunoRequest}', 0x{Convert.ToHexString(world.BrunoSha)}, 'Suppress', 'Network', 0, '{Hr}', '2027-07-16T10:00:00',
-                '2027-07-16T10:00:01', 0, 1, 0x{new string('a', 64)});
-            """);
-        (await RawAsync(database, Request(world.BrunoRequest, $"[{world.BrunoSelf}]"))).Error.ShouldBe(52003);
+        // Even with a residual DELETE on the network granted to it, the boundary refuses the authorized request and erases nothing: the refusal is the
+        // code of the procedure, not only the missing permission.
+        await AsOwnerAsync(database, $"GRANT DELETE ON compl.AuditEntryNetwork TO [{signer}];");
+        (await RawAsync(database, Request(world.AnaRequest, $"[{world.AnaSelf}]"))).Error.ShouldBe(52002, "with a residual DELETE");
+        await AsOwnerAsync(database, $"REVOKE DELETE ON compl.AuditEntryNetwork FROM [{signer}];");
 
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
-    }
-
-    [Fact]
-    public async Task D28_called_directly_with_the_lock_and_no_IsHeld_before_the_procedure_lists_only_the_titular_and_refuses_a_held_titular_by_any_scope()
-    {
-        await using var database = await DatabaseAsync();
-        var world = await WorldAsync(database);
-        var entries = await EntriesAsync(database);
-        await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
-
-        // The candidates are the networks of the entries where Ana's user acted (on herself and on Bruno), never that of HR on her, Bruno's or B's.
-        var listed = await session.OnceAsync(Procedure, world.AnaRequest, commit: false);
-        listed.Rows.ShouldBe([$"{world.AnaSelf}|{world.Ana}", $"{world.AnaOnBruno}|{world.Ana}"]);
-
-        // (1) and (2): a hold of Network on Ana, her work site, her legal entity or the whole tenant refuses her entry, alone or with her other one.
-        foreach (var (type, scope) in new[] { ("Employee", $"'{world.Ana}'"), ("WorkSite", $"'{world.Structure.Merida}'"), ("Employer", $"'{world.Structure.Alfa}'"), ("Tenant", "@tenant") })
-        {
-            var hold = await HoldAsync(database, type, scope, ["Network"]);
-            (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf])).Held.ShouldBeTrue(type);
-            (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf, world.AnaOnBruno])).Held.ShouldBeTrue($"{type}, with another");
-            await RetentionHoldParityTests.ReleaseAsync(database, hold);
-        }
-
-        // Another category does not hold; a period when Ana was not at Mérida does not either; an unknown kind of scope and a hold without categories do.
-        var location = await HoldAsync(database, "Employee", $"'{world.Ana}'", ["Location"]);
-        (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf], commit: false)).Deleted.ShouldBe(1, "a hold of Location does not hold Network");
-        await RetentionHoldParityTests.ReleaseAsync(database, location);
-        var before = await HoldAsync(database, "WorkSite", $"'{world.Structure.Merida}'", ["Network"], "'2025-01-01'", "'2025-03-31'");
-        (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf], commit: false)).Deleted.ShouldBe(1, "Ana was at Mérida only from 2026");
-        await RetentionHoldParityTests.ReleaseAsync(database, before);
-        await AsOwnerAsync(database, "ALTER TABLE compl.LegalHold NOCHECK CONSTRAINT CK_LegalHold_ScopeType;");
-        var team = await HoldAsync(database, "Team", $"'{Guid.CreateVersion7()}'", ["Network"]);
-        (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf])).Held.ShouldBeTrue("an unknown kind of scope");
-        await RetentionHoldParityTests.ReleaseAsync(database, team);
-        var none = await HoldAsync(database, "Employee", $"'{world.Ana}'", []);
-        (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf])).Held.ShouldBeTrue("a hold without categories");
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
-
-        // Released, the retry erases exactly the entry chosen, and only its network: the entries of the audit log and their chain are untouched.
-        await RetentionHoldParityTests.ReleaseAsync(database, none);
-        var erased = await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf]);
-        (erased.Deleted, erased.PurgeMode).ShouldBe((1, null), "after the release; the mode of the purge is cleared");
-        (await NetworksAsync(database, TestDatabase.TenantA)).ShouldNotContain(world.AnaSelf.ToString(CultureInfo.InvariantCulture));
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6);
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(NetworksOfA, "nothing was erased");
+        (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
         (await EntriesAsync(database)).ShouldBe(entries, "no entry, commitment or hash of the chain changed");
     }
 
     [Fact]
-    public async Task D28_ids_the_request_does_not_authorize_roll_back_whole_and_a_titular_held_is_refused_as_held()
-    {
-        await using var database = await DatabaseAsync();
-        var world = await WorldAsync(database);
-        await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
-        var bruno = await HoldAsync(database, "Employee", $"'{world.Bruno}'", ["Network"]);
-
-        foreach (var (other, why) in new[]
-        {
-            (world.HrOnAna, "of an entry where HR acted on Ana"), (world.BrunoSelf, "of another titular, held"), (world.AnaInB, "of tenant B"),
-            (world.AnaNoNetwork, "of an entry without network"), (world.BAccountInA, "of a user whose only account, in B, carries Ana's id"),
-            (long.MaxValue, "unknown"),
-        })
-        {
-            var answer = await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf, world.AnaOnBruno, other]);
-            (answer.Error, answer.Deleted, answer.Held).ShouldBe((52002, null, false), $"{why}: refused as no candidate, not as held");
-        }
-
-        var unlocked = await session.CallAsync(Procedure, world.BrunoRequest, [world.BrunoSelf]);
-        (unlocked.Error, unlocked.Held).ShouldBe((52002, false), "without the lock, refused before any hold is evaluated");
-        (await session.OnceAsync(Procedure, world.BrunoRequest, [world.BrunoSelf])).Held.ShouldBeTrue("Bruno's own request, held");
-
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
-        (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
-        await RetentionHoldParityTests.ReleaseAsync(database, bruno);
-    }
-
-    [Fact]
-    public async Task SEC_002_without_row_level_security_nothing_of_tenant_B_is_a_candidate_nor_decides_what_tenant_A_erases()
-    {
-        await using var database = await DatabaseAsync();
-        var world = await WorldAsync(database);
-        await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
-
-        // B holds Network of its whole tenant and of a worker with Ana's id; B has an entry of Ana's user, and an account with Ana's id whose user acted in
-        // an entry of A.
-        var (bTenant, bAna) = (Guid.CreateVersion7(), Guid.CreateVersion7());
-        await LegalHoldQueriesTests.ExecuteAsync(
-            database, TestDatabase.TenantB, LegalHoldQueriesTests.HoldOf(bTenant, ("ScopeType", "'Tenant'"), ("ScopeId", "@tenant")), LegalHoldQueriesTests.CategoryOf(bTenant, "Network"),
-            LegalHoldQueriesTests.HoldOf(bAna, ("ScopeId", $"'{world.Ana}'")), LegalHoldQueriesTests.CategoryOf(bAna, "Network"));
-
-        foreach (var rowLevelSecurity in new[] { true, false })
-        {
-            await RetentionWritesTests.PolicyAsync(database, rowLevelSecurity);
-            try
-            {
-                var state = $"row-level security {(rowLevelSecurity ? "on" : "off")}";
-                (await session.OnceAsync(Procedure, world.AnaRequest, commit: false)).Rows.Count.ShouldBe(2, $"only A's entries of Ana's user: {state}");
-                (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf, world.AnaOnBruno], commit: false)).Deleted.ShouldBe(2, $"the holds of B: {state}");
-                (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaInB], commit: false)).Error.ShouldBe(52002, $"an entry of B: {state}");
-                (await session.OnceAsync(Procedure, world.ForeignRequest, [world.ForeignSelf], commit: false)).Held
-                    .ShouldBeTrue($"a worker of B is no worker of A, so Organization cannot place her: {state}");
-            }
-            finally
-            {
-                await RetentionWritesTests.PolicyAsync(database, on: true);
-            }
-        }
-
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "every call was rolled back");
-        (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task D28_a_hold_placed_between_the_listing_and_the_erasing_call_is_found_even_in_snapshot_and_an_evaluation_that_fails_fails_closed()
-    {
-        await using var database = await DatabaseAsync();
-        var world = await WorldAsync(database);
-        await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
-
-        foreach (var snapshot in new[] { false, true })
-        {
-            // The caller lists in its transaction with the lock; a hold is then committed by someone who did not take it (the worst case); the erasing call
-            // of the listed ids, in the same transaction, finds it.
-            await session.BeginAsync(snapshot);
-            var listed = await session.CallAsync(Procedure, world.AnaRequest);
-            listed.Rows.Count.ShouldBe(2);
-            var hold = await HoldAsync(database, "Employee", $"'{world.Ana}'", ["Network"]);
-            var answer = await session.CallAsync(Procedure, world.AnaRequest, [.. listed.Rows.Select(static row => long.Parse(row.Split('|')[0], CultureInfo.InvariantCulture))]);
-            answer.Held.ShouldBeTrue($"snapshot {snapshot}: {answer.Error} {answer.Message}");
-            await session.RollbackAsync();
-            await RetentionHoldParityTests.ReleaseAsync(database, hold);
-        }
-
-        // The user of the certificate cannot read the categories of the holds: the evaluation fails, and so does the whole call, before erasing.
-        var signer = await SignerAsync(database);
-        await AsOwnerAsync(database, $"DENY SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
-        var failed = await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf]);
-        (failed.Error, failed.Deleted).ShouldBe((230, null), failed.Message);
-        (await session.OnceAsync(Procedure, world.AnaRequest)).Rows.Count.ShouldBe(2, "the listing reads no hold: it still answers");
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
-        await AsOwnerAsync(database, $"REVOKE SELECT (DataCategory) ON compl.LegalHoldCategory FROM [{signer}]; GRANT SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
-        (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf])).Deleted.ShouldBe(1, "the retry");
-    }
-
-    [Fact]
-    public async Task D28_D56_through_the_pipeline_the_suppression_of_Network_erases_only_what_is_free_once_with_the_same_digest_and_never_touches_the_chain()
+    public async Task PA_115_a_generic_Network_resolution_erases_the_free_network_of_the_punches_keeps_the_network_of_the_log_and_separates_the_evidence_by_store()
     {
         await using var database = await DatabaseAsync();
         var world = await WorldAsync(database);
@@ -287,57 +155,82 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
                 scope => new RetentionWritesTests.ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited, static () => false)));
         });
 
-        // The dry runs: Ana's free web punch and her two entries; Bruno held (his punch and his entry). Nothing changes.
-        (await ArcoAsync(retention, world.AnaRequest, world.AnaSha, dryRun: true)).ShouldBe((false, 3, 0));
-        (await ArcoAsync(retention, world.BrunoRequest, world.BrunoSha, dryRun: true)).ShouldBe((false, 0, 2));
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "a dry run erases nothing");
+        // The role still has, until the coordinated withdrawal of part 33g-1f-2, the transitional direct DML on the table (PA-107): what keeps the network
+        // of the log through the pipeline is the handler, and the boundary for any caller of the procedure.
+        (await RoleOnAsync(database, "compl.AuditEntryNetwork")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "the transitional grant, documented in §35");
 
-        // The real suppressions, once each; the repetition answers what was recorded, and a direct call for the executed measure gets 52003.
-        var real = await SendAsync(retention, world.AnaRequest, world.AnaSha, dryRun: false);
-        (real.AlreadyDone, real.ItemCount, real.HeldCount).ShouldBe((false, 3, 0));
-        (await ArcoAsync(retention, world.BrunoRequest, world.BrunoSha, dryRun: false)).ShouldBe((false, 0, 2));
-        var again = await SendAsync(retention, world.AnaRequest, world.AnaSha, dryRun: false);
-        (again.AlreadyDone, again.ItemCount, again.HeldCount).ShouldBe((true, 3, 0));
-        again.OutputSha256.ToArray().ShouldBe(real.OutputSha256.ToArray(), "the totals and the digest it recorded then");
-        await using (var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA))
+        // The dry run and the real one of Ana: her free web punch is erased, her disputed one kept; each store answers apart.
+        foreach (var dryRun in new[] { true, false })
         {
-            (await session.OnceAsync(Procedure, world.AnaRequest, [world.HrOnAna])).Error.ShouldBe(52003);
+            var report = await SendAsync(retention, world.AnaRequest, world.AnaSha, dryRun);
+            (report.AlreadyDone, report.ItemCount, report.HeldCount).ShouldBe((false, 1, 0), $"dry run {dryRun}");
+            Stores(report).ShouldBe(
+                [
+                    $"Sql:compl.AuditEntryNetwork|{PersonalDataGround.SecurityAndIntegrity}|",
+                    $"Sql:time.PunchNetwork||Deleted:{world.Ana}:1",
+                    $"Sql:time.RejectedSubmission|{PersonalDataGround.SecurityAndIntegrity}|",
+                ],
+                $"dry run {dryRun}");
         }
 
-        // Erased: the network of Ana's two entries and of her free punch. Kept: the network HR left on her entry, Bruno's (held), the worker of B's, B's,
-        // and the network of Ana's disputed punch: a finished execution is no total suppression.
-        (await NetworksAsync(database, TestDatabase.TenantA)).ShouldBe(
-            [world.HrOnAna.ToString(CultureInfo.InvariantCulture), world.BrunoSelf.ToString(CultureInfo.InvariantCulture), world.ForeignSelf.ToString(CultureInfo.InvariantCulture), world.OtherSelf.ToString(CultureInfo.InvariantCulture),
-                world.BAccountInA.ToString(CultureInfo.InvariantCulture)],
-            ignoreOrder: true);
+        // Bruno is held: his punch is kept as held, and his network of the log is still not applicable (it would be kept without the hold too).
+        var held = await SendAsync(retention, world.BrunoRequest, world.BrunoSha, dryRun: false);
+        (held.ItemCount, held.HeldCount).ShouldBe((0, 1));
+        Stores(held).ShouldContain($"Sql:compl.AuditEntryNetwork|{PersonalDataGround.SecurityAndIntegrity}|");
+
+        // The repetition answers what was recorded, with the same digest.
+        var again = await SendAsync(retention, world.AnaRequest, world.AnaSha, dryRun: false);
+        (again.AlreadyDone, again.ItemCount, again.HeldCount).ShouldBe((true, 1, 0));
+
+        // Every network of the log is kept: Ana's own entries included, the one HR left on her, Bruno's and B's. Of the punches, only Ana's free one is gone:
+        // the dispute keeps the network of its punch and reaches nothing of the log.
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(NetworksOfA, "no network of the log was erased");
         (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
         (await RowsAsync(database, "SELECT PunchId FROM [time].PunchNetwork;")).ShouldBe([world.AnaDisputed.ToString(), world.BrunoPunch.ToString()], ignoreOrder: true);
         (await EntriesAsync(database)).ShouldBe(entries, "no seeded entry, commitment or hash changed");
 
+        // The purge log names only the punches; the run of the command counts only them, and its output names the grounds, never a person or an address.
         (await RowsAsync(database, "SELECT ArcoRequestId, Action, SubjectRef, ItemCount, LOWER(CONVERT(varchar(64), ItemsSha256, 2)) FROM compl.PurgeLogEntry;"))
             .ShouldBe(
                 [
                     $"{world.AnaRequest}|Deleted|{world.Ana}|1|{Convert.ToHexStringLower(PersonalDataItems.Sha256([world.AnaPunch]))}",
-                    $"{world.AnaRequest}|Deleted|{world.Ana}|2|{Convert.ToHexStringLower(PersonalDataItems.Sha256([world.AnaSelf, world.AnaOnBruno]))}",
                     $"{world.BrunoRequest}|HeldSkipped|{world.Bruno}|1|{Convert.ToHexStringLower(PersonalDataItems.Sha256([world.BrunoPunch]))}",
-                    $"{world.BrunoRequest}|HeldSkipped|{world.Bruno}|1|{Convert.ToHexStringLower(PersonalDataItems.Sha256([world.BrunoSelf]))}",
                 ],
                 ignoreOrder: true);
         (await RowsAsync(database, "SELECT ArcoRequestId, IsDryRun, ItemCount, HeldCount FROM compl.ArcoCommandRun WHERE IsDryRun = 0;"))
-            .ShouldBe([$"{world.AnaRequest}|False|3|0", $"{world.BrunoRequest}|False|0|2"], ignoreOrder: true);
-        audited.ShouldBe([PersonalDataPipeline.Simulated, PersonalDataPipeline.Simulated, PersonalDataPipeline.Processed, PersonalDataPipeline.Processed]);
+            .ShouldBe([$"{world.AnaRequest}|False|1|0", $"{world.BrunoRequest}|False|0|1"], ignoreOrder: true);
+
+        audited.ShouldBe([PersonalDataPipeline.Simulated, PersonalDataPipeline.Processed, PersonalDataPipeline.Processed]);
         var written = (await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA)).Where(static entry => entry.Seq < 1000).ToList();
-        written.Select(static entry => entry.Seq).ShouldBe([1L, 2L, 3L, 4L], "the repetition is not audited again");
+        written.Select(static entry => entry.Seq).ShouldBe([1L, 2L, 3L], "the repetition is not audited again");
         var verification = AuditChainVerifier.Verify(TestDatabase.TenantA.Value, written.Select(AuditLogRows.Rebuild), await AuditLogRows.ReadHeadAsync(database, TestDatabase.TenantA));
         verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
         await RetentionHoldParityTests.ReleaseAsync(database, bruno);
     }
 
-    private static async Task<(bool AlreadyDone, int Items, int Held)> ArcoAsync(ServiceProvider retention, Guid request, byte[] sha, bool dryRun)
-    {
-        var report = await SendAsync(retention, request, sha, dryRun);
-        return (report.AlreadyDone, report.ItemCount, report.HeldCount);
-    }
+    // What each store answered: the store, its ground when the operation does not apply, and its outcomes as action:subject:items.
+    private static List<string> Stores(PersonalDataReport report) =>
+    [
+        .. report.Stores
+            .Select(static store => $"{store.Store}|{store.Result.NotApplicableGround}|"
+                + string.Join(',', store.Result.Outcomes.Select(static line => $"{line.Action}:{line.SubjectRef}:{line.ItemCount}")))
+            .Order(StringComparer.Ordinal),
+    ];
+
+    // The permissions of a database principal, as object|permission|column (empty for the whole object).
+    private static Task<List<string>> PermissionsOfAsync(TestDatabase database, string principal) => RowsAsync(
+        database,
+        $"""
+        SELECT OBJECT_SCHEMA_NAME(p.major_id) + '.' + OBJECT_NAME(p.major_id), p.permission_name, ISNULL(c.name, '')
+        FROM sys.database_permissions AS p
+        LEFT JOIN sys.columns AS c ON c.object_id = p.major_id AND c.column_id = p.minor_id
+        WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'{principal}') AND p.class = 1 AND p.state IN ('G', 'W');
+        """);
+
+    // The permissions of the retention role on a table.
+    private static Task<List<string>> RoleOnAsync(TestDatabase database, string table) => RowsAsync(
+        database,
+        $"SELECT permission_name FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'jornada_retention_role') AND major_id = OBJECT_ID(N'{table}') AND state IN ('G', 'W') ORDER BY 1;");
 
     private static async Task<PersonalDataReport> SendAsync(ServiceProvider services, Guid request, byte[] sha, bool dryRun)
     {
@@ -362,9 +255,9 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
     /// One call of the procedure on a connection of its own (no pool: the impersonation ends with it), as a member of the role without login (or
     /// <paramref name="user"/>), in the context of tenant A (or <paramref name="contextTenant"/>, or none), in a transaction (unless
     /// <paramref name="transaction"/> is false) with the lock of the legal holds of A (when <paramref name="locked"/>), rolled back. Returns the number of the
-    /// error of SQL, or null with the rows.
+    /// error of SQL and its message, or null with the rows.
     /// </summary>
-    private static async Task<(int? Error, List<string> Rows)> RawAsync(
+    private static async Task<(int? Error, string Message, List<string> Rows)> RawAsync(
         TestDatabase database,
         (string Name, object? Value)[] parameters,
         bool context = true,
@@ -413,11 +306,11 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
                 rows.Add(string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(column => Convert.ToString(reader.GetValue(column), CultureInfo.InvariantCulture))));
             }
 
-            return (null, rows);
+            return (null, string.Empty, rows);
         }
         catch (SqlException exception)
         {
-            return (exception.Number, []);
+            return (exception.Number, exception.Message, []);
         }
     }
 

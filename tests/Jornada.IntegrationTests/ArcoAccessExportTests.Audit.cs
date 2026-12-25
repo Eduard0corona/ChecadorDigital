@@ -5,7 +5,6 @@ using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.SharedKernel;
-using Microsoft.Data.SqlClient;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -167,8 +166,8 @@ public sealed partial class ArcoAccessExportTests
         var before = await AuditSnapshotAsync(database);
 
         // Each handler as the pipeline calls it, with the real filter of its category and Ana's hold on Audit and Network in force: the logs are kept for
-        // their retention of security, the hold for the life of the tenant, the network erases only through the signed procedure of the retention role, the block of a resolution records only
-        // the resolution and the block by term is of BLK-F2-001. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
+        // their retention of security (the network of the log too, part 33g-1f-1), the hold for the life of the tenant, the block of a resolution records
+        // only the resolution and the block by term is of BLK-F2-001. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
         foreach (var (category, name) in AuditStores)
         {
             var store = name["Sql:".Length..];
@@ -178,18 +177,9 @@ public sealed partial class ArcoAccessExportTests
                 var selection = new RetentionSelection.OfSubjects(subject);
                 Task<(PersonalDataResult Result, int Asked)> Suppress() =>
                     ComplianceHandlerAsync(database, category, store, (handler, holds) => handler.SuppressAsync(Personal(subject, holds), Token));
-                if (store == "compl.AuditEntryNetwork")
-                {
-                    // It erases only through its signed procedure (part 33g-1f-1), inside the operation that holds the lock of the legal holds of the
-                    // tenant: called here without it, the procedure refuses before anything is listed or asked.
-                    (await Should.ThrowAsync<SqlException>(Suppress)).Number.ShouldBe(52002, store);
-                }
-                else
-                {
-                    var suppressed = await Suppress();
-                    var ground = store == "compl.LegalHold" ? PersonalDataGround.LegalObligation : PersonalDataGround.SecurityAndIntegrity;
-                    (suppressed.Result.NotApplicableGround, suppressed.Asked).ShouldBe((ground, 0), store);
-                }
+                var suppressed = await Suppress();
+                var ground = store == "compl.LegalHold" ? PersonalDataGround.LegalObligation : PersonalDataGround.SecurityAndIntegrity;
+                (suppressed.Result.NotApplicableGround, suppressed.Asked).ShouldBe((ground, 0), store);
 
                 var blocked = await ComplianceHandlerAsync(database, category, store, (handler, holds) => handler.BlockAsync(Personal(subject, holds), Token));
                 (blocked.Result.Applies, blocked.Result.Outcomes.Count, blocked.Asked).ShouldBe((true, 0, 0), store);

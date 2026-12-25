@@ -2,7 +2,6 @@ using System.Data.Common;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Identity.Accounts;
-using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Compliance.Persistence;
@@ -170,7 +169,7 @@ public sealed class ComplianceHandlersTests
     }
 
     [Fact]
-    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_or_the_logs_and_the_network_erases_only_inside_a_command()
+    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_the_logs_or_the_network_of_the_log()
     {
         var probe = new TenantProbe();
         using var context = Context(probe);
@@ -179,18 +178,10 @@ public sealed class ComplianceHandlersTests
             var pair = Pair(handler);
             var holds = new Holds();
             Task<PersonalDataResult> Suppress() => handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token);
-            if (pair == Network)
-            {
-                // 08 §4.10: the cancellation of the network proceeds; it erases only through its signed procedure (part 33g-1f-1), inside the transaction of
-                // a command: outside one it is not reached, nothing is listed and no hold is asked.
-                (await Should.ThrowAsync<InvalidOperationException>(Suppress, pair)).Message.ShouldContain("inside the transaction of a command");
-            }
-            else
-            {
-                var result = await Suppress();
-                var ground = pair is Audit or Purge ? PersonalDataGround.SecurityAndIntegrity : PersonalDataGround.LegalObligation;
-                (result.Applies, result.NotApplicableGround, result.Outcomes.Count).ShouldBe((false, ground, 0), pair);
-            }
+            // 08 §4.10: the network of the audit log is of the log of security, whose early cancellation is improper (open question 115, part 33g-1f-1).
+            var result = await Suppress();
+            var ground = pair is Audit or Purge or Network ? PersonalDataGround.SecurityAndIntegrity : PersonalDataGround.LegalObligation;
+            (result.Applies, result.NotApplicableGround, result.Outcomes.Count).ShouldBe((false, ground, 0), pair);
 
             holds.Asked.ShouldBe(0, $"{pair}: nothing is erased, so no hold is asked");
         }
@@ -267,11 +258,9 @@ public sealed class ComplianceHandlersTests
     [
         new AgreementAcceptanceHandler(context), new EmployeeAgreementStatusHandler(context), new ConsentEventHandler(context),
         new DpaAcceptanceHandler(context, accounts), new ArcoRequestHandler(context), new ArcoRequestEventHandler(context), new ArcoResolutionHandler(context),
-        new ArcoCommandRunHandler(context), new AuditEntryHandler(context, accounts), new AuditEntryNetworkHandler(context, accounts, Suppression()),
+        new ArcoCommandRunHandler(context), new AuditEntryHandler(context, accounts), new AuditEntryNetworkHandler(context, accounts),
         new LegalHoldHandler(context), new PurgeLogEntryHandler(context),
     ];
-
-    private static SignedAuditNetworkSuppressionReader Suppression() => new(new UnitOfWorkConnection(static () => "Server=unreachable.invalid;Connect Timeout=1"));
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
 
