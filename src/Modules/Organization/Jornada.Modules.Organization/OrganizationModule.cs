@@ -120,6 +120,7 @@ public static class OrganizationModule
             .ValidateOnStart();
         services.TryAddScoped<IUploadIdempotencyKeys, NoUploadIdempotencyKeys>();
         services.AddOptions<ImportOptions>().BindConfiguration(ImportOptions.Section);
+        services.AddSingleton<ImportUploadCleanup>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 

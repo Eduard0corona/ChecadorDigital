@@ -156,14 +156,18 @@ internal static class ImportEndpoints
         }
 
         var upload = admission.Value.Reservation;
-        var committed = false;
-        var blobWritten = false;
+        var completed = false;
+        IImportBlobUpload? started = null;
         try
         {
             ImportBody body;
             var renewal = new Renewal(dispatcher, timeProvider, limits, upload.UploadId, reserved ? key : null, found.StartedAtUtc);
+
+            // The writer: every call to Storage is awaited here (each block as it fills, then the commit), and the renewal of the lease ticks inside the
+            // reading. Once this block ends the upload is disposed and nothing of this request writes to the path again.
             await using (var blob = store.Start(path))
             {
+                started = blob;
                 try
                 {
                     body = await ImportMultipart.ReadAsync(request.Body, boundary, blob.Content, renewal.TickAsync, cancellationToken).ConfigureAwait(false);
@@ -186,10 +190,8 @@ internal static class ImportEndpoints
                     return UnknownKind();
                 }
 
-                // The blob is committed before the job exists (07 §1.11 step 3): the job never points at a file that is not there. It may exist from the
-                // moment the commit is sent: a commit that throws (the client left, a timeout) after Storage applied it leaves the file there, so from here
-                // on the abort deletes it (DeleteIfExists: nothing to delete is a verified deletion) and never records a deletion it did not do.
-                blobWritten = true;
+                // The blob is committed before the job exists (07 §1.11 step 3): the job never points at a file that is not there. The path counts as
+                // populated from the first block sent, not from the commit (IImportBlobUpload.SentAny).
                 await blob.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -231,21 +233,19 @@ internal static class ImportEndpoints
                 return completion.Error.ToProblem();
             }
 
-            committed = true;
+            completed = true;
             return new StoredResult(response, Replayed: false);
         }
         finally
         {
-            if (!committed)
+            if (!completed)
             {
-                // Without effects (413, 400, 409, 422, replay, lease lost, disconnection or error): the blob goes, the reservation closes and the key is
-                // freed, each only while it is still this request's, and none of it waits for a client that left.
-                var deleted = !blobWritten || await TryDeleteAsync(store, path, timeProvider).ConfigureAwait(false);
-                await dispatcher.Send(new AbortImportUploadCommand(upload.UploadId, deleted), CancellationToken.None).ConfigureAwait(false);
-                if (reserved)
-                {
-                    await keys.ReleaseAsync(key, found.StartedAtUtc, CancellationToken.None).ConfigureAwait(false);
-                }
+                // Not known to have ended in its job (413, 400, 409, 422, replay, lease lost, disconnection, or a completion that threw and may have been
+                // committed all the same): the reservation is adjudicated first, and only a confirmed abort without a job cleans the file and frees the key
+                // (resolution of the owner 8067920878; comments 5055336302, 5055339165 and 5055351625). None of it waits for a client that left.
+                await services.GetRequiredService<ImportUploadCleanup>()
+                    .AbandonAsync(store, upload.UploadId, path, started, reserved ? key : null, found.StartedAtUtc)
+                    .ConfigureAwait(false);
             }
         }
     }
@@ -256,25 +256,6 @@ internal static class ImportEndpoints
     private const string ConflictCode = "Conflict";
 
     private const string JsonContentType = "application/json; charset=utf-8";
-
-    // How long the abort waits for the deletion of the blob. SUPUESTO: a deletion takes well under a second; past this, 9f-2c retries it.
-    private static readonly TimeSpan DeleteTimeout = TimeSpan.FromSeconds(30);
-
-    // A blob that could not be deleted keeps its reference in the reservation: ImportMaintenanceJob retries it (06 ENT-ImportJob). Never with the token of
-    // the request, which is cancelled when the client leaves: with a token of its own and a limit, so a deletion neither fails for that nor waits forever.
-    private static async Task<bool> TryDeleteAsync(IImportBlobStore store, string path, TimeProvider timeProvider)
-    {
-        try
-        {
-            using var limit = new CancellationTokenSource(DeleteTimeout, timeProvider);
-            await store.DeleteAsync(path, limit.Token).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            return false;
-        }
-    }
 
     private static IResult Refusal(HttpContext http, Error error)
     {

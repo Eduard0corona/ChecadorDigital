@@ -149,12 +149,22 @@ internal sealed record CompleteImportUploadCommand(
     DateTime UploadedAtUtc) : ICommand<Guid>;
 
 /// <summary>
-/// Closes an aborted upload (06: <c>Aborted</c>) while it is still streaming, and records that its blob is gone once the caller deleted it, so nothing is
-/// left for <c>ImportMaintenanceJob</c>; a blob that could not be deleted keeps its reference.
+/// (A) The adjudication of an abandoned upload (resolution of the owner 8067920878 on PR #533): under the lock of the tenant, a compare-and-set of this
+/// reservation from <c>Streaming</c> to <c>Aborted</c> (06). True only when it did, which is what makes the file, still without a job, this request's to
+/// clean. False when the reservation is no longer streaming: <c>Completed</c> with its job (the commit of SQL went through even if its answer was lost; the
+/// file and the answer are the job's, 07 §1.11 step 3), or closed by another hand; or when the lock did not come in time. The caller runs it in a unit of
+/// work of its own, on a new connection and with its own limit: an answer that does not come means nothing is cleaned.
 /// </summary>
 /// <param name="UploadId">The reservation.</param>
-/// <param name="FileDeleted">Whether the blob was deleted (or never written).</param>
-internal sealed record AbortImportUploadCommand(Guid UploadId, bool FileDeleted) : ICommand<Unit>;
+internal sealed record AbortImportUploadCommand(Guid UploadId) : ICommand<bool>;
+
+/// <summary>
+/// (B) The record that the file of an aborted upload is gone (06 ENT-ImportJob: <c>FileDeletedAtUtc</c>), as a compare-and-set of the same reservation in
+/// <c>Aborted</c>, without a job and without a record yet: only after its cleanup was verified, or when nothing ever reached Storage. A file that could not be
+/// cleaned keeps its reference, for <c>ImportMaintenanceJob</c> (9f-2c).
+/// </summary>
+/// <param name="UploadId">The reservation.</param>
+internal sealed record RecordImportFileDeletedCommand(Guid UploadId) : ICommand<bool>;
 
 /// <summary>The lock of the imports of a tenant and the words of its refusals.</summary>
 internal static class ImportUploadRules
@@ -394,27 +404,42 @@ internal sealed class CompleteImportUploadHandler(
     }
 }
 
-internal sealed class AbortImportUploadHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<AbortImportUploadCommand, Unit>
+internal sealed class AbortImportUploadHandler(OrganizationDbContext context, ITenantContext tenantContext) : ICommandHandler<AbortImportUploadCommand, bool>
 {
-    public async Task<Result<Unit>> Handle(AbortImportUploadCommand command, CancellationToken cancellationToken)
+    public async Task<Result<bool>> Handle(AbortImportUploadCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        // Only while streaming: a reservation already closed with its job (or by another hand) is not this request's to abort.
-        await context.ImportUploads
-            .Where(upload => upload.Id == command.UploadId && upload.Status == ImportVocabulary.Streaming)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.Status, ImportVocabulary.Aborted), cancellationToken)
-            .ConfigureAwait(false);
-        if (command.FileDeleted)
+        // Under the lock the completion takes: never between a job and the close of its reservation.
+        if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
         {
-            var now = ImportClock.Now(timeProvider);
-            await context.ImportUploads
-                .Where(upload => upload.Id == command.UploadId && upload.Status == ImportVocabulary.Aborted && upload.FileDeletedAtUtc == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.FileDeletedAtUtc, now), cancellationToken)
-                .ConfigureAwait(false);
+            return false;
         }
 
-        return Unit.Value;
+        // Only while streaming and without a job: a reservation already closed with its job (or by another hand) is not this request's to abort.
+        var aborted = await context.ImportUploads
+            .Where(upload => upload.Id == command.UploadId && upload.Status == ImportVocabulary.Streaming && upload.ImportJobId == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.Status, ImportVocabulary.Aborted), cancellationToken)
+            .ConfigureAwait(false);
+        return aborted == 1;
+    }
+}
+
+internal sealed class RecordImportFileDeletedHandler(OrganizationDbContext context, TimeProvider timeProvider)
+    : ICommandHandler<RecordImportFileDeletedCommand, bool>
+{
+    public async Task<Result<bool>> Handle(RecordImportFileDeletedCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var now = ImportClock.Now(timeProvider);
+        var recorded = await context.ImportUploads
+            .Where(upload => upload.Id == command.UploadId
+                && upload.Status == ImportVocabulary.Aborted
+                && upload.ImportJobId == null
+                && upload.FileDeletedAtUtc == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.FileDeletedAtUtc, now), cancellationToken)
+            .ConfigureAwait(false);
+        return recorded == 1;
     }
 }
 

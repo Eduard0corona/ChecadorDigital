@@ -155,6 +155,49 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
         (await CountAsync(database, TestDatabase.TenantA)).ShouldBe(3);
     }
 
+    [Fact]
+    public async Task RF_ADM_007_the_abort_adjudicates_only_a_reservation_still_streaming_without_a_job_and_the_deletion_is_recorded_once_on_it()
+    {
+        // Resolution of the owner 8067920878 on PR #533: (A) a compare-and-set Streaming -> Aborted under the lock; (B) the record on the same reservation
+        // Aborted, without a job; a reservation Completed with its job is the job's, and is never aborted nor marked.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var instance = Instance(database, new ManualTime(T0));
+        var limits = Limits(perHour: 10);
+        var streaming = (await ReserveAsync(instance, TestDatabase.TenantA, limits)).Reservation!.UploadId;
+        var completed = (await ReserveAsync(instance, TestDatabase.TenantA, limits)).Reservation!.UploadId;
+        var job = Guid.NewGuid();
+        await ExecuteAsync(database, TestDatabase.TenantA, $"""
+            INSERT INTO org.ImportJob (Id, TenantId, Kind, FileSha256, BlobPath, Status, TotalRows, ValidRows, ErrorRows, AppliedRows, AdmissionSequence,
+                QueuedAtUtc, RetakeCount, FileCleanupAttempts)
+            SELECT '{job}', @tenant, 'Employees', CRYPT_GEN_RANDOM(32), BlobPath, 'Uploaded', 0, 0, 0, 0, NULL, SYSUTCDATETIME(), 0, 0
+            FROM org.ImportUpload WHERE Id = '{completed}';
+            """);
+        await ExecuteAsync(database, TestDatabase.TenantA, $"UPDATE org.ImportUpload SET Status = 'Completed', ImportJobId = '{job}' WHERE Id = '{completed}';");
+
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeFalse("not before it is adjudicated");
+        (await AdjudicateAsync(instance, TestDatabase.TenantA, completed)).ShouldBeFalse("completed with its job: the file and the answer are the job's");
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, completed)).ShouldBeFalse();
+        (await AdjudicateAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeTrue();
+        (await AdjudicateAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeFalse("adjudicated once: a second abort owns nothing");
+        (await AdjudicateAsync(instance, TestDatabase.TenantB, streaming)).ShouldBeFalse("another tenant does not see it (row-level security)");
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeTrue();
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeFalse("recorded once: a retry changes nothing");
+
+        (await ScalarAsync(database, TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportUpload WHERE Id = '{completed}' AND Status = 'Completed' AND FileDeletedAtUtc IS NULL;"))
+            .ShouldBe(1);
+        (await ScalarAsync(database, TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportUpload WHERE Id = '{streaming}' AND Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;"))
+            .ShouldBe(1);
+    }
+
+    private static async Task ExecuteAsync(TestDatabase database, TenantId tenant, string statement)
+    {
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = statement;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1, statement);
+    }
+
     // An instance of the API over the database: its own services and connections, the clock of the test.
     private static ServiceProvider Instance(TestDatabase database, TimeProvider clock) =>
         TestDatabase.BuildServices(database.ConnectionString, services =>
@@ -196,14 +239,31 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
             token => handler.Handle(new RenewImportUploadCommand(uploadId, Key: null, default), token), Token);
     }
 
+    // The abort of a request whose file was cleaned: (A) the adjudication, then (B) the record of the verified cleanup.
     private static async Task AbortAsync(ServiceProvider instance, TenantId tenant, Guid uploadId)
+    {
+        (await AdjudicateAsync(instance, tenant, uploadId)).ShouldBeTrue();
+        (await RecordDeletedAsync(instance, tenant, uploadId)).ShouldBeTrue();
+    }
+
+    private static async Task<bool> AdjudicateAsync(ServiceProvider instance, TenantId tenant, Guid uploadId)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = instance.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var handler = new AbortImportUploadHandler(services.GetRequiredService<OrganizationDbContext>(), services.GetRequiredService<TimeProvider>());
-        (await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
-            token => handler.Handle(new AbortImportUploadCommand(uploadId, FileDeleted: true), token), Token)).IsSuccess.ShouldBeTrue();
+        var handler = new AbortImportUploadHandler(services.GetRequiredService<OrganizationDbContext>(), services.GetRequiredService<ITenantContext>());
+        return (await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+            token => handler.Handle(new AbortImportUploadCommand(uploadId), token), Token)).Value;
+    }
+
+    private static async Task<bool> RecordDeletedAsync(ServiceProvider instance, TenantId tenant, Guid uploadId)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = instance.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var handler = new RecordImportFileDeletedHandler(services.GetRequiredService<OrganizationDbContext>(), services.GetRequiredService<TimeProvider>());
+        return (await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+            token => handler.Handle(new RecordImportFileDeletedCommand(uploadId), token), Token)).Value;
     }
 
     private static Task<int> CountAsync(TestDatabase database, TenantId tenant) => ScalarAsync(database, tenant, "SELECT COUNT(*) FROM org.ImportUpload;");

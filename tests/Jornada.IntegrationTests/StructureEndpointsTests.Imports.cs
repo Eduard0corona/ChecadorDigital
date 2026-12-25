@@ -3,7 +3,10 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Azure;
 using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
+using Azure.Storage.Blobs.Specialized;
 using Jornada.Application;
 using Jornada.Infrastructure.Importing;
 using Jornada.IntegrationTests.Support;
@@ -183,6 +186,19 @@ public sealed partial class StructureEndpointsTests
         notYet.Json["errors"]!["kind"]![0]!.GetValue<string>().ShouldBe("Tipos admitidos: Employees.");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob WHERE Kind <> 'Employees';")).ShouldBe("0");
 
+        // The same refusals once the file already went out in blocks (1 MiB in UseContainer): a kind not enabled and a multipart without its closing boundary,
+        // over a file of 3 MiB, stop after the upload staged blocks (comments 5055336302 and 5055351625 of the review).
+        var blocks = new byte[3 * 1024 * 1024];
+        blocks.AsSpan().Fill((byte)'c');
+        foreach (var (body, why) in (IEnumerable<(byte[], string)>)[
+            (Body("VacationBalances", blocks), "a kind not enabled, after the blocks of the file"),
+            (Body("Employees", blocks, close: false), "no closing boundary, after the blocks of the file"),
+        ])
+        {
+            var refused = await UploadAsync(hr, key, body, chunked: true);
+            refused.Status.ShouldBe(HttpStatusCode.BadRequest, why);
+        }
+
         // Not a multipart: 415, before reading anything.
         using (var json = new HttpRequestMessage(HttpMethod.Post, Imports) { Content = new StringContent("{\"kind\":\"Employees\"}", Encoding.UTF8, "application/json") })
         {
@@ -191,9 +207,11 @@ public sealed partial class StructureEndpointsTests
             response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
         }
 
-        // Nothing is left behind: only the blob of the upload that went through; every other reservation closed with its file verified gone; the key free.
+        // Nothing is left behind: only the blob of the upload that went through, committed or not (no uncommitted blocks of an aborted upload: the 413 of the
+        // file over 20 MB staged 20 of them); every other reservation closed with its file verified gone; the key free.
         (await BlobsAsync(container)).Count.ShouldBe(1);
-        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;")).ShouldBe("13");
+        (await LeftInStorageAsync(identity.Database, container)).ShouldBeEmpty("no blob nor uncommitted block at the path of an aborted upload");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;")).ShouldBe("15");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status <> 'Aborted';")).ShouldBe("1");
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
         (await UploadAsync(hr, key, Body("Employees", ImportCsv))).Status.ShouldBe(HttpStatusCode.Accepted, "the key of the refused uploads runs as new");
@@ -314,46 +332,6 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
     }
 
-    [Fact]
-    public async Task RF_ADM_007_a_commit_that_throws_after_storage_applied_it_deletes_the_file_or_never_records_its_deletion()
-    {
-        // Comment 5055206086 of the review: the commit of the blob reaches Storage and then throws (the client left, a timeout). The abort must delete the
-        // file it may have left and record the deletion only once it is done.
-        await using var azurite = new TzdbBlobStoreTests.Azurite();
-        await azurite.InitializeAsync();
-        var container = await azurite.NewContainerAsync();
-        await using var identity = await IdentityServer.StartAsync(sql);
-        foreach (var deletes in (bool[])[true, false])
-        {
-            await using var api = await ApiServer.StartAsync(identity, services =>
-            {
-                TurnOn(services);
-                services.Replace(ServiceDescriptor.Scoped<IImportBlobStore>(provider =>
-                    new CommitThenThrowStore(new BlobImportStore(container, provider.GetRequiredService<ITenantContext>(), 1024 * 1024), deletes)));
-            });
-            using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
-            var refused = await UploadAsync(hr, Guid.NewGuid(), Body("Employees", ImportCsv));
-            refused.Status.ShouldNotBe(HttpStatusCode.Accepted);
-
-            var path = await ImportScalarAsync(identity.Database, "SELECT TOP (1) BlobPath FROM org.ImportUpload ORDER BY StartedAtUtc DESC;");
-            (await ImportScalarAsync(identity.Database, $"SELECT Status FROM org.ImportUpload WHERE BlobPath = '{path}';")).ShouldBe("Aborted");
-            var deletedAt = await ImportScalarAsync(
-                identity.Database, $"SELECT CASE WHEN FileDeletedAtUtc IS NULL THEN 'null' ELSE 'set' END FROM org.ImportUpload WHERE BlobPath = '{path}';");
-            if (deletes)
-            {
-                (await BlobsAsync(container)).ShouldNotContain(path!, "the file the commit left is deleted");
-                deletedAt.ShouldBe("set", "and its deletion is recorded");
-            }
-            else
-            {
-                (await BlobsAsync(container)).ShouldContain(path!, "the deletion failed: the file is still there");
-                deletedAt.ShouldBe("null", "so its deletion is never recorded: 9f-2c retries it");
-            }
-
-            (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob;")).ShouldBe("0");
-        }
-    }
-
     // Uploads on, as a test that uploads turns them on explicitly (Imports:Enabled is false by default).
     private static void TurnOn(IServiceCollection services) => services.PostConfigure<ImportOptions>(static options => options.Enabled = true);
 
@@ -364,40 +342,46 @@ public sealed partial class StructureEndpointsTests
         services.Replace(ServiceDescriptor.Scoped<IImportBlobStore>(provider => new BlobImportStore(container, provider.GetRequiredService<ITenantContext>(), 1024 * 1024)));
     }
 
-    // A store whose commit is applied by Storage and then throws, as when the client leaves while the answer of Put Block List is on its way; its deletions
-    // work or fail.
-    private sealed class CommitThenThrowStore(IImportBlobStore inner, bool deletes) : IImportBlobStore
-    {
-        public string NewPath() => inner.NewPath();
-
-        public IImportBlobUpload Start(string path) => new Upload(inner.Start(path));
-
-        public Task DeleteAsync(string path, CancellationToken cancellationToken) =>
-            deletes ? inner.DeleteAsync(path, cancellationToken) : throw new IOException("Storage did not answer the deletion.");
-
-        private sealed class Upload(IImportBlobUpload inner) : IImportBlobUpload
-        {
-            public Stream Content => inner.Content;
-
-            public async Task CommitAsync(CancellationToken cancellationToken)
-            {
-                await inner.CommitAsync(cancellationToken);
-                throw new IOException("The answer of the commit was lost.");
-            }
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
-        }
-    }
-
+    // Every blob of the container, committed or not: a path with only uncommitted blocks (an upload abandoned before its commit) is listed too.
     private static async Task<List<string>> BlobsAsync(BlobContainerClient container)
     {
         List<string> names = [];
-        await foreach (var item in container.GetBlobsAsync(cancellationToken: Token))
+        await foreach (var item in container.GetBlobsAsync(new GetBlobsOptions { States = BlobStates.Uncommitted }, Token))
         {
             names.Add(item.Name);
         }
 
         return names;
+    }
+
+    // The paths of the aborted uploads that still hold anything in Storage: a blob, or blocks committed or not (Get Block List, uncommitted included).
+    private static async Task<List<string>> LeftInStorageAsync(TestDatabase database, BlobContainerClient container)
+    {
+        var paths = await ImportScalarAsync(database, "SELECT STRING_AGG(BlobPath, ',') FROM org.ImportUpload WHERE Status = 'Aborted';");
+        List<string> left = [];
+        foreach (var path in (paths ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (await BlocksAsync(container, path) > 0 || await container.GetBlobClient(path).ExistsAsync(Token))
+            {
+                left.Add(path);
+            }
+        }
+
+        return left;
+    }
+
+    // The blocks at a path, committed and uncommitted; none when nothing is there.
+    private static async Task<int> BlocksAsync(BlobContainerClient container, string path)
+    {
+        try
+        {
+            var list = (await container.GetBlockBlobClient(path).GetBlockListAsync(BlockListTypes.All, cancellationToken: Token)).Value;
+            return list.CommittedBlocks.Count() + list.UncommittedBlocks.Count();
+        }
+        catch (RequestFailedException exception) when (exception.Status == 404)
+        {
+            return 0;
+        }
     }
 
     private static string Reservations(int count, string status, string leaseUntil) => string.Join('\n', Enumerable.Range(0, count).Select(_ => $"""
@@ -500,7 +484,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A body without a known length: the client sends it chunked, so only the count while reading can stop it.</summary>
-    private sealed class ForwardOnlyStream(byte[] bytes) : Stream
+    private sealed class ForwardOnlyStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
     {
         private int _position;
 
@@ -520,7 +504,13 @@ public sealed partial class StructureEndpointsTests
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            var read = Math.Min(count, bytes.Length - _position);
+            // A client that leaves half-way: its body breaks after failAfter bytes.
+            if (_position >= failAfter)
+            {
+                throw new IOException("The client left.");
+            }
+
+            var read = Math.Min(count, Math.Min(bytes.Length, failAfter) - _position);
             Array.Copy(bytes, _position, buffer, offset, read);
             _position += read;
             return read;
