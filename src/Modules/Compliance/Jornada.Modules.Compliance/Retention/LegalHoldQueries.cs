@@ -56,6 +56,13 @@ internal sealed partial class LegalHoldQueries(
         return evaluation.Verdict;
     }
 
+    /// <inheritdoc />
+    public async ValueTask<bool> HasAnyHoldAsync(TenantId tenant, CancellationToken cancellationToken)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        return (await reads.ActiveHoldsAsync(tenant, cancellationToken).ConfigureAwait(false)).Count > 0;
+    }
+
     private async ValueTask<EmployeePlacements?> PlacementsAsync(TenantId tenant, PersonalDataSubject subject, CancellationToken cancellationToken)
     {
         var employee = subject.Employee;
