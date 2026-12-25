@@ -388,7 +388,7 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Of_the_notice_of_an_escalated_missing_punch_only_its_status_changes_and_only_the_retention_role_deletes_it()
+    public async Task Of_the_notice_of_an_escalated_missing_punch_only_its_status_changes_and_the_retention_role_has_no_direct_dml_on_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -509,7 +509,7 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("SEC", "SEC-002")]
-    public async Task Of_the_state_of_the_reconciliation_the_application_never_moves_the_cutoff_another_tenant_sees_nothing_and_only_the_retention_role_deletes_it()
+    public async Task Of_the_state_of_the_reconciliation_the_application_never_moves_the_cutoff_another_tenant_sees_nothing_and_the_retention_role_has_no_direct_dml_on_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
 

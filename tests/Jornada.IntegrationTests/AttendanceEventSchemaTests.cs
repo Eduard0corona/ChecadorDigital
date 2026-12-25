@@ -107,7 +107,7 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_005_the_application_appends_an_event_and_a_note_and_never_rewrites_them_only_the_retention_role_suppresses_the_text_and_the_trigger_stops_even_the_owner()
+    public async Task SEC_005_the_application_appends_an_event_and_a_note_and_never_rewrites_them_the_retention_role_has_no_direct_dml_on_the_note_and_the_trigger_stops_even_the_owner()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
