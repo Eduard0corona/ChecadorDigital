@@ -54,12 +54,20 @@ public static class JobsServiceCollectionExtensions
     public const int ExportWorkerCount = 2;
 
     /// <summary>
+    /// How many validations or confirmations of imports one instance of the worker runs at the same time (05 §9.2, 07 §1.7: "un presupuesto global de
+    /// <i>workers</i> para la cola <c>imports</c>", D57). <c>SUPUESTO</c>: 2, like the exports, until it is measured (05 §20); each holds a file of up to
+    /// 20 MB in memory while it validates it, and the turn of each tenant already admits one at a time.
+    /// </summary>
+    public const int ImportWorkerCount = 2;
+
+    /// <summary>
     /// Registers the Hangfire servers of the worker (≥ 2 instances, ADR-012), plus the client and storage of <see cref="AddJornadaJobs"/>: one on every queue
-    /// of 05 §9.2 but <c>exports</c>, and one of its own on <c>exports</c> with at most <see cref="ExportWorkerCount"/> workers (ADR-019, BLK-F1-029 part
-    /// 29g-3), so the exports never take the workers of the other queues and never read more than that at once.
+    /// of 05 §9.2 but <c>exports</c> and <c>imports</c>, one of its own on <c>exports</c> with at most <see cref="ExportWorkerCount"/> workers (ADR-019,
+    /// BLK-F1-029 part 29g-3), so the exports never take the workers of the other queues and never read more than that at once, and one of its own on
+    /// <c>imports</c> with at most <see cref="ImportWorkerCount"/> workers (07 §1.7, D57; BLK-F1-009 part 9f-2b), for the same reason.
     /// </summary>
     /// <param name="services">The service collection.</param>
-    /// <param name="configure">Further options of both servers (worker count, polling); the server of the exports keeps its queue and its limit.</param>
+    /// <param name="configure">Further options of the servers (worker count, polling); the servers of the exports and the imports keep their queue and their limit.</param>
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddJornadaJobServer(this IServiceCollection services, Action<BackgroundJobServerOptions>? configure = null)
     {
@@ -67,7 +75,7 @@ public static class JobsServiceCollectionExtensions
         services.AddJornadaJobs();
         services.AddHangfireServer(options =>
         {
-            options.Queues = [.. JornadaQueues.All.Where(static queue => queue != JornadaQueues.Exports)];
+            options.Queues = [.. JornadaQueues.All.Where(static queue => queue is not (JornadaQueues.Exports or JornadaQueues.Imports))];
             configure?.Invoke(options);
         });
         services.AddHangfireServer(options =>
@@ -75,6 +83,12 @@ public static class JobsServiceCollectionExtensions
             configure?.Invoke(options);
             options.Queues = [JornadaQueues.Exports];
             options.WorkerCount = Math.Min(options.WorkerCount, ExportWorkerCount);
+        });
+        services.AddHangfireServer(options =>
+        {
+            configure?.Invoke(options);
+            options.Queues = [JornadaQueues.Imports];
+            options.WorkerCount = Math.Min(options.WorkerCount, ImportWorkerCount);
         });
         return services;
     }

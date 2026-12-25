@@ -66,6 +66,10 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, $"SELECT Status + ':' + LOWER(CONVERT(varchar(36), ImportJobId)) FROM org.ImportUpload;")).ShouldBe($"Completed:{id}");
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportUploaded' AND EntityId = '{id}';")).ShouldBe("1");
 
+        // The same transaction asks for its validation (07 §1.11 step 4; BLK-F1-009 part 9f-2b): one ImportValidationRequestedV1 with the job, in the outbox.
+        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM outbox.OutboxMessage WHERE Type = 'ImportValidationRequestedV1' AND JSON_VALUE(PayloadJson, '$.importJobId') = '{id:D}';"))
+            .ShouldBe("1");
+
         // The state of the import, to whoever uploaded it and to the administrator of the whole tenant; to nobody else, and never to another tenant.
         (await GetImportAsync(hr, id)).Status.ShouldBe(HttpStatusCode.OK);
         var read = await GetImportAsync(admin, id);

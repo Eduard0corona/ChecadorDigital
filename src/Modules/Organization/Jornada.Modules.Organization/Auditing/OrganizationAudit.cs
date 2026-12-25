@@ -111,6 +111,18 @@ internal static class OrganizationAudit
         /// or, for an aborted upload, of its reservation; with the SHA-256 of the file only when it is known; never a personal datum.
         /// </summary>
         public const string ImportFileDeleted = nameof(ImportFileDeleted);
+
+        /// <summary>
+        /// The validation of an import ended in <c>Validated</c> (06 ENT-ImportJob; BLK-F1-009 part 9f-2b): by the system, with the counts of its rows; never
+        /// a value of a row.
+        /// </summary>
+        public const string ImportValidated = nameof(ImportValidated);
+
+        /// <summary>
+        /// The validation of an import ended in <c>Failed</c> (06 ENT-ImportJob: a file that cannot be read, a version that is not the one uploaded, or the
+        /// takes back exhausted; BLK-F1-009 part 9f-2b): by the system, with the code of the reason; never the content of the file.
+        /// </summary>
+        public const string ImportValidationFailed = nameof(ImportValidationFailed);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
