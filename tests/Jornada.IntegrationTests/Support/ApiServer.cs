@@ -107,6 +107,10 @@ internal sealed class ApiServer : IAsyncDisposable
             // And for the public verification (07 §1.7: 10 every 15 minutes by address): every request of a test server comes from the same address (none).
             // The tests of the host (PublicVerificationEndpointsTests of Jornada.Api.Tests) see the 429.
             host.UseSetting("RateLimiting:AuthSensitive:Requests", "100000");
+
+            // And for the uploads of the imports (07 §1.7: 10 an hour by tenant): the tests of the uploads send many in a row in one tenant.
+            // StructureEndpointsTests.Imports sets its own limits to see the 429.
+            host.UseSetting("RateLimiting:Imports:UploadsPerHour", "10000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

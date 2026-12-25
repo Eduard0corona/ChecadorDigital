@@ -1192,6 +1192,11 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
 
+        // The CSV imports of part 9f-2a (D57): the suite sends JSON, never a multipart, so an upload answers 415 to every role that may, before it reserves
+        // anything; the state of an import uploaded by somebody else, which the administrator of the whole tenant reads.
+        ["Imports_Create"] = new() { Headers = static _ => Idempotent() },
+        ["Imports_Get"] = new() { Seed = static (database, tenant) => ImportAsync(database, tenant) },
+
         // API-Geofences (BLK-F1-010 part 10b-1): a new geofence with a name of its own on each call (one active name per work site); a PUT repeats the
         // seeded name and circle, so it writes no version, and a second deactivation answers the same geofence.
         ["Geofences_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
@@ -2548,6 +2553,24 @@ internal static class OperationFixtures
     }
 
     /// <summary>An export of payroll in the queue of the tenant, requested by <paramref name="requester"/> (as the owner, through RLS).</summary>
+    /// <summary>An import of <paramref name="tenant"/> in <c>Uploaded</c>, uploaded by somebody else, with its file under the prefix of the tenant.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ImportAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.ImportJob (Id, TenantId, Kind, FileSha256, BlobPath, [Status], TotalRows, ValidRows, ErrorRows, AppliedRows, QueuedAtUtc,
+                                       RetakeCount, FileCleanupAttempts, CreatedByUserId)
+            VALUES (@id, @tenant, 'Employees', CRYPT_GEN_RANDOM(32), LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), NEWID())), 'Uploaded',
+                    0, 0, 0, 0, SYSUTCDATETIME(), 0, 0, NEWID());
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["importId"] = id.ToString() };
+    }
+
     private static async Task<IReadOnlyDictionary<string, string>> ExportAsync(TestDatabase database, TenantId tenant, Guid requester)
     {
         var id = Guid.CreateVersion7();

@@ -1,12 +1,14 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Identity;
+using Jornada.Infrastructure.Importing;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Organization.Domain.Invitations;
 using Jornada.Modules.Organization.Domain.Kiosks;
 using Jornada.Modules.Organization.Domain.Network;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
+using Jornada.Modules.Organization.Importing;
 using Jornada.Modules.Organization.Kiosks;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -83,6 +85,16 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<KioskPairingCode> KioskPairingCodes => Set<KioskPairingCode>();
 
+    internal DbSet<ImportJob> ImportJobs => Set<ImportJob>();
+
+    internal DbSet<ImportJobRow> ImportJobRows => Set<ImportJobRow>();
+
+    internal DbSet<ImportUpload> ImportUploads => Set<ImportUpload>();
+
+    internal DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
+
+    internal DbSet<ImportAdmissionCounter> ImportAdmissionCounters => Set<ImportAdmissionCounter>();
+
     /// <summary>
     /// The options with the <c>geography</c> type of SQL Server (NetTopologySuite, BLK-F1-010 part 10b-1: <c>org.GeofenceVersion.Area</c>). Adding it twice
     /// changes nothing.
@@ -132,6 +144,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigureInvitations(modelBuilder);
         ConfigureGeofences(modelBuilder);
         ConfigureKiosks(modelBuilder);
+        ConfigureImports(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -915,6 +928,139 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             // kiosk, which a new one closes.
             entity.HasIndex(static code => new { code.TenantId, code.CodeHash }).IsUnique().HasDatabaseName("UQ_KioskPairingCode_TenantId_CodeHash");
             entity.HasIndex(static code => new { code.TenantId, code.KioskId }).HasDatabaseName("IX_KioskPairingCode_TenantId_KioskId");
+        });
+    }
+
+    /// <summary>
+    /// The CHECK of a path of the container <c>imports</c>: the prefix of its tenant and then exactly one UUID in lower case, with no further segment, no
+    /// ".." and no trailing blank (DATALENGTH, since LIKE on varchar ignores trailing blanks; 05 §4.5 (6), TST-052).
+    /// </summary>
+    private const string ImportBlobPathCheck =
+        "DATALENGTH([BlobPath]) = 73 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + "
+        + "REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + "
+        + "REPLICATE('[0-9a-f]', 12)";
+
+    /// <summary>
+    /// The imports (06 ENT-ImportJob: <c>ImportJob</c>, <c>ImportJobRow</c>, the reservation <c>ImportUpload</c>, the receipt <c>ImportReceipt</c> and the
+    /// counter <c>ImportAdmissionCounter</c>; D57, BLK-F1-009 part 9f-2a). The whole schema of 06 at once, so the validation (9f-2b) and the confirmation
+    /// (9g) add no migration of it. The CHECKs keep each row in its domain: the values of each enumeration (binary collation, case-sensitive), counts never
+    /// negative, the path of the blob under the tenant, a completed reservation with its job and only then, and JSON documents in the JSON columns.
+    /// </summary>
+    private static void ConfigureImports(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ImportJob>(entity =>
+        {
+            entity.ToTable("ImportJob", static table =>
+            {
+                table.HasCheckConstraint("CK_ImportJob_Kind", $"[Kind] IN ({Quoted(ImportVocabulary.Kinds)})");
+                table.HasCheckConstraint("CK_ImportJob_Status", $"[Status] IN ({Quoted(ImportVocabulary.Statuses)})");
+                table.HasCheckConstraint("CK_ImportJob_CommitMode", $"[CommitMode] IS NULL OR [CommitMode] IN ({Quoted(ImportVocabulary.CommitModes)})");
+                table.HasCheckConstraint(
+                    "CK_ImportJob_Counts", "[TotalRows] >= 0 AND [ValidRows] >= 0 AND [ErrorRows] >= 0 AND [AppliedRows] >= 0 AND [RetakeCount] >= 0 AND [FileCleanupAttempts] >= 0");
+                table.HasCheckConstraint("CK_ImportJob_BlobPath", ImportBlobPathCheck);
+            });
+            entity.HasKey(static job => job.Id);
+            entity.Property(static job => job.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.FileSha256).HasMaxLength(Sha256Length).IsFixedLength();
+            entity.Property(static job => job.BlobPath).HasMaxLength(ImportBlobPaths.MaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.CommitMode).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.HaltReason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.CommitRequestedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static job => job.HaltedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static job => job.LastProgressAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static job => job.QueuedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static job => job.FileDeletedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static job => job.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static job => job.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static job => job.RowVersion).IsRowVersion();
+
+            // Importing the same file twice does not duplicate (06, RF-ADM-007 CA2): one live or confirmed job per kind and hash; Failed and Expired, which
+            // 06 reaches only with zero rows applied, free it.
+            entity.HasIndex(static job => new { job.TenantId, job.Kind, job.FileSha256 }, "UQ_ImportJob_TenantId_Kind_FileSha256_Live").IsUnique()
+                .HasFilter($"[Status] IN ({Quoted(ImportVocabulary.Live)})");
+
+            // One position per admission in the tenant (06, decision of the owner of 22-dic-2026).
+            entity.HasIndex(static job => new { job.TenantId, job.AdmissionSequence }, "UQ_ImportJob_TenantId_AdmissionSequence").IsUnique()
+                .HasFilter("[AdmissionSequence] IS NOT NULL");
+
+            // The turn of the tenant between classes (06: IX (TenantId, Status, QueuedAtUtc)).
+            entity.HasIndex(static job => new { job.TenantId, job.Status, job.QueuedAtUtc }, "IX_ImportJob_TenantId_Status_QueuedAtUtc");
+
+            // 06 SUPUESTO: the order of take of the confirmations never taken, without walking the closed jobs the UQ of AdmissionSequence keeps.
+            entity.HasIndex(static job => new { job.TenantId, job.AdmissionSequence }, "IX_ImportJob_TenantId_AdmissionSequence_NeverTaken")
+                .HasFilter("[Status] = 'Committing' AND [HaltedAtUtc] IS NULL AND [AttemptId] IS NULL AND [CommitResumedByUserId] IS NULL");
+        });
+
+        modelBuilder.Entity<ImportJobRow>(entity =>
+        {
+            entity.ToTable("ImportJobRow", static table =>
+            {
+                table.HasCheckConstraint("CK_ImportJobRow_Status", $"[Status] IN ({Quoted(ImportVocabulary.RowStatuses)})");
+                table.HasCheckConstraint("CK_ImportJobRow_RowNumber", "[RowNumber] >= 1");
+                table.HasCheckConstraint("CK_ImportJobRow_ErrorsJson", "[ErrorsJson] IS NULL OR ISJSON([ErrorsJson]) = 1");
+                table.HasCheckConstraint("CK_ImportJobRow_NormalizedJson", "[NormalizedJson] IS NULL OR ISJSON([NormalizedJson]) = 1");
+            });
+            entity.HasKey(static row => new { row.TenantId, row.ImportJobId, row.RowNumber });
+            entity.Property(static row => row.Status).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static row => row.BusinessKeySha256).HasMaxLength(Sha256Length).IsFixedLength();
+            entity.HasOne<ImportJob>().WithMany().HasForeignKey(static row => row.ImportJobId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ImportJobRow_ImportJob");
+
+            // The conflicts of keys between jobs of the tenant (06: IX (TenantId, BusinessKeySha256) INCLUDE (ImportJobId, Status)).
+            entity.HasIndex(static row => new { row.TenantId, row.BusinessKeySha256 }, "IX_ImportJobRow_TenantId_BusinessKeySha256")
+                .IncludeProperties(static row => new { row.ImportJobId, row.Status });
+        });
+
+        modelBuilder.Entity<ImportUpload>(entity =>
+        {
+            entity.ToTable("ImportUpload", static table =>
+            {
+                table.HasCheckConstraint("CK_ImportUpload_Status", $"[Status] IN ({Quoted(ImportVocabulary.UploadStatuses)})");
+                table.HasCheckConstraint(
+                    "CK_ImportUpload_ImportJobId",
+                    "([Status] = 'Completed' AND [ImportJobId] IS NOT NULL) OR ([Status] <> 'Completed' AND [ImportJobId] IS NULL)");
+                table.HasCheckConstraint("CK_ImportUpload_Lease", "[LeaseUntilUtc] > [StartedAtUtc]");
+                table.HasCheckConstraint("CK_ImportUpload_FileCleanupAttempts", "[FileCleanupAttempts] >= 0");
+                table.HasCheckConstraint("CK_ImportUpload_BlobPath", ImportBlobPathCheck);
+            });
+            entity.HasKey(static upload => upload.Id);
+            entity.Property(static upload => upload.BlobPath).HasMaxLength(ImportBlobPaths.MaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static upload => upload.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static upload => upload.StartedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static upload => upload.LeaseUntilUtc).HasColumnType("datetime2(3)");
+            entity.Property(static upload => upload.FileDeletedAtUtc).HasColumnType("datetime2(3)");
+            entity.HasOne<ImportJob>().WithMany().HasForeignKey(static upload => upload.ImportJobId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ImportUpload_ImportJob");
+
+            // SUPUESTO: the limits of the policy imports (07 §1.7) count the reservations of the tenant by state and lease, and by start in the last hour.
+            entity.HasIndex(static upload => new { upload.TenantId, upload.Status, upload.LeaseUntilUtc }, "IX_ImportUpload_TenantId_Status_LeaseUntilUtc");
+            entity.HasIndex(static upload => new { upload.TenantId, upload.StartedAtUtc }, "IX_ImportUpload_TenantId_StartedAtUtc");
+            entity.HasIndex(static upload => new { upload.TenantId, upload.ImportJobId }, "IX_ImportUpload_TenantId_ImportJobId");
+        });
+
+        modelBuilder.Entity<ImportReceipt>(entity =>
+        {
+            entity.ToTable("ImportReceipt", static table =>
+            {
+                table.HasCheckConstraint("CK_ImportReceipt_Kind", $"[Kind] IN ({Quoted(ImportVocabulary.Kinds)})");
+                table.HasCheckConstraint("CK_ImportReceipt_CommitMode", $"[CommitMode] IN ({Quoted(ImportVocabulary.CommitModes)})");
+                table.HasCheckConstraint("CK_ImportReceipt_AppliedRows", "[AppliedRows] >= 0");
+            });
+
+            // No foreign key to the job: the receipt outlives its purge (06).
+            entity.HasKey(static receipt => receipt.ImportJobId);
+            entity.Property(static receipt => receipt.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static receipt => receipt.FileSha256).HasMaxLength(Sha256Length).IsFixedLength();
+            entity.Property(static receipt => receipt.CommitMode).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static receipt => receipt.CommittedAtUtc).HasColumnType("datetime2(3)");
+            entity.HasIndex(static receipt => new { receipt.TenantId, receipt.Kind, receipt.FileSha256 }, "UQ_ImportReceipt_TenantId_Kind_FileSha256").IsUnique();
+        });
+
+        modelBuilder.Entity<ImportAdmissionCounter>(entity =>
+        {
+            entity.ToTable("ImportAdmissionCounter", static table => table.HasCheckConstraint("CK_ImportAdmissionCounter_Last", "[LastAdmissionSequence] >= 0"));
+            entity.HasKey(static counter => counter.TenantId);
         });
     }
 

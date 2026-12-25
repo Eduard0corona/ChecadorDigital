@@ -118,6 +118,46 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    public async Task D28_a_tenant_has_a_hold_while_any_hold_of_its_own_is_not_released_whatever_it_covers()
+    {
+        // The rule of tenant level of 06 ENT-ImportJob for the CSV of an import that was never validated (PR #533, resolution 8067920878).
+        var world = new World();
+        await using var database = await DatabaseAsync(world);
+        await StructureAsync(database, TestDatabase.TenantA, world.Ana, world.Bruno);
+        (await HasAnyHoldAsync(database, TestDatabase.TenantA)).ShouldBeFalse("no hold at all");
+
+        var released = Guid.CreateVersion7();
+        await ExecuteAsync(
+            database,
+            TestDatabase.TenantA,
+            HoldOf(
+                released, ("Status", "'Released'"), ("ReleasedByUserId", $"'{Hr}'"), ("ReleasedAtUtc", "'2026-12-02T16:00:00'"),
+                ("ReleaseReason", "N'Sentencia firme'")),
+            CategoryOf(released, "TimeRecord"));
+        var otherTenant = Guid.CreateVersion7();
+        await ExecuteAsync(database, TestDatabase.TenantB, HoldOf(otherTenant, ("ScopeType", "'Tenant'"), ("ScopeId", "@tenant")), CategoryOf(otherTenant, "Network"));
+        (await HasAnyHoldAsync(database, TestDatabase.TenantA)).ShouldBeFalse("a released hold, and a hold of tenant B (row-level security)");
+        (await HasAnyHoldAsync(database, TestDatabase.TenantB)).ShouldBeTrue();
+
+        var active = Guid.CreateVersion7();
+        await ExecuteAsync(database, TestDatabase.TenantA, HoldOf(active), CategoryOf(active, "Selfie"));
+        (await HasAnyHoldAsync(database, TestDatabase.TenantA)).ShouldBeTrue("any active hold, whatever its scope and categories");
+
+        using (TenantScope.Begin(TestDatabase.TenantB))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var queries = scope.ServiceProvider.GetRequiredService<ILegalHoldQueries>();
+            await Should.ThrowAsync<InvalidOperationException>(async () => await queries.HasAnyHoldAsync(TestDatabase.TenantA, Token));
+        }
+    }
+
+    private static async Task<bool> HasAnyHoldAsync(TestDatabase database, TenantId tenant)
+    {
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ILegalHoldQueries>().HasAnyHoldAsync(tenant, Token);
+    }
+
     private static async Task<LegalHoldVerdict> IsHeldAsync(
         TestDatabase database, TenantId tenant, PersonalDataSubject subject, DataCategory category, DateInterval? dataDays)
     {

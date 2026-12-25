@@ -149,6 +149,13 @@ internal static class PersonalDataInventory
     /// checks against the scope of today, D54), lives as long as that file: the cleanup of the exports deletes its rows when the files expire (7 days).
     /// </para>
     /// <para>
+    /// <c>SUPUESTO</c> (BLK-F1-009 part 9f-2a): the imports are operational stores of 06 §8 (R-OPS) with their own cleanup, <c>ImportMaintenanceJob</c>
+    /// (06 ENT-ImportJob): the CSV of the container <c>imports</c> and its reservation (<c>org.ImportUpload</c>) until its deletion is verified, and the job
+    /// with its rows (<c>org.ImportJob</c>, <c>org.ImportJobRow</c>, whose normalized values and errors are personal data) 30 days after it ends, each
+    /// after asking the legal hold. That job arrives with a later part of the block (9f-2c), before any deployment that uploads files. The receipt and the
+    /// counter of admissions hold no personal data (06).
+    /// </para>
+    /// <para>
     /// <c>notif.MissingPunchReconciliation</c> (BLK-F1-021 part 21g-2), the state of the reconciliation of the escalated notices of a tenant, holds no personal
     /// data and lives as long as the tenant (06 §8, «Operativas»): <c>retention.usp_PurgeTenant</c> deletes it. <c>PREGUNTA ABIERTA</c> (<c>PA-021-33</c> of
     /// the note of BLK-F1-021): that procedure does not exist yet (BLK-F1-033, the offboarding of a tenant), so until it does nothing deletes the row.
@@ -170,12 +177,16 @@ internal static class PersonalDataInventory
         PersonalDataStore.Table("hangfire.Set"),
         PersonalDataStore.Table("hangfire.State"),
         PersonalDataStore.Table("notif.MissingPunchReconciliation"),
+        PersonalDataStore.Table("org.ImportJob"),
+        PersonalDataStore.Table("org.ImportJobRow"),
+        PersonalDataStore.Table("org.ImportUpload"),
         PersonalDataStore.Table("outbox.InboxMessage"),
         PersonalDataStore.Table("outbox.OutboxMessage"),
         PersonalDataStore.Table("rep.ExportEmployee"),
         PersonalDataStore.Table("rep.ExportFile"),
         PersonalDataStore.Table("rep.ExportJob"),
         PersonalDataStore.Container("exports"),
+        PersonalDataStore.Container("imports"),
     ];
 
     /// <summary>The tables reviewed as holding no personal data of a titular, each with its reason.</summary>
@@ -382,7 +393,7 @@ internal static class PersonalDataInventory
             "sched.WorkWeekDistribution");
         Add(NoTitularDataReason.Employer, "org.Employer", "plat.PublicVerificationRecord");
         Add(NoTitularDataReason.Integrity, "compl.TenantDataKey", "integ.AuditChainHead", "integ.DailyAnchor", "integ.DailyMerkleRoot");
-        Add(NoTitularDataReason.Bookkeeping, "compl.LegalHoldCategory", "compl.RetentionRun");
+        Add(NoTitularDataReason.Bookkeeping, "compl.LegalHoldCategory", "compl.RetentionRun", "org.ImportAdmissionCounter", "org.ImportReceipt");
         Add(
             NoTitularDataReason.Catalog,
             "plat.AnonymizerNetwork",
