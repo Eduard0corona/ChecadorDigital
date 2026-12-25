@@ -38,9 +38,13 @@ internal sealed class ImportUploadLimits
     public int LeaseSeconds { get; set; } = 120;
 
     /// <summary>
-    /// The <c>Retry-After</c> of a 429 for the uploads in progress, in seconds. <c>SUPUESTO</c>: 07 gives none; an upload of 20 MB takes about that long.
+    /// The <c>Retry-After</c> of a 429 for the uploads in progress, in seconds: an operating estimate, never a promise that a place is free (a lease can be
+    /// renewed). Resolution of the owner on PA 10 (comment 8066714140): 30 s by default, configurable.
     /// </summary>
     public int InProgressRetryAfterSeconds { get; set; } = 30;
+
+    /// <summary>The window of <see cref="UploadsPerHour"/>, sliding over the instant each reservation started.</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromHours(1);
 
     /// <summary>Whether the values make sense (validated when the host starts).</summary>
     public bool IsValid =>
@@ -51,23 +55,48 @@ internal sealed class ImportUploadLimits
     public TimeSpan Lease => TimeSpan.FromSeconds(LeaseSeconds);
 
     /// <summary>
-    /// The <c>Retry-After</c> of a 429 for the uploads of the hour: one permit of the window (3,600 / <see cref="UploadsPerHour"/> seconds), as the 429 of the
-    /// limiter of the host says when it has nothing better (<c>RateLimitResponse</c>). <c>SUPUESTO</c>: not the exact end of the oldest upload of the hour.
+    /// The <c>Retry-After</c> of a 429 for the uploads of the hour (resolution of the owner on PA 10, comment 8066714140): the whole seconds until the
+    /// reservation that must leave the window does, <c>max(1, ceil((StartedAtUtc + 1 h - now).TotalSeconds))</c>, with the <paramref name="nowUtc"/> of the
+    /// refusal. At that instant the reservation no longer counts (the window holds those started after <c>now - 1 h</c>), so a retry then is admitted
+    /// unless another request took the place first.
     /// </summary>
-    public int PerHourRetryAfterSeconds => Math.Max(1, 3_600 / UploadsPerHour);
+    /// <param name="leavingStartedAtUtc">The start of the reservation that must leave the window (<see cref="ReserveImportUploadHandler"/>).</param>
+    /// <param name="nowUtc">The instant of the refusal.</param>
+    public static int PerHourRetryAfterSeconds(DateTime leavingStartedAtUtc, DateTime nowUtc) =>
+        (int)Math.Max(1, Math.Ceiling((leavingStartedAtUtc + Window - nowUtc).TotalSeconds));
 }
 
 /// <summary>A reservation of an upload: its id and the end of its lease.</summary>
 internal sealed record ImportUploadReservation(Guid UploadId, DateTime LeaseUntilUtc);
 
 /// <summary>
+/// The answer of the admission of an upload: its reservation, or the 429 of a limit of the tenant with the seconds to wait, computed under the lock and with
+/// the instant of the refusal, which travel to the response (resolution of the owner on PA 10). Nothing is written when it is refused.
+/// </summary>
+/// <param name="Reservation">The reservation, when admitted.</param>
+/// <param name="Refusal">The 429 <c>RateLimited</c>, with the reason <c>UploadsInProgress</c> or <c>UploadsPerHour</c>, when refused.</param>
+/// <param name="RetryAfterSeconds">The <c>Retry-After</c> of the refusal.</param>
+internal sealed record ImportUploadAdmission(ImportUploadReservation? Reservation, Error? Refusal, int RetryAfterSeconds)
+{
+    public static ImportUploadAdmission Admitted(ImportUploadReservation reservation) => new(reservation, null, 0);
+
+    public static ImportUploadAdmission Refused(Error refusal, int retryAfterSeconds) => new(null, refusal, retryAfterSeconds);
+}
+
+/// <summary>
 /// Reserves an upload (07 §1.11 step 2; 06 ENT-ImportJob, Reserva de subida): under the lock <c>imports:{TenantId}</c>, counts the uploads of the tenant
 /// streaming with their lease in force and those started in the last hour, and inserts the reservation with the path of its future blob before the first
 /// byte reaches Blob. Past a limit, 429 <c>RateLimited</c> with the reason <c>UploadsInProgress</c> or <c>UploadsPerHour</c>, before the body is read.
 /// </summary>
+/// <remarks>
+/// Resolution of the owner on PA 9 (comment 8066714140): a persisted reservation is one admission. It counts in the hour by its <c>StartedAtUtc</c>,
+/// whatever becomes of it (completed, aborted or its lease ended), and it stops counting as in progress once it is not streaming or its lease ended.
+/// Renewing the lease never changes <c>StartedAtUtc</c>, and deleting the blob never deletes the reservation. A request refused before this command (no
+/// authorization, a 413 declared beforehand, a 429, a key in progress) or by it (a 429) creates no admission.
+/// </remarks>
 /// <param name="Author">Who uploads.</param>
 /// <param name="BlobPath">The path of the blob, under the prefix of the tenant.</param>
-internal sealed record ReserveImportUploadCommand(UserId Author, string BlobPath) : ICommand<ImportUploadReservation>;
+internal sealed record ReserveImportUploadCommand(UserId Author, string BlobPath) : ICommand<ImportUploadAdmission>;
 
 /// <summary>Renews the lease of a reservation and of its <c>Idempotency-Key</c> (06: the same compare-and-set); a failure aborts the upload.</summary>
 /// <param name="UploadId">The reservation.</param>
@@ -165,9 +194,9 @@ internal static class ImportUploadRules
 
 internal sealed class ReserveImportUploadHandler(
     OrganizationDbContext context, ITenantContext tenantContext, TimeProvider timeProvider, IDpaStatus dpa, IOptions<ImportUploadLimits> limits)
-    : ICommandHandler<ReserveImportUploadCommand, ImportUploadReservation>
+    : ICommandHandler<ReserveImportUploadCommand, ImportUploadAdmission>
 {
-    public async Task<Result<ImportUploadReservation>> Handle(ReserveImportUploadCommand command, CancellationToken cancellationToken)
+    public async Task<Result<ImportUploadAdmission>> Handle(ReserveImportUploadCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -188,17 +217,30 @@ internal sealed class ReserveImportUploadHandler(
             .CountAsync(upload => upload.Status == ImportVocabulary.Streaming && upload.LeaseUntilUtc > now, cancellationToken).ConfigureAwait(false);
         if (streaming >= settings.UploadsInProgress)
         {
-            return Error.RateLimited(
-                    ErrorCodes.RateLimited, "Tu organización ya tiene el máximo de cargas de archivos en curso: espera a que termine alguna.")
-                .WithReason(ImportUploadRules.InProgressReason);
+            return ImportUploadAdmission.Refused(
+                Error.RateLimited(
+                        ErrorCodes.RateLimited, "Tu organización ya tiene el máximo de cargas de archivos en curso: espera a que termine alguna.")
+                    .WithReason(ImportUploadRules.InProgressReason),
+                settings.InProgressRetryAfterSeconds);
         }
 
-        var hourAgo = now.AddHours(-1);
-        var lastHour = await context.ImportUploads.CountAsync(upload => upload.StartedAtUtc > hourAgo, cancellationToken).ConfigureAwait(false);
+        var windowStart = now - ImportUploadLimits.Window;
+        var lastHour = await context.ImportUploads.CountAsync(upload => upload.StartedAtUtc > windowStart, cancellationToken).ConfigureAwait(false);
         if (lastHour >= settings.UploadsPerHour)
         {
-            return Error.RateLimited(ErrorCodes.RateLimited, "Tu organización ya subió el máximo de archivos de esta hora: intenta más tarde.")
-                .WithReason(ImportUploadRules.PerHourReason);
+            // With M >= N reservations in the window, a place opens when the (M - N + 1)-th oldest leaves it: the oldest when M = N, a later one when the
+            // limit went down below what the window holds. Under the same lock and with the same instant as the count.
+            var leaving = await context.ImportUploads
+                .Where(upload => upload.StartedAtUtc > windowStart)
+                .OrderBy(static upload => upload.StartedAtUtc)
+                .Skip(lastHour - settings.UploadsPerHour)
+                .Select(static upload => upload.StartedAtUtc)
+                .FirstAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return ImportUploadAdmission.Refused(
+                Error.RateLimited(ErrorCodes.RateLimited, "Tu organización ya subió el máximo de archivos de esta hora: intenta más tarde.")
+                    .WithReason(ImportUploadRules.PerHourReason),
+                ImportUploadLimits.PerHourRetryAfterSeconds(leaving, now));
         }
 
         var reservation = new ImportUpload
@@ -212,7 +254,7 @@ internal sealed class ReserveImportUploadHandler(
         };
         context.ImportUploads.Add(reservation);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return new ImportUploadReservation(reservation.Id, reservation.LeaseUntilUtc);
+        return ImportUploadAdmission.Admitted(new ImportUploadReservation(reservation.Id, reservation.LeaseUntilUtc));
     }
 }
 

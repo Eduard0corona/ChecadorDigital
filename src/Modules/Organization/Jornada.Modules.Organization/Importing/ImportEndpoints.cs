@@ -27,6 +27,10 @@ internal static class ImportEndpoints
     /// <summary>The <c>Retry-After</c> of a key in progress or a reservation lost, as the middleware of the keys answers it (07 §1.4).</summary>
     private const string RetryAfterInProgress = "1";
 
+    // The headers of the draft of IETF that 07 §1.7 names, as the host writes them (RateLimitResponse).
+    private const string RateLimitPolicyHeader = "RateLimit-Policy";
+    private const string RateLimitHeader = "RateLimit";
+
     private static readonly ContractExtensions Contract = new(["RF-ADM-007"], ["SEC-027", "SEC-029"], ["HR", "ADM"]);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -126,18 +130,18 @@ internal static class ImportEndpoints
         // Only a key this request reserved is released or confirmed; a confirmed one is only compared.
         var reserved = found.State == UploadKeyState.Reserved;
         var path = store.NewPath();
-        var reservation = await dispatcher.Send(new ReserveImportUploadCommand(person, path), cancellationToken).ConfigureAwait(false);
-        if (reservation.IsFailure)
+        var admission = await dispatcher.Send(new ReserveImportUploadCommand(person, path), cancellationToken).ConfigureAwait(false);
+        if (admission.IsFailure || admission.Value.Reservation is null)
         {
             if (reserved)
             {
                 await keys.ReleaseAsync(key, found.StartedAtUtc, CancellationToken.None).ConfigureAwait(false);
             }
 
-            return Refusal(http, reservation.Error, limits);
+            return admission.IsFailure ? Refusal(http, admission.Error) : RateLimited(http, admission.Value, limits);
         }
 
-        var upload = reservation.Value;
+        var upload = admission.Value.Reservation;
         var committed = false;
         var blobWritten = false;
         try
@@ -251,18 +255,28 @@ internal static class ImportEndpoints
         }
     }
 
-    private static IResult Refusal(HttpContext http, Error error, ImportUploadLimits limits)
+    private static IResult Refusal(HttpContext http, Error error)
     {
-        if (error.Type == ErrorType.RateLimited)
-        {
-            var seconds = error.Reason == ImportUploadRules.PerHourReason ? limits.PerHourRetryAfterSeconds : limits.InProgressRetryAfterSeconds;
-            http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-        }
-        else if (error.Reason == ImportUploadRules.LostReason)
+        if (error.Reason == ImportUploadRules.LostReason)
         {
             http.Response.Headers.RetryAfter = RetryAfterInProgress;
         }
 
+        return error.ToProblem();
+    }
+
+    // The 429 of a limit of the tenant (07 §1.7), with the seconds the admission computed under the lock. The headers tell the window from the concurrency:
+    // the quota of the hour with its window (w=3600), the uploads in progress with none, as the limit of each instance says it (ImportsPolicy).
+    private static IResult RateLimited(HttpContext http, ImportUploadAdmission refused, ImportUploadLimits limits)
+    {
+        var error = refused.Refusal!;
+        var seconds = refused.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        var headers = http.Response.Headers;
+        headers.RetryAfter = seconds;
+        headers[RateLimitPolicyHeader] = error.Reason == ImportUploadRules.PerHourReason
+            ? string.Create(CultureInfo.InvariantCulture, $"\"{RateLimitPolicies.Imports}\";q={limits.UploadsPerHour};w={(int)ImportUploadLimits.Window.TotalSeconds}")
+            : string.Create(CultureInfo.InvariantCulture, $"\"{RateLimitPolicies.Imports}\";q={limits.UploadsInProgress}");
+        headers[RateLimitHeader] = $"\"{RateLimitPolicies.Imports}\";r=0;t={seconds}";
         return error.ToProblem();
     }
 
@@ -285,11 +299,16 @@ internal static class ImportEndpoints
                 new Dictionary<string, string[]> { [ImportVocabulary.FileField] = ["Envía el campo kind y una sola parte de archivo, no vacía."] })
             .ToProblem();
 
+    // A kind of the contract not enabled yet, or any other value: 400 on the field kind with the kinds supported, and no job nor any other effect (resolution
+    // of the owner on PA 8, comment 8066714140). The reservation already taken counts as an admission (PA 9) and is closed with its blob deleted.
     private static IResult UnknownKind() =>
         Error.Validation(
                 ErrorCodes.ValidationFailed,
                 "El tipo de importación no es válido.",
-                new Dictionary<string, string[]> { [ImportVocabulary.KindField] = ["Por ahora solo se importa Employees."] })
+                new Dictionary<string, string[]>
+                {
+                    [ImportVocabulary.KindField] = [$"Tipos admitidos: {string.Join(", ", ImportVocabulary.AcceptedKinds)}."],
+                })
             .ToProblem();
 
     /// <summary>The fields of the multipart of <c>POST /imports</c>, for the contract only: the endpoint reads the body itself, in streaming.</summary>
