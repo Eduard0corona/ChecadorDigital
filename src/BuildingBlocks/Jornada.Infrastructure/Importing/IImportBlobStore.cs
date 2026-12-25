@@ -37,6 +37,8 @@ public interface IImportBlobUpload : IAsyncDisposable
     Stream Content { get; }
 
     /// <summary>Makes the blob, with every byte written to <see cref="Content"/>, visible in the container; nothing can be written after.</summary>
-    /// <param name="cancellationToken">Cancels the commit; the blob is then not in the container.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the commit. A commit that throws may still have been applied by Storage, so the caller deletes the blob (if it exists) to undo it.
+    /// </param>
     Task CommitAsync(CancellationToken cancellationToken);
 }

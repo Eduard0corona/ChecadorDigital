@@ -278,8 +278,8 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload;")).ShouldBe("0");
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
 
-        // Without the container of Imports:ContainerUri (no store): 503 with Retry-After, before anything.
-        await using var bare = await ApiServer.StartAsync(identity);
+        // Uploads on, but without the container of Imports:ContainerUri (no store): 503 with Retry-After, before anything.
+        await using var bare = await ApiServer.StartAsync(identity, TurnOn);
         using var person = await PersonAsync(identity, bare, Roles.HrGeneralist);
         var down = await UploadAsync(person, key, Body("Employees", ImportCsv));
         down.Status.ShouldBe(HttpStatusCode.ServiceUnavailable);
@@ -287,9 +287,107 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
     }
 
-    // The store of the deployed API, over the emulator instead of the account of Imports:ContainerUri; small blocks, so a file takes several.
-    private static void UseContainer(IServiceCollection services, BlobContainerClient container) =>
+    [Fact]
+    public async Task RF_ADM_007_uploads_are_off_by_default_and_then_an_upload_reads_nothing_reserves_nothing_and_counts_no_admission()
+    {
+        // The container is there, Imports:Enabled is not configured (the default of every environment until 9f-2b, 9f-2c and 9g close, PA 8 of the owner,
+        // comment 8066714140): 503 with Retry-After, before the key, the reservation or Blob.
+        await using var azurite = new TzdbBlobStoreTests.Azurite();
+        await azurite.InitializeAsync();
+        var container = await azurite.NewContainerAsync();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(
+            ServiceDescriptor.Scoped<IImportBlobStore>(provider => new BlobImportStore(container, provider.GetRequiredService<ITenantContext>(), 1024 * 1024))));
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        var key = Guid.NewGuid();
+
+        var off = await UploadAsync(hr, key, Body("Employees", ImportCsv));
+        off.Status.ShouldBe(HttpStatusCode.ServiceUnavailable, off.Text);
+        off.RetryAfter.ShouldBe("60");
+
+        // Not even a multipart: the body is not read (read, it would be a 415 or a 400).
+        (await UploadAsync(hr, Guid.NewGuid(), Encoding.UTF8.GetBytes("no es un multipart"))).Status.ShouldBe(HttpStatusCode.ServiceUnavailable);
+
+        (await BlobsAsync(container)).ShouldBeEmpty();
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload;")).ShouldBe("0", "no reservation, so no admission");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob;")).ShouldBe("0");
+        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_commit_that_throws_after_storage_applied_it_deletes_the_file_or_never_records_its_deletion()
+    {
+        // Comment 5055206086 of the review: the commit of the blob reaches Storage and then throws (the client left, a timeout). The abort must delete the
+        // file it may have left and record the deletion only once it is done.
+        await using var azurite = new TzdbBlobStoreTests.Azurite();
+        await azurite.InitializeAsync();
+        var container = await azurite.NewContainerAsync();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        foreach (var deletes in (bool[])[true, false])
+        {
+            await using var api = await ApiServer.StartAsync(identity, services =>
+            {
+                TurnOn(services);
+                services.Replace(ServiceDescriptor.Scoped<IImportBlobStore>(provider =>
+                    new CommitThenThrowStore(new BlobImportStore(container, provider.GetRequiredService<ITenantContext>(), 1024 * 1024), deletes)));
+            });
+            using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+            var refused = await UploadAsync(hr, Guid.NewGuid(), Body("Employees", ImportCsv));
+            refused.Status.ShouldNotBe(HttpStatusCode.Accepted);
+
+            var path = await ImportScalarAsync(identity.Database, "SELECT TOP (1) BlobPath FROM org.ImportUpload ORDER BY StartedAtUtc DESC;");
+            (await ImportScalarAsync(identity.Database, $"SELECT Status FROM org.ImportUpload WHERE BlobPath = '{path}';")).ShouldBe("Aborted");
+            var deletedAt = await ImportScalarAsync(
+                identity.Database, $"SELECT CASE WHEN FileDeletedAtUtc IS NULL THEN 'null' ELSE 'set' END FROM org.ImportUpload WHERE BlobPath = '{path}';");
+            if (deletes)
+            {
+                (await BlobsAsync(container)).ShouldNotContain(path!, "the file the commit left is deleted");
+                deletedAt.ShouldBe("set", "and its deletion is recorded");
+            }
+            else
+            {
+                (await BlobsAsync(container)).ShouldContain(path!, "the deletion failed: the file is still there");
+                deletedAt.ShouldBe("null", "so its deletion is never recorded: 9f-2c retries it");
+            }
+
+            (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob;")).ShouldBe("0");
+        }
+    }
+
+    // Uploads on, as a test that uploads turns them on explicitly (Imports:Enabled is false by default).
+    private static void TurnOn(IServiceCollection services) => services.PostConfigure<ImportOptions>(static options => options.Enabled = true);
+
+    // The store of the deployed API, over the emulator instead of the account of Imports:ContainerUri; small blocks, so a file takes several. Uploads on.
+    private static void UseContainer(IServiceCollection services, BlobContainerClient container)
+    {
+        TurnOn(services);
         services.Replace(ServiceDescriptor.Scoped<IImportBlobStore>(provider => new BlobImportStore(container, provider.GetRequiredService<ITenantContext>(), 1024 * 1024)));
+    }
+
+    // A store whose commit is applied by Storage and then throws, as when the client leaves while the answer of Put Block List is on its way; its deletions
+    // work or fail.
+    private sealed class CommitThenThrowStore(IImportBlobStore inner, bool deletes) : IImportBlobStore
+    {
+        public string NewPath() => inner.NewPath();
+
+        public IImportBlobUpload Start(string path) => new Upload(inner.Start(path));
+
+        public Task DeleteAsync(string path, CancellationToken cancellationToken) =>
+            deletes ? inner.DeleteAsync(path, cancellationToken) : throw new IOException("Storage did not answer the deletion.");
+
+        private sealed class Upload(IImportBlobUpload inner) : IImportBlobUpload
+        {
+            public Stream Content => inner.Content;
+
+            public async Task CommitAsync(CancellationToken cancellationToken)
+            {
+                await inner.CommitAsync(cancellationToken);
+                throw new IOException("The answer of the commit was lost.");
+            }
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
+    }
 
     private static async Task<List<string>> BlobsAsync(BlobContainerClient container)
     {

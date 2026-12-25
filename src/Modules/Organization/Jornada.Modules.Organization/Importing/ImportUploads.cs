@@ -66,6 +66,21 @@ internal sealed class ImportUploadLimits
         (int)Math.Max(1, Math.Ceiling((leavingStartedAtUtc + Window - nowUtc).TotalSeconds));
 }
 
+/// <summary>
+/// Whether <c>POST /imports</c> admits uploads, from the section <c>Imports</c> (key <c>Imports:Enabled</c>). Off by default: the resolution of the owner on
+/// PA 8 (comment 8066714140) admits no kind that can only stay in <c>Uploaded</c> or <c>Validated</c> without a real commit, and puts <c>Employees</c> before
+/// real users only once 9f-2b, 9f-2c and 9g are closed and the staging gate of D57 passed. No environment turns it on until then (Bicep and appsettings
+/// leave it out); the tests that upload turn it on.
+/// </summary>
+internal sealed class ImportOptions
+{
+    /// <summary>The section of the configuration (the same one as <c>Imports:ContainerUri</c>).</summary>
+    public const string Section = "Imports";
+
+    /// <summary>Whether uploads are admitted. False by default.</summary>
+    public bool Enabled { get; set; }
+}
+
 /// <summary>A reservation of an upload: its id and the end of its lease.</summary>
 internal sealed record ImportUploadReservation(Guid UploadId, DateTime LeaseUntilUtc);
 

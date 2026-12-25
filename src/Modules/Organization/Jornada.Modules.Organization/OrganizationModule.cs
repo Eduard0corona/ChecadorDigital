@@ -119,6 +119,7 @@ public static class OrganizationModule
             .Validate(static limits => limits.IsValid, "RateLimiting:Imports: UploadsPerHour va de 1 a 10000, UploadsInProgress de 1 a 100, LeaseSeconds de 10 a 3600 y InProgressRetryAfterSeconds de 1 a 3600.")
             .ValidateOnStart();
         services.TryAddScoped<IUploadIdempotencyKeys, NoUploadIdempotencyKeys>();
+        services.AddOptions<ImportOptions>().BindConfiguration(ImportOptions.Section);
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 

@@ -27,6 +27,9 @@ internal static class ImportEndpoints
     /// <summary>The <c>Retry-After</c> of a key in progress or a reservation lost, as the middleware of the keys answers it (07 §1.4).</summary>
     private const string RetryAfterInProgress = "1";
 
+    // The Retry-After of the 503 when uploads are off or there is no container (07: a 503 carries one).
+    private const string NotAvailableRetryAfter = "60";
+
     // The headers of the draft of IETF that 07 §1.7 names, as the host writes them (RateLimitResponse).
     private const string RateLimitPolicyHeader = "RateLimit-Policy";
     private const string RateLimitHeader = "RateLimit";
@@ -50,7 +53,8 @@ internal static class ImportEndpoints
                 + "429 RateLimited (política imports: 10 subidas por hora y 2 a la vez por organización, 4 por instancia) con Retry-After antes de leer el "
                 + "cuerpo. Pide Idempotency-Key: su hash es el de la operación, la persona, kind y el SHA-256 del archivo; la misma clave con el mismo "
                 + "archivo repite la respuesta (Idempotent-Replayed: true), con otro archivo 422 IdempotencyKeyReused, y en curso 409 con Retry-After. "
-                + "Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).")
+                + "Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no "
+                + "estén habilitadas en el ambiente, o sin almacenamiento de archivos, 503 con Retry-After antes de leer nada.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
             .RequireStreamedIdempotencyKey()
             .RequireRateLimiting(RateLimitPolicies.Imports)
@@ -91,6 +95,16 @@ internal static class ImportEndpoints
     {
         var request = http.Request;
         var services = http.RequestServices;
+
+        // Off (the default, PA 8 of the owner, comment 8066714140): the 503 of a dependency that is not there, as without the container, before anything
+        // else: no body read, no key nor reservation, no admission counted, no Blob. SUPUESTO: 07 has no code for a function not enabled, and a 404 would
+        // hide a route that the contract declares.
+        if (!services.GetRequiredService<IOptions<ImportOptions>>().Value.Enabled)
+        {
+            http.Response.Headers.RetryAfter = NotAvailableRetryAfter;
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (ImportMultipart.Boundary(request.ContentType) is not { } boundary)
         {
             return TypedResults.StatusCode(StatusCodes.Status415UnsupportedMediaType);
@@ -104,7 +118,7 @@ internal static class ImportEndpoints
         if (services.GetService<IImportBlobStore>() is not { } store)
         {
             // No container in this environment (Development, the tests): a dependency that is not there.
-            http.Response.Headers.RetryAfter = "60";
+            http.Response.Headers.RetryAfter = NotAvailableRetryAfter;
             return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
@@ -172,9 +186,11 @@ internal static class ImportEndpoints
                     return UnknownKind();
                 }
 
-                // The blob is committed before the job exists (07 §1.11 step 3): the job never points at a file that is not there.
-                await blob.CommitAsync(cancellationToken).ConfigureAwait(false);
+                // The blob is committed before the job exists (07 §1.11 step 3): the job never points at a file that is not there. It may exist from the
+                // moment the commit is sent: a commit that throws (the client left, a timeout) after Storage applied it leaves the file there, so from here
+                // on the abort deletes it (DeleteIfExists: nothing to delete is a verified deletion) and never records a deletion it did not do.
                 blobWritten = true;
+                await blob.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             var requestHash = ImportRequestHash.Compute(person.Value, body.Kind, body.FileSha256);
@@ -224,7 +240,7 @@ internal static class ImportEndpoints
             {
                 // Without effects (413, 400, 409, 422, replay, lease lost, disconnection or error): the blob goes, the reservation closes and the key is
                 // freed, each only while it is still this request's, and none of it waits for a client that left.
-                var deleted = !blobWritten || await TryDeleteAsync(store, path).ConfigureAwait(false);
+                var deleted = !blobWritten || await TryDeleteAsync(store, path, timeProvider).ConfigureAwait(false);
                 await dispatcher.Send(new AbortImportUploadCommand(upload.UploadId, deleted), CancellationToken.None).ConfigureAwait(false);
                 if (reserved)
                 {
@@ -241,12 +257,17 @@ internal static class ImportEndpoints
 
     private const string JsonContentType = "application/json; charset=utf-8";
 
-    // A blob that could not be deleted keeps its reference in the reservation: ImportMaintenanceJob retries it (06 ENT-ImportJob).
-    private static async Task<bool> TryDeleteAsync(IImportBlobStore store, string path)
+    // How long the abort waits for the deletion of the blob. SUPUESTO: a deletion takes well under a second; past this, 9f-2c retries it.
+    private static readonly TimeSpan DeleteTimeout = TimeSpan.FromSeconds(30);
+
+    // A blob that could not be deleted keeps its reference in the reservation: ImportMaintenanceJob retries it (06 ENT-ImportJob). Never with the token of
+    // the request, which is cancelled when the client leaves: with a token of its own and a limit, so a deletion neither fails for that nor waits forever.
+    private static async Task<bool> TryDeleteAsync(IImportBlobStore store, string path, TimeProvider timeProvider)
     {
         try
         {
-            await store.DeleteAsync(path, CancellationToken.None).ConfigureAwait(false);
+            using var limit = new CancellationTokenSource(DeleteTimeout, timeProvider);
+            await store.DeleteAsync(path, limit.Token).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
