@@ -289,8 +289,9 @@ internal static class PersonalDataInventory
         // Location and Network of TimeTracking, with their handlers (part 33g-1e), registered by TimeTracking: they deliver through the context. Handled
         // names the registered handler, not a finished suppression: the ARCO suppression of the punches erases through the signed procedures, which evaluate
         // the legal holds themselves (part 33g-1e2), but their retention by term fails closed until the retention policy is in the database (BLK-F2-001).
-        // The ARCO suppression of Network reaches the pipeline end to end since part 33g-1f-1 (compl.AuditEntryNetwork); a finished execution is no
-        // total suppression (what is disputed, under review or held is kept).
+        // The ARCO suppression of Network finishes in the pipeline since part 33g-1f-1: the network of the punches that is free is erased, the network of
+        // the audit log and the rejected submissions are kept for their retention of security (not applicable), so a finished execution is no total
+        // suppression (what is disputed, under review or held is kept too).
         Handled(DataCategory.Location, "time.PunchLocation");
 
         Future(DataCategory.Selfie, "BLK-F1-023", "time.PunchEvidence");
@@ -298,9 +299,9 @@ internal static class PersonalDataInventory
 
         Handled(DataCategory.Network, "time.PunchNetwork", "time.RejectedSubmission");
 
-        // The network of the entries of the audit log where the titular acted, with its handler (part 33i-1e-2a), registered by Compliance: it delivers,
-        // and its ARCO suppression erases through retention.usp_SuppressAuditEntryNetworks, which evaluates the legal holds itself (part 33g-1f-1); its
-        // retention by term fails closed until BLK-F2-001.
+        // The network of the entries of the audit log where the titular acted, with its handler (part 33i-1e-2a), registered by Compliance: it delivers;
+        // its early ARCO cancellation does not apply during the retention of security of the log (08 §4.10; open question 115), and its signed boundary,
+        // retention.usp_SuppressAuditEntryNetworks, refuses every call (part 33g-1f-1); its retention by term fails closed until BLK-F2-001.
         Handled(DataCategory.Network, "compl.AuditEntryNetwork");
 
         // The risk signals of the punches, with their handler (part 33i-1b-2), registered by TimeTracking.
