@@ -994,14 +994,37 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
 - `SUPUESTO:` un intento que sabe que cayó lo declara (deja `LastProgressAtUtc` en nulo) para que el reintento lo retome al instante; 06 solo cuenta la caída por su plazo.
 - `SUPUESTO:` cuando se agotan los reintentos de Hangfire, el trabajo se queda en `Validating` con el plazo vencido, y lo vuelve a encolar `ImportMaintenanceJob` (9f-2c), que lo retomará o lo hará fallar por el límite. Es una dependencia de la compuerta de encendido.
 - `SUPUESTO:` cuando la siguiente en el turno es una confirmación, no se encola nada: `ImportCommitJob` llega con 9g, y hasta entonces ningún trabajo llega a `Committing`.
-- `SUPUESTO:` el problema de un archivo entero se guarda como errores de la fila 1 (el encabezado), con `column` nulo y su `code`, porque 06 no tiene una columna para el motivo de fallo del trabajo.
+- `SUPUESTO:` (temporal, deuda de 9f-2b-2) el problema de un archivo entero se guarda como errores de la fila 1 (el encabezado), con `column` nulo y su `code`, porque 06 todavía no tiene la columna `FailureCode`. El dueño resolvió añadirla (abajo); 9f-2b-2 la añade y deja de escribir la fila 1 antes de publicar `/errors`.
 - `SUPUESTO:` `NormalizedJson` queda nulo en esta parte. La confirmación (9g) volverá a leer el archivo del `FileSha256` y a normalizarlo, para no guardar CURP, RFC ni NSS en claro fuera del cifrado por sobre.
 - `SUPUESTO:` una razón social, un centro o un área inactivos son errores de la fila: nadie nuevo entra ni se adscribe a ellos.
 - `SUPUESTO:` el "hoy" de la lectura (fechas futuras, edad) es el más temprano entre las zonas de los centros del tenant, o la fecha UTC si no hay centros. Para el centro de cada fila se usa el hoy de su zona.
 - `SUPUESTO:` los permisos del dominio (alcance de quien confirma), la CURP ya usada por otra persona y si cada fila es alta o actualización se revalidan en la confirmación (9g), que es donde surten efecto.
 - `SUPUESTO:` 2 trabajadores por instancia para la cola `imports`, como en `exports`, hasta medir.
-- `PREGUNTA ABIERTA:` ¿qué debe guardar `NormalizedJson` (06), si algo, entre la validación y la confirmación?
-- `PREGUNTA ABIERTA:` ¿se añade a 06 una columna para el motivo de fallo del trabajo (por ejemplo, `FailureCode`), en lugar de la fila 1?
+- ~~`PREGUNTA ABIERTA:` ¿qué debe guardar `NormalizedJson` (06)?~~ Resuelta por el dueño (abajo): sigue nulo en este corte; después, solo la evidencia mínima versionada y protegida.
+- ~~`PREGUNTA ABIERTA:` ¿se añade a 06 `FailureCode`?~~ Resuelta por el dueño (abajo): sí, en 9f-2b-2, antes de `/errors`.
+
+### Resolución del dueño sobre `NormalizedJson` y `FailureCode` (comentario 8073872451 del PR #535)
+
+**`NormalizedJson`:** sigue nulo en este corte mientras no haya una representación protegida y verificable. Nunca será una segunda copia del CSV ni guardará CURP, RFC o NSS en claro (08 §5.1, SEC-034: TDE no sustituye el cifrado de columna o por sobre). Para 9f-2b-2, 9g y 9f-2c hay que precisar en 06:
+- `FileSha256` identifica el archivo fuente, que se relee y revalida en cada confirmación y en cada retoma.
+- `NormalizedJson`, o campos tipados equivalentes por ADR o docs, guarda solo la evidencia mínima versionada que se necesita después de borrar el CSV: las referencias verificadas de trabajador, razón social y centro; el periodo o la fecha; la clave de negocio según `Kind`; el estado; y los motivos codificados. Un alcance desconocido o parcial se marca así, sin inventar ids.
+- Esos ids y hashes también vinculan personas: se clasifican como DP o SUP, solo se leen dentro del propio tenant y nunca van a logs ni a mensajes de error.
+- No hay una política de conservación distinta de R-OPS.
+- Dejar todas las filas nulas para siempre perdería la evaluación de holds por persona, centro, razón social o periodo después de borrar el CSV, y el hash de la clave no se puede invertir.
+- **9g:** al confirmar, la clave se recalcula con `import-key/v1` y se compara con la de la validación. Si cambió, la fila se rechaza o se revalida explícitamente; el hash nunca se reescribe en silencio. Todo va con compare-and-set del intento y el efecto en una sola transacción. La referencia del trabajador creado se captura al aplicarlo.
+- **9f-2c:** si las filas no demuestran un alcance, se aplica la regla conservadora de tenant al archivo, al trabajo y a sus filas. Ante cualquier hold aplicable o duda, se retiene y se alerta. Nunca se declara cobertura exhaustiva porque `NormalizedJson` falte.
+- RF-ADM-007 no se acredita, y un `NormalizedJson` nulo nunca cuenta como evidencia suficiente.
+
+**`FailureCode`:** sí. Se añade a `org.ImportJob` una columna nula y acotada (por ejemplo `varchar(64)`) con una lista cerrada de códigos estables (`ImportFileMissing`, `ImportFileChanged`, `ImportFileTooLarge`, `ImportUnknownColumn`, `RetriesExhausted`…), nunca texto libre ni valores.
+- **Migración:** expand compatible con N-1, sin `NOT NULL` para los `Failed` históricos ni reconstrucción de la fila 1. El legado se documenta como nulo o `Unknown`. El CHECK de estados y códigos llega solo cuando se retiren los productores anteriores.
+- **Al fallar:** el paso a `Failed` fija el código en el mismo compare-and-set, con cero efectos, la auditoría, el borrado de las filas parciales y la petición del siguiente turno, todo en una sola transacción.
+- **`HaltReason`:** sigue siendo distinto (la detención recuperable en `Committing`). No se usa para `Failed`, y un `KeyConflict` no pasa a `Failed`.
+- **La fila 1:** no se usa como marcador de un error del archivo entero. `RowNumber` 1 es una posición real y no debe contaminar los conteos, el CSV de errores por fila ni el alcance de retención.
+- **Lectura:** `GET /imports/{id}` muestra `failureCode` con un mensaje genérico localizado; los errores por fila siguen en `/errors`, y un fallo del archivo vuelve como un problema a nivel archivo, sin una fila inventada.
+- **Auditoría y conteos:** la auditoría es la prueba de la transición y del código, no la única fuente del estado visible. No se afirman `TotalRows` ni `ErrorRows` de una validación que no terminó.
+- **Pruebas:** archivo faltante, cambiado e ilegible; retomas agotadas; entrega duplicada; retoma vieja; compare-and-set y rollback; falla de la auditoría; otro tenant (404); y `Validated` con errores reales por fila frente a `Failed` por archivo sin filas.
+
+**Deuda declarada de 9f-2b-1, que se corrige en 9f-2b-2 antes de publicar `/errors`:** la migración de `FailureCode` no entra en este corte. Hasta entonces, el fallo de un archivo se escribe como errores de la fila 1 (`SUPUESTO` de arriba), y `FailImportValidationCommand` deja los conteos en cero. `Imports:Enabled` sigue apagado, `/errors` no existe y la fila 1 artificial no entra en ningún contrato v1. 9f-2b-2 añade la columna, deja de escribir la fila 1, expone `failureCode` en `GET /imports/{id}` y lleva las pruebas de arriba.
 
 ### Trazabilidad (parte 9f-2b-1)
 
@@ -1042,7 +1065,7 @@ Una por regla nueva: copia con `cp`, la mutación, la prueba, la restauración y
 
 - 07 §5.2: `ImportValidationRequestedV1` como evento interno de Organization, o una nota de que los eventos internos de un módulo no van en el catálogo.
 - 06 ENT-ImportJob (Retomas acotadas): un intento que sabe que cayó puede declararlo (`LastProgressAtUtc` nulo) para que el reintento lo retome sin esperar el plazo; y quién vuelve a encolar una validación cuyos reintentos de Hangfire se agotaron (`ImportMaintenanceJob`).
-- 06 ENT-ImportJob: dónde se guarda el motivo de fallo de un trabajo (hoy, la fila 1), y qué guarda `NormalizedJson`.
+- 06 ENT-ImportJob (resolución del dueño, comentario 8073872451): la columna `FailureCode` (nula, acotada, lista cerrada, sin la fila 1) y lo que guarda `NormalizedJson` (la evidencia mínima versionada y protegida, nunca una copia del CSV); 07 `GET /imports/{id}` con `failureCode`.
 - 05 §9.2: la cola `imports` con su servidor propio y 2 trabajadores por instancia.
 
 ### Rollback (parte 9f-2b-1)
