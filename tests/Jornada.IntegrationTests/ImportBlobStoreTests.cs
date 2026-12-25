@@ -79,6 +79,33 @@ public sealed class ImportBlobStoreTests
         (await container.GetBlobClient(committed).DownloadContentAsync(Token)).Value.Content.ToString().ShouldBe("numero,nombres\n1,Ana\n");
     }
 
+    [Fact]
+    public async Task RF_ADM_007_a_read_answers_no_file_only_when_the_blob_is_not_found_and_a_missing_container_throws_so_the_attempt_is_retried()
+    {
+        // Review of #535 (5056803578): only BlobNotFound is "the file is missing" (the import fails with ImportFileMissing); ContainerNotFound, also a 404,
+        // is a container missing or misconfigured, so it throws and the attempt falls and is retried, without failing an import whose file may be there.
+        await using var azurite = new TzdbBlobStoreTests.Azurite();
+        await azurite.InitializeAsync();
+        var container = await azurite.NewContainerAsync();
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        var store = new BlobImportStore(container, new AmbientTenant(), OneMiB);
+
+        var committed = store.NewPath();
+        await using (var upload = store.Start(committed))
+        {
+            await upload.Content.WriteAsync(Encoding.UTF8.GetBytes("numero,nombres\n1,Ana\n"), Token);
+            await upload.CommitAsync(Token);
+        }
+
+        (await store.ReadAsync(committed, 1024, Token)).ShouldBe(Encoding.UTF8.GetBytes("numero,nombres\n1,Ana\n"));
+        (await store.ReadAsync(store.NewPath(), 1024, Token)).ShouldBeNull("BlobNotFound: no file at that path");
+
+        await container.DeleteAsync(cancellationToken: Token);
+        var failure = await Should.ThrowAsync<Azure.RequestFailedException>(() => store.ReadAsync(committed, 1024, Token));
+        failure.Status.ShouldBe(404);
+        failure.ErrorCode.ShouldBe(BlobErrorCode.ContainerNotFound.ToString());
+    }
+
     // Writes size bytes in blocks and disposes the upload without its commit, as a request that was refused or left.
     private static async Task AbandonAsync(BlobImportStore store, string path, int size)
     {

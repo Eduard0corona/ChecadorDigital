@@ -12869,7 +12869,7 @@
           "API-Admin-Organization"
         ],
         "summary": "Estado y conteos de una importación",
-        "description": "Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.",
+        "description": "Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.",
         "operationId": "Imports_Get",
         "parameters": [
           {
@@ -12922,6 +12922,37 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -12943,7 +12974,152 @@
         "x-roles": [
           "HR",
           "ADM"
-        ]
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/imports/{importId}/errors": {
+      "get": {
+        "tags": [
+          "API-Admin-Organization"
+        ],
+        "summary": "Errores por fila y columna de una importación",
+        "description": "Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.",
+        "operationId": "Imports_ListErrors",
+        "parameters": [
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportErrorPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-007"
+        ],
+        "x-sec": [
+          "SEC-027",
+          "SEC-029"
+        ],
+        "x-permission": "Organization.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ],
+        "x-rate-limit-policy": "read"
       }
     },
     "/api/v1/integrity/anchors": {
@@ -35675,6 +35851,97 @@
         "type": "string",
         "format": "binary"
       },
+      "ImportCellErrorView": {
+        "required": [
+          "column",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportErrorPage": {
+        "required": [
+          "items",
+          "nextCursor",
+          "fileProblem"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowErrorsView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileProblem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImportFileProblemView"
+              }
+            ]
+          }
+        }
+      },
+      "ImportFileProblemView": {
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportRowErrorsView": {
+        "required": [
+          "rowNumber",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "rowNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportCellErrorView"
+            }
+          }
+        }
+      },
       "ImportUploadForm": {
         "required": [
           "kind",
@@ -35702,6 +35969,8 @@
           "appliedRows",
           "commitMode",
           "haltReason",
+          "failureCode",
+          "failureMessage",
           "createdAt"
         ],
         "type": "object",
@@ -35758,6 +36027,18 @@
             ]
           },
           "haltReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failureCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failureMessage": {
             "type": [
               "null",
               "string"

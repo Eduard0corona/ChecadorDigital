@@ -147,8 +147,7 @@ internal sealed partial class ImportValidationJob(
         if (!string.Equals(turn.Kind, "Employees", StringComparison.Ordinal))
         {
             // Only the workers have a reader (9f-1); the other kinds are refused by the upload (8 of comment 8066714140), so this is a defense.
-            await FailAsync(importId, attempt, new ImportFileProblem("ImportKindNotSupported", "Este tipo de importación todavía no se puede validar."), cancellationToken)
-                .ConfigureAwait(false);
+            await FailAsync(importId, attempt, ImportFailureCodes.KindNotSupported, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -162,26 +161,20 @@ internal sealed partial class ImportValidationJob(
         }
         catch (InvalidDataException)
         {
-            await FailAsync(importId, attempt, new ImportFileProblem("ImportFileTooLarge", "El archivo pasa de 20 MB."), cancellationToken).ConfigureAwait(false);
+            await FailAsync(importId, attempt, ImportFailureCodes.FileTooLarge, cancellationToken).ConfigureAwait(false);
             return;
         }
 
         if (bytes is null)
         {
-            await FailAsync(importId, attempt, new ImportFileProblem("ImportFileMissing", "El archivo de la importación ya no está: vuelve a subirlo."), cancellationToken)
-                .ConfigureAwait(false);
+            await FailAsync(importId, attempt, ImportFailureCodes.FileMissing, cancellationToken).ConfigureAwait(false);
             return;
         }
 
         // The exact version (07 §1.11): the validation works on the file of FileSha256, never on another one written at the same path.
         if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), turn.FileSha256))
         {
-            await FailAsync(
-                    importId,
-                    attempt,
-                    new ImportFileProblem("ImportFileChanged", "El archivo guardado no es el que se subió: vuelve a subirlo."),
-                    cancellationToken)
-                .ConfigureAwait(false);
+            await FailAsync(importId, attempt, ImportFailureCodes.FileChanged, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -194,7 +187,8 @@ internal sealed partial class ImportValidationJob(
         var (file, problem) = EmployeeImportReader.Read(bytes, keys.Value!.Today);
         if (file is null)
         {
-            await FailAsync(importId, attempt, problem!, cancellationToken).ConfigureAwait(false);
+            // Only the code is kept: the message of the reader may name a position or a column of the file; GET shows the generic one of the code.
+            await FailAsync(importId, attempt, problem!.Code, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -230,9 +224,9 @@ internal sealed partial class ImportValidationJob(
         LogValidated(logger, rows.Count, valid, rows.Count - valid);
     }
 
-    private async Task FailAsync(Guid importId, Guid attempt, ImportFileProblem problem, CancellationToken cancellationToken)
+    private async Task FailAsync(Guid importId, Guid attempt, string code, CancellationToken cancellationToken)
     {
-        var failed = await dispatcher.Send(new FailImportValidationCommand(importId, attempt, problem), cancellationToken).ConfigureAwait(false);
+        var failed = await dispatcher.Send(new FailImportValidationCommand(importId, attempt, code), cancellationToken).ConfigureAwait(false);
         if (Lost(failed.Error))
         {
             return;
@@ -244,7 +238,7 @@ internal sealed partial class ImportValidationJob(
         }
 
         ImportValidationRules.Count("failed");
-        LogFailed(logger, problem.Code);
+        LogFailed(logger, code);
     }
 
     // The attempt no longer holds the turn: another took it back after its deadline. Nothing was written; it ends without effects.

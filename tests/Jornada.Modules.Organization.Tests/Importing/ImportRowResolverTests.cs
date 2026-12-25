@@ -83,6 +83,11 @@ public sealed class ImportRowResolverTests
             "E-006,ALF990101AB1,Fabio,Lara,2026-01-01,mensual,CDMX-01,,J-001");
 
         rows.Select(static row => row.Status).ShouldBe(["Error", "Error", "Error", "Error", "Valid", "Valid"]);
+
+        // MINOR 5056808578 of #535: a row whose only error is its work site still identifies its relation (06, point 1: the employer and the number), so
+        // the key is there although the row is not a manager of the file.
+        Errors(rows[0]).ShouldBe([("centro", "No hay un centro de trabajo con esa clave en tu organización.")]);
+        rows[0].BusinessKeySha256.ShouldBe(ImportBusinessKey.Employees(Tenant, Alfa, "E-001"));
         Errors(rows[1]).ShouldBe([("jefe_numero_empleado", NotFound)]);
         Errors(rows[2]).ShouldBe([("jefe_numero_empleado", NotFound)]);
         Errors(rows[3]).ShouldBe([("jefe_numero_empleado", "El jefe directo no puede ser el mismo trabajador.")], "the reader refuses it and the resolver adds nothing");
@@ -133,7 +138,7 @@ public sealed class ImportRowResolverTests
 
         var rows = Resolve(
             "E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,",
-            "E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,GDL-09,,",   // the same key with another problem: still identified (and repeated)
+            "E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,GDL-09,,",   // the same number again: an error of its own column, so no key
             "E-002,ZZZ990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,");  // no employer: no key
         rows[0].BusinessKeySha256.ShouldBe(ImportBusinessKey.Employees(Tenant, Alfa, "E-001"));
         rows[1].BusinessKeySha256.ShouldBeNull("its number repeats an earlier row, which is an error of its own column (9f-1)");
@@ -141,17 +146,6 @@ public sealed class ImportRowResolverTests
 
         // Another tenant never shares a key (06, point 1).
         ImportBusinessKey.Employees(TenantId.From(Guid.NewGuid()), Alfa, "E-001").ShouldNotBe(rows[0].BusinessKeySha256);
-    }
-
-    [Fact]
-    public void RF_ADM_007_the_problem_of_a_whole_file_is_kept_with_its_code_and_message_and_no_column()
-    {
-        var json = ImportRowResolver.FileErrorsJson(new ImportFileProblem("ImportUnknownColumn", "La columna 3 del encabezado no es de la plantilla."));
-        using var document = JsonDocument.Parse(json);
-        var error = document.RootElement.EnumerateArray().ShouldHaveSingleItem();
-        error.GetProperty("column").ValueKind.ShouldBe(JsonValueKind.Null);
-        error.GetProperty("code").GetString().ShouldBe("ImportUnknownColumn");
-        error.GetProperty("message").GetString().ShouldBe("La columna 3 del encabezado no es de la plantilla.");
     }
 
     private static IReadOnlyList<ImportRowDraft> Resolve(params string[] lines) => ImportRowResolver.Resolve(Tenant, Read(lines), Keys);

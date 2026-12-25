@@ -53,8 +53,10 @@ import type {
   EmployerView,
   EmployersListParams,
   EmploymentChangeView,
+  ImportErrorPage,
   ImportUploadForm,
   ImportView,
+  ImportsListErrorsParams,
   InvitationPage,
   InvitationsListParams,
   InviteEmployeeDraft,
@@ -2968,7 +2970,7 @@ export const useImportsCreate = <TError = ErrorType<ProblemDetails>,
 }
 
 /**
- * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
  * @summary Estado y conteos de una importación
  */
 export const importsGet = async (importId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ImportView> => {
@@ -3016,7 +3018,7 @@ export type ImportsGetQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
  * @summary Estado y conteos de una importación
  */
 export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -3030,7 +3032,7 @@ export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
  * @summary Estado y conteos de una importación
  */
 export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -3044,7 +3046,7 @@ export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
  * @summary Estado y conteos de una importación
  */
 export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -3052,7 +3054,7 @@ export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
  * @summary Estado y conteos de una importación
  */
 export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -3061,6 +3063,134 @@ export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getImportsGetQueryOptions(importId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getImportsListErrorsUrl = (importId: string,
+    params?: ImportsListErrorsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/imports/${importId}/errors?${stringifiedParams}` : `/api/v1/imports/${importId}/errors`
+}
+
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export const importsListErrors = async (importId: string,
+    params?: ImportsListErrorsParams, options?: Parameters<typeof apiFetch>[1]): Promise<ImportErrorPage> => {
+
+  return apiFetch<ImportErrorPage>(getImportsListErrorsUrl(importId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getImportsListErrorsQueryKey = (importId: string,
+    params?: ImportsListErrorsParams,) => {
+    return [
+    `/api/v1/imports/${importId}/errors`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getImportsListErrorsQueryOptions = <TData = Awaited<ReturnType<typeof importsListErrors>>, TError = ErrorType<ProblemDetails>>(importId: string,
+    params?: ImportsListErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsListErrors>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getImportsListErrorsQueryKey(importId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof importsListErrors>>> = ({ signal }) => importsListErrors(importId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: importId !== null && importId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof importsListErrors>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ImportsListErrorsQueryResult = NonNullable<Awaited<ReturnType<typeof importsListErrors>>>
+export type ImportsListErrorsQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export function useImportsListErrors<TData = Awaited<ReturnType<typeof importsListErrors>>, TError = ErrorType<ProblemDetails>>(
+ importId: string,
+    params: undefined |  ImportsListErrorsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsListErrors>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof importsListErrors>>,
+          TError,
+          Awaited<ReturnType<typeof importsListErrors>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export function useImportsListErrors<TData = Awaited<ReturnType<typeof importsListErrors>>, TError = ErrorType<ProblemDetails>>(
+ importId: string,
+    params?: ImportsListErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsListErrors>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof importsListErrors>>,
+          TError,
+          Awaited<ReturnType<typeof importsListErrors>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export function useImportsListErrors<TData = Awaited<ReturnType<typeof importsListErrors>>, TError = ErrorType<ProblemDetails>>(
+ importId: string,
+    params?: ImportsListErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsListErrors>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export function useImportsListErrors<TData = Awaited<ReturnType<typeof importsListErrors>>, TError = ErrorType<ProblemDetails>>(
+ importId: string,
+    params?: ImportsListErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsListErrors>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getImportsListErrorsQueryOptions(importId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

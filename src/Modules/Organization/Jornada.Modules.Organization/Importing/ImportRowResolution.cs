@@ -296,15 +296,8 @@ internal static class ImportRowResolver
         return cycles;
     }
 
-    /// <summary>The errors of a row as <c>org.ImportJobRow.ErrorsJson</c> keeps them: the column (null for the whole row or file) and the message.</summary>
+    /// <summary>The errors of a row as <c>org.ImportJobRow.ErrorsJson</c> keeps them: the column (null for the whole row) and the message.</summary>
     public static string ErrorsJson(IEnumerable<ImportCellError> errors) =>
         new JsonArray([.. errors.Select(static error => new JsonObject { ["column"] = error.Column, ["message"] = error.Message })])
             .ToJsonString(Json);
-
-    /// <summary>The problem that stops a file from being read, as the errors of its row 1 (the header): its code and its message, never a value.</summary>
-    public static string FileErrorsJson(ImportFileProblem problem)
-    {
-        ArgumentNullException.ThrowIfNull(problem);
-        return new JsonArray(new JsonObject { ["column"] = null, ["code"] = problem.Code, ["message"] = problem.Message }).ToJsonString(Json);
-    }
 }

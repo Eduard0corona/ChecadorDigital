@@ -23,5 +23,9 @@ export interface ImportView {
   commitMode: string | null;
   /** @nullable */
   haltReason: string | null;
+  /** @nullable */
+  failureCode: string | null;
+  /** @nullable */
+  failureMessage: string | null;
   createdAt: string;
 }
