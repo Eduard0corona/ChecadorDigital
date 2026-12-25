@@ -360,6 +360,40 @@ internal static class OperationFixtures
             Headers = static ids => IfMatchSameKey("ApprovalDelegations_End", ids),
         },
 
+        // The routes of approval (BLK-F2-004 part 4h-2a, API-Admin-Policies): the list filters by a seeded employer of the tenant (scopeId). A creation
+        // names a seeded employer of the tenant (scopeId) and a member of the tenant in its 2nd level of overtime (levels[].userId), and applies once per
+        // kind and scope, so it repeats the same key for the same ids. A new version names a seeded version of the route of another employer (routeId)
+        // and repeats it exactly with its member, so every credential gets it back (200) without moving its etag.
+        ["ApprovalRoutes_List"] = new()
+        {
+            Seed = static async (database, tenant) =>
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await EmployerAsync(database, tenant))["employerId"] },
+        },
+        ["ApprovalRoutes_Create"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["scopeId"] = (await EmployerAsync(database, tenant))["employerId"],
+                [RouteUser] = (await MemberAsync(database, tenant))["userId"],
+            },
+            Body = static (_, ids) => new
+            {
+                subjectKind = "Overtime",
+                scopeType = "Employer",
+                scopeId = ids["scopeId"],
+                validFrom = DelegationDay(30),
+                levels = RouteLevels(ids[RouteUser]),
+                escalation = RouteEscalation,
+            },
+            Headers = static ids => SameKey("ApprovalRoutes_Create", ids),
+        },
+        ["ApprovalRoutes_CreateVersion"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalRouteAsync(database, tenant),
+            Body = static (_, ids) => new { validFrom = DelegationDay(30), levels = RouteLevels(ids[RouteUser]), escalation = RouteEscalation },
+            Headers = static ids => IfMatch(ids),
+        },
+
         // API-Requests (BLK-F2-004 part 4e-2a): the list of the person has no ids; the list of the scope names a seeded worker in force (employeeId), and the
         // detail a pending request of that worker (requestId), as the lists and the detail of the corrections.
         ["Requests_ListMine"] = new(),
@@ -2362,6 +2396,44 @@ internal static class OperationFixtures
     }
 
     /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
+    /// <summary>The id of the user of a <c>SpecificUser</c> level of a route, by its path in the body.</summary>
+    private const string RouteUser = "levels[].userId";
+
+    /// <summary>The levels of the routes of TST-050: the mandatory one of overtime and a member of the tenant past two hours.</summary>
+    private static object[] RouteLevels(string user) =>
+        [new { level = 1, assignee = "DirectManager" }, new { level = 2, assignee = "SpecificUser", userId = user, when = new { minutes = new { gt = 120 } } }];
+
+    /// <summary>The escalation of the routes of TST-050: four business hours, then the manager of the manager.</summary>
+    private static readonly object RouteEscalation = new { mode = "Escalation", window = "PT4H", clock = "Business", destinations = new[] { "ManagerOfManager" } };
+
+    /// <summary>
+    /// Version 1 of the route of overtime of a new employer of the tenant, from <see cref="DelegationDay"/>(30), with the levels of
+    /// <see cref="RouteLevels"/> (a new member of the tenant) and the escalation of <see cref="RouteEscalation"/> in their canonical text, so a new version
+    /// that repeats them changes nothing.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ApprovalRouteAsync(TestDatabase database, TenantId tenant)
+    {
+        var employer = Guid.Parse((await EmployerAsync(database, tenant))["employerId"]);
+        var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO req.ApprovalRoute (Id, TenantId, SubjectKind, ScopeType, ScopeId, LevelsJson, EscalationJson, Version, ValidFrom)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, 'Overtime', 'Employer', @employer, @levels,
+                N'{"mode":"Escalation","window":"PT4H","clock":"Business","destinations":["ManagerOfManager"],"leadBeforeStart":null}', 1, @from);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", employer);
+        command.Parameters.AddWithValue("@levels", """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"SpecificUser","userId":"{user}","when":{"minutes":{"gt":120}}}]"""
+            .Replace("{user}", user.ToString("D"), StringComparison.Ordinal));
+        command.Parameters.AddWithValue("@from", DelegationDay(30));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["routeId"] = id.ToString(), [RouteUser] = user.ToString(), [Etag] = EntityTags.Format(version) };
+    }
+
     private static string DelegationDay(int days) =>
         SystemClock.Instance.GetCurrentInstant().InUtc().Date.PlusDays(days).ToString("uuuu-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
