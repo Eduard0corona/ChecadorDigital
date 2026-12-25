@@ -1008,12 +1008,12 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
 - RF-ADM-007, **sin acreditarlo**: faltan `GET /imports/{id}/errors` (9f-2b-2), el mantenimiento (9f-2c), la confirmación (9g) y la página (9h). No entra en `tools/gates/implemented-rf.txt`.
 - `ImportValidationTests` (7 pruebas, SQL Server con reloj controlado, *outbox*, auditoría real y dos instancias):
   - `…_an_upload_is_validated_in_its_turn_…`: la posterior entregada primero no toma el turno y pide la anterior; `Validated` con 3/2/1, las filas, la clave `import-key/v1`, el error en su columna sin el valor, `ImportValidated` con sus conteos y la petición de la siguiente; una entrega repetida no hace nada.
-  - `…_a_file_missing_changed_or_unreadable_fails_…`: `ImportFileMissing`, `ImportFileChanged` y un encabezado ajeno, cada uno con la fila 1, su auditoría y la liberación del turno.
+  - `…_a_file_missing_changed_or_unreadable_fails_…`: `ImportFileMissing`, `ImportFileChanged` y un encabezado ajeno (`ImportUnknownColumn`), cada uno con la fila 1 en `Error` y su código, su auditoría con ese motivo, los conteos en cero y la liberación del turno.
   - `…_two_instances_never_hold_the_turn_…`: cuatro tomas simultáneas desde dos instancias sobre dos trabajos, y exactamente una tiene el turno; entregas durante la validación no hacen nada.
   - `…_a_fallen_attempt_is_taken_back_…`: las escrituras renuevan el plazo; a los 10 min sin progreso otra instancia lo retoma con `RetakeCount` 1 y sin filas parciales; el intento viejo ya no escribe ni termina.
   - `…_past_the_limit_of_retakes_…`: tres retomas y la cuarta caída falla con `RetriesExhausted` auditado, sin filas, y pide la siguiente.
   - `…_a_failure_that_may_heal_gives_the_turn_up_…`: Storage falla, el intento cede el turno y el reintento lo retoma en la otra instancia y valida.
-  - `…_another_tenant_neither_sees_…`: el trabajo de A no existe en B, y la validación en curso de A no detiene la de B.
+  - `…_another_tenant_neither_sees_…`: el trabajo de A, mientras espera (sin RLS, B lo tomaría), no existe en B ni deja filas; y la validación en curso de A no detiene la de B.
 - `ImportAdmissionTests.RF_ADM_007_an_abort_whose_lock_of_the_tenant_does_not_come_in_time_…` (MINOR): otra transacción retiene el *applock*; la adjudicación falla con `UploadLeaseLost`, la reserva sigue en `Streaming` y, con el candado libre, se adjudica.
 - Unitarias:
   - `ImportUploadCleanupTests` (MINOR): una adjudicación fallida da `AdjudicationUncertain`, con la métrica y el aviso, y sin llamadas al almacén; una que responde `false` sigue en `NotAdjudicated` sin aviso.

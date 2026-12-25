@@ -90,7 +90,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         (await world.RunAsync(world.One, TestDatabase.TenantA, changed)).ShouldBe("Failed");
         (await world.RunAsync(world.One, TestDatabase.TenantA, unreadable)).ShouldBe("Failed");
 
-        foreach (var (job, code) in new[] { (missing, "ImportFileMissing"), (changed, "ImportFileChanged") })
+        foreach (var (job, code) in new[] { (missing, "ImportFileMissing"), (changed, "ImportFileChanged"), (unreadable, "ImportUnknownColumn") })
         {
             var row = (await world.RowsAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem();
             (row.Number, row.Status, row.HasKey).ShouldBe((1, "Error", false));
@@ -100,7 +100,6 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
             (await world.JobAsync(TestDatabase.TenantA, job)).ShouldBe((0, 0, 0, (short)0, false));
         }
 
-        (await world.RowsAsync(TestDatabase.TenantA, unreadable)).ShouldHaveSingleItem().Number.ShouldBe(1);
         (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([changed, unreadable], ignoreOrder: true, "each failure released the turn to the next one");
     }
 
@@ -217,9 +216,16 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         await using var world = await WorldAsync();
         var ofA = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
         var ofB = await world.UploadAsync(TestDatabase.TenantB, T0.AddMinutes(1), File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
-        (await World.TakeAsync(world.One, TestDatabase.TenantA, ofA)).Holds.ShouldBeTrue();
 
-        // In B: the job of A does not exist, and the one in progress in A does not hold the turn of B.
+        // In B, while the job of A waits (not in progress): it does not exist there. Without isolation B would take it (Taken), so this tells them apart
+        // (review of #535).
+        (await World.TakeAsync(world.Two, TestDatabase.TenantB, ofA)).Outcome.ShouldBe(ImportTurnOutcome.NothingToDo);
+        (await world.StatusAsync(TestDatabase.TenantA, ofA)).ShouldBe("Uploaded");
+        (await world.RowsAsync(TestDatabase.TenantB, ofA)).ShouldBeEmpty();
+        (await world.RowsAsync(TestDatabase.TenantA, ofA)).ShouldBeEmpty();
+
+        // And the one in progress in A does not hold the turn of B.
+        (await World.TakeAsync(world.One, TestDatabase.TenantA, ofA)).Holds.ShouldBeTrue();
         (await World.TakeAsync(world.Two, TestDatabase.TenantB, ofA)).Outcome.ShouldBe(ImportTurnOutcome.NothingToDo);
         (await world.StatusAsync(TestDatabase.TenantA, ofA)).ShouldBe("Validating");
         (await world.RunAsync(world.Two, TestDatabase.TenantB, ofB)).ShouldBe("Validated");
