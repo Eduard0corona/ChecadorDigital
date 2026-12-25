@@ -89,8 +89,16 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         (await RawAsync(database, [.. Request(world.AnaRequest), ("@RetentionRunId", run), ("@RecordedBefore", Old)])).Error.ShouldBe(52001, "a run and a request");
         (await RawAsync(database, Request(world.AnaRequest), context: false)).Error.ShouldBe(52000, "no context");
         (await RawAsync(database, Request(world.AnaRequest), contextTenant: TestDatabase.TenantB)).Error.ShouldBe(52000, "the context of B");
-        (await RawAsync(database, Request(world.AnaRequest), locked: false)).Error.ShouldBe(52002, "without the lock");
-        (await RawAsync(database, Request(world.AnaRequest), transaction: false)).Error.ShouldBe(52002, "outside a transaction");
+        // The lock and the transaction are told apart from the refusal of every request by the message, not only by the number they share.
+        foreach (var (answer, why) in new[]
+        {
+            (await RawAsync(database, Request(world.AnaRequest), locked: false), "without the lock"),
+            (await RawAsync(database, Request(world.AnaRequest), transaction: false), "outside a transaction"),
+        })
+        {
+            (answer.Error, answer.Message.Contains("con el candado de los legal holds", StringComparison.Ordinal)).ShouldBe((52002, true), why);
+            answer.Message.ShouldNotContain("08 §4.10", Case.Sensitive, why);
+        }
 
         // Open question 115: Ana's request is answered and its authorized resolution orders Network/Suppress once, and she is held by nothing; the listing
         // and the erasing call are refused all the same, with the ground of the log of security and no personal datum or id in the message. So are the
@@ -116,13 +124,27 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         // A run fails closed in both calls, whatever its cutoff (BLK-F2-001); one that does not exist or ended, too.
         foreach (var cutoff in new[] { Old, new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc) })
         {
-            var listing = await RawAsync(database, Run(run, cutoff));
-            (listing.Error, listing.Message.Contains("BLK-F2-001", StringComparison.Ordinal)).ShouldBe((52002, true), "the listing of a run");
-            (await RawAsync(database, Run(run, cutoff, $"[{world.AnaSelf}]"))).Error.ShouldBe(52002, "the erasing call of a run");
+            foreach (var (answer, why) in new[]
+            {
+                (await RawAsync(database, Run(run, cutoff)), "the listing of a run"),
+                (await RawAsync(database, Run(run, cutoff, $"[{world.AnaSelf}]")), "the erasing call of a run"),
+            })
+            {
+                (answer.Error, answer.Message.Contains("BLK-F2-001", StringComparison.Ordinal)).ShouldBe((52002, true), why);
+                answer.Message.ShouldNotContain("no existe en esta organización o ya terminó", Case.Sensitive, why);
+            }
         }
 
-        (await RawAsync(database, Run(completed, Old))).Error.ShouldBe(52002, "a run that ended");
-        (await RawAsync(database, Run(Guid.CreateVersion7(), Old))).Error.ShouldBe(52002, "a run that does not exist");
+        // A run that ended or does not exist is refused by the check of its state, not by the deferral that follows it.
+        foreach (var (answer, why) in new[]
+        {
+            (await RawAsync(database, Run(completed, Old)), "a run that ended"),
+            (await RawAsync(database, Run(Guid.CreateVersion7(), Old)), "a run that does not exist"),
+        })
+        {
+            (answer.Error, answer.Message.Contains("no existe en esta organización o ya terminó", StringComparison.Ordinal)).ShouldBe((52002, true), why);
+            answer.Message.ShouldNotContain("BLK-F2-001", Case.Sensitive, why);
+        }
 
         // The user of the certificate reads the state of the runs and nothing else: no DELETE on the network, no read of identity, the log or the holds.
         var signer = await SignerAsync(database);
