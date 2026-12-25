@@ -363,7 +363,8 @@ internal static class OperationFixtures
         // The routes of approval (BLK-F2-004 part 4h-2a, API-Admin-Policies): the list filters by a seeded employer of the tenant (scopeId). A creation
         // names a seeded employer of the tenant (scopeId) and a member of the tenant in its 2nd level of overtime (levels[].userId), and applies once per
         // kind and scope, so it repeats the same key for the same ids. A new version names a seeded version of the route of another employer (routeId)
-        // and repeats it exactly with its member, so every credential gets it back (200) without moving its etag.
+        // and repeats it exactly with its member, so every credential gets it back (200) without moving its etag. Both writes need the row of the tenant
+        // with its zone (part 4h-2b-1).
         ["ApprovalRoutes_List"] = new()
         {
             Seed = static async (database, tenant) =>
@@ -371,10 +372,14 @@ internal static class OperationFixtures
         },
         ["ApprovalRoutes_Create"] = new()
         {
-            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal)
+            Seed = static async (database, tenant) =>
             {
-                ["scopeId"] = (await EmployerAsync(database, tenant))["employerId"],
-                [RouteUser] = (await MemberAsync(database, tenant))["userId"],
+                await ZonedTenantAsync(database, tenant);
+                return new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["scopeId"] = (await EmployerAsync(database, tenant))["employerId"],
+                    [RouteUser] = (await MemberAsync(database, tenant))["userId"],
+                };
             },
             Body = static (_, ids) => new
             {
@@ -392,6 +397,18 @@ internal static class OperationFixtures
             Seed = static (database, tenant) => ApprovalRouteAsync(database, tenant),
             Body = static (_, ids) => new { validFrom = DelegationDay(30), levels = RouteLevels(ids[RouteUser]), escalation = RouteEscalation },
             Headers = static ids => IfMatch(ids),
+        },
+
+        // "¿A quién llegaría?" (part 4h-2b-1, API-Approvals): a seeded worker in force (employeeId) of a tenant with its zone; without a route of vacation the
+        // answer has none, past the authorization.
+        ["ApprovalPreview_Get"] = new()
+        {
+            Seed = static async (database, tenant) =>
+            {
+                await ZonedTenantAsync(database, tenant);
+                return await EmployeeAsync(database, tenant);
+            },
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["subjectKind"] = "Vacation" },
         },
 
         // API-Requests (BLK-F2-004 part 4e-2a): the list of the person has no ids; the list of the scope names a seeded worker in force (employeeId), and the
@@ -2395,7 +2412,6 @@ internal static class OperationFixtures
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["requestId"] = request.ToString(), [Etag] = EntityTags.Format(version) };
     }
 
-    /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
     /// <summary>The id of the user of a <c>SpecificUser</c> level of a route, by its path in the body.</summary>
     private const string RouteUser = "levels[].userId";
 
@@ -2413,6 +2429,7 @@ internal static class OperationFixtures
     /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> ApprovalRouteAsync(TestDatabase database, TenantId tenant)
     {
+        await ZonedTenantAsync(database, tenant);
         var employer = Guid.Parse((await EmployerAsync(database, tenant))["employerId"]);
         var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
         var id = Guid.CreateVersion7();
@@ -2434,6 +2451,24 @@ internal static class OperationFixtures
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["routeId"] = id.ToString(), [RouteUser] = user.ToString(), [Etag] = EntityTags.Format(version) };
     }
 
+    /// <summary>
+    /// The row of the tenant in <c>plat.Tenant</c>, in its default zone, when it has none yet: a version of a route starts tomorrow in that zone, and without it
+    /// the write fails closed (part 4h-2b-1).
+    /// </summary>
+    private static async Task ZonedTenantAsync(TestDatabase database, TenantId tenant)
+    {
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM plat.Tenant WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", tenant.Value);
+        if ((int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! == 0)
+        {
+            await TestDatabase.AddTenantAsync(database.ConnectionString, tenant.Value, "TST-050");
+        }
+    }
+
+    /// <summary>A day that many days after today in UTC, so a delegation starts today or later in the zone of any work site.</summary>
     private static string DelegationDay(int days) =>
         SystemClock.Instance.GetCurrentInstant().InUtc().Date.PlusDays(days).ToString("uuuu-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 

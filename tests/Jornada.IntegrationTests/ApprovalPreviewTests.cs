@@ -1,0 +1,239 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Jornada.IntegrationTests.Support;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
+using Shouldly;
+using static Jornada.IntegrationTests.PunchPipelineTests;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// "¿A quién llegaría?" and the date of the tenant (BLK-F2-004 part 4h-2b-1; 07 API-Approvals <c>GET /employees/{employeeId}/approval-preview</c>; 06
+/// ENT-ApprovalRoute «Versiones y vigencias»; resolution of the owner on <c>PA-F2-004-54</c>; RN-200, RN-201, A-1, A-2): the version in force today in
+/// <c>Tenant.DefaultTimeZone</c>, the most specific that reaches the worker, each level with who would decide it; a new version starts tomorrow in that
+/// zone; a zone that is absent or not valid fails closed. Real tokens, roles of <c>org.RoleAssignment</c> and RLS.
+/// </summary>
+public sealed class ApprovalPreviewTests(SqlServerFixture sql)
+{
+    private const string Hr48 = """{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null}""";
+
+    // 23:30 of 15 January 2027 in Mexico City, already 00:30 of the 16th in Cancún and in UTC.
+    private static readonly Instant LateOnThe15th = Instant.FromUtc(2027, 1, 16, 5, 30);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RF_ADM_009_the_preview_gives_the_route_in_force_today_in_the_zone_of_the_tenant_and_who_would_decide_each_level()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(LateOnThe15th);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        var (employee, worker) = await WorkerAsync(identity, api);
+        var (bossUser, boss, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        var bigBossUser = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(bigBossUser, TestDatabase.TenantA.Value);
+        var bigBoss = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, bigBossUser);
+        await ExecuteAsync(identity.Database, $"INSERT INTO org.ManagerAssignment (Id, TenantId, EmployeeId, ManagerEmployeeId, ValidFrom) VALUES (NEWID(), @tenant, '{boss}', '{bigBoss}', '2026-01-01');");
+        var employer = (Guid)(await RowAsync(identity.Database, "SELECT EmployerId FROM org.Employment WHERE EmployeeId = @id;", employee))["EmployerId"]!;
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+
+        // Vacation: the tenant's, and the employer's in two versions; the second one starts on the 16th, still tomorrow in Mexico City.
+        await RouteAsync(identity.Database, "Vacation", null, """[{"level":1,"assignee":"DirectManager"}]""", 1, "2027-01-01", null);
+        var first = await RouteAsync(identity.Database, "Vacation", employer, """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"HrOfScope","when":{"days":{"gt":10}}}]""", 1, "2027-01-10", "2027-01-16");
+        var second = await RouteAsync(identity.Database, "Vacation", employer, """[{"level":1,"assignee":"DirectManager"}]""", 2, "2027-01-16", null);
+
+        var preview = await PreviewAsync(admin, employee, "Vacation");
+        ((string?)preview["date"], (string?)preview["timeZone"], (Guid?)preview["route"]!["id"], (string?)preview["route"]!["scopeType"])
+            .ShouldBe(("2027-01-15", "America/Mexico_City", (Guid?)first, "Employer"), "the 15th in the tenant, not the 16th of UTC: the scheduled version is not in force yet");
+        ((string?)preview["route"]!["validTo"], (bool)preview["route"]!["appliesAfterCutover"]!).ShouldBe(("2027-01-16", true));
+        Level(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, "Persona De Prueba"));
+        Level(preview, 1).ShouldBe(("HrOfScope", "HrOfScope", null, null), "HR of the scope is a pool");
+        preview["levels"]![1]!["configured"]!["when"]!.ToJsonString().ShouldBe("""{"days":{"gt":10}}""", "a conditional level, shown with its threshold");
+        preview["escalation"]!.ToJsonString().ShouldBe("""{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"]}""");
+
+        // Across midnight of the tenant the scheduled version is in force; a tenant in Cancún is already on the 16th.
+        clock.Now = Instant.FromUtc(2027, 1, 16, 6, 0);
+        preview = await PreviewAsync(admin, employee, "Vacation");
+        ((string?)preview["date"], (Guid?)preview["route"]!["id"], preview["levels"]!.AsArray().Count).ShouldBe(("2027-01-16", (Guid?)second, 1));
+        clock.Now = LateOnThe15th;
+        await ZoneAsync(identity.Database, "America/Cancun");
+        preview = await PreviewAsync(admin, employee, "Vacation");
+        ((string?)preview["date"], (string?)preview["timeZone"], (Guid?)preview["route"]!["id"]).ShouldBe(("2027-01-16", "America/Cancun", (Guid?)second));
+        await ZoneAsync(identity.Database, "America/Mexico_City");
+
+        // The manager of the manager, and a specific user who already decides an earlier level goes to HR (RN-201 (3)).
+        await RouteAsync(identity.Database, "Overtime", null, """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"ManagerOfManager","when":{"minutes":{"gt":120}}}]""", 1, "2027-01-01", null);
+        preview = await PreviewAsync(admin, employee, "Overtime");
+        Level(preview, 1).ShouldBe(("ManagerOfManager", "ManagerOfManager", (Guid?)bigBoss, "Persona De Prueba"));
+        await RouteAsync(identity.Database, "OvertimeRatification", null,
+            """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"SpecificUser","userId":"{user}","when":{"minutes":{"gt":60}}}]"""
+                .Replace("{user}", bossUser.ToString("D"), StringComparison.Ordinal), 1, "2027-01-01", null);
+        preview = await PreviewAsync(admin, employee, "OvertimeRatification");
+        Level(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null), "the boss already decides level 1");
+        ((Guid?)preview["levels"]![1]!["configured"]!["userId"]).ShouldBe(bossUser);
+
+        // The reference of PunchCorrection resolves with Correction.employee_request_approver, as 19h; a kind without a route has none.
+        await RouteAsync(identity.Database, "PunchCorrection", null, """[{"level":1,"assignee":"PolicyReference","policy":"Correction.employee_request_approver"}]""", 1, "2027-01-01", null);
+        Level(await PreviewAsync(admin, employee, "PunchCorrection"), 0).ShouldBe(("PolicyReference", "DirectManager", (Guid?)boss, "Persona De Prueba"));
+        var none = await PreviewAsync(admin, employee, "Leave");
+        (none["route"], none["levels"]!.AsArray().Count, none["escalation"]).ShouldBe((null, 0, null));
+
+        // 400 without a kind; 404 for an id that is no worker here, of another tenant, the empty UUID, or out of the scope of HR; 403 for the worker.
+        (await PunchReadTests.GetAsync(admin, $"/api/v1/employees/{employee}/approval-preview")).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await PunchReadTests.GetAsync(admin, $"/api/v1/employees/{employee}/approval-preview?subjectKind=vacation")).Status.ShouldBe(HttpStatusCode.BadRequest);
+        var foreignUser = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(foreignUser, TestDatabase.TenantB.Value);
+        var foreign = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantB.Value, foreignUser);
+        foreach (var id in new[] { Guid.CreateVersion7(), foreign, Guid.Empty })
+        {
+            (await PunchReadTests.GetAsync(admin, $"/api/v1/employees/{id}/approval-preview?subjectKind=Vacation")).Status.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        var site = await ReviewPunchTests.SiteAsync(identity.Database, employee);
+        using var hrHere = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", site);
+        using var hrElsewhere = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, bigBoss));
+        (await PunchReadTests.GetAsync(hrHere, $"/api/v1/employees/{employee}/approval-preview?subjectKind=Vacation")).Status.ShouldBe(HttpStatusCode.OK);
+        (await PunchReadTests.GetAsync(hrElsewhere, $"/api/v1/employees/{employee}/approval-preview?subjectKind=Vacation")).Status
+            .ShouldBe(HttpStatusCode.NotFound, "out of the scope of HR the worker does not exist (SEC-028)");
+        (await PunchReadTests.GetAsync(worker, $"/api/v1/employees/{employee}/approval-preview?subjectKind=Vacation")).Status.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Without a valid zone of the tenant nothing is answered with a date that was guessed (it fails closed).
+        await ZoneAsync(identity.Database, "America/Chicago");
+        (await PunchReadTests.GetAsync(admin, $"/api/v1/employees/{employee}/approval-preview?subjectKind=Vacation")).Status.ShouldBe(HttpStatusCode.InternalServerError);
+    }
+
+    [Fact]
+    public async Task PA_F2_004_54_a_new_version_starts_tomorrow_in_the_zone_of_the_tenant_and_without_one_nothing_is_written()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(LateOnThe15th);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+
+        // In Mexico City it is still the 15th, so the 15th is not a first day and the 16th is, though the 16th has started in UTC and in Cancún.
+        (await CreateAsync(admin, "Vacation", "2027-01-15")).ShouldBe(HttpStatusCode.BadRequest, "today in the tenant");
+        (await CreateAsync(admin, "Vacation", "2027-01-16")).ShouldBe(HttpStatusCode.Created, "tomorrow in the tenant");
+
+        // In Cancún the 16th is today; the 17th is tomorrow.
+        await ZoneAsync(identity.Database, "America/Cancun");
+        (await CreateAsync(admin, "Justification", "2027-01-16")).ShouldBe(HttpStatusCode.BadRequest);
+        (await CreateAsync(admin, "Justification", "2027-01-17")).ShouldBe(HttpStatusCode.Created);
+
+        // Two versions of one route at once: the lock of the series lets one through; the other one meets its new version (409), never a 500.
+        var (_, list) = await PunchReadTests.GetAsync(admin, "/api/v1/approval-routes?subjectKind=Justification");
+        var route = list["items"]![0]!;
+        var body = new JsonObject
+        {
+            ["validFrom"] = "2027-02-01",
+            ["levels"] = new JsonArray(new JsonObject { ["level"] = 1, ["assignee"] = "DirectManager" }),
+            ["escalation"] = new JsonObject { ["mode"] = "Escalation", ["window"] = "PT24H", ["clock"] = "Business", ["destinations"] = new JsonArray("HrOfScope") },
+        };
+        var both = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => PutAsync(admin, (string)route["id"]!, body, (string)route["etag"]!)));
+        both.Order().ToArray().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict], "the second one finds the version of the first one as the last (409)");
+
+        // With a zone that is absent or not of Mexico, nothing is written.
+        foreach (var zone in new[] { "Etc/GMT+6", string.Empty })
+        {
+            await ZoneAsync(identity.Database, zone);
+            (await CreateAsync(admin, "Overtime", "2027-03-01")).ShouldBe(HttpStatusCode.InternalServerError, zone);
+        }
+
+        await using var connection = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var count = connection.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM req.ApprovalRoute WHERE SubjectKind = 'Overtime';";
+        ((int)(await count.ExecuteScalarAsync(Token))!).ShouldBe(0);
+    }
+
+    private static async Task ZoneAsync(TestDatabase database, string zone)
+    {
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE plat.Tenant SET DefaultTimeZone = @zone WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@zone", zone);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    private static async Task ExecuteAsync(TestDatabase database, string text)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    private static async Task<Guid> RouteAsync(TestDatabase database, string kind, Guid? employer, string levels, int version, string from, string? to)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO req.ApprovalRoute (Id, TenantId, SubjectKind, ScopeType, ScopeId, LevelsJson, EscalationJson, Version, ValidFrom, ValidTo)
+            VALUES (@id, @tenant, @kind, @scope, @scopeId, @levels, @escalation, @version, @from, @to);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@kind", kind);
+        command.Parameters.AddWithValue("@scope", employer is null ? "Tenant" : "Employer");
+        command.Parameters.AddWithValue("@scopeId", (object?)employer ?? DBNull.Value);
+        command.Parameters.AddWithValue("@levels", levels);
+        command.Parameters.AddWithValue("@escalation", Hr48);
+        command.Parameters.AddWithValue("@version", version);
+        command.Parameters.AddWithValue("@from", DateOnly.Parse(from, System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("@to", to is null ? DBNull.Value : DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture));
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        return id;
+    }
+
+    private static async Task<JsonObject> PreviewAsync(HttpClient client, Guid employee, string kind)
+    {
+        var (status, body) = await PunchReadTests.GetAsync(client, $"/api/v1/employees/{employee}/approval-preview?subjectKind={kind}");
+        status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        ((Guid?)body["employeeId"], (string?)body["subjectKind"]).ShouldBe((employee, kind));
+        return body;
+    }
+
+    private static (string? Configured, string? Kind, Guid? Employee, string? Name) Level(JsonObject preview, int index)
+    {
+        var level = preview["levels"]![index]!;
+        var approver = level["approver"]!;
+        return ((string?)level["configured"]!["assignee"], (string?)approver["kind"], (Guid?)approver["employeeId"], (string?)approver["displayName"]);
+    }
+
+    private static async Task<HttpStatusCode> CreateAsync(HttpClient client, string kind, string validFrom)
+    {
+        var draft = new JsonObject
+        {
+            ["subjectKind"] = kind,
+            ["scopeType"] = "Tenant",
+            ["validFrom"] = validFrom,
+            ["levels"] = new JsonArray(new JsonObject { ["level"] = 1, ["assignee"] = "DirectManager" }),
+            ["escalation"] = new JsonObject { ["mode"] = "Escalation", ["window"] = "PT48H", ["clock"] = "Business", ["destinations"] = new JsonArray("HrOfScope") },
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/v1/approval-routes", UriKind.Relative))
+        {
+            Content = new StringContent(draft.ToJsonString(), System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        using var response = await client.SendAsync(request, Token);
+        return response.StatusCode;
+    }
+
+    private static async Task<HttpStatusCode> PutAsync(HttpClient client, string id, JsonObject body, string etag)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"/api/v1/approval-routes/{id}", UriKind.Relative))
+        {
+            Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", etag);
+        using var response = await client.SendAsync(request, Token);
+        return response.StatusCode;
+    }
+}

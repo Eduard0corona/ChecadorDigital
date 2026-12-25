@@ -21,7 +21,7 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
 {
     private const string Path = "/api/v1/approval-routes";
 
-    // 09:00 of 15 January 2027 in Mexico City: the 15th everywhere in Mexico, so the first day of a version is the 16th.
+    // 09:00 of 15 January 2027 in Mexico City, the zone of tenant A: the first day of a version is the 16th.
     private static readonly Instant Nine = Instant.FromUtc(2027, 1, 15, 15, 0);
 
     private static readonly JsonObject Hr48 = new()
@@ -39,6 +39,7 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
         await WorkerAsync(identity, api);
         var employer = (Guid)(await RowAsync(identity.Database, "SELECT TOP (1) Id FROM org.Employer WHERE Id <> @id ORDER BY Id;", Guid.Empty))["Id"]!;
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
@@ -137,6 +138,9 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
         Ids(all).ShouldBe([Guid.Parse((string)withUser.Body["id"]!), first, secondId, tenantId], "Overtime, then Vacation of the employer (two versions) and of the tenant");
         Ids((await PunchReadTests.GetAsync(admin, $"{Path}?subjectKind=Vacation&scopeType=Employer&scopeId={employer}")).Body).ShouldBe([first, secondId]);
         Ids((await PunchReadTests.GetAsync(admin, $"{Path}?subjectKind=Vacation&date=2027-01-25")).Body).ShouldBe([first, tenantId]);
+        Ids((await PunchReadTests.GetAsync(admin, $"{Path}?subjectKind=Vacation&scopeType=Employer&scopeId={employer}&date=2027-02-01")).Body)
+            .ShouldBe([secondId], "[validFrom, validTo): the first day of the second version is no longer one of the first");
+        Ids((await PunchReadTests.GetAsync(admin, $"{Path}?subjectKind=Vacation&scopeType=Employer&scopeId={employer}&date=2027-01-16")).Body).ShouldBe([first], "its first day");
         List<Guid> paged = [];
         string? cursor = null;
         do
@@ -167,6 +171,7 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
         var (_, worker) = await WorkerAsync(identity, api);
         using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "Tenant");
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
