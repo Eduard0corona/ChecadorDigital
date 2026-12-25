@@ -54,6 +54,34 @@ public sealed class ImportSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RF_ADM_007_the_failure_code_is_a_nullable_bounded_column_without_a_check_so_the_code_before_it_still_inserts_and_fails_a_job()
+    {
+        // Resolution of the owner 8073872451 (part 9f-2b-2): an expand compatible with N-1. The INSERT of the code before it (Job(), which does not name the
+        // column) still writes a Failed job, with the code null (legacy); the column is varchar(64) with the binary collation, and no CHECK names it yet.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            var legacy = Guid.NewGuid();
+            (await AppendOnlyTests.ExecuteAsync(connection, Job(id: legacy, status: "Failed"))).ShouldBe(1);
+            await using var read = connection.CreateCommand();
+            read.CommandText = $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{legacy}' AND FailureCode IS NULL;";
+            ((int)(await read.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(1);
+        }
+
+        await using var owner = new SqlConnection(database.ConnectionString);
+        await owner.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = owner.CreateCommand();
+        command.CommandText = """
+            SELECT c.DATA_TYPE + '(' + CONVERT(varchar(10), c.CHARACTER_MAXIMUM_LENGTH) + ')|' + c.IS_NULLABLE + '|' + c.COLLATION_NAME + '|'
+                + CONVERT(varchar(10), (SELECT COUNT(*) FROM sys.check_constraints k
+                    WHERE k.parent_object_id = OBJECT_ID('org.ImportJob') AND k.definition LIKE '%FailureCode%'))
+            FROM INFORMATION_SCHEMA.COLUMNS c
+            WHERE c.TABLE_SCHEMA = 'org' AND c.TABLE_NAME = 'ImportJob' AND c.COLUMN_NAME = 'FailureCode';
+            """;
+        ((string)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe("varchar(64)|YES|Latin1_General_100_BIN2|0");
+    }
+
+    [Fact]
     public async Task RF_ADM_007_a_file_has_one_live_job_and_one_receipt_in_its_tenant()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
