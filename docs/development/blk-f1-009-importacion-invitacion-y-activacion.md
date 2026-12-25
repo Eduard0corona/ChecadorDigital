@@ -1005,7 +1005,7 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
 
 ### Resolución del dueño sobre `NormalizedJson` y `FailureCode` (comentario 8073872451 del PR #535)
 
-**`NormalizedJson`:** sigue nulo en este corte mientras no haya una representación protegida y verificable. Nunca será una segunda copia del CSV ni guardará CURP, RFC o NSS en claro (08 §5.1, SEC-034: TDE no sustituye el cifrado de columna o por sobre). Para 9f-2b-2, 9g y 9f-2c hay que precisar en 06:
+**`NormalizedJson`:** sigue nulo en este corte mientras no haya una representación protegida y verificable. Nunca será una segunda copia del CSV ni guardará CURP, RFC o NSS en claro (08 §4.7, SEC-034: TDE no sustituye el cifrado de columna o por sobre). Para 9f-2b-2, 9g y 9f-2c hay que precisar en 06:
 - `FileSha256` identifica el archivo fuente, que se relee y revalida en cada confirmación y en cada retoma.
 - `NormalizedJson`, o campos tipados equivalentes por ADR o docs, guarda solo la evidencia mínima versionada que se necesita después de borrar el CSV: las referencias verificadas de trabajador, razón social y centro; el periodo o la fecha; la clave de negocio según `Kind`; el estado; y los motivos codificados. Un alcance desconocido o parcial se marca así, sin inventar ids.
 - Esos ids y hashes también vinculan personas: se clasifican como DP o SUP, solo se leen dentro del propio tenant y nunca van a logs ni a mensajes de error.
