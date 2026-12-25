@@ -212,6 +212,19 @@ public sealed partial class StructureEndpointsTests
         (await BlobsAsync(container)).Count.ShouldBe(1);
         (await LeftInStorageAsync(identity.Database, container)).ShouldBeEmpty("no blob nor uncommitted block at the path of an aborted upload");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;")).ShouldBe("15");
+
+        // Each record with its ImportFileDeleted (06 ENT-ImportJob, Archivo temporal, step 3): of the reservation, without the SHA-256 (a reservation does not
+        // know it) nor anything personal; the twelve whose file never reached Storage say so.
+        (await ImportScalarAsync(identity.Database, """
+            SELECT COUNT(*) FROM compl.AuditEntry a JOIN org.ImportUpload u ON a.EntityId = LOWER(CONVERT(char(36), u.Id))
+            WHERE a.Action = 'ImportFileDeleted' AND a.EntityType = 'ImportUpload' AND u.Status = 'Aborted' AND u.FileDeletedAtUtc IS NOT NULL;
+            """)).ShouldBe("15");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportFileDeleted' AND JSON_VALUE(ScopeJson, '$.nothingStored') = 'true';"))
+            .ShouldBe("12");
+        (await ImportScalarAsync(identity.Database, """
+            SELECT COUNT(*) FROM compl.AuditEntry
+            WHERE Action = 'ImportFileDeleted' AND (ChangesJson IS NOT NULL OR (ScopeJson IS NOT NULL AND ScopeJson <> '{"nothingStored":true}'));
+            """)).ShouldBe("0");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status <> 'Aborted';")).ShouldBe("1");
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
         (await UploadAsync(hr, key, Body("Employees", ImportCsv))).Status.ShouldBe(HttpStatusCode.Accepted, "the key of the refused uploads runs as new");

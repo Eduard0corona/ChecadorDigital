@@ -152,9 +152,10 @@ internal sealed partial class ImportUploadCleanup(IServiceScopeFactory scopes, T
     // (B) The record.
     private async Task<ImportCleanupOutcome> RecordAsync(Guid uploadId, ImportCleanupOutcome done)
     {
+        var command = new RecordImportFileDeletedCommand(uploadId, NothingStored: done == ImportCleanupOutcome.NothingWritten);
         var recorded = await StepAsync(async (services, token) =>
             {
-                var result = await services.GetRequiredService<IDispatcher>().Send(new RecordImportFileDeletedCommand(uploadId), token).ConfigureAwait(false);
+                var result = await services.GetRequiredService<IDispatcher>().Send(command, token).ConfigureAwait(false);
                 return result.IsSuccess ? (bool?)result.Value : null;
             })
             .ConfigureAwait(false);

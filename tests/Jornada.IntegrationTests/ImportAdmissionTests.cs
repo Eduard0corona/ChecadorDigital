@@ -1,4 +1,5 @@
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Importing;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
@@ -174,14 +175,27 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
             """);
         await ExecuteAsync(database, TestDatabase.TenantA, $"UPDATE org.ImportUpload SET Status = 'Completed', ImportJobId = '{job}' WHERE Id = '{completed}';");
 
-        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeFalse("not before it is adjudicated");
+        var audit = new RecordingAudit();
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming, audit)).ShouldBeFalse("not before it is adjudicated");
         (await AdjudicateAsync(instance, TestDatabase.TenantA, completed)).ShouldBeFalse("completed with its job: the file and the answer are the job's");
-        (await RecordDeletedAsync(instance, TestDatabase.TenantA, completed)).ShouldBeFalse();
-        (await AdjudicateAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeTrue();
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, completed, audit)).ShouldBeFalse();
+        (await AdjudicateAsync(instance, TestDatabase.TenantB, streaming)).ShouldBeFalse("another tenant does not see it while it streams (row-level security)");
+        (await AdjudicateAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeTrue("the attempt of the other tenant changed nothing");
         (await AdjudicateAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeFalse("adjudicated once: a second abort owns nothing");
-        (await AdjudicateAsync(instance, TestDatabase.TenantB, streaming)).ShouldBeFalse("another tenant does not see it (row-level security)");
-        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeTrue();
-        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeFalse("recorded once: a retry changes nothing");
+        (await RecordDeletedAsync(instance, TestDatabase.TenantB, streaming, audit)).ShouldBeFalse("another tenant does not record it (row-level security)");
+        audit.Records.ShouldBeEmpty("no compare-and-set took a row: no ImportFileDeleted");
+
+        // The record and its audit in one transaction: an audit that fails takes the record back.
+        await Should.ThrowAsync<InvalidOperationException>(() => RecordDeletedAsync(instance, TestDatabase.TenantA, streaming, new RecordingAudit(fails: true)));
+        (await ScalarAsync(database, TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportUpload WHERE Id = '{streaming}' AND FileDeletedAtUtc IS NULL;"))
+            .ShouldBe(1, "rolled back with its audit");
+
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming, audit)).ShouldBeTrue();
+        (await RecordDeletedAsync(instance, TestDatabase.TenantA, streaming, audit)).ShouldBeFalse("recorded once: a retry changes nothing");
+        var entry = audit.Records.ShouldHaveSingleItem("one ImportFileDeleted, of the record that took the row");
+        (entry.Action, entry.EntityType, entry.EntityId).ShouldBe(("ImportFileDeleted", "ImportUpload", streaming.ToString("D")));
+        entry.Scope.ShouldBeNull("a reservation does not know the SHA-256 of its file, and nothing personal goes");
+        entry.Changes.ShouldBeEmpty();
 
         (await ScalarAsync(database, TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportUpload WHERE Id = '{completed}' AND Status = 'Completed' AND FileDeletedAtUtc IS NULL;"))
             .ShouldBe(1);
@@ -256,12 +270,13 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
             token => handler.Handle(new AbortImportUploadCommand(uploadId), token), Token)).Value;
     }
 
-    private static async Task<bool> RecordDeletedAsync(ServiceProvider instance, TenantId tenant, Guid uploadId)
+    private static async Task<bool> RecordDeletedAsync(ServiceProvider instance, TenantId tenant, Guid uploadId, RecordingAudit? audit = null)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = instance.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var handler = new RecordImportFileDeletedHandler(services.GetRequiredService<OrganizationDbContext>(), services.GetRequiredService<TimeProvider>());
+        var handler = new RecordImportFileDeletedHandler(
+            services.GetRequiredService<OrganizationDbContext>(), audit ?? new RecordingAudit(), services.GetRequiredService<TimeProvider>());
         return (await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
             token => handler.Handle(new RecordImportFileDeletedCommand(uploadId), token), Token)).Value;
     }
@@ -291,6 +306,23 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
         public DateTimeOffset Now { get; set; } = now;
 
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    // The audit trail of the command: what it was asked to record; or a failure, to see the record taken back with it.
+    private sealed class RecordingAudit(bool fails = false) : IAuditTrail
+    {
+        public List<AuditRecord> Records { get; } = [];
+
+        public Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken)
+        {
+            if (fails)
+            {
+                throw new InvalidOperationException("The audit log is not available.");
+            }
+
+            Records.Add(record);
+            return Task.FromResult((long)Records.Count);
+        }
     }
 
     private sealed class AcceptedDpa : IDpaStatus

@@ -164,7 +164,8 @@ internal sealed record AbortImportUploadCommand(Guid UploadId) : ICommand<bool>;
 /// cleaned keeps its reference, for <c>ImportMaintenanceJob</c> (9f-2c).
 /// </summary>
 /// <param name="UploadId">The reservation.</param>
-internal sealed record RecordImportFileDeletedCommand(Guid UploadId) : ICommand<bool>;
+/// <param name="NothingStored">True when nothing of the file ever reached Storage (no block was sent), so there was nothing to clean.</param>
+internal sealed record RecordImportFileDeletedCommand(Guid UploadId, bool NothingStored = false) : ICommand<bool>;
 
 /// <summary>The lock of the imports of a tenant and the words of its refusals.</summary>
 internal static class ImportUploadRules
@@ -425,7 +426,7 @@ internal sealed class AbortImportUploadHandler(OrganizationDbContext context, IT
     }
 }
 
-internal sealed class RecordImportFileDeletedHandler(OrganizationDbContext context, TimeProvider timeProvider)
+internal sealed class RecordImportFileDeletedHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<RecordImportFileDeletedCommand, bool>
 {
     public async Task<Result<bool>> Handle(RecordImportFileDeletedCommand command, CancellationToken cancellationToken)
@@ -439,7 +440,21 @@ internal sealed class RecordImportFileDeletedHandler(OrganizationDbContext conte
                 && upload.FileDeletedAtUtc == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.FileDeletedAtUtc, now), cancellationToken)
             .ConfigureAwait(false);
-        return recorded == 1;
+        if (recorded != 1)
+        {
+            return false;
+        }
+
+        // In the same transaction as the record (06 ENT-ImportJob, Archivo temporal, step 3): ImportFileDeleted of the reservation. A reservation never knows
+        // the SHA-256 of its file (it is computed while the file is read and kept only by its job), so it goes without it; no personal datum.
+        await audit.RecordAsync(
+                new AuditRecord(OrganizationAudit.Actions.ImportFileDeleted, OrganizationAudit.Entities.ImportUpload, command.UploadId.ToString("D"))
+                {
+                    Scope = command.NothingStored ? new JsonObject { ["nothingStored"] = true } : null,
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+        return true;
     }
 }
 

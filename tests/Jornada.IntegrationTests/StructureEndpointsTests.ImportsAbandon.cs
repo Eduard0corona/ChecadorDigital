@@ -54,6 +54,7 @@ public sealed partial class StructureEndpointsTests
                 $"SELECT Status + '/' + CASE WHEN FileDeletedAtUtc IS NULL THEN 'kept' ELSE 'deleted' END FROM org.ImportUpload WHERE ImportJobId = '{job}';"))
             .ShouldBe("Completed/kept");
         store.Deletes.ShouldBe(0, "the file is the job's: no cleanup is even attempted");
+        (await DeletionAuditsAsync(identity.Database, path!)).ShouldBe("0");
         (await BlobsAsync(container)).ShouldBe([path!]);
         (await BlocksAsync(container, path!)).ShouldBeGreaterThan(0);
 
@@ -65,6 +66,7 @@ public sealed partial class StructureEndpointsTests
         again.Location.ShouldBe($"/api/v1/imports/{job}");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob;")).ShouldBe("1");
         (await BlobsAsync(container)).ShouldBe([path!]);
+        (await DeletionAuditsAsync(identity.Database, path!)).ShouldBe("0", "the reservation of the job never gets an ImportFileDeleted");
     }
 
     [Fact]
@@ -89,6 +91,13 @@ public sealed partial class StructureEndpointsTests
         (await BlobsAsync(container)).ShouldBeEmpty();
         (await LeftInStorageAsync(identity.Database, container)).ShouldBeEmpty();
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0", "the key is free");
+
+        // The verified cleanup leaves exactly one ImportFileDeleted, of the reservation, in the transaction of its record: no SHA-256, nothing personal.
+        var path = await LatestPathAsync(identity.Database);
+        (await DeletionAuditsAsync(identity.Database, path)).ShouldBe("1");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportFileDeleted';")).ShouldBe("1");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportFileDeleted' AND ScopeJson IS NULL AND ChangesJson IS NULL;"))
+            .ShouldBe("1");
     }
 
     [Fact]
@@ -115,6 +124,7 @@ public sealed partial class StructureEndpointsTests
                     $"SELECT Status + '/' + CASE WHEN FileDeletedAtUtc IS NULL THEN 'null' ELSE 'set' END FROM org.ImportUpload WHERE BlobPath = '{path}';"))
                 .ShouldBe($"{status}/null", fail.ToString());
             store.Deletes.ShouldBe(0, fail.ToString());
+            (await DeletionAuditsAsync(identity.Database, path)).ShouldBe("0", fail.ToString());
             (await BlocksAsync(container, path)).ShouldBeGreaterThan(0, "its blocks wait for ImportMaintenanceJob");
             (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';"))
                 .ShouldBe("1", "the key is not released without an adjudicated abort: its lease ends it");
@@ -146,6 +156,7 @@ public sealed partial class StructureEndpointsTests
                     $"SELECT Status + '/' + CASE WHEN FileDeletedAtUtc IS NULL THEN 'null' ELSE 'set' END FROM org.ImportUpload WHERE BlobPath = '{path}';"))
                 .ShouldBe("Aborted/null");
             script.Deletes.ShouldBe(1);
+            (await DeletionAuditsAsync(identity.Database, path)).ShouldBe("0", "no record, no ImportFileDeleted");
             if (cleaned)
             {
                 (await BlocksAsync(container, path)).ShouldBe(0);
@@ -240,6 +251,7 @@ public sealed partial class StructureEndpointsTests
                     $"SELECT Status + '/' + CASE WHEN FileDeletedAtUtc IS NULL THEN 'null' ELSE 'set' END FROM org.ImportUpload WHERE BlobPath = '{path}';"))
                 .ShouldBe("Aborted/null", why);
             script.Deletes.ShouldBe(deletes, why);
+            (await DeletionAuditsAsync(identity.Database, path)).ShouldBe("0", why);
             (await BlocksAsync(container, path)).ShouldBeGreaterThan(0, why);
         }
     }
@@ -275,6 +287,7 @@ public sealed partial class StructureEndpointsTests
         (await BlocksAsync(container, path)).ShouldBe(0);
         (await ImportScalarAsync(identity.Database, $"SELECT CONVERT(varchar(30), FileDeletedAtUtc, 126) FROM org.ImportUpload WHERE BlobPath = '{path}';"))
             .ShouldBe(recorded, "recorded once");
+        (await DeletionAuditsAsync(identity.Database, path)).ShouldBe("1", "and audited once");
     }
 
     // A file of 3 MiB: three blocks of UseScript go to Storage before the end of the body.
@@ -284,6 +297,13 @@ public sealed partial class StructureEndpointsTests
         file.AsSpan().Fill((byte)'d');
         return file;
     }
+
+    // The ImportFileDeleted entries of the reservation of the file at path.
+    private static async Task<string?> DeletionAuditsAsync(TestDatabase database, string path) => await ImportScalarAsync(database, $"""
+        SELECT COUNT(*) FROM compl.AuditEntry
+        WHERE Action = 'ImportFileDeleted' AND EntityType = 'ImportUpload'
+            AND EntityId = (SELECT LOWER(CONVERT(char(36), Id)) FROM org.ImportUpload WHERE BlobPath = '{path}');
+        """);
 
     private static async Task<string> LatestPathAsync(TestDatabase database) =>
         (await ImportScalarAsync(database, "SELECT TOP (1) BlobPath FROM org.ImportUpload ORDER BY StartedAtUtc DESC;"))!;
