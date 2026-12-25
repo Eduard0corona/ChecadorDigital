@@ -3,8 +3,8 @@ using System.Security.Cryptography;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.DbMigrator;
-using Jornada.Infrastructure.Tenancy;
 using Jornada.Infrastructure.Identity.Accounts;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Compliance.Contracts.Retention;
@@ -60,7 +60,8 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync();
         var inventory = RetentionInventory.Embedded;
         inventory.Procedures.Count.ShouldBe(
-            16, "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c, the three of the audit log of 33g-1d and the three suppressions of time of 33g-1e");
+            17,
+            "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c, the three of the audit log of 33g-1d, the three suppressions of time of 33g-1e and that of the network of the audit log of 33g-1f-1");
 
         var role = await PermissionsAsync(connection, "jornada_retention_role");
         foreach (var procedure in inventory.Procedures.Values)

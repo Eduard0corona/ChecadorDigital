@@ -2,6 +2,7 @@ using System.Data.Common;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Identity.Accounts;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Compliance.Persistence;
@@ -169,7 +170,7 @@ public sealed class ComplianceHandlersTests
     }
 
     [Fact]
-    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_or_the_logs_and_the_network_fails_closed()
+    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_or_the_logs_and_the_network_erases_only_inside_a_command()
     {
         var probe = new TenantProbe();
         using var context = Context(probe);
@@ -180,8 +181,9 @@ public sealed class ComplianceHandlersTests
             Task<PersonalDataResult> Suppress() => handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token);
             if (pair == Network)
             {
-                // 08 §4.10: the cancellation of the network proceeds; it deletes through the signed procedures of part 33g-1 (PR #48), which ask IsHeld().
-                (await Should.ThrowAsync<InvalidOperationException>(Suppress, pair)).Message.ShouldContain("part 33g-1, PR #48");
+                // 08 §4.10: the cancellation of the network proceeds; it erases only through its signed procedure (part 33g-1f-1), inside the transaction of
+                // a command: outside one it is not reached, nothing is listed and no hold is asked.
+                (await Should.ThrowAsync<InvalidOperationException>(Suppress, pair)).Message.ShouldContain("inside the transaction of a command");
             }
             else
             {
@@ -221,7 +223,14 @@ public sealed class ComplianceHandlersTests
                         case (Request, RetentionMeasure.Dissociate):
                             (await Should.ThrowAsync<InvalidOperationException>(Expire, pair)).Message.ShouldContain("33g-1", Case.Sensitive, "the note and the reason");
                             break;
+                        case (Network, RetentionMeasure.Delete):
+                            // R-IP: by age, deferred until the retention policy is in the database; by people, never (part 33g-1f-1).
+                            (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message
+                                .ShouldContain(selection is RetentionSelection.RecordedBefore ? "BLK-F2-001" : "never by people");
+                            break;
                         case (Network, _):
+                            (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain("does not apply to it");
+                            break;
                         case (Audit or Purge, RetentionMeasure.Delete):
                             // R-IP, and R-AUD of the logs (retention.usp_PurgeAuditOlderThan): the privileged path of part 33g-1.
                             (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain("33g-1");
@@ -258,9 +267,11 @@ public sealed class ComplianceHandlersTests
     [
         new AgreementAcceptanceHandler(context), new EmployeeAgreementStatusHandler(context), new ConsentEventHandler(context),
         new DpaAcceptanceHandler(context, accounts), new ArcoRequestHandler(context), new ArcoRequestEventHandler(context), new ArcoResolutionHandler(context),
-        new ArcoCommandRunHandler(context), new AuditEntryHandler(context, accounts), new AuditEntryNetworkHandler(context, accounts),
+        new ArcoCommandRunHandler(context), new AuditEntryHandler(context, accounts), new AuditEntryNetworkHandler(context, accounts, Suppression()),
         new LegalHoldHandler(context), new PurgeLogEntryHandler(context),
     ];
+
+    private static SignedAuditNetworkSuppressionReader Suppression() => new(new UnitOfWorkConnection(static () => "Server=unreachable.invalid;Connect Timeout=1"));
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
 

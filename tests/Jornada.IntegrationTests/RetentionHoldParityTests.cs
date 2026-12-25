@@ -12,12 +12,13 @@ using Pair = (string Column, string Value);
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The parity of the evaluation of the legal holds inside the signed procedures of suppression of <c>time</c> with the rule of the domain (BLK-F1-033 part
+/// The parity of the evaluation of the legal holds inside the signed procedures of suppression of <c>time</c> and of the network of the audit log with the rule of the domain (BLK-F1-033 part
 /// 33g-1e2; resolution of the owner of 2026-12-24, open question 111: "evitar dos implementaciones divergentes: pruebas de paridad con el dominio"). For
 /// each hold of a table (kind of scope × categories × period, plus released ones) and each worker of a set of placements (adscribed and employed, moved from
 /// one work site and legal entity to another, placed nowhere, placed only by empty periods, and unknown to Organization), the erasing call of
-/// <c>retention.usp_SuppressPunchLocations</c> and of <c>retention.usp_SuppressPunchNetworks</c>, made directly by a real login of the role with the lock
-/// and rolled back, must refuse the worker's punch as held exactly when <c>IsHeld()</c> (<see cref="ILegalHoldQueries"/>: <c>LegalHoldVerdicts</c> over
+/// <c>retention.usp_SuppressPunchLocations</c>, of <c>retention.usp_SuppressPunchNetworks</c> and of <c>retention.usp_SuppressAuditEntryNetworks</c> (part
+/// 33g-1f-1, over the network of an entry of the audit log where the worker's user acted), made directly by a real login of the role with the lock
+/// and rolled back, must refuse the worker's row as held exactly when <c>IsHeld()</c> (<see cref="ILegalHoldQueries"/>: <c>LegalHoldVerdicts</c> over
 /// <c>LegalHolds.Covers</c>, through the signed reads of the retention host) says held for <c>dataDays: null</c>, the question the handlers ask.
 /// </summary>
 /// <remarks>
@@ -31,6 +32,12 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
     private const string Locations = "retention.usp_SuppressPunchLocations";
 
     private const string Networks = "retention.usp_SuppressPunchNetworks";
+
+    private const string AuditNetworks = "retention.usp_SuppressAuditEntryNetworks";
+
+    /// <summary>Every signed procedure of suppression that evaluates the legal holds, with its category (parts 33g-1e2 and 33g-1f-1).</summary>
+    private static readonly (string Procedure, DataCategory Category)[] Procedures =
+        [(Locations, DataCategory.Location), (Networks, DataCategory.Network), (AuditNetworks, DataCategory.Network)];
 
     private static readonly Guid Hr = Guid.Parse("0199c000-0000-7000-8000-0000000004f6");
 
@@ -56,14 +63,21 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
             await PlaceAsync(database, id, hold);
             foreach (var subject in world.Subjects)
             {
-                foreach (var (procedure, category) in new[] { (Locations, DataCategory.Location), (Networks, DataCategory.Network) })
+                foreach (var (procedure, category) in Procedures)
                 {
-                    var answer = await session.OnceAsync(procedure, subject.Request, [subject.Punch], commit: false);
+                    var answer = procedure == AuditNetworks
+                        ? await session.OnceAsync(procedure, subject.Request, [subject.Entry], commit: false)
+                        : await session.OnceAsync(procedure, subject.Request, [subject.Punch], commit: false);
                     (answer.Held || answer.Deleted == 1).ShouldBeTrue($"{hold.Name}, {subject.Name}, {procedure}: {answer.Error} {answer.Message}");
                     var domain = (await IsHeldAsync(retention, subject.Employee, category)).IsHeld;
                     if (answer.Held != domain)
                     {
-                        mismatches.Add($"{hold.Name}, {subject.Name}, {category}: SQL {(answer.Held ? "held" : "free")}, LegalHolds.Covers {(domain ? "held" : "free")}");
+                        mismatches.Add($"{hold.Name}, {subject.Name}, {procedure}: SQL {(answer.Held ? "held" : "free")}, LegalHolds.Covers {(domain ? "held" : "free")}");
+                    }
+
+                    if (verdicts.TryGetValue((hold.Name, subject.Name, category), out var other) && other != answer.Held)
+                    {
+                        mismatches.Add($"{hold.Name}, {subject.Name}, {category}: the two procedures of the category diverge");
                     }
 
                     verdicts[(hold.Name, subject.Name, category)] = answer.Held;
@@ -110,6 +124,7 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
         // Nothing was erased: every call was rolled back.
         (await CountAsync(database, "SELECT COUNT(*) FROM [time].PunchLocation;")).ShouldBe(world.Subjects.Count);
         (await CountAsync(database, "SELECT COUNT(*) FROM [time].PunchNetwork;")).ShouldBe(world.Subjects.Count);
+        (await CountAsync(database, "SELECT COUNT(*) FROM compl.AuditEntryNetwork;")).ShouldBe(world.Subjects.Count);
     }
 
     [Fact]
@@ -119,7 +134,7 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
         // missing there would make a hold of that category hold every other one (it fails closed, but diverges); one left over would be a name 06 lacks.
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withDataKeys: true, withLedger: true, withPunches: true);
         await using var connection = await database.OpenAsync();
-        foreach (var procedure in new[] { Locations, Networks })
+        foreach (var (procedure, _) in Procedures)
         {
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT OBJECT_DEFINITION(OBJECT_ID(@procedure));";
@@ -218,7 +233,8 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
     /// Tenant A: Alfa with Mérida and Cancún; Ana at Mérida and Bruno at Cancún, both at Alfa, since 2026; Moved at Mérida and Alfa in the first half of
     /// 2025 and at Cancún and Beta since July 1, 2025; Unplaced, a worker with no adscription or labour relation; Empty, one whose only adscription and
     /// labour relation have empty periods (written with their CHECK disabled); and Unknown, an id Organization does not know. Each one with a web punch
-    /// with its location and its network, and an answered ARCO request whose resolution orders the suppression of both. The CHECKs of the kind of scope and
+    /// with its location and its network, an account that acted in an entry of the audit log with its network, and an answered ARCO request whose
+    /// resolution orders the suppression of Location and Network. The CHECKs of the kind of scope and
     /// of the category of a hold are left disabled for the cases this code does not know.
     /// </summary>
     private static async Task<World> WorldAsync(TestDatabase database)
@@ -257,15 +273,38 @@ public sealed class RetentionHoldParityTests(SqlServerFixture sql)
             var punch = await RetentionSuppressionTests.PunchAsync(database, TestDatabase.TenantA, structure, employee, Punched.AddMinutes(folio));
             var (request, _) = await RetentionWritesTests.RequestAsync(
                 database, TestDatabase.TenantA, employee, ++folio, "Cancellation", ("Location", "Suppress"), ("Network", "Suppress"));
-            subjects.Add(new Subject(name, employee, punch, request));
+            subjects.Add(new Subject(name, employee, punch, await EntryAsync(database, employee, 1000 + folio), request));
         }
 
         return new World(structure, beta, ana, moved, subjects);
     }
 
+    // An account of the worker in tenant A (also for one Organization does not know) and an entry of the audit log where it acted, with its network; the
+    // hashes are random (the chain is not under test here). Returns the id of the entry.
+    internal static async Task<long> EntryAsync(TestDatabase database, Guid employee, long seq)
+    {
+        var user = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, user, employee, "Active");
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            INSERT INTO compl.AuditEntry (TenantId, Seq, OccurredAtUtc, ActorUserId, ActorKind, ActorRole, Action, EntityType, EntityId, IpCommitment, PrevHash, EntryHash)
+            VALUES (@tenant, {seq}, '2026-03-02T15:00:00', @user, 'User', 'Employee', 'EmployeeContactChanged', 'Employee', @employee, CRYPT_GEN_RANDOM(32),
+                CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
+            DECLARE @entry bigint = SCOPE_IDENTITY();
+            INSERT INTO compl.AuditEntryNetwork (TenantId, AuditEntryId, IpAddress, IpSalt, UserAgent, RetainUntilUtc)
+            VALUES (@tenant, @entry, 0xC9960A2E, CRYPT_GEN_RANDOM(32), N'Navegador', '2027-03-02T15:00:00');
+            SELECT @entry;
+            """;
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@user", user);
+        command.Parameters.AddWithValue("@employee", employee.ToString());
+        return (long)(await command.ExecuteScalarAsync(Token))!;
+    }
+
     private sealed record HoldCase(string Name, string ScopeType, string ScopeId, string[] Categories, string? From, string? To, bool Released);
 
-    private sealed record Subject(string Name, Guid Employee, Guid Punch, Guid Request);
+    private sealed record Subject(string Name, Guid Employee, Guid Punch, long Entry, Guid Request);
 
     private sealed record World(LegalHoldQueriesTests.Structure Structure, Guid Beta, Guid Ana, Guid Moved, IReadOnlyList<Subject> Subjects);
 }

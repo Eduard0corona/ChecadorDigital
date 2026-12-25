@@ -6,7 +6,7 @@ using Microsoft.Data.SqlClient;
 namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
-/// Direct calls of the signed procedures of suppression of <c>time</c> (ADR-IMP-015; BLK-F1-033 parts 33g-1e and 33g-1e2) on a connection of a real login
+/// Direct calls of the signed procedures of suppression of <c>time</c> and of the network of the audit log (ADR-IMP-015; BLK-F1-033 parts 33g-1e, 33g-1e2 and 33g-1f-1) on a connection of a real login
 /// of <c>jornada_retention_role</c>, with no handler, no pipeline and no <c>IsHeld()</c> before: what a principal that runs the procedures and takes the lock
 /// of the legal holds could do by itself (resolution of the owner of 2026-12-24, open question 111). The transaction is opened and ended in T-SQL, so a
 /// procedure that throws with <c>XACT_ABORT</c> leaves nothing open; each call reports the number and the text of the error of SQL, or its rows and the
@@ -54,9 +54,37 @@ internal sealed class SuppressionSession : IAsyncDisposable
 
     /// <summary>
     /// One call of <paramref name="procedure"/> for the ARCO request <paramref name="request"/>: the listing without <paramref name="ids"/>, the erasing call
-    /// with them, in the transaction already open.
+    /// with them (the punches, <c>@PunchIds</c>), in the transaction already open.
     /// </summary>
-    public async Task<SuppressionAnswer> CallAsync(string procedure, Guid request, IReadOnlyCollection<Guid>? ids = null)
+    public Task<SuppressionAnswer> CallAsync(string procedure, Guid request, IReadOnlyCollection<Guid>? ids = null) => CallAsync(
+        procedure, request, ids is null ? null : ("@PunchIds", "[" + string.Join(',', ids.Select(static id => $"\"{id}\"")) + "]"));
+
+    /// <summary>
+    /// The erasing call of <c>retention.usp_SuppressAuditEntryNetworks</c> (part 33g-1f-1) for the entries <paramref name="entries"/> of the audit log
+    /// (<c>@AuditEntryIds</c>, a JSON array of integers), in the transaction already open.
+    /// </summary>
+    public Task<SuppressionAnswer> CallAsync(string procedure, Guid request, IReadOnlyCollection<long> entries) => CallAsync(
+        procedure, request, ("@AuditEntryIds", "[" + string.Join(',', entries.Select(static id => id.ToString(CultureInfo.InvariantCulture))) + "]"));
+
+    /// <summary>One call in a transaction of its own, with the lock, committed when <paramref name="commit"/> and rolled back otherwise.</summary>
+    public async Task<SuppressionAnswer> OnceAsync(string procedure, Guid request, IReadOnlyCollection<Guid>? ids = null, bool commit = true)
+    {
+        await BeginAsync();
+        var answer = await CallAsync(procedure, request, ids);
+        await (commit ? CommitAsync() : RollbackAsync());
+        return answer;
+    }
+
+    /// <summary>One erasing call of the entries in a transaction of its own, with the lock, committed when <paramref name="commit"/>.</summary>
+    public async Task<SuppressionAnswer> OnceAsync(string procedure, Guid request, IReadOnlyCollection<long> entries, bool commit = true)
+    {
+        await BeginAsync();
+        var answer = await CallAsync(procedure, request, entries);
+        await (commit ? CommitAsync() : RollbackAsync());
+        return answer;
+    }
+
+    private async Task<SuppressionAnswer> CallAsync(string procedure, Guid request, (string Parameter, string Json)? ids)
     {
         try
         {
@@ -65,9 +93,9 @@ internal sealed class SuppressionSession : IAsyncDisposable
             {
                 command.Parameters.AddWithValue("@TenantId", _tenant.Value);
                 command.Parameters.AddWithValue("@ArcoRequestId", request);
-                if (ids is not null)
+                if (ids is { } chosen)
                 {
-                    command.Parameters.Add("@PunchIds", SqlDbType.NVarChar, -1).Value = "[" + string.Join(',', ids.Select(static id => $"\"{id}\"")) + "]";
+                    command.Parameters.Add(chosen.Parameter, SqlDbType.NVarChar, -1).Value = chosen.Json;
                 }
 
                 await using var reader = await command.ExecuteReaderAsync(Token);
@@ -84,15 +112,6 @@ internal sealed class SuppressionSession : IAsyncDisposable
         {
             return new SuppressionAnswer(exception.Number, exception.Message, [], null);
         }
-    }
-
-    /// <summary>One call in a transaction of its own, with the lock, committed when <paramref name="commit"/> and rolled back otherwise.</summary>
-    public async Task<SuppressionAnswer> OnceAsync(string procedure, Guid request, IReadOnlyCollection<Guid>? ids = null, bool commit = true)
-    {
-        await BeginAsync();
-        var answer = await CallAsync(procedure, request, ids);
-        await (commit ? CommitAsync() : RollbackAsync());
-        return answer;
     }
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
