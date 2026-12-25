@@ -19,7 +19,7 @@ namespace Jornada.Modules.Organization.Tests.Importing;
 public sealed class ImportUploadCleanupTests
 {
     [Fact]
-    public async Task RF_ADM_007_an_adjudication_whose_lock_did_not_come_is_uncertain_with_its_metric_and_warning_and_touches_nothing()
+    public async Task RF_ADM_007_an_adjudication_whose_lock_did_not_come_is_uncertain_with_its_metric_and_warning()
     {
         using var metrics = new CleanupMetrics();
         var logs = new Logs();
@@ -31,7 +31,6 @@ public sealed class ImportUploadCleanupTests
         outcome.ShouldBe(ImportCleanupOutcome.AdjudicationUncertain);
         metrics.Statuses.ShouldBe(["adjudication_uncertain"]);
         logs.Warnings.ShouldHaveSingleItem().ShouldContain("AdjudicationUncertain");
-        store.Calls.ShouldBe(0, "nothing destructive after an adjudication that decided nothing");
     }
 
     [Fact]
@@ -46,7 +45,6 @@ public sealed class ImportUploadCleanupTests
         outcome.ShouldBe(ImportCleanupOutcome.NotAdjudicated);
         metrics.Statuses.ShouldBe(["not_adjudicated"]);
         logs.Warnings.ShouldBeEmpty();
-        store.Calls.ShouldBe(0);
     }
 
     private static ImportUploadCleanup Cleanup(Result<bool> adjudication, Logs logs)

@@ -48,8 +48,15 @@ internal enum ImportTurnOutcome
 /// <param name="FileSha256">The SHA-256 of the version uploaded: the validation works on exactly that one.</param>
 /// <param name="RetakeAt">With <see cref="ImportTurnOutcome.InProgress"/>: when the attempt in progress falls if it does not renew its progress (its last
 /// progress plus the deadline of the phase), the instant the job is tried again.</param>
+/// <param name="RetakeCount">When taken, the retakes of the job counting this one (0 for the first take).</param>
 internal sealed record ImportValidationTurn(
-    ImportTurnOutcome Outcome, Guid? AttemptId = null, string? Kind = null, string? BlobPath = null, byte[]? FileSha256 = null, DateTimeOffset? RetakeAt = null)
+    ImportTurnOutcome Outcome,
+    Guid? AttemptId = null,
+    string? Kind = null,
+    string? BlobPath = null,
+    byte[]? FileSha256 = null,
+    DateTimeOffset? RetakeAt = null,
+    int RetakeCount = 0)
 {
     /// <summary>Whether this request holds the turn now.</summary>
     public bool Holds => Outcome is ImportTurnOutcome.Taken or ImportTurnOutcome.Retaken;
@@ -224,7 +231,7 @@ internal sealed partial class TakeImportValidationTurnHandler(
                     cancellationToken)
                 .ConfigureAwait(false);
             return taken == 1
-                ? Held(ImportTurnOutcome.Taken, attempt, job.Kind, job.BlobPath, job.FileSha256)
+                ? Held(ImportTurnOutcome.Taken, attempt, job.Kind, job.BlobPath, job.FileSha256, 0)
                 : Ended(ImportTurnOutcome.NotItsTurn);
         }
 
@@ -283,13 +290,13 @@ internal sealed partial class TakeImportValidationTurnHandler(
 
         // 06, Validación interrumpida: the validation has no effects outside the job, so it starts again without the rows of the fallen attempt.
         await context.ImportJobRows.Where(row => row.ImportJobId == mine.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        return Held(ImportTurnOutcome.Retaken, attempt, job.Kind, job.BlobPath, job.FileSha256);
+        return Held(ImportTurnOutcome.Retaken, attempt, job.Kind, job.BlobPath, job.FileSha256, job.RetakeCount + 1);
     }
 
     private static ImportValidationTurn Ended(ImportTurnOutcome outcome) => new(outcome);
 
-    private static ImportValidationTurn Held(ImportTurnOutcome outcome, Guid attempt, string kind, string blobPath, byte[] fileSha256) =>
-        new(outcome, attempt, kind, blobPath, fileSha256);
+    private static ImportValidationTurn Held(ImportTurnOutcome outcome, Guid attempt, string kind, string blobPath, byte[] fileSha256, int retakes) =>
+        new(outcome, attempt, kind, blobPath, fileSha256, RetakeCount: retakes);
 
     [LoggerMessage(EventId = 3912, Level = LogLevel.Warning, Message = "A validation of an import fell more than {Limit} times without progress: it went to Failed with the reason RetriesExhausted (06 ENT-ImportJob, Retomas acotadas).")]
     private static partial void LogRetriesExhausted(ILogger logger, int limit);

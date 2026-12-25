@@ -165,13 +165,14 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         await using var world = await WorldAsync();
         var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
         world.Files.FailReads = true;
-        await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.One, TestDatabase.TenantA, job));
+        (await world.RunAsync(world.One, TestDatabase.TenantA, job)).ShouldBe("Validating");
         await world.ScalarAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET LastProgressAtUtc = '{T0:yyyy-MM-ddTHH:mm:ss}' WHERE Id = '{job}'; SELECT @@ROWCOUNT;");
         world.Files.FailReads = false;
 
         world.Clock.Now = T0.AddMinutes(1);
-        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating", "the retry of Hangfire at 60 s meets it in progress");
-        var at = world.Jobs.Scheduled.ShouldHaveSingleItem().At;
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating", "the run at 60 s meets it in progress");
+        world.Jobs.Scheduled.Count.ShouldBe(2);
+        var at = world.Jobs.Scheduled[^1].At;
         at.ShouldBe(T0.AddMinutes(10) + ImportValidationJob.RetakeMargin);
         world.Clock.Now = at;
         (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
@@ -265,21 +266,48 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RF_ADM_007_a_failure_that_may_heal_gives_the_turn_up_at_once_and_the_retry_takes_it_back_and_validates()
+    public async Task RF_ADM_007_a_failure_that_may_heal_gives_the_turn_up_at_once_and_the_scheduled_run_takes_it_back_and_validates()
     {
         await using var world = await WorldAsync();
         var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
         world.Files.FailReads = true;
 
-        await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.One, TestDatabase.TenantA, job));
-        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Validating");
+        (await world.RunAsync(world.One, TestDatabase.TenantA, job)).ShouldBe("Validating");
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND LastProgressAtUtc IS NULL AND AttemptId IS NOT NULL;"))
             .ShouldBe(1, "the attempt declared its fall");
+        world.Jobs.Scheduled.ShouldBe([(job, T0 + ImportValidationJob.RetakeDelays[0])], "the take back, scheduled a minute later");
 
-        // The retry of Hangfire, at once and on the other instance: it takes it back without waiting for the deadline.
+        // The scheduled run, on the other instance: it takes it back without waiting for the deadline.
         world.Files.FailReads = false;
+        world.Clock.Now = T0 + ImportValidationJob.RetakeDelays[0];
         (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
         (await world.JobAsync(TestDatabase.TenantA, job)).ShouldBe((1, 1, 0, (short)1, false));
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_failure_that_repeats_ends_in_failed_by_the_limit_through_the_runs_of_the_job_and_asks_for_the_next()
+    {
+        // Review of #535: the retries of Hangfire (3) alone ended before the limit (3 retakes), leaving the job in Validating. The runs of the job, each
+        // scheduled by the one before, reach the limit whatever it is: Taken, three Retaken with pauses of 1, 5 and 15 minutes, and then RetriesExhausted.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var next = await world.UploadAsync(TestDatabase.TenantA, T0.AddSeconds(1), File("E-002,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,"));
+        world.Files.FailReads = true;
+
+        for (var run = 0; run < 4; run++)
+        {
+            (await world.RunAsync(world.One, TestDatabase.TenantA, job)).ShouldBe("Validating");
+            world.Jobs.Scheduled.Count.ShouldBe(run + 1);
+            world.Clock.Now = world.Jobs.Scheduled[^1].At;
+        }
+
+        world.Jobs.Scheduled.Select(static step => step.At).ShouldBe([
+            T0.AddMinutes(1), T0.AddMinutes(1 + 5), T0.AddMinutes(1 + 5 + 15), T0.AddMinutes(1 + 5 + 15 + 15)]);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Failed");
+        JsonDocument.Parse((await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem().Scope).RootElement.GetProperty("reason").GetString()
+            .ShouldBe("RetriesExhausted");
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([next]);
+        world.Jobs.Scheduled.Count.ShouldBe(4, "nothing more to schedule");
     }
 
     [Fact]

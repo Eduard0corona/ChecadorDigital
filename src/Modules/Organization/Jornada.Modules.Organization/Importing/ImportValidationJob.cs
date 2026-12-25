@@ -65,8 +65,9 @@ internal sealed class ImportValidationRequestedConsumer(IImportValidationJobs jo
 ///   is not the one uploaded (<see cref="FailImportValidationCommand"/>), and the same transaction asks for the next import that waits.</item>
 /// </list>
 /// An attempt that loses the turn (taken back by another after its deadline) stops without effects. Any other failure (Storage, SQL, the worker stopping)
-/// gives the turn up at once (<see cref="AbandonImportValidationCommand"/>) and is retried by Hangfire, whose retry takes it back with one more
-/// <c>RetakeCount</c>; past the limit the validation fails (06, Retomas acotadas). Nothing of the file, its path or its rows is logged: outcomes and codes.
+/// gives the turn up at once (<see cref="AbandonImportValidationCommand"/>) and the job schedules itself (durable) after a pause that grows with its
+/// retakes; that run takes it back with one more <c>RetakeCount</c>, and past the limit the validation fails and the next one is asked for (06, Retomas
+/// acotadas), whatever the limit configured. Hangfire retries only what could not give the turn up or schedule itself. Nothing of the file, its path or its rows is logged: outcomes and codes.
 /// </summary>
 internal sealed partial class ImportValidationJob(
     IDispatcher dispatcher,
@@ -79,8 +80,11 @@ internal sealed partial class ImportValidationJob(
     /// <summary>How long after the deadline of an attempt in progress the job tries again: room for the clocks of two instances (ADR-015).</summary>
     public static readonly TimeSpan RetakeMargin = TimeSpan.FromSeconds(5);
 
-    /// <summary>How many times Hangfire retries a validation that failed for something other than the file (each retry is a take back of the turn).</summary>
+    /// <summary>How many times Hangfire retries a run that could not give its turn up or schedule itself (a backup: the take back is scheduled).</summary>
     public const int Retries = 3;
+
+    /// <summary>The pause before the take back of an attempt that fell, by the retakes it already had (the last one repeats).</summary>
+    public static readonly IReadOnlyList<TimeSpan> RetakeDelays = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
 
     /// <summary>How long giving up the turn may take.</summary>
     private static readonly TimeSpan AbandonTimeout = TimeSpan.FromSeconds(30);
@@ -89,7 +93,7 @@ internal sealed partial class ImportValidationJob(
     /// <param name="tenant">The tenant (the argument that <c>TenantJobFilter</c> opens its scope with).</param>
     /// <param name="importId">The import.</param>
     /// <param name="cancellationToken">The stop of the worker.</param>
-    /// <exception cref="ImportValidationNotFinishedException">The turn could not be taken, or the attempt failed: Hangfire retries it.</exception>
+    /// <exception cref="ImportValidationNotFinishedException">The turn could not be taken, or the attempt failed and could not give its turn up: Hangfire retries it.</exception>
     [AutomaticRetry(Attempts = Retries, DelaysInSeconds = [60, 300, 900], ExceptOn = [typeof(JobWithoutTenantException)])]
     public async Task RunAsync(TenantId tenant, Guid importId, CancellationToken cancellationToken)
     {
@@ -123,12 +127,18 @@ internal sealed partial class ImportValidationJob(
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // The attempt fell: give its turn up at once (the retry takes it back); if even that does not answer, the retry meets it in progress and
-            // schedules itself for its deadline.
+            // The attempt fell: give its turn up at once and schedule the take back, which counts the retake or, past the limit, fails the validation
+            // and asks for the next one, whatever the limit configured (review of #535: the retries of Hangfire alone end before the limit). If giving
+            // the turn up or scheduling does not answer, Hangfire retries it: the retry meets it in progress and schedules itself for its deadline.
             var abandoned = await AbandonAsync(importId, attempt).ConfigureAwait(false);
             ImportValidationRules.Count("abandoned");
             LogAbandoned(logger, exception.GetType().Name, abandoned);
-            throw new ImportValidationNotFinishedException($"The validation of the import failed ({exception.GetType().Name}); Hangfire retries it.", exception);
+            if (!abandoned)
+            {
+                throw new ImportValidationNotFinishedException($"The validation of the import failed ({exception.GetType().Name}); Hangfire retries it.", exception);
+            }
+
+            jobs.Schedule(tenant, importId, timeProvider.GetUtcNow() + RetakeDelays[Math.Min(turn.RetakeCount, RetakeDelays.Count - 1)]);
         }
     }
 
