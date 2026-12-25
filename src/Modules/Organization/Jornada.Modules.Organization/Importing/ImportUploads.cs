@@ -153,8 +153,9 @@ internal sealed record CompleteImportUploadCommand(
 /// (A) The adjudication of an abandoned upload (resolution of the owner 8067920878 on PR #533): under the lock of the tenant, a compare-and-set of this
 /// reservation from <c>Streaming</c> to <c>Aborted</c> (06). True only when it did, which is what makes the file, still without a job, this request's to
 /// clean. False when the reservation is no longer streaming: <c>Completed</c> with its job (the commit of SQL went through even if its answer was lost; the
-/// file and the answer are the job's, 07 §1.11 step 3), or closed by another hand; or when the lock did not come in time. The caller runs it in a unit of
-/// work of its own, on a new connection and with its own limit: an answer that does not come means nothing is cleaned.
+/// file and the answer are the job's, 07 §1.11 step 3), or closed by another hand. A lock that did not come in time is a failure
+/// (<see cref="ImportUploadRules.Lost"/>), not a false: nothing was decided, so the caller counts it as uncertain (MINOR 5055889464 of #533). The caller
+/// runs it in a unit of work of its own, on a new connection and with its own limit: an answer that does not come means nothing is cleaned.
 /// </summary>
 /// <param name="UploadId">The reservation.</param>
 internal sealed record AbortImportUploadCommand(Guid UploadId) : ICommand<bool>;
@@ -416,10 +417,11 @@ internal sealed class AbortImportUploadHandler(OrganizationDbContext context, IT
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        // Under the lock the completion takes: never between a job and the close of its reservation.
+        // Under the lock the completion takes: never between a job and the close of its reservation. A lock that did not come in time decides nothing
+        // (MINOR 5055889464 of #533): a failure, so the caller counts the adjudication as uncertain (metric and warning) and never as "nothing pending".
         if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
         {
-            return false;
+            return ImportUploadRules.Lost();
         }
 
         // Only while streaming and without a job: a reservation already closed with its job (or by another hand) is not this request's to abort.
