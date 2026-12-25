@@ -113,7 +113,7 @@ internal static class ImportBusinessKey
 /// (<c>CreateEmployeeHandler</c>); whether an update of a worker already registered may name them is decided by the confirmation (9g), which validates
 /// every row again against the data in force.</para>
 /// <para><c>SUPUESTO</c>: the direct manager exists when their number has a relation in force in the same employer, or comes in another row of the file with
-/// the same RFC of the employer and without errors of its own; the confirmation checks it again before applying (9g).</para>
+/// the same RFC of the employer that ends valid (no errors of its own, its own manager found; a row that names itself is already an error of the reader); the confirmation checks it again before applying (9g).</para>
 /// <para><c>SUPUESTO</c>: the permissions of the person who uploaded the file over each unit, the CURP already registered in the tenant and whether a row
 /// is a registration or an update are revalidated by the confirmation (9g, 07 §1.11: "revalidando hash, permisos y datos de negocio"); this part does
 /// not decide them.</para>
@@ -131,13 +131,8 @@ internal static class ImportRowResolver
         var sites = keys.WorkSites.ToDictionary(static site => site.Code, StringComparer.OrdinalIgnoreCase);
         var departments = keys.Departments.ToDictionary(static department => department.Code, StringComparer.OrdinalIgnoreCase);
 
-        // The numbers of the file that can be the manager of another row: rows without errors of their own, by RFC of the employer.
-        var inFile = file.Rows
-            .Where(static row => row.IsValid && row.EmployerRfc is not null && row.Employment.EmployeeNumber is not null)
-            .Select(static row => (Rfc: row.EmployerRfc!.ToUpperInvariant(), Number: row.Employment.EmployeeNumber!))
-            .ToHashSet();
-
-        var drafts = new List<ImportRowDraft>(file.Rows.Count);
+        // First pass: the errors of each row without its manager, and its employer.
+        var resolved = new List<(EmployeeImportRow Row, List<ImportCellError> Errors, ImportEmployerKey? Employer)>(file.Rows.Count);
         foreach (var row in file.Rows)
         {
             var errors = row.Errors.ToList();
@@ -184,9 +179,39 @@ internal static class ImportRowResolver
                 }
             }
 
-            if (row.ManagerEmployeeNumber is { } manager && employer is not null && !Has(EmployeeImportColumns.Manager)
-                && !(keys.NumbersInForce.TryGetValue(employer.Id, out var numbers) && numbers.Contains(manager))
-                && !inFile.Contains((employer.Rfc.ToUpperInvariant(), manager)))
+            resolved.Add((row, errors, employer));
+        }
+
+        // The rows of the file that can be the manager of another row are the ones that end valid: without errors of their own after the first pass
+        // and with their own manager resolved. A row whose manager falls drops out too, until nothing changes (review of #535: an error of the
+        // resolver, or a manager in a row with errors, never leaves a row valid that the confirmation will not create).
+        var inFile = resolved
+            .Where(static entry => entry.Errors.Count == 0 && entry.Employer is not null && entry.Row.Employment.EmployeeNumber is not null)
+            .Select(static entry => (Rfc: entry.Employer!.Rfc.ToUpperInvariant(), Number: entry.Row.Employment.EmployeeNumber!))
+            .ToHashSet();
+        bool ManagerFound((EmployeeImportRow Row, List<ImportCellError> Errors, ImportEmployerKey? Employer) entry) =>
+            entry.Row.ManagerEmployeeNumber is not { } manager || entry.Employer is not { } employer
+            || entry.Errors.Exists(error => error.Column == EmployeeImportColumns.Manager.Name)
+            || (keys.NumbersInForce.TryGetValue(employer.Id, out var numbers) && numbers.Contains(manager))
+            || inFile.Contains((employer.Rfc.ToUpperInvariant(), manager));
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            foreach (var entry in resolved)
+            {
+                if (entry.Errors.Count == 0 && entry.Employer is not null && entry.Row.Employment.EmployeeNumber is { } number && !ManagerFound(entry))
+                {
+                    changed |= inFile.Remove((entry.Employer.Rfc.ToUpperInvariant(), number));
+                }
+            }
+        }
+
+        var drafts = new List<ImportRowDraft>(file.Rows.Count);
+        foreach (var entry in resolved)
+        {
+            var (row, errors, employer) = entry;
+            bool Has(ImportColumn column) => errors.Exists(error => error.Column == column.Name);
+            if (!ManagerFound(entry))
             {
                 errors.Add(new ImportCellError(
                     EmployeeImportColumns.Manager.Name, "No hay un trabajador vigente con ese número en la misma razón social, ni viene en otra fila válida del archivo."));

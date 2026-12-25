@@ -975,7 +975,7 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
     - la razón social por RFC: existe y está activa;
     - el centro por clave: existe, está activo y la razón social opera ahí hoy (O-3, `WorkSiteEmployer` vigente en la zona del centro);
     - el área por clave: existe y está activa;
-    - el jefe por número: vigente en la misma razón social, o en otra fila válida del archivo con la misma razón social.
+    - el jefe por número: vigente en la misma razón social, o en otra fila del archivo con la misma razón social que termine válida (sin errores propios después de resolver sus claves y con su propio jefe encontrado; se recalcula hasta que nada cambia, revisión de #535). Una fila que se nombra a sí misma ya es un error del lector.
   - Cada error va en su columna, sin el valor de la celda.
   - La clave de negocio `BusinessKeySha256` es el SHA-256 del JCS de `import-key/v1` (06, punto 2), con la razón social y el número. Se fija cuando ambos se conocen y el número no repite una fila anterior. El hash lo calcula `ImportKeyHash` en `Jornada.Infrastructure`, con el JCS de `Jornada.Verifier`, como `ImportRequestHash`: un módulo no puede referenciar `Jornada.Verifier` (05 §3.4, regla 1).
   - Escribe las filas por lotes de 500 (`WriteImportRowsCommand`). Cada lote es un compare-and-set sobre `Status = 'Validating' AND AttemptId = <el suyo>` que renueva `LastProgressAtUtc`. Si el intento perdió el turno, no escribe nada y termina sin efectos.
@@ -1041,7 +1041,7 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
 - Unitarias:
   - `ImportUploadCleanupTests` (MINOR): una adjudicación fallida da `AdjudicationUncertain`, con la métrica y el aviso, y sin llamadas al almacén; una que responde `false` sigue en `NotAdjudicated` sin aviso.
   - `ImportTurnTests` (4): uno en curso detiene a los demás; el plazo vencido o cedido vuelve a esperar; el orden entre clases, con el `Id` para desempatar; y las confirmaciones nunca tomadas por `AdmissionSequence`.
-  - `ImportRowResolverTests` (4): cada clave y cada error en su columna, sin los valores; O-3; el vector de `import-key/v1`; y el problema de archivo con su código.
+  - `ImportRowResolverTests` (5): cada clave y cada error en su columna, sin los valores; el jefe del archivo solo si su fila termina válida, también en cadena; O-3; el vector de `import-key/v1`; y el problema de archivo con su código.
 - `ExportGenerationTests`: los servidores de Hangfire con la cola `imports` en el suyo.
 
 ### Mutaciones (parte 9f-2b-1)
@@ -1057,7 +1057,7 @@ Una por regla nueva: copia con `cp`, la mutación, la prueba, la restauración y
 | Cada lote, compare-and-set sobre su intento | sin `AttemptId == …` | `…_a_fallen_attempt_is_taken_back_…` |
 | Entrega repetida durante la validación | sin la comprobación de "en curso" del propio trabajo | `…_two_instances_never_hold_the_turn_…` |
 | La versión exacta (`FileSha256`) | sin comparar el SHA-256 | `…_a_file_missing_changed_or_unreadable_…` |
-| Razón social inactiva | no se comprueba el estado | `ImportRowResolverTests` (1 de 4) |
+| Razón social inactiva | no se comprueba el estado | `ImportRowResolverTests` (1 de 5) |
 | La subida encola su validación | sin `outbox.Add` | `StructureEndpointsTests.RF_ADM_007_an_upload_streams_the_file_…` |
 | MINOR 5055889464 | `return false` | `ImportAdmissionTests.RF_ADM_007_an_abort_whose_lock_…` |
 

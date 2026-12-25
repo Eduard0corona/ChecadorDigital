@@ -69,6 +69,26 @@ public sealed class ImportRowResolverTests
     }
 
     [Fact]
+    public void RF_ADM_007_a_manager_of_the_file_counts_only_when_their_row_ends_valid()
+    {
+        // Review of #535: a row that the reader reads well but the resolver refuses is never a manager in the file, nor a row whose own manager falls
+        // (in a chain); a row that names itself is refused by the reader once.
+        const string NotFound = "No hay un trabajador vigente con ese número en la misma razón social, ni viene en otra fila válida del archivo.";
+        var rows = Resolve(
+            "E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,GDL-09,,",          // error of the resolver: unknown work site
+            "E-002,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,E-001",    // its manager ends in error
+            "E-003,ALF990101AB1,Carla,Soto,2026-01-01,mensual,CDMX-01,,E-002",    // its manager falls in turn
+            "E-004,ALF990101AB1,Dario,Paz,2026-01-01,mensual,CDMX-01,,E-004",     // its own manager
+            "E-005,ALF990101AB1,Elena,Ruiz,2026-01-01,mensual,CDMX-01,,E-006",    // a chain that ends valid: E-006 has a manager in force
+            "E-006,ALF990101AB1,Fabio,Lara,2026-01-01,mensual,CDMX-01,,J-001");
+
+        rows.Select(static row => row.Status).ShouldBe(["Error", "Error", "Error", "Error", "Valid", "Valid"]);
+        Errors(rows[1]).ShouldBe([("jefe_numero_empleado", NotFound)]);
+        Errors(rows[2]).ShouldBe([("jefe_numero_empleado", NotFound)]);
+        Errors(rows[3]).ShouldBe([("jefe_numero_empleado", "El jefe directo no puede ser el mismo trabajador.")], "the reader refuses it and the resolver adds nothing");
+    }
+
+    [Fact]
     public void RF_ADM_007_an_employer_that_does_not_operate_at_the_work_site_today_is_an_error_of_the_work_site()
     {
         var keys = Keys with
