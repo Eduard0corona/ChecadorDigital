@@ -5,11 +5,14 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { ApprovalPreviewAssumption } from './approvalPreviewAssumption';
 import type { ApprovalPreviewLevel } from './approvalPreviewLevel';
 import type { ApprovalPreviewRoute } from './approvalPreviewRoute';
 import type { ApprovalRouteEscalation } from './approvalRouteEscalation';
 
 export interface ApprovalPreviewView {
+  potential: boolean;
+  assumptions: ApprovalPreviewAssumption[];
   employeeId: string;
   subjectKind: string;
   date: string;

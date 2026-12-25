@@ -10,5 +10,6 @@ import type { ApprovalRouteLevel } from './approvalRouteLevel';
 
 export interface ApprovalPreviewLevel {
   configured: ApprovalRouteLevel;
+  assumedToApply: boolean;
   approver: ApprovalPreviewApprover;
 }

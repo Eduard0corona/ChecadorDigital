@@ -43,6 +43,7 @@ export * from './approvalEmployee';
 export * from './approvalInboxItem';
 export * from './approvalInboxPage';
 export * from './approvalPreviewApprover';
+export * from './approvalPreviewAssumption';
 export * from './approvalPreviewGetParams';
 export * from './approvalPreviewLevel';
 export * from './approvalPreviewRoute';

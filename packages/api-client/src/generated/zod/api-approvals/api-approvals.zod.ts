@@ -300,7 +300,7 @@ export const ApprovalsRejectResponse = zod.object({
 })
 
 /**
- * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * Una vista potencial, no una predicción exacta (potential siempre es true). Recibe solo el trabajador y subjectKind (obligatorio), nunca los datos de una solicitud. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional trae su umbral en configured.when (el dato, days o minutes; el comparador gt, estrictamente mayor; y el valor) y assumedToApply true: se resuelve como si el umbral se cumpliera, porque sin solicitud no se conocen sus días ni sus minutos (nunca se toman como cero); un nivel sin condición trae assumedToApply false. assumptions lista, con un code estable y un text en español, lo que la vista supone: ConditionalLevelsAssumedToApply, ConditionalLevelMayChangeLaterApprover (si un nivel condicional anterior no aplica, uno posterior puede llegar a otra persona, porque cada nivel lo resuelve alguien distinto), DelegationsNotApplied (RN-202), DistinctApproversProvisional (personas distintas por nivel, un valor provisional) y CutoverNotAsserted (appliesAfterCutover no afirma que el nivel opcional ya esté activo). Sin ruta vigente, route es null, levels y assumptions están vacíos: no es un error de configuración. Un trabajador fuera de tu alcance o que no es de la organización: 404, también si la zona de la organización no es válida. Una zona de la organización ausente o no válida: 500 InternalError, sin efectos.
  * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
  */
 export const ApprovalPreviewGetParams = zod.object({
@@ -317,6 +317,11 @@ export const approvalPreviewGetResponseLevelsItemConfiguredWhenGtRegExpTwo = new
 
 
 export const ApprovalPreviewGetResponse = zod.object({
+  "potential": zod.boolean(),
+  "assumptions": zod.array(zod.object({
+  "code": zod.string(),
+  "text": zod.string()
+})),
   "employeeId": zod.uuid(),
   "subjectKind": zod.string(),
   "date": zod.string(),
@@ -341,6 +346,7 @@ export const ApprovalPreviewGetResponse = zod.object({
   "gt": zod.union([zod.number(),zod.stringFormat('double', approvalPreviewGetResponseLevelsItemConfiguredWhenGtRegExpTwo)]).nullable()
 })).nullable()
 }),
+  "assumedToApply": zod.boolean(),
   "approver": zod.object({
   "kind": zod.string(),
   "employeeId": zod.uuid().nullable(),

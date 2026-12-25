@@ -16,9 +16,69 @@ namespace Jornada.Modules.Requests.Approvals;
 internal sealed record ApprovalPreviewApprover(string Kind, Guid? EmployeeId, Guid? UserId, string? DisplayName);
 
 /// <summary>A level of the route that applies, as it is configured, and who it would reach today.</summary>
-/// <param name="Configured">The level as the route says it (06 <c>LevelsJson</c>), with its threshold when it is conditional.</param>
+/// <param name="Configured">The level as the route says it (06 <c>LevelsJson</c>), with its threshold when it is conditional (<c>when</c>: the fact,
+/// <c>days</c> or <c>minutes</c>, the comparator <c>gt</c> and the value).</param>
+/// <param name="AssumedToApply">True when the level is conditional and is shown as if its threshold held (resolution of <c>PA-F2-004-56</c>): the facts of a
+/// request that does not exist are unknown; false for a level that always applies.</param>
 /// <param name="Approver">Who it would reach if a request were created today.</param>
-internal sealed record ApprovalPreviewLevel(ApprovalRouteLevel Configured, ApprovalPreviewApprover Approver);
+internal sealed record ApprovalPreviewLevel(ApprovalRouteLevel Configured, bool AssumedToApply, ApprovalPreviewApprover Approver);
+
+/// <summary>An assumption that makes the preview a potential view and not a prediction (resolution of <c>PA-F2-004-56</c>).</summary>
+/// <param name="Code">One of <see cref="ApprovalPreviewAssumptions"/>: stable, for a client to read.</param>
+/// <param name="Text">What it means, in Spanish.</param>
+internal sealed record ApprovalPreviewAssumption(string Code, string Text);
+
+/// <summary>The assumptions of a preview (resolution of <c>PA-F2-004-56</c>), each only when it applies to the route that was resolved.</summary>
+internal static class ApprovalPreviewAssumptions
+{
+    /// <summary>A level of the route is conditional and is shown as if its threshold held.</summary>
+    public const string ConditionalLevelsAssumedToApply = "ConditionalLevelsAssumedToApply";
+
+    /// <summary>A conditional level comes before another one: if it does not apply, the later one may reach someone else (distinct approvers).</summary>
+    public const string ConditionalLevelMayChangeLaterApprover = "ConditionalLevelMayChangeLaterApprover";
+
+    /// <summary>Delegations are not applied (RN-202): the approver shown is the holder.</summary>
+    public const string DelegationsNotApplied = "DelegationsNotApplied";
+
+    /// <summary><c>RequireDistinctApprovers</c> takes the value of the catalogue, provisional until the opening of a flow reads it (part 4i).</summary>
+    public const string DistinctApproversProvisional = "DistinctApproversProvisional";
+
+    /// <summary><c>appliesAfterCutover</c> does not assert that the optional level is already active.</summary>
+    public const string CutoverNotAsserted = "CutoverNotAsserted";
+
+    /// <summary>The assumptions of a route resolved with <paramref name="levels"/>; none without a route.</summary>
+    public static IReadOnlyList<ApprovalPreviewAssumption> Of(IReadOnlyList<ApprovalPreviewLevel> levels, bool appliesAfterCutover)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        List<ApprovalPreviewAssumption> assumptions = [];
+        if (levels.Any(static level => level.AssumedToApply))
+        {
+            assumptions.Add(new(
+                ConditionalLevelsAssumedToApply,
+                "Cada nivel condicional se muestra como si su umbral se cumpliera: sin una solicitud no se conocen sus días ni sus minutos."));
+        }
+
+        if (levels.Take(levels.Count - 1).Any(static level => level.AssumedToApply))
+        {
+            assumptions.Add(new(
+                ConditionalLevelMayChangeLaterApprover,
+                "Si un nivel condicional no aplica, un nivel posterior puede llegar a otra persona, porque cada nivel lo resuelve alguien distinto."));
+        }
+
+        assumptions.Add(new(DelegationsNotApplied, "Las delegaciones no se aplican: se muestra a quien resuelve el nivel, no a quien lo suple."));
+        assumptions.Add(new(
+            DistinctApproversProvisional,
+            "Se supone que cada nivel lo resuelve una persona distinta; es un valor provisional mientras la política no se lea al abrir una solicitud."));
+        if (appliesAfterCutover)
+        {
+            assumptions.Add(new(
+                CutoverNotAsserted,
+                "appliesAfterCutover no afirma que el nivel opcional ya esté activo: se aplica solo a los flujos que se abran después del corte."));
+        }
+
+        return assumptions;
+    }
+}
 
 /// <summary>The version of the route that applies (06 ENT-ApprovalRoute), without what only its administrator needs.</summary>
 /// <param name="Id">The version.</param>
@@ -33,6 +93,8 @@ internal sealed record ApprovalPreviewRoute(
     Guid Id, int Version, string ScopeType, Guid? ScopeId, string ValidFrom, string? ValidTo, bool AppliesAfterCutover, string? Note);
 
 /// <summary>"¿A quién llegaría?" (07 <c>GET /employees/{employeeId}/approval-preview</c>; RF-ADM-009, UX-094 "Simulador").</summary>
+/// <param name="Potential">Always true: a potential view, not an exact prediction of whom a request would reach (resolution of <c>PA-F2-004-56</c>).</param>
+/// <param name="Assumptions">What the view assumes (<see cref="ApprovalPreviewAssumptions"/>); empty without a route.</param>
 /// <param name="EmployeeId">The worker.</param>
 /// <param name="SubjectKind">The kind of request.</param>
 /// <param name="Date">Today in the zone of the tenant (<c>YYYY-MM-DD</c>): the date of creation of a request made now (06: the version in force then).</param>
@@ -41,6 +103,8 @@ internal sealed record ApprovalPreviewRoute(
 /// <param name="Levels">Its levels in order, each with who it would reach; empty without a route.</param>
 /// <param name="Escalation">Its escalation or its notice; null without a route.</param>
 internal sealed record ApprovalPreviewView(
+    bool Potential,
+    IReadOnlyList<ApprovalPreviewAssumption> Assumptions,
     Guid EmployeeId,
     string SubjectKind,
     string Date,
@@ -71,11 +135,13 @@ internal sealed class GetApprovalPreviewValidator : IValidator<GetApprovalPrevie
 /// "¿A quién llegaría?" (RF-ADM-009, RN-200, RN-201, A-1, A-2): the version of the route in force today in the zone of the tenant (<see cref="TenantCalendar"/>,
 /// <c>PA-F2-004-54</c>) that reaches the worker (<see cref="ApprovalRouteCatalog.FindAsync"/>), with each level resolved as <see cref="ApprovalRoutes.Freeze"/>
 /// would resolve it for a request the worker made now. A worker out of the scope of the caller, or not of the tenant, does not exist for them (404, 07
-/// §2.3, SEC-003). It writes nothing and logs nothing.
+/// §2.3, SEC-003) before anything else is read: also with a zone of the tenant that is not valid. It writes nothing; it logs only the zone that is not
+/// valid (<see cref="TenantCalendar"/>). The answer is a potential view, not a prediction (<c>potential</c> and <c>assumptions</c>, <c>PA-F2-004-56</c>).
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO</c> (161 to 163 of the note): the requester is the worker; a conditional level is shown with its threshold and resolved as if it applied
-/// (the facts of a request that does not exist are unknown, and <see cref="RouteThreshold.HoldsFor"/> gives the level when the fact is missing); the
+/// <c>SUPUESTO</c> (161 to 163 of the note; resolution of <c>PA-F2-004-56</c>): the requester is the worker; a conditional level is shown with its
+/// threshold and resolved as if it applied (<c>assumedToApply</c>; the facts of a request that does not exist are unknown, and
+/// <see cref="RouteThreshold.HoldsFor"/> gives the level when the fact is missing, never as a zero); the
 /// reference of <c>PunchCorrection</c> reads <c>Correction.employee_request_approver</c> of today, as 19h; <c>require_distinct_approvers</c> is taken as
 /// <c>true</c>, the value of the catalogue, until part 4i reads it from <c>Organization.Contracts</c>; delegations are not applied (part 4c-2).
 /// </remarks>
@@ -114,7 +180,7 @@ internal sealed class GetApprovalPreviewHandler(
         var date = ApprovalDelegationRules.Text(today);
         if (stored is null)
         {
-            return new ApprovalPreviewView(query.EmployeeId, kind.ToString(), date, zone.Id, Route: null, Levels: [], Escalation: null);
+            return new ApprovalPreviewView(Potential: true, Assumptions: [], query.EmployeeId, kind.ToString(), date, zone.Id, Route: null, Levels: [], Escalation: null);
         }
 
         var route = stored.Route;
@@ -145,7 +211,11 @@ internal sealed class GetApprovalPreviewHandler(
         var userNames = users.Count == 0 ? new Dictionary<UserId, TenantMember>() : await members.FindManyAsync(users, cancellationToken).ConfigureAwait(false);
 
         var after = ApprovalRouteRules.ActivatesOptional(route);
+        List<ApprovalPreviewLevel> preview =
+            [.. route.Levels.Zip(frozen.Levels, (configured, resolved) => new ApprovalPreviewLevel(ApprovalRouteRules.Wire(configured), configured.When is not null, Approver(resolved.Assignment)))];
         return new ApprovalPreviewView(
+            Potential: true,
+            ApprovalPreviewAssumptions.Of(preview, after),
             query.EmployeeId,
             kind.ToString(),
             date,
@@ -159,7 +229,7 @@ internal sealed class GetApprovalPreviewHandler(
                 stored.ValidTo is { } end ? ApprovalDelegationRules.Text(end) : null,
                 after,
                 after ? ApprovalRouteRules.CutoverNote : null),
-            [.. route.Levels.Zip(frozen.Levels, (configured, resolved) => new ApprovalPreviewLevel(ApprovalRouteRules.Wire(configured), Approver(resolved.Assignment)))],
+            preview,
             ApprovalRouteRules.Wire(route.Escalation));
 
         ApprovalPreviewApprover Approver(Assignment assignment)
