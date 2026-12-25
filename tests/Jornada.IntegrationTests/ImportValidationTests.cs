@@ -104,7 +104,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RF_ADM_007_two_instances_never_hold_the_turn_of_a_tenant_at_once_and_a_delivery_repeated_during_a_validation_does_nothing()
+    public async Task RF_ADM_007_two_instances_never_hold_the_turn_of_a_tenant_at_once_and_a_run_during_a_validation_retries_until_its_deadline()
     {
         await using var world = await WorldAsync();
         var first = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
@@ -122,14 +122,22 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         var held = Array.IndexOf(takes, holder) < 2 ? first : second;
         var waiting = held == first ? second : first;
 
-        // While it validates (its deadline not passed), a delivery of it again ends without effects (06: never two validations of one job), and the other
+        // While it validates (its deadline not passed), a delivery of it again never takes it (06: never two validations of one job), and the other
         // one waits for its turn.
         world.Clock.Now = T0.AddMinutes(9);
-        (await World.TakeAsync(world.Two, TestDatabase.TenantA, held)).Outcome.ShouldBe(ImportTurnOutcome.NothingToDo);
+        (await World.TakeAsync(world.Two, TestDatabase.TenantA, held)).Outcome.ShouldBe(ImportTurnOutcome.InProgress);
         (await World.TakeAsync(world.Two, TestDatabase.TenantA, waiting)).Outcome.ShouldBe(ImportTurnOutcome.NotItsTurn);
         (await world.InProgressAsync(TestDatabase.TenantA)).ShouldBe(1);
         (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(0);
         holder.Outcome.ShouldBe(ImportTurnOutcome.Taken);
+
+        // The attempt that holds it never runs (its worker stopped without giving the turn up): the job run again before the deadline does not end in
+        // silence, it asks Hangfire to retry (review of #535); the retry after the deadline takes it back and validates it.
+        await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.Two, TestDatabase.TenantA, held));
+        (await world.InProgressAsync(TestDatabase.TenantA)).ShouldBe(1);
+        world.Clock.Now = T0.AddMinutes(11);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, held)).ShouldBe("Validated");
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(1);
     }
 
     [Fact]

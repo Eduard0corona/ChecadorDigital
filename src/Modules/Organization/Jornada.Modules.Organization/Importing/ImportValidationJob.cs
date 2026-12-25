@@ -87,6 +87,13 @@ internal sealed partial class ImportValidationJob(
         if (!turn.Holds)
         {
             LogNotTaken(logger, turn.Outcome);
+            if (turn.Outcome == ImportTurnOutcome.InProgress)
+            {
+                // A delivery repeated or an attempt that fell without giving its turn up: Hangfire tries again (60, 300 and 900 s), past the deadline of
+                // the phase, so a fallen attempt is taken back instead of leaving the job in Validating and the turn of the tenant held.
+                throw new ImportValidationNotFinishedException("The validation of the import is in progress with another attempt; Hangfire retries it.");
+            }
+
             return;
         }
 
@@ -97,7 +104,8 @@ internal sealed partial class ImportValidationJob(
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // The attempt fell: give its turn up at once (the retry takes it back), or leave it to its deadline if even that does not answer.
+            // The attempt fell: give its turn up at once (the retry takes it back); if even that does not answer, the retries meet it in progress and keep
+            // trying until its deadline passes and they take it back.
             var abandoned = await AbandonAsync(importId, attempt).ConfigureAwait(false);
             ImportValidationRules.Count("abandoned");
             LogAbandoned(logger, exception.GetType().Name, abandoned);
@@ -243,6 +251,7 @@ internal sealed partial class ImportValidationJob(
         ImportTurnOutcome.Retaken => "retaken",
         ImportTurnOutcome.NotItsTurn => "not_its_turn",
         ImportTurnOutcome.RetriesExhausted => "retries_exhausted",
+        ImportTurnOutcome.InProgress => "in_progress",
         _ => "nothing_to_do",
     };
 

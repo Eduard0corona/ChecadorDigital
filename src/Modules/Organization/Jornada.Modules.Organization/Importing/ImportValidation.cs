@@ -25,8 +25,15 @@ internal enum ImportTurnOutcome
     /// <summary>Another import of the tenant is in progress, or another one waits since earlier: this one keeps waiting, without effects.</summary>
     NotItsTurn,
 
-    /// <summary>The job does not wait for a validation (another tenant, finished, or its validation is in progress): nothing to do.</summary>
+    /// <summary>The job does not wait for a validation (another tenant, finished, or a confirmation): nothing to do.</summary>
     NothingToDo,
+
+    /// <summary>
+    /// Its validation is in progress with an attempt whose deadline has not passed: a delivery repeated, or an attempt that fell without giving its turn up
+    /// (a worker stopped, or the abandon that did not answer). It does not take it (never two validations of one job), and the job asks Hangfire to try it
+    /// again, so a fallen attempt is taken back when its deadline passes (review of #535).
+    /// </summary>
+    InProgress,
 
     /// <summary>The attempts fell more times than the limit: the validation went to <c>Failed</c>, with its reason audited and an alert.</summary>
     RetriesExhausted,
@@ -163,11 +170,17 @@ internal sealed partial class TakeImportValidationTurnHandler(
         var jobs = await ImportTurn.ReadAsync(context, cancellationToken).ConfigureAwait(false);
         var mine = jobs.Find(job => job.Id == command.ImportId);
 
-        // Not waiting for a validation: another tenant (row-level security), finished, a confirmation, or its validation in progress (a delivery repeated,
-        // 06: it ends without effects, so two validations of one job never run).
-        if (mine is not { IsValidation: true } || ImportTurn.IsInProgress(mine, now, settings.PhaseTimeout))
+        // Not waiting for a validation: another tenant (row-level security), finished, or a confirmation.
+        if (mine is not { IsValidation: true })
         {
             return Ended(ImportTurnOutcome.NothingToDo);
+        }
+
+        // Its validation in progress: never two validations of one job (06), but not a silent end either, since the attempt may have fallen without giving
+        // its turn up; the job asks for a retry, which takes it back once its deadline passes.
+        if (ImportTurn.IsInProgress(mine, now, settings.PhaseTimeout))
+        {
+            return Ended(ImportTurnOutcome.InProgress);
         }
 
         var next = ImportTurn.Next(jobs, now, settings.PhaseTimeout);
