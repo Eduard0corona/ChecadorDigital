@@ -254,7 +254,8 @@
       "class": "Mutable"
     },
     "org.ImportReceipt": {
-      "class": "Mutable"
+      "class": "AppendOnly",
+      "retentionDelete": true
     },
     "org.ImportUpload": {
       "class": "Mutable"

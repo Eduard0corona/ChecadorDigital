@@ -145,6 +145,52 @@ public sealed class ImportSchemaTests(SqlServerFixture sql)
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, Receipt(Sha())))).Number.ShouldBe(33504, "the block predicate: ImportReceipt");
     }
 
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_a_receipt_is_append_only_and_only_a_signed_procedure_of_retention_deletes_it_in_the_retention_mode()
+    {
+        // 06 §5.1: org.ImportReceipt is AppendOnly of limited life (5 years): SELECT and INSERT for the application, DENY UPDATE and DELETE, the trigger
+        // INSTEAD OF UPDATE, DELETE, and the Retention mode only from a signed procedure (review, comment 5055208026). Otherwise deleting a receipt would let
+        // the same file be imported again.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        (await AppendOnlyTests.ExecuteAsync(connection, Receipt(Sha()))).ShouldBe(1, "control: the owner inserts");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, Receipt(Sha()))).ShouldBe(1, "the application inserts");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE org.ImportReceipt SET AppliedRows = 0;"))).Number
+                .ShouldBeOneOf(229, 230);
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.ImportReceipt;"))).Number.ShouldBe(229);
+        }
+
+        // The owner of the database has every permission, and still meets the trigger.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE org.ImportReceipt SET AppliedRows = 0;"))).Number
+            .ShouldBeOneOf(51000, 51001);
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.ImportReceipt;"))).Number
+            .ShouldBeOneOf(51000, 51001);
+
+        // Structural only (the real purge, retention.usp_PurgeImportReceiptsOlderThan with its PurgeLogEntry, is not part of 9f-2a): a signed procedure of
+        // test, called by the retention role with the Retention mode, deletes the receipts; without the mode, the trigger refuses it.
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await AppendOnlyTests.CreateSignedPurgeProceduresAsync(connection, "org.ImportReceipt");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeImportReceipt;"))).Number
+                .ShouldBeOneOf(51000, 51001);
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeImportReceipt;");
+        }
+
+        await using var count = connection.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM org.ImportReceipt;";
+        ((int)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(0, "a table of limited life takes the Retention mode");
+    }
+
     private static string Sha() => "0x" + Convert.ToHexString(Guid.NewGuid().ToByteArray()) + Convert.ToHexString(Guid.NewGuid().ToByteArray());
 
     // @tenant is TestDatabase.TenantA (AppendOnlyTests.ExecuteAsync binds it).

@@ -102,7 +102,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.ImportJob", TableClass.Mutable),
         new TableRule("org.ImportJobRow", TableClass.Mutable),
         new TableRule("org.ImportUpload", TableClass.Mutable),
-        new TableRule("org.ImportReceipt", TableClass.Mutable),
+        new TableRule("org.ImportReceipt", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("org.ImportAdmissionCounter", TableClass.Mutable),
         new TableRule("org.Geofence", TableClass.Mutable),
         new TableRule("org.GeofenceVersion", TableClass.ContentImmutable, MutableColumns: ["ValidToUtc"]),
