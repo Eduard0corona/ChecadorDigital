@@ -1106,11 +1106,13 @@ export const ImportsCreateResponse = zod.object({
   "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseAppliedRowsRegExpTwo)]),
   "commitMode": zod.string().nullable(),
   "haltReason": zod.string().nullable(),
+  "failureCode": zod.string().nullable(),
+  "failureMessage": zod.string().nullable(),
   "createdAt": zod.string()
 })
 
 /**
- * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
  * @summary Estado y conteos de una importación
  */
 export const ImportsGetParams = zod.object({
@@ -1134,7 +1136,43 @@ export const ImportsGetResponse = zod.object({
   "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseAppliedRowsRegExpTwo)]),
   "commitMode": zod.string().nullable(),
   "haltReason": zod.string().nullable(),
+  "failureCode": zod.string().nullable(),
+  "failureMessage": zod.string().nullable(),
   "createdAt": zod.string()
+})
+
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export const ImportsListErrorsParams = zod.object({
+  "importId": zod.uuid()
+})
+
+export const importsListErrorsQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsListErrorsQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', importsListErrorsQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const importsListErrorsResponseItemsItemRowNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsListErrorsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "rowNumber": zod.union([zod.int(),zod.stringFormat('int32', importsListErrorsResponseItemsItemRowNumberRegExpTwo)]),
+  "errors": zod.array(zod.object({
+  "column": zod.string().nullable(),
+  "message": zod.string()
+}))
+})),
+  "nextCursor": zod.string().nullable(),
+  "fileProblem": zod.union([zod.null(),zod.object({
+  "code": zod.string().nullable(),
+  "message": zod.string()
+})])
 })
 
 /**

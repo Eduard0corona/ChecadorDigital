@@ -96,13 +96,15 @@ internal sealed record CompleteImportValidationCommand(Guid ImportId, Guid Attem
 
 /// <summary>
 /// Ends a validation in <c>Failed</c> (06 Transiciones: a file that cannot be read or a definitive error of validation, with zero rows applied, checked in
-/// the same compare-and-set), deletes its partial rows and keeps the problem as the errors of row 1 (the header), audits <c>ImportValidationFailed</c> with
-/// its code and asks for the next import that waits. The same file can be uploaded again (07 §1.11).
+/// the same compare-and-set), in one transaction under the lock of the tenant (resolution of the owner 8073872451; part 9f-2b-2): the compare-and-set fixes
+/// <c>FailureCode</c> with the status; its partial rows are deleted and no row stands for the whole file (row 1 is a real position of the file); it audits
+/// <c>ImportValidationFailed</c> with the code and asks for the next import that waits. The counts stay at zero: a validation that did not end claims no
+/// rows. The same file can be uploaded again (07 §1.11).
 /// </summary>
 /// <param name="ImportId">The import.</param>
 /// <param name="AttemptId">The attempt that holds the turn.</param>
-/// <param name="Problem">Why: its code and its message, never a value of the file.</param>
-internal sealed record FailImportValidationCommand(Guid ImportId, Guid AttemptId, ImportFileProblem Problem) : ICommand<bool>;
+/// <param name="FailureCode">Why: a code of <see cref="ImportFailureCodes"/>, never free text nor a value of the file.</param>
+internal sealed record FailImportValidationCommand(Guid ImportId, Guid AttemptId, string FailureCode) : ICommand<bool>;
 
 /// <summary>
 /// Gives up the turn of an attempt that failed for a reason that may heal (Storage, SQL, the worker stopping): a compare-and-set that clears its
@@ -123,7 +125,7 @@ internal static class ImportValidationRules
     public const string AttemptLostCode = "ImportAttemptLost";
 
     /// <summary>The reason of a validation whose attempts fell more times than the limit (06: <c>RetakeCount</c>).</summary>
-    public const string RetriesExhaustedCode = "RetriesExhausted";
+    public const string RetriesExhaustedCode = ImportFailureCodes.RetriesExhausted;
 
     /// <summary>The outcomes of the validations by status; <c>retries_exhausted</c> is the alert to operations (06).</summary>
     internal static readonly Counter<long> Outcomes = JornadaTelemetry.Meter.CreateCounter<long>(
@@ -246,6 +248,7 @@ internal sealed partial class TakeImportValidationTurnHandler(
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(row => row.Status, ImportVocabulary.Failed)
+                        .SetProperty(row => row.FailureCode, ImportFailureCodes.RetriesExhausted)
                         .SetProperty(row => row.AttemptId, (Guid?)null)
                         .SetProperty(row => row.LastProgressAtUtc, now)
                         .SetProperty(row => row.TotalRows, 0)
@@ -377,12 +380,17 @@ internal sealed class FailImportValidationHandler(
     OrganizationDbContext context, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider, IOptions<ImportTurnOptions> options)
     : ICommandHandler<FailImportValidationCommand, bool>
 {
-    /// <summary>The row of the header, where the problem of a whole file is kept.</summary>
-    private const int HeaderRow = 1;
-
     public async Task<Result<bool>> Handle(FailImportValidationCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+
+        // A closed list (resolution of the owner 8073872451): never free text, a diagnostic or a value of the file in the column.
+        if (!ImportFailureCodes.IsKnown(command.FailureCode))
+        {
+            // Without the value: an exception may be logged.
+            throw new ArgumentOutOfRangeException(nameof(command), "A failure code outside the closed list of the imports.");
+        }
+
         if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
         {
             return ImportValidationRules.LockNotGranted();
@@ -395,6 +403,7 @@ internal sealed class FailImportValidationHandler(
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(row => row.Status, ImportVocabulary.Failed)
+                    .SetProperty(row => row.FailureCode, command.FailureCode)
                     .SetProperty(row => row.AttemptId, (Guid?)null)
                     .SetProperty(row => row.LastProgressAtUtc, now)
                     .SetProperty(row => row.TotalRows, 0)
@@ -408,19 +417,12 @@ internal sealed class FailImportValidationHandler(
             return ImportValidationRules.AttemptLost();
         }
 
+        // The rows of the attempt go, and none stands for the whole file: the failure is in the job (FailureCode), not in an invented row.
         await context.ImportJobRows.Where(row => row.ImportJobId == command.ImportId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        context.ImportJobRows.Add(new ImportJobRow
-        {
-            ImportJobId = command.ImportId,
-            RowNumber = HeaderRow,
-            Status = ImportVocabulary.ErrorRow,
-            ErrorsJson = ImportRowResolver.FileErrorsJson(command.Problem),
-        });
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await audit.RecordAsync(
                 new AuditRecord(OrganizationAudit.Actions.ImportValidationFailed, OrganizationAudit.Entities.ImportJob, command.ImportId.ToString("D"))
                 {
-                    Scope = new JsonObject { ["reason"] = command.Problem.Code },
+                    Scope = new JsonObject { ["reason"] = command.FailureCode },
                 },
                 cancellationToken)
             .ConfigureAwait(false);
