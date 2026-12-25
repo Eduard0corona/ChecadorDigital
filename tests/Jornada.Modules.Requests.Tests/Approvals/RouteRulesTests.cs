@@ -37,7 +37,7 @@ public sealed class RouteRulesTests
         Texts(RouteSubjectKind.PunchCorrection).ShouldBe(
             """[{"level":1,"assignee":"PolicyReference","policy":"Correction.employee_request_approver"}] {"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null}""");
         Texts(RouteSubjectKind.LateArrivalPermission).ShouldBe(
-            """[{"level":1,"assignee":"DirectManager"}] {"mode":"Escalation","window":"PT2H","clock":"Natural","destinations":["ManagerOfManager","HrOfScope"],"leadBeforeStart":"PT1H"}""");
+            """[{"level":1,"assignee":"DirectManager"}] {"mode":"Escalation","window":"PT2H","clock":"Natural","destinations":["ManagerOfManager","HrOfScope"],"leadBeforeStart":"PT60M"}""");
         Texts(RouteSubjectKind.Vacation).ShouldEndWith("""{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["ManagerOfManager","HrOfScope"],"leadBeforeStart":null}""");
         Texts(RouteSubjectKind.Overtime).ShouldEndWith("""{"mode":"Escalation","window":"PT4H","clock":"Business","destinations":["ManagerOfManager"],"leadBeforeStart":null}""");
         Texts(RouteSubjectKind.BusinessTrip).ShouldEndWith("""{"mode":"Escalation","window":"PT24H","clock":"Business","destinations":["ManagerOfManager"],"leadBeforeStart":null}""");

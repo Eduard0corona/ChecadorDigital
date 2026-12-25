@@ -188,6 +188,9 @@ public sealed class ApprovalRouteSchemaTests(SqlServerFixture sql)
             }
 
             rows.Single(static row => row.SubjectKind == "MedicalLeave").EscalationJson.ShouldBe("""{"mode":"NoticeOnly","notify":"HrOfScope"}""");
+            rows.Single(static row => row.SubjectKind == "LateArrivalPermission").EscalationJson.ShouldBe(
+                """{"mode":"Escalation","window":"PT2H","clock":"Natural","destinations":["ManagerOfManager","HrOfScope"],"leadBeforeStart":"PT60M"}""",
+                "the lead of RN-203 as 06 ENT-ApprovalRoute writes it");
         }
 
         // A route of the employer and one of the group, and a later version of the group not yet in force.

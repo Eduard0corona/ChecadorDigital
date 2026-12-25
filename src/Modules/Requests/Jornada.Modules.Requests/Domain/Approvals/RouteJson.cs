@@ -20,9 +20,9 @@ namespace Jornada.Modules.Requests.Domain.Approvals;
 /// <c>{"mode":"NoticeOnly","notify":"HrOfScope"}</c>.
 /// </para>
 /// <para>
-/// <c>SUPUESTO</c> (part 4h-1): a duration is written in whole hours and minutes, the hours first (<c>PT48H</c>, <c>PT1H</c>, <c>PT1H30M</c>, and
-/// <c>PT0M</c> for no lead), so the lead of 60 minutes of RN-203 is <c>PT1H</c>; a threshold is a whole number, never negative; a user is its id in
-/// lowercase with hyphens. A reader never throws on what a column holds.
+/// Each duration has the form 06 gives its field: the window in hours (<c>PT48H</c>; <c>SUPUESTO</c> (part 4h-1): a window that is not whole hours adds
+/// its minutes after them, <c>PT1H30M</c>, which 06 does not fix) and the lead in whole minutes (<c>PT60M</c>, 06 ENT-ApprovalRoute; <c>PT0M</c> for
+/// none). A threshold is a whole number, never negative; a user is its id in lowercase with hyphens. A reader never throws on what a column holds.
 /// </para>
 /// </remarks>
 internal static partial class RouteJson
@@ -93,7 +93,7 @@ internal static partial class RouteJson
             }
             else
             {
-                writer.WriteString("window", WriteDuration(rule.Window));
+                writer.WriteString("window", WriteWindow(rule.Window));
                 writer.WriteString("clock", rule.Clock.ToString());
                 writer.WriteStartArray("destinations");
                 foreach (var destination in rule.Destinations)
@@ -104,7 +104,7 @@ internal static partial class RouteJson
                 writer.WriteEndArray();
                 if (rule.LeadBeforeStart is { } lead)
                 {
-                    writer.WriteString("leadBeforeStart", WriteDuration(lead));
+                    writer.WriteString("leadBeforeStart", WriteLead(lead));
                 }
                 else
                 {
@@ -173,7 +173,7 @@ internal static partial class RouteJson
                 return Text(root, "notify") == nameof(ApproverKind.HrOfScope) ? EscalationRule.NoticeOnly(new ApproverSpec(ApproverKind.HrOfScope)) : null;
             }
 
-            if (ReadDuration(Text(root, "window")) is not { } window
+            if (ReadWindow(Text(root, "window")) is not { } window
                 || !Enum.TryParse<EscalationClock>(Text(root, "clock"), ignoreCase: false, out var clock)
                 || !root.TryGetProperty("destinations", out var list) || list.ValueKind != JsonValueKind.Array)
             {
@@ -192,21 +192,16 @@ internal static partial class RouteJson
                 destinations.Add(new ApproverSpec(kind));
             }
 
-            var lead = root.TryGetProperty("leadBeforeStart", out var leadText) && leadText.ValueKind == JsonValueKind.String ? ReadDuration(leadText.GetString()) : null;
+            var lead = root.TryGetProperty("leadBeforeStart", out var leadText) && leadText.ValueKind == JsonValueKind.String ? ReadLead(leadText.GetString()) : null;
             return new EscalationRule(window, clock, destinations, lead);
         });
     }
 
-    /// <summary>A duration in the canonical form (<c>PT48H</c>, <c>PT1H30M</c>, <c>PT0M</c>).</summary>
+    /// <summary>A window in its canonical form: hours, then the minutes that are left (<c>PT48H</c>, <c>PT1H30M</c>, <c>PT0M</c>).</summary>
     /// <exception cref="ArgumentException">A negative duration, or one that is not whole minutes.</exception>
-    public static string WriteDuration(Duration duration)
+    public static string WriteWindow(Duration duration)
     {
-        if (duration < Duration.Zero || duration.SubsecondNanoseconds != 0 || duration.Seconds != 0)
-        {
-            throw new ArgumentException("A duration of a route is whole minutes, never negative.", nameof(duration));
-        }
-
-        var minutes = (long)duration.TotalMinutes;
+        var minutes = WholeMinutes(duration);
         var (hours, rest) = (minutes / 60, minutes % 60);
         var text = new StringBuilder("PT");
         if (hours > 0)
@@ -222,7 +217,25 @@ internal static partial class RouteJson
         return text.ToString();
     }
 
-    private static Duration? ReadDuration(string? text)
+    /// <summary>A lead before the start in its canonical form: whole minutes (<c>PT60M</c>, as 06 writes it; <c>PT0M</c>).</summary>
+    /// <exception cref="ArgumentException">A negative duration, or one that is not whole minutes.</exception>
+    public static string WriteLead(Duration duration) => string.Create(CultureInfo.InvariantCulture, $"PT{WholeMinutes(duration)}M");
+
+    private static long WholeMinutes(Duration duration)
+    {
+        if (duration < Duration.Zero || duration.SubsecondNanoseconds != 0 || duration.Seconds != 0)
+        {
+            throw new ArgumentException("A duration of a route is whole minutes, never negative.", nameof(duration));
+        }
+
+        return (long)duration.TotalMinutes;
+    }
+
+    private static Duration? ReadWindow(string? text) => ReadDuration(text, WriteWindow);
+
+    private static Duration? ReadLead(string? text) => ReadDuration(text, WriteLead);
+
+    private static Duration? ReadDuration(string? text, Func<Duration, string> canonical)
     {
         if (text is null || DurationText().Match(text) is not { Success: true } match)
         {
@@ -232,10 +245,10 @@ internal static partial class RouteJson
         var hours = match.Groups["h"].Success ? long.Parse(match.Groups["h"].Value, CultureInfo.InvariantCulture) : 0;
         var minutes = match.Groups["m"].Success ? long.Parse(match.Groups["m"].Value, CultureInfo.InvariantCulture) : 0;
         var duration = Duration.FromMinutes((hours * 60) + minutes);
-        return WriteDuration(duration) == text ? duration : null;
+        return canonical(duration) == text ? duration : null;
     }
 
-    // At most six digits each: anything longer is not a window of a route, and it never overflows.
+    // At most six digits each: anything longer is not a duration of a route, and it never overflows.
     [GeneratedRegex(@"^PT(?:(?<h>[0-9]{1,6})H)?(?:(?<m>[0-9]{1,6})M)?$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex DurationText();
 
