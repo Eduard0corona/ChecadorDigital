@@ -2168,7 +2168,7 @@ python3 tools/check_expand_contract.py --base origin/main --head HEAD
 python3 tools/check_conventional_commits.py --base origin/main --head HEAD
 ```
 
-Resultado en esta rama: la compilación sin advertencias; `dotnet format` sin cambios en los archivos tocados (con el orden de los `using` de `RequestsDbContext.cs`, que ya venía desordenado); `Jornada.Modules.Requests.Tests` 277, `Jornada.Api.Tests` 316, `Jornada.ArchitectureTests` 241, `Jornada.Modules.Compliance.Tests` 503 y `Jornada.Repo.Tests` 42; las 16 clases de integración, 122 casos; los gates sin hallazgos (una migración nueva, solo _expand_). Sin cambios en la web, el contrato ni los clientes.
+Resultado en esta rama: la compilación sin advertencias; `dotnet format` sin cambios en los archivos tocados (este PR ordena los `using` de `RequestsDbContext.cs`, que ya venían desordenados en `main`); `Jornada.Modules.Requests.Tests` 277, `Jornada.Api.Tests` 316, `Jornada.ArchitectureTests` 241, `Jornada.Modules.Compliance.Tests` 503 y `Jornada.Repo.Tests` 42; las 16 clases de integración, 122 casos; los gates sin hallazgos (una migración nueva, solo _expand_). Sin cambios en la web, el contrato ni los clientes.
 
 ## 19. Rollback
 
