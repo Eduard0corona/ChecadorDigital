@@ -1,6 +1,6 @@
 using Jornada.Application;
-using Jornada.Modules.Requests.Domain.Requests;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Requests.Domain.Requests;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Requests.Persistence;
@@ -27,6 +27,8 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 
     internal DbSet<RequestEventRecord> RequestEvents => Set<RequestEventRecord>();
 
+    internal DbSet<ApprovalRouteRecord> ApprovalRoutes => Set<ApprovalRouteRecord>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -38,7 +40,52 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
         ConfigureApprovalEscalation(modelBuilder);
         ConfigureRequest(modelBuilder);
         ConfigureRequestEvent(modelBuilder);
+        ConfigureApprovalRoute(modelBuilder);
     }
+
+    // 06 ENT-ApprovalRoute (part 4h-1): versions of a route by kind and scope, content-immutable as org.PolicyValue. The CHECKs keep each row one version of a
+    // known kind at a known scope, with its levels as a non-empty array of objects and its escalation as an object; the canonical texts are RouteJson's.
+    // The unique indexes keep one version 1, 2, … per kind and scope, one start per day and one open version; that the versions do not overlap is the
+    // application's (part 4h-2), which closes the previous one in the same transaction.
+    private static void ConfigureApprovalRoute(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ApprovalRouteRecord>(entity =>
+        {
+            entity.ToTable("ApprovalRoute", static table =>
+            {
+                table.HasCheckConstraint("CK_ApprovalRoute_SubjectKind", $"[SubjectKind] IN ({Quoted(RequestsVocabulary.RouteSubjectKinds)})");
+                table.HasCheckConstraint("CK_ApprovalRoute_ScopeType", $"[ScopeType] IN ({Quoted(RequestsVocabulary.RouteScopeTypes)})");
+                table.HasCheckConstraint(
+                    "CK_ApprovalRoute_ScopeId",
+                    "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+                table.HasCheckConstraint("CK_ApprovalRoute_Version", "[Version] >= 1");
+                table.HasCheckConstraint("CK_ApprovalRoute_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                // In LIKE, [[] is a literal [: an array that opens with an object and closes with one (06: "arreglo no vacío de niveles").
+                table.HasCheckConstraint("CK_ApprovalRoute_LevelsJson", "ISJSON([LevelsJson]) = 1 AND [LevelsJson] LIKE N'[[]{%}]'");
+                table.HasCheckConstraint("CK_ApprovalRoute_EscalationJson", "ISJSON([EscalationJson], OBJECT) = 1");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO in its statements.
+                table.HasTrigger("TR_ApprovalRoute_ContentImmutable");
+            });
+
+            entity.HasKey(static route => route.Id);
+            entity.Property(static route => route.Id).ValueGeneratedNever();
+            entity.Property(static route => route.SubjectKind).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static route => route.ScopeType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static route => route.LevelsJson).IsRequired();
+            entity.Property(static route => route.EscalationJson).IsRequired();
+            entity.Property(static route => route.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static route => route.RowVersion).IsRowVersion();
+
+            // Without the filter EF adds to a unique index on a nullable column: the routes of the tenant (ScopeId null) are unique too.
+            entity.HasIndex(static route => new { route.TenantId, route.SubjectKind, route.ScopeType, route.ScopeId, route.Version }).IsUnique()
+                .HasFilter(null).HasDatabaseName("UQ_ApprovalRoute_TenantId_SubjectKind_ScopeType_ScopeId_Version");
+            entity.HasIndex(static route => new { route.TenantId, route.SubjectKind, route.ScopeType, route.ScopeId, route.ValidFrom }).IsUnique()
+                .IncludeProperties(static route => new { route.ValidTo })
+                .HasFilter(null).HasDatabaseName("UQ_ApprovalRoute_TenantId_SubjectKind_ScopeType_ScopeId_ValidFrom");
+            entity.HasIndex(static route => new { route.TenantId, route.SubjectKind, route.ScopeType, route.ScopeId }).IsUnique()
+                .HasFilter("[ValidTo] IS NULL").HasDatabaseName("UQ_ApprovalRoute_TenantId_SubjectKind_ScopeType_ScopeId_Open");
+        });
 
     // 06 ENT-ApprovalStep: the two filtered indexes are the inbox (a user, and an employee: DirectManager and ManagerOfManager); the third finds the steps of
     // a subject. SUPUESTO: one step of a subject waits at a time (the filtered unique index), so an OpenApprovalV1 delivered twice opens it once.

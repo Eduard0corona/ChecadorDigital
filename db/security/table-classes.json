@@ -330,6 +330,14 @@
     "req.ApprovalEscalation": {
       "class": "AppendOnly"
     },
+    "req.ApprovalRoute": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "ValidTo",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "req.ApprovalStep": {
       "class": "Mutable"
     },
