@@ -78,7 +78,7 @@ internal static class RouteRules
     /// <summary>Why <paramref name="route"/> is refused; empty when it is valid for its kind.</summary>
     /// <remarks>
     /// The user of a <c>SpecificUser</c> level being a user of the tenant, and the validity without overlaps, need the database: whoever saves the version
-    /// checks them (part 4h-2).
+    /// checks them (<c>/approval-routes</c>, part 4h-2a). Every route accepted here is written by <see cref="RouteJson"/> and read back the same.
     /// </remarks>
     public static IReadOnlyList<RouteViolation> Validate(RouteConfiguration route)
     {
@@ -160,9 +160,10 @@ internal static class RouteRules
         {
             violations.Add(new RouteViolation($"{field}.when", $"El umbral de {kind} es uno de: {string.Join(", ", facts)}."));
         }
-        else if (when.GreaterThan < 0 || decimal.Truncate(when.GreaterThan) != when.GreaterThan)
+        else if (!RouteJson.IsWritableThreshold(when.GreaterThan))
         {
-            violations.Add(new RouteViolation($"{field}.when", "El umbral es un número entero, nunca negativo."));
+            // The limits of the canonical text (RouteJson): a threshold the writer refuses would be a 500, never a violation (MINOR 5054822198 of #532).
+            violations.Add(new RouteViolation($"{field}.when", $"El umbral es un número entero de 0 a {int.MaxValue}."));
         }
     }
 
@@ -190,6 +191,11 @@ internal static class RouteRules
         {
             violations.Add(new RouteViolation("escalation.window", "El plazo es una duración positiva."));
         }
+        else if (!RouteJson.IsWritableWindow(rule.Window))
+        {
+            // A window with seconds, or of more than six digits of hours, would not be written or read back (MINOR 5054822198 of #532).
+            violations.Add(new RouteViolation("escalation.window", $"El plazo es de minutos enteros y de a lo más {RouteJson.MaxDurationComponent} horas."));
+        }
 
         var kinds = rule.Destinations.Select(static destination => destination.Kind).ToList();
         if (kinds.Count == 0 || kinds.Count > MaxEscalations || kinds.Distinct().Count() != kinds.Count
@@ -205,6 +211,11 @@ internal static class RouteRules
             violations.Add(new RouteViolation(
                 "escalation.leadBeforeStart",
                 "La anticipación al inicio, nunca negativa, solo existe en LateArrivalPermission, EarlyDeparture y HourlyLeave."));
+        }
+        else if (rule.LeadBeforeStart is { } writable && !RouteJson.IsWritableLead(writable))
+        {
+            violations.Add(new RouteViolation(
+                "escalation.leadBeforeStart", $"La anticipación es de minutos enteros y de a lo más {RouteJson.MaxDurationComponent} minutos."));
         }
     }
 
