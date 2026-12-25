@@ -125,6 +125,24 @@ public sealed class ApprovalRouteRulesTests
         Should.Throw<InvalidOperationException>(() => ApprovalRouteRules.View(new ApprovalRouteRecord { SubjectKind = "Vacation", LevelsJson = "[]", EscalationJson = "{}", RowVersion = [1] }));
     }
 
+    [Fact]
+    public void RN_200_a_first_day_in_the_year_0_is_refused_in_its_field_and_never_throws()
+    {
+        // NodaTime reads 0000-01-01, but DateOnly starts in the year 1: the validators refuse it with 400 before the handler converts it (review of #534).
+        var person = Jornada.SharedKernel.UserId.From(Guid.Parse("0197f1a0-0000-7000-8000-000000000001"));
+        var levels = new[] { Level(1, "DirectManager") };
+        foreach (var day in new[] { "0000-01-01", "0000-12-31" })
+        {
+            new CreateApprovalRouteValidator().Validate(new CreateApprovalRouteCommand(person, new ApprovalRouteDraft("Vacation", "Tenant", null, day, levels, Hr48)))
+                .SelectMany(static error => error.FieldErrors!.Keys).ShouldBe([ApprovalRouteRules.ValidFromField], day);
+            new CreateApprovalRouteVersionValidator().Validate(new CreateApprovalRouteVersionCommand(person, Guid.NewGuid(), "\"1\"", new ApprovalRouteVersionDraft(day, levels, Hr48)))
+                .SelectMany(static error => error.FieldErrors!.Keys).ShouldBe([ApprovalRouteRules.ValidFromField], day);
+        }
+
+        new CreateApprovalRouteVersionValidator().Validate(new CreateApprovalRouteVersionCommand(person, Guid.NewGuid(), "\"1\"", new ApprovalRouteVersionDraft("0001-01-01", levels, Hr48)))
+            .ShouldBeEmpty("the year 1 is a date; the first day is the rule of the handler");
+    }
+
     private static RouteConfiguration Valid(RouteSubjectKind kind, ApprovalRouteLevel[] levels, ApprovalRouteEscalation escalation)
     {
         var (route, errors) = ApprovalRouteRules.Read(kind, levels, escalation);

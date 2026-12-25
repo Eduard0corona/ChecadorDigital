@@ -493,7 +493,7 @@ internal sealed class CreateApprovalRouteValidator : IValidator<CreateApprovalRo
                 break;
         }
 
-        if (ApprovalDelegationRules.Date(draft.ValidFrom) is null)
+        if (ApprovalDelegationRules.Date(draft.ValidFrom) is not { Year: >= 1 })
         {
             errors.Add(ApprovalRouteRules.Invalid(ApprovalRouteRules.ValidFromField, "El primer día debe ser una fecha AAAA-MM-DD."));
         }
@@ -518,7 +518,7 @@ internal sealed class CreateApprovalRouteVersionValidator : IValidator<CreateApp
             return [ApprovalRouteRules.Invalid("body", "Falta el cuerpo de la versión.")];
         }
 
-        return ApprovalDelegationRules.Date(draft.ValidFrom) is null
+        return ApprovalDelegationRules.Date(draft.ValidFrom) is not { Year: >= 1 }
             ? [ApprovalRouteRules.Invalid(ApprovalRouteRules.ValidFromField, "El primer día debe ser una fecha AAAA-MM-DD.")]
             : [];
     }
