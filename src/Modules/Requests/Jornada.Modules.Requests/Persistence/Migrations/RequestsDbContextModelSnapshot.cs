@@ -167,6 +167,109 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalRouteRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EscalationJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("LevelsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid?>("ScopeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SubjectKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "SubjectKind", "ScopeType", "ScopeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ApprovalRoute_TenantId_SubjectKind_ScopeType_ScopeId_Open")
+                        .HasFilter("[ValidTo] IS NULL");
+
+                    b.HasIndex("TenantId", "SubjectKind", "ScopeType", "ScopeId", "ValidFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ApprovalRoute_TenantId_SubjectKind_ScopeType_ScopeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "SubjectKind", "ScopeType", "ScopeId", "ValidFrom"), new[] { "ValidTo" });
+
+                    b.HasIndex("TenantId", "SubjectKind", "ScopeType", "ScopeId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ApprovalRoute_TenantId_SubjectKind_ScopeType_ScopeId_Version");
+
+                    b.ToTable("ApprovalRoute", "req", t =>
+                        {
+                            t.HasTrigger("TR_ApprovalRoute_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_EscalationJson", "ISJSON([EscalationJson], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_LevelsJson", "ISJSON([LevelsJson]) = 1 AND [LevelsJson] LIKE N'[[]{%}]'");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_ScopeId", "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_ScopeType", "[ScopeType] IN ('Tenant', 'Employer', 'PolicyGroup')");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_SubjectKind", "[SubjectKind] IN ('LateArrivalPermission', 'EarlyDeparture', 'HourlyLeave', 'Vacation', 'Leave', 'MedicalLeave', 'Overtime', 'PunchCorrection', 'OvertimeRatification', 'Justification', 'WorkModeException', 'BusinessTrip')");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                            t.HasCheckConstraint("CK_ApprovalRoute_Version", "[Version] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalStep", b =>
                 {
                     b.Property<Guid>("Id")

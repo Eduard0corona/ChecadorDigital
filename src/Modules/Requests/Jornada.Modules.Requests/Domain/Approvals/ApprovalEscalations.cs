@@ -14,6 +14,22 @@ internal enum EscalationClock
 }
 
 /// <summary>
+/// The two forms of <c>EscalationJson</c> (06 ENT-ApprovalRoute <c>mode</c>; resolution of the owner of 22-dec-2026 on <c>PA-F2-004-50</c>): an escalation
+/// with a positive window, or the notice without escalation of <c>MedicalLeave</c>.
+/// </summary>
+internal enum EscalationMode
+{
+    /// <summary>A positive window, and destinations to notify when it runs out (RN-203).</summary>
+    Escalation,
+
+    /// <summary>
+    /// A notice to HR of the scope when the step opens (02 §5.3), with no window: nothing is due and nothing escalates. Only for <c>MedicalLeave</c>, the
+    /// one kind without a row in RN-203; where it is allowed is decided by the validation of the route (<c>RouteRules</c>), not here.
+    /// </summary>
+    NoticeOnly,
+}
+
+/// <summary>
 /// How the steps of a route escalate when nobody decides them (RN-203, RF-NOT-006; 06 ENT-ApprovalRoute <c>EscalationJson</c>): the window, its clock, the
 /// lead before the requested start of a permission, and the destination of each escalation in order. Every number comes from the route; none lives here.
 /// </summary>
@@ -36,13 +52,35 @@ internal sealed record EscalationRule
             throw new ArgumentException("An escalation waits a positive time with a known clock, and its lead is not negative.", nameof(window));
         }
 
+        Mode = EscalationMode.Escalation;
         Window = window;
         Clock = clock;
         Destinations = destinations;
         LeadBeforeStart = leadBeforeStart;
     }
 
-    /// <summary>The time without a decision before each escalation.</summary>
+    private EscalationRule(ApproverSpec notify)
+    {
+        Mode = EscalationMode.NoticeOnly;
+        Notify = notify;
+        Destinations = [];
+    }
+
+    /// <summary>The notice without escalation (06 <c>{"mode":"NoticeOnly","notify":"HrOfScope"}</c>): no window, no clock, no destination and no lead.</summary>
+    /// <param name="notify">Who the notice goes to when the step opens.</param>
+    public static EscalationRule NoticeOnly(ApproverSpec notify)
+    {
+        ArgumentNullException.ThrowIfNull(notify);
+        return new EscalationRule(notify);
+    }
+
+    /// <summary>Which of the two forms it is.</summary>
+    public EscalationMode Mode { get; }
+
+    /// <summary>Who the notice of a <see cref="EscalationMode.NoticeOnly"/> rule goes to; null for an escalation.</summary>
+    public ApproverSpec? Notify { get; }
+
+    /// <summary>The time without a decision before each escalation; zero for a notice, which has none.</summary>
     public Duration Window { get; }
 
     /// <summary>How it counts.</summary>
@@ -54,7 +92,10 @@ internal sealed record EscalationRule
     /// <summary>How long before the requested start it escalates at the latest; null when the subject has no start.</summary>
     public Duration? LeadBeforeStart { get; }
 
-    /// <summary>When a step escalates if nobody decides it since <paramref name="since"/>; null when the business hours run out first.</summary>
+    /// <summary>
+    /// When a step escalates if nobody decides it since <paramref name="since"/>; null when the business hours run out first, or for a notice, which is
+    /// never due.
+    /// </summary>
     /// <remarks>
     /// <c>SUPUESTO:</c> the next escalation counts the window again from the previous one, in the hours of whoever the step now waits for. With a lead,
     /// the step escalates at the latest that long before the start, and never before <paramref name="since"/>: a permission asked for less than the lead
@@ -67,6 +108,12 @@ internal sealed record EscalationRule
     public Instant? DueAfter(Instant since, IEnumerable<Interval> businessHours, Instant? requestedStart = null)
     {
         ArgumentNullException.ThrowIfNull(businessHours);
+        if (Mode == EscalationMode.NoticeOnly)
+        {
+            // A notice is never due (06: ApprovalStep.DueAtUtc null).
+            return null;
+        }
+
         var due = Clock == EscalationClock.Natural ? since + Window : BusinessTime.Advance(since, Window, businessHours);
         if (LeadBeforeStart is not { } lead || due is not { } at)
         {

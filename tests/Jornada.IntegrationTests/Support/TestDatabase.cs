@@ -159,6 +159,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("rep.ExportEmployee", TableClass.Mutable),
         new TableRule("req.ApprovalDelegation", TableClass.Mutable),
         new TableRule("req.ApprovalEscalation", TableClass.AppendOnly),
+        new TableRule("req.ApprovalRoute", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule("req.Request", TableClass.Mutable),
         new TableRule("req.RequestEvent", TableClass.AppendOnly),

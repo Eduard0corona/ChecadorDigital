@@ -43,6 +43,9 @@ public static class RequestsModule
         services.AddScoped<IPersonalDataHandler, ApprovalEscalationHandler>();
         services.AddScoped<IPersonalDataHandler, RequestHandler>();
         services.AddScoped<IPersonalDataHandler, RequestEventHandler>();
+
+        // The routes of approval (BLK-F2-004 part 4h-1): their seed and the route that applies to a worker, for /approval-routes (4h-2) and the port (4i).
+        services.AddScoped<ApprovalRouteCatalog>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 

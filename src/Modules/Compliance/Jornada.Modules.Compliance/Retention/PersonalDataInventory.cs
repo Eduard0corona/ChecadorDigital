@@ -380,6 +380,10 @@ internal static class PersonalDataInventory
             "org.WorkSiteEmployer",
             "plat.AuthorityExportTemplate",
             "plat.Tenant",
+
+            // SUPUESTO (BLK-F2-004 part 4h-1): the routes of approval are configuration by kind and scope (06 ENT-ApprovalRoute); a SpecificUser level
+            // names who decides, as the assignment of a role would, never data of the titular of a request.
+            "req.ApprovalRoute",
             "sched.HolidayCalendar",
             "sched.HolidayCalendarEntry",
             "sched.ShiftRotation",
