@@ -30,6 +30,9 @@ internal static class OrganizationAudit
         public const string Invitation = nameof(Persistence.Invitation);
         public const string Geofence = nameof(Persistence.Geofence);
 
+        /// <summary>An import of a CSV file (06 ENT-ImportJob): its kind and the SHA-256 of its file, never its rows nor the name of the file.</summary>
+        public const string ImportJob = nameof(Persistence.ImportJob);
+
         /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams, groups of policies) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
     }
@@ -96,6 +99,9 @@ internal static class OrganizationAudit
         /// <summary>A new version of a geofence, or its new name (08 F17 names it: <c>GeofenceChanged</c>, with the value before and after, SEC-045).</summary>
         public const string GeofenceChanged = nameof(GeofenceChanged);
         public const string GeofenceDeactivated = nameof(GeofenceDeactivated);
+
+        /// <summary>A CSV file uploaded and its import created in <c>Uploaded</c> (D57; BLK-F1-009 part 9f-2a), with its kind and the SHA-256 of the file.</summary>
+        public const string ImportUploaded = nameof(ImportUploaded);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>

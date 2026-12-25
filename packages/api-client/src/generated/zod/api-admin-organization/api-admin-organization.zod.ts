@@ -1076,6 +1076,68 @@ export const EmployerRegistrationsDeactivateResponse = zod.object({
 })
 
 /**
+ * Una sola petición multipart/form-data con el campo kind (Employees) y una sola parte de archivo (file), leída en streaming. Responde 202 con Location y la importación en Uploaded; la validación es asíncrona y no hay paso complete. 413 PayloadTooLarge si el archivo pasa de 20 MB (20,971,520 bytes) o el cuerpo de 25 MB (26,214,400 bytes); 400 ValidationFailed si el multipart no es válido, falta una parte, sobra una, el archivo está vacío o kind no es uno admitido; 415 si no es multipart/form-data. 409 ImportAlreadyExists si el mismo archivo (mismo kind y SHA-256) ya tiene una importación viva o confirmada, o su recibo: existingImportId solo si puedes consultarla. 429 RateLimited (política imports: 10 subidas por hora y 2 a la vez por organización, 4 por instancia) con Retry-After antes de leer el cuerpo. Pide Idempotency-Key: su hash es el de la operación, la persona, kind y el SHA-256 del archivo; la misma clave con el mismo archivo repite la respuesta (Idempotent-Replayed: true), con otro archivo 422 IdempotencyKeyReused, y en curso 409 con Retry-After. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
+ * @summary Subir un archivo CSV para importarlo
+ */
+export const ImportsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ImportsCreateBody = zod.object({
+  "kind": zod.string(),
+  "file": zod.instanceof(Blob)
+})
+
+export const importsCreateResponseTotalRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCreateResponseValidRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCreateResponseErrorRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCreateResponseAppliedRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "fileSha256": zod.string(),
+  "totalRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseTotalRowsRegExpTwo)]),
+  "validRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseValidRowsRegExpTwo)]),
+  "errorRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseErrorRowsRegExpTwo)]),
+  "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseAppliedRowsRegExpTwo)]),
+  "commitMode": zod.string().nullable(),
+  "haltReason": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export const ImportsGetParams = zod.object({
+  "importId": zod.uuid()
+})
+
+export const importsGetResponseTotalRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsGetResponseValidRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsGetResponseErrorRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsGetResponseAppliedRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "fileSha256": zod.string(),
+  "totalRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseTotalRowsRegExpTwo)]),
+  "validRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseValidRowsRegExpTwo)]),
+  "errorRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseErrorRowsRegExpTwo)]),
+  "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseAppliedRowsRegExpTwo)]),
+  "commitMode": zod.string().nullable(),
+  "haltReason": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+
+/**
  * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
  * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
  */

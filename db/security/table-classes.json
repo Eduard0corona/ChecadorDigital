@@ -244,6 +244,21 @@
         "ValidToUtc"
       ]
     },
+    "org.ImportAdmissionCounter": {
+      "class": "Mutable"
+    },
+    "org.ImportJob": {
+      "class": "Mutable"
+    },
+    "org.ImportJobRow": {
+      "class": "Mutable"
+    },
+    "org.ImportReceipt": {
+      "class": "Mutable"
+    },
+    "org.ImportUpload": {
+      "class": "Mutable"
+    },
     "org.Invitation": {
       "class": "Mutable"
     },

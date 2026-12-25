@@ -53,6 +53,8 @@ import type {
   EmployerView,
   EmployersListParams,
   EmploymentChangeView,
+  ImportUploadForm,
+  ImportView,
   InvitationPage,
   InvitationsListParams,
   InviteEmployeeDraft,
@@ -2879,7 +2881,198 @@ export const useEmployerRegistrationsDeactivate = <TError = ErrorType<ProblemDet
       > => {
       return useMutation(getEmployerRegistrationsDeactivateMutationOptions(options), queryClient);
     }
-    export const getInvitationsListUrl = (params?: InvitationsListParams,) => {
+    export const getImportsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/imports`
+}
+
+/**
+ * Una sola petición multipart/form-data con el campo kind (Employees) y una sola parte de archivo (file), leída en streaming. Responde 202 con Location y la importación en Uploaded; la validación es asíncrona y no hay paso complete. 413 PayloadTooLarge si el archivo pasa de 20 MB (20,971,520 bytes) o el cuerpo de 25 MB (26,214,400 bytes); 400 ValidationFailed si el multipart no es válido, falta una parte, sobra una, el archivo está vacío o kind no es uno admitido; 415 si no es multipart/form-data. 409 ImportAlreadyExists si el mismo archivo (mismo kind y SHA-256) ya tiene una importación viva o confirmada, o su recibo: existingImportId solo si puedes consultarla. 429 RateLimited (política imports: 10 subidas por hora y 2 a la vez por organización, 4 por instancia) con Retry-After antes de leer el cuerpo. Pide Idempotency-Key: su hash es el de la operación, la persona, kind y el SHA-256 del archivo; la misma clave con el mismo archivo repite la respuesta (Idempotent-Replayed: true), con otro archivo 422 IdempotencyKeyReused, y en curso 409 con Retry-After. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
+ * @summary Subir un archivo CSV para importarlo
+ */
+export const importsCreate = async (importUploadForm: ImportUploadForm, options?: Parameters<typeof apiFetch>[1]): Promise<ImportView> => {
+    const formData = new FormData();
+formData.append(`kind`, importUploadForm.kind);
+formData.append(`file`, importUploadForm.file);
+
+  return apiFetch<ImportView>(getImportsCreateUrl(),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getImportsCreateMutationKey = () => ['importsCreate'] as const;
+
+export const getImportsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importsCreate>>, TError,ImportsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importsCreate>>, TError,ImportsCreateMutationVariables, TContext> => {
+
+const mutationKey = getImportsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importsCreate>>, ImportsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof importsCreate>>>
+    export type ImportsCreateMutationBody = BodyType<ImportUploadForm>
+    export type ImportsCreateMutationError = ErrorType<ProblemDetails>
+    export type ImportsCreateMutationVariables = {data: BodyType<ImportUploadForm>}
+
+    /**
+ * Una sola petición multipart/form-data con el campo kind (Employees) y una sola parte de archivo (file), leída en streaming. Responde 202 con Location y la importación en Uploaded; la validación es asíncrona y no hay paso complete. 413 PayloadTooLarge si el archivo pasa de 20 MB (20,971,520 bytes) o el cuerpo de 25 MB (26,214,400 bytes); 400 ValidationFailed si el multipart no es válido, falta una parte, sobra una, el archivo está vacío o kind no es uno admitido; 415 si no es multipart/form-data. 409 ImportAlreadyExists si el mismo archivo (mismo kind y SHA-256) ya tiene una importación viva o confirmada, o su recibo: existingImportId solo si puedes consultarla. 429 RateLimited (política imports: 10 subidas por hora y 2 a la vez por organización, 4 por instancia) con Retry-After antes de leer el cuerpo. Pide Idempotency-Key: su hash es el de la operación, la persona, kind y el SHA-256 del archivo; la misma clave con el mismo archivo repite la respuesta (Idempotent-Replayed: true), con otro archivo 422 IdempotencyKeyReused, y en curso 409 con Retry-After. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
+ * @summary Subir un archivo CSV para importarlo
+ */
+export const useImportsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importsCreate>>, TError,ImportsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof importsCreate>>,
+        TError,
+        ImportsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportsCreateMutationOptions(options), queryClient);
+    }
+    export const getImportsGetUrl = (importId: string,) => {
+
+
+
+
+  return `/api/v1/imports/${importId}`
+}
+
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export const importsGet = async (importId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ImportView> => {
+
+  return apiFetch<ImportView>(getImportsGetUrl(importId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getImportsGetQueryKey = (importId: string,) => {
+    return [
+    `/api/v1/imports/${importId}`
+    ] as const;
+    }
+
+
+export const getImportsGetQueryOptions = <TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getImportsGetQueryKey(importId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof importsGet>>> = ({ signal }) => importsGet(importId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: importId !== null && importId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof importsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ImportsGetQueryResult = NonNullable<Awaited<ReturnType<typeof importsGet>>>
+export type ImportsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
+ importId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof importsGet>>,
+          TError,
+          Awaited<ReturnType<typeof importsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
+ importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof importsGet>>,
+          TError,
+          Awaited<ReturnType<typeof importsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
+ importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export function useImportsGet<TData = Awaited<ReturnType<typeof importsGet>>, TError = ErrorType<ProblemDetails>>(
+ importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof importsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getImportsGetQueryOptions(importId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getInvitationsListUrl = (params?: InvitationsListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

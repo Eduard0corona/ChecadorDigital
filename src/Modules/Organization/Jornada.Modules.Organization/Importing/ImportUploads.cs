@@ -1,0 +1,392 @@
+using System.Data;
+using System.Text.Json.Nodes;
+using Jornada.Application;
+using Jornada.Application.Auditing;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Idempotency;
+using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts.Dpa;
+using Jornada.Modules.Organization.Employees;
+using Jornada.Modules.Organization.Persistence;
+using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Jornada.Modules.Organization.Importing;
+
+/// <summary>
+/// The limits of the uploads of a tenant of the policy <c>imports</c> (07 §1.7, D57; resolution of the owner of 12-dic-2026, S-09), counted in SQL under
+/// the lock of the tenant so they hold across instances, from the section <c>RateLimiting:Imports</c> (the same one where the host reads the limit of each
+/// instance). Defaults are the initial operating values of 07; they are reviewed with measurement and never relaxed without evidence.
+/// </summary>
+internal sealed class ImportUploadLimits
+{
+    /// <summary>The section of the configuration.</summary>
+    public const string Section = "RateLimiting:Imports";
+
+    /// <summary>Uploads a tenant starts in an hour (07: 10).</summary>
+    public int UploadsPerHour { get; set; } = 10;
+
+    /// <summary>Uploads of a tenant streaming at the same time, with their lease in force (07: 2).</summary>
+    public int UploadsInProgress { get; set; } = 2;
+
+    /// <summary>
+    /// The seconds of the lease of a reservation and of its <c>Idempotency-Key</c>, renewed while the file is read. <c>SUPUESTO</c>: 07 and 06 fix no
+    /// value; 2 minutes covers a pause of the client and lets <c>ImportMaintenanceJob</c> see a dead upload soon.
+    /// </summary>
+    public int LeaseSeconds { get; set; } = 120;
+
+    /// <summary>
+    /// The <c>Retry-After</c> of a 429 for the uploads in progress, in seconds. <c>SUPUESTO</c>: 07 gives none; an upload of 20 MB takes about that long.
+    /// </summary>
+    public int InProgressRetryAfterSeconds { get; set; } = 30;
+
+    /// <summary>Whether the values make sense (validated when the host starts).</summary>
+    public bool IsValid =>
+        UploadsPerHour is >= 1 and <= 10_000 && UploadsInProgress is >= 1 and <= 100 && LeaseSeconds is >= 10 and <= 3_600
+        && InProgressRetryAfterSeconds is >= 1 and <= 3_600;
+
+    /// <summary>The lease as a span.</summary>
+    public TimeSpan Lease => TimeSpan.FromSeconds(LeaseSeconds);
+
+    /// <summary>
+    /// The <c>Retry-After</c> of a 429 for the uploads of the hour: one permit of the window (3,600 / <see cref="UploadsPerHour"/> seconds), as the 429 of the
+    /// limiter of the host says when it has nothing better (<c>RateLimitResponse</c>). <c>SUPUESTO</c>: not the exact end of the oldest upload of the hour.
+    /// </summary>
+    public int PerHourRetryAfterSeconds => Math.Max(1, 3_600 / UploadsPerHour);
+}
+
+/// <summary>A reservation of an upload: its id and the end of its lease.</summary>
+internal sealed record ImportUploadReservation(Guid UploadId, DateTime LeaseUntilUtc);
+
+/// <summary>
+/// Reserves an upload (07 §1.11 step 2; 06 ENT-ImportJob, Reserva de subida): under the lock <c>imports:{TenantId}</c>, counts the uploads of the tenant
+/// streaming with their lease in force and those started in the last hour, and inserts the reservation with the path of its future blob before the first
+/// byte reaches Blob. Past a limit, 429 <c>RateLimited</c> with the reason <c>UploadsInProgress</c> or <c>UploadsPerHour</c>, before the body is read.
+/// </summary>
+/// <param name="Author">Who uploads.</param>
+/// <param name="BlobPath">The path of the blob, under the prefix of the tenant.</param>
+internal sealed record ReserveImportUploadCommand(UserId Author, string BlobPath) : ICommand<ImportUploadReservation>;
+
+/// <summary>Renews the lease of a reservation and of its <c>Idempotency-Key</c> (06: the same compare-and-set); a failure aborts the upload.</summary>
+/// <param name="UploadId">The reservation.</param>
+/// <param name="Key">The <c>Idempotency-Key</c> this request reserved, or null when it found the key already confirmed (it only reads to compare).</param>
+/// <param name="KeyStartedAtUtc">The identity of the reservation of the key this request took.</param>
+internal sealed record RenewImportUploadCommand(Guid UploadId, Guid? Key, DateTime KeyStartedAtUtc) : ICommand<DateTime>;
+
+/// <summary>
+/// Closes an upload with its job (07 §1.11 step 4): under the lock of the tenant, refuses a file that already has a live or confirmed import or a receipt
+/// (409 <c>ImportAlreadyExists</c>), closes the reservation and confirms the <c>Idempotency-Key</c> as compare-and-sets on what this request took, and
+/// creates the job in <c>Uploaded</c>, all in one transaction. If a compare-and-set misses (the lease ended), nothing is created.
+/// </summary>
+/// <param name="Author">Who uploads.</param>
+/// <param name="Scope">The scope of the author with <c>Organization.Manage</c>, to decide whether a 409 may name the existing import.</param>
+/// <param name="UploadId">The reservation.</param>
+/// <param name="JobId">The id of the new job (the one of the stored response).</param>
+/// <param name="Kind">The kind of import.</param>
+/// <param name="FileSha256">The SHA-256 of the file, computed while it was written.</param>
+/// <param name="Key">The <c>Idempotency-Key</c>.</param>
+/// <param name="KeyStartedAtUtc">The identity of the reservation of the key this request took.</param>
+/// <param name="RequestHash">The hash of the request (<see cref="ImportRequestHash"/>).</param>
+/// <param name="Response">The response of the request, which the key repeats.</param>
+/// <param name="UploadedAtUtc">The instant of the upload the response shows: the creation and the start of the wait of the job.</param>
+internal sealed record CompleteImportUploadCommand(
+    UserId Author,
+    EmployeeScope Scope,
+    Guid UploadId,
+    Guid JobId,
+    string Kind,
+    byte[] FileSha256,
+    Guid Key,
+    DateTime KeyStartedAtUtc,
+    byte[] RequestHash,
+    StoredResponse Response,
+    DateTime UploadedAtUtc) : ICommand<Guid>;
+
+/// <summary>
+/// Closes an aborted upload (06: <c>Aborted</c>) while it is still streaming, and records that its blob is gone once the caller deleted it, so nothing is
+/// left for <c>ImportMaintenanceJob</c>; a blob that could not be deleted keeps its reference.
+/// </summary>
+/// <param name="UploadId">The reservation.</param>
+/// <param name="FileDeleted">Whether the blob was deleted (or never written).</param>
+internal sealed record AbortImportUploadCommand(Guid UploadId, bool FileDeleted) : ICommand<Unit>;
+
+/// <summary>The lock of the imports of a tenant and the words of its refusals.</summary>
+internal static class ImportUploadRules
+{
+    /// <summary>How long a command waits for the lock of the tenant: its transactions are short (06: never the reading of a file).</summary>
+    public const int LockTimeoutMilliseconds = 10_000;
+
+    /// <summary>The reason of the 429 for the uploads streaming at once.</summary>
+    public const string InProgressReason = "UploadsInProgress";
+
+    /// <summary>The reason of the 429 for the uploads of the hour.</summary>
+    public const string PerHourReason = "UploadsPerHour";
+
+    /// <summary>The reason of the 409 of a reservation or a key that is no longer this request's (06: answered like a key in progress, with Retry-After).</summary>
+    public const string LostReason = "UploadLeaseLost";
+
+    /// <summary>
+    /// Takes, until the end of the transaction of the command, the lock <c>imports:{TenantId}</c> of 06 ENT-ImportJob (<c>sp_getapplock</c>, exclusive,
+    /// owned by the transaction): with RCSI a count without it does not see a reservation another instance has not committed yet. True when granted.
+    /// </summary>
+    public static async Task<bool> LockAsync(OrganizationDbContext context, ITenantContext tenantContext, CancellationToken cancellationToken)
+    {
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("An import is of one tenant: a command runs with its tenant in scope.");
+        var resource = $"imports:{tenant.Value:D}";
+        var result = new SqlParameter("@lockResult", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        await context.Database.ExecuteSqlAsync(
+            $"EXEC {result} = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {LockTimeoutMilliseconds};",
+            cancellationToken).ConfigureAwait(false);
+        return result.Value is int granted && granted >= 0;
+    }
+
+    /// <summary>The 409 of a reservation or a key lost to the lease, or of a lock that did not come in time: retry in a moment.</summary>
+    public static Error Lost() =>
+        Error.Conflict("Conflict", "La carga ya no está reservada para esta solicitud; reintenta en unos segundos con la misma clave.").WithReason(LostReason);
+
+    /// <summary>The 409 of a file already imported, with the import only when the caller may read it.</summary>
+    public static Error AlreadyExists(Guid? visibleImportId)
+    {
+        var error = Error.Conflict(
+            ImportVocabulary.AlreadyExistsCode,
+            "Este archivo ya se importó o se está importando en tu organización: no se puede volver a subir.");
+        return visibleImportId is { } id ? error.WithReference(ImportVocabulary.ExistingImportReference, id) : error;
+    }
+
+    /// <summary>Whether a person with <paramref name="scope"/> may read an import created by <paramref name="createdBy"/> (<c>GET /imports/{id}</c>).</summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c>: an import is a file of the whole tenant, whose rows may name workers outside a narrower scope; so the person who uploaded it reads
+    /// it, and otherwise only whoever reaches the whole tenant with <c>Organization.Manage</c>. 07 §2.2 says "HR, ADM" without the scope.
+    /// </remarks>
+    public static bool MayRead(EmployeeScope scope, UserId? createdBy, UserId viewer) => scope.IsWholeTenant || createdBy == viewer;
+}
+
+internal sealed class ReserveImportUploadHandler(
+    OrganizationDbContext context, ITenantContext tenantContext, TimeProvider timeProvider, IDpaStatus dpa, IOptions<ImportUploadLimits> limits)
+    : ICommandHandler<ReserveImportUploadCommand, ImportUploadReservation>
+{
+    public async Task<Result<ImportUploadReservation>> Handle(ReserveImportUploadCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        // No data of workers enters a tenant without the agreement in force (PRV-001), and a file of workers is their data.
+        if (await DpaGuard.RefusalAsync(dpa, cancellationToken).ConfigureAwait(false) is { } noDpa)
+        {
+            return noDpa;
+        }
+
+        if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
+        {
+            return ImportUploadRules.Lost();
+        }
+
+        var now = ImportClock.Now(timeProvider);
+        var settings = limits.Value;
+        var streaming = await context.ImportUploads
+            .CountAsync(upload => upload.Status == ImportVocabulary.Streaming && upload.LeaseUntilUtc > now, cancellationToken).ConfigureAwait(false);
+        if (streaming >= settings.UploadsInProgress)
+        {
+            return Error.RateLimited(
+                    ErrorCodes.RateLimited, "Tu organización ya tiene el máximo de cargas de archivos en curso: espera a que termine alguna.")
+                .WithReason(ImportUploadRules.InProgressReason);
+        }
+
+        var hourAgo = now.AddHours(-1);
+        var lastHour = await context.ImportUploads.CountAsync(upload => upload.StartedAtUtc > hourAgo, cancellationToken).ConfigureAwait(false);
+        if (lastHour >= settings.UploadsPerHour)
+        {
+            return Error.RateLimited(ErrorCodes.RateLimited, "Tu organización ya subió el máximo de archivos de esta hora: intenta más tarde.")
+                .WithReason(ImportUploadRules.PerHourReason);
+        }
+
+        var reservation = new ImportUpload
+        {
+            Id = Guid.CreateVersion7(),
+            UserId = command.Author.Value,
+            BlobPath = command.BlobPath,
+            StartedAtUtc = now,
+            LeaseUntilUtc = now + settings.Lease,
+            Status = ImportVocabulary.Streaming,
+        };
+        context.ImportUploads.Add(reservation);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new ImportUploadReservation(reservation.Id, reservation.LeaseUntilUtc);
+    }
+}
+
+internal sealed class RenewImportUploadHandler(
+    OrganizationDbContext context, IUploadIdempotencyKeys keys, TimeProvider timeProvider, IOptions<ImportUploadLimits> limits)
+    : ICommandHandler<RenewImportUploadCommand, DateTime>
+{
+    public async Task<Result<DateTime>> Handle(RenewImportUploadCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var now = ImportClock.Now(timeProvider);
+        var leaseUntil = now + limits.Value.Lease;
+        var renewed = await context.ImportUploads
+            .Where(upload => upload.Id == command.UploadId
+                && upload.Status == ImportVocabulary.Streaming
+                && upload.FileDeletedAtUtc == null
+                && upload.LeaseUntilUtc > now)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.LeaseUntilUtc, leaseUntil), cancellationToken)
+            .ConfigureAwait(false);
+
+        // Both leases or neither: the transaction rolls back the first when the second is no longer this request's.
+        if (renewed != 1
+            || (command.Key is { } key && !await keys.RenewAsync(key, command.KeyStartedAtUtc, now, leaseUntil, cancellationToken).ConfigureAwait(false)))
+        {
+            return ImportUploadRules.Lost();
+        }
+
+        return leaseUntil;
+    }
+}
+
+internal sealed class CompleteImportUploadHandler(
+    OrganizationDbContext context, ITenantContext tenantContext, IUploadIdempotencyKeys keys, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<CompleteImportUploadCommand, Guid>
+{
+    // SQL Server errors of a duplicate key in a unique index or constraint.
+    private const int DuplicateIndex = 2601;
+    private const int DuplicateKey = 2627;
+
+    public async Task<Result<Guid>> Handle(CompleteImportUploadCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
+        {
+            return ImportUploadRules.Lost();
+        }
+
+        // The same file again (same kind and hash): a live or confirmed job, or the receipt of one already applied (07 §1.11, RF-ADM-007 CA2).
+        var sha = command.FileSha256;
+        var existing = await context.ImportJobs.AsNoTracking()
+            .Where(job => job.Kind == command.Kind && job.FileSha256 == sha && ImportVocabulary.Live.Contains(job.Status))
+            .Select(static job => new { job.Id, job.CreatedByUserId })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return ImportUploadRules.AlreadyExists(ImportUploadRules.MayRead(command.Scope, existing.CreatedByUserId, command.Author) ? existing.Id : null);
+        }
+
+        if (await context.ImportReceipts.AnyAsync(receipt => receipt.Kind == command.Kind && receipt.FileSha256 == sha, cancellationToken).ConfigureAwait(false))
+        {
+            // Only the receipt is left: no datum of the job (07 §1.11).
+            return ImportUploadRules.AlreadyExists(null);
+        }
+
+        // The reservation of this request, still streaming, its file not deleted and its lease in force (06 ENT-ImportJob).
+        var now = ImportClock.Now(timeProvider);
+        var upload = await context.ImportUploads.AsNoTracking()
+            .Where(row => row.Id == command.UploadId && row.Status == ImportVocabulary.Streaming && row.FileDeletedAtUtc == null && row.LeaseUntilUtc > now)
+            .Select(static row => new { row.BlobPath })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (upload is null)
+        {
+            return ImportUploadRules.Lost();
+        }
+
+        context.ImportJobs.Add(new ImportJob
+        {
+            Id = command.JobId,
+            Kind = command.Kind,
+            FileSha256 = sha,
+            BlobPath = upload.BlobPath,
+            Status = ImportVocabulary.Uploaded,
+            QueuedAtUtc = command.UploadedAtUtc,
+            CreatedAtUtc = command.UploadedAtUtc,
+            CreatedByUserId = command.Author,
+        });
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateIndex or DuplicateKey })
+        {
+            // Two uploads of the same file at once: the unique index answers the second, never a 500. The transaction rolls back.
+            return ImportUploadRules.AlreadyExists(null);
+        }
+
+        // The compare-and-set that closes the reservation with its job (after the job exists, for its foreign key); if it misses, everything rolls back.
+        var closed = await context.ImportUploads
+            .Where(row => row.Id == command.UploadId && row.Status == ImportVocabulary.Streaming && row.FileDeletedAtUtc == null && row.LeaseUntilUtc > now)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(row => row.Status, ImportVocabulary.Completed).SetProperty(row => row.ImportJobId, command.JobId),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (closed != 1)
+        {
+            return ImportUploadRules.Lost();
+        }
+
+        if (!await keys.ConfirmAsync(command.Key, command.KeyStartedAtUtc, now, command.RequestHash, command.Response, cancellationToken).ConfigureAwait(false))
+        {
+            return ImportUploadRules.Lost();
+        }
+
+        await audit.RecordAsync(
+                new AuditRecord(OrganizationAudit.Actions.ImportUploaded, OrganizationAudit.Entities.ImportJob, command.JobId.ToString("D"))
+                {
+                    Scope = new JsonObject { ["kind"] = command.Kind, ["fileSha256"] = Convert.ToHexStringLower(sha) },
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+        return command.JobId;
+    }
+}
+
+internal sealed class AbortImportUploadHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<AbortImportUploadCommand, Unit>
+{
+    public async Task<Result<Unit>> Handle(AbortImportUploadCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        // Only while streaming: a reservation already closed with its job (or by another hand) is not this request's to abort.
+        await context.ImportUploads
+            .Where(upload => upload.Id == command.UploadId && upload.Status == ImportVocabulary.Streaming)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.Status, ImportVocabulary.Aborted), cancellationToken)
+            .ConfigureAwait(false);
+        if (command.FileDeleted)
+        {
+            var now = ImportClock.Now(timeProvider);
+            await context.ImportUploads
+                .Where(upload => upload.Id == command.UploadId && upload.Status == ImportVocabulary.Aborted && upload.FileDeletedAtUtc == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(upload => upload.FileDeletedAtUtc, now), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return Unit.Value;
+    }
+}
+
+/// <summary>The instant of the server for the imports, in whole milliseconds as <c>datetime2(3)</c> keeps it (the identity of a key is its instant).</summary>
+internal static class ImportClock
+{
+    public static DateTime Now(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        var ticks = timeProvider.GetUtcNow().UtcTicks;
+        return new DateTime(ticks - (ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
+    }
+}
+
+/// <summary>
+/// The keys of <c>POST /imports</c> in a host without the store of the API (the worker): never reserved, renewed nor confirmed, so no upload completes
+/// there. It fails closed.
+/// </summary>
+internal sealed class NoUploadIdempotencyKeys : IUploadIdempotencyKeys
+{
+    public Task<UploadKey> ReserveAsync(Guid key, Guid subject, DateTime nowUtc, DateTime leaseUntilUtc, CancellationToken cancellationToken) =>
+        Task.FromResult(new UploadKey(UploadKeyState.InProgress));
+
+    public Task<bool> RenewAsync(Guid key, DateTime startedAtUtc, DateTime nowUtc, DateTime leaseUntilUtc, CancellationToken cancellationToken) =>
+        Task.FromResult(false);
+
+    public Task<bool> ConfirmAsync(
+        Guid key, DateTime startedAtUtc, DateTime nowUtc, byte[] requestHash, StoredResponse response, CancellationToken cancellationToken) =>
+        Task.FromResult(false);
+
+    public Task ReleaseAsync(Guid key, DateTime startedAtUtc, CancellationToken cancellationToken) => Task.CompletedTask;
+}

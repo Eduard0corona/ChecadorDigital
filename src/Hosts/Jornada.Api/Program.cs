@@ -56,6 +56,10 @@ builder.Services.AddActivationCodeIssuing();
 // The download links of the exports and the download of their files (D39, BLK-F1-029 parts 29i-1 and 29i-2): the key of Exports:DownloadLinkKey and the
 // container of Exports:ContainerUri, read with the identity of the app, validated at start (both fail closed outside Development).
 builder.Services.AddJornadaExportFiles(builder.Configuration);
+
+// The CSV files of the imports (D57, BLK-F1-009 part 9f-2a): the private container of Imports:ContainerUri, written with the identity of the app. Without
+// it POST /imports answers 503 before reading anything.
+builder.Services.AddJornadaImportFiles(builder.Configuration);
 builder.Services.AddReportingDownloads();
 
 // The daily anchors of the WORM account (Anchors:ContainerUri), read with the identity of the app for the proofs of /integrity (05 §5.6, BLK-F1-015 part 15c).

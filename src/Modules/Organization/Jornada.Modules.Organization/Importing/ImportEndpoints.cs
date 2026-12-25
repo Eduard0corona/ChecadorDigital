@@ -1,0 +1,367 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Jornada.Application;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Infrastructure.Idempotency;
+using Jornada.Infrastructure.Importing;
+using Jornada.Modules.Organization.Persistence;
+using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using static Jornada.Modules.Organization.Structure.StructureEndpoints;
+
+namespace Jornada.Modules.Organization.Importing;
+
+/// <summary>
+/// API-Admin-Organization, the CSV imports (07 §1.11, RF-ADM-007; D57, BLK-F1-009 part 9f-2a): upload the file in one streamed multipart request and
+/// read the state of the import. <c>Organization.Manage</c> (07: "HR, ADM"). The validation (9f-2b), the errors by row and the confirmation (9g) follow.
+/// </summary>
+internal static class ImportEndpoints
+{
+    /// <summary>The <c>Retry-After</c> of a key in progress or a reservation lost, as the middleware of the keys answers it (07 §1.4).</summary>
+    private const string RetryAfterInProgress = "1";
+
+    private static readonly ContractExtensions Contract = new(["RF-ADM-007"], ["SEC-027", "SEC-029"], ["HR", "ADM"]);
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static IEndpointRouteBuilder MapImportEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup(Prefix).WithTags("API-Admin-Organization");
+
+        group.MapPost("/imports", CreateAsync).WithName("Imports_Create")
+            .WithSummary("Subir un archivo CSV para importarlo")
+            .WithDescription(
+                "Una sola petición multipart/form-data con el campo kind (Employees) y una sola parte de archivo (file), leída en streaming. Responde 202 "
+                + "con Location y la importación en Uploaded; la validación es asíncrona y no hay paso complete. 413 PayloadTooLarge si el archivo pasa de "
+                + "20 MB (20,971,520 bytes) o el cuerpo de 25 MB (26,214,400 bytes); 400 ValidationFailed si el multipart no es válido, falta una parte, "
+                + "sobra una, el archivo está vacío o kind no es uno admitido; 415 si no es multipart/form-data. 409 ImportAlreadyExists si el mismo "
+                + "archivo (mismo kind y SHA-256) ya tiene una importación viva o confirmada, o su recibo: existingImportId solo si puedes consultarla. "
+                + "429 RateLimited (política imports: 10 subidas por hora y 2 a la vez por organización, 4 por instancia) con Retry-After antes de leer el "
+                + "cuerpo. Pide Idempotency-Key: su hash es el de la operación, la persona, kind y el SHA-256 del archivo; la misma clave con el mismo "
+                + "archivo repite la respuesta (Idempotent-Replayed: true), con otro archivo 422 IdempotencyKeyReused, y en curso 409 con Retry-After. "
+                + "Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
+            .RequireStreamedIdempotencyKey()
+            .RequireRateLimiting(RateLimitPolicies.Imports)
+            .Accepts<ImportUploadForm>("multipart/form-data")
+            .Produces<ImportView>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .DisableAntiforgery();
+        group.MapGet("/imports/{importId:guid}", GetAsync).WithName("Imports_Get")
+            .WithSummary("Estado y conteos de una importación")
+            .WithDescription(
+                "Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y "
+                + "aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre "
+                + "del archivo ni sus valores.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
+            .Produces<ImportView>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        return endpoints;
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid importId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new GetImportQuery(Person(user), scope, importId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    // The order of 07 §1.11: (1) authorization and the limit of the instance (before the endpoint); the cheap refusals without reading anything; (2) the
+    // key, then the reservation with the limits of the tenant; (3) the body to the blob; (4) one transaction that closes both and creates the job.
+    private static async Task<IResult> CreateAsync(
+        HttpContext http, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        var request = http.Request;
+        var services = http.RequestServices;
+        if (ImportMultipart.Boundary(request.ContentType) is not { } boundary)
+        {
+            return TypedResults.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        if (request.ContentLength > ImportVocabulary.MaxBodyBytes)
+        {
+            return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        }
+
+        if (services.GetService<IImportBlobStore>() is not { } store)
+        {
+            // No container in this environment (Development, the tests): a dependency that is not there.
+            http.Response.Headers.RetryAfter = "60";
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        // The middleware already checked that there is exactly one UUID.
+        var key = Guid.ParseExact(request.Headers[IdempotencyKeyHeader].ToString(), "D");
+        var person = Person(user);
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        var limits = services.GetRequiredService<IOptions<ImportUploadLimits>>().Value;
+        var keys = services.GetRequiredService<IUploadIdempotencyKeys>();
+
+        var now = ImportClock.Now(timeProvider);
+        var found = await keys.ReserveAsync(key, person.Value, now, now + limits.Lease, cancellationToken).ConfigureAwait(false);
+        switch (found.State)
+        {
+            case UploadKeyState.InProgress:
+                http.Response.Headers.RetryAfter = RetryAfterInProgress;
+                return Error.Conflict(ConflictCode, "Otra solicitud con la misma clave de idempotencia sigue en curso; reintenta en unos segundos.")
+                    .ToProblem();
+            case UploadKeyState.OtherPerson:
+                return KeyReused();
+        }
+
+        // Only a key this request reserved is released or confirmed; a confirmed one is only compared.
+        var reserved = found.State == UploadKeyState.Reserved;
+        var path = store.NewPath();
+        var reservation = await dispatcher.Send(new ReserveImportUploadCommand(person, path), cancellationToken).ConfigureAwait(false);
+        if (reservation.IsFailure)
+        {
+            if (reserved)
+            {
+                await keys.ReleaseAsync(key, found.StartedAtUtc, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return Refusal(http, reservation.Error, limits);
+        }
+
+        var upload = reservation.Value;
+        var committed = false;
+        var blobWritten = false;
+        try
+        {
+            ImportBody body;
+            var renewal = new Renewal(dispatcher, timeProvider, limits, upload.UploadId, reserved ? key : null, found.StartedAtUtc);
+            await using (var blob = store.Start(path))
+            {
+                try
+                {
+                    body = await ImportMultipart.ReadAsync(request.Body, boundary, blob.Content, renewal.TickAsync, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ImportBodyTooLargeException)
+                {
+                    return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                }
+                catch (ImportBodyMalformedException)
+                {
+                    return Malformed();
+                }
+                catch (ImportLeaseLostException)
+                {
+                    return Lost(http);
+                }
+
+                if (!ImportVocabulary.AcceptedKinds.Contains(body.Kind, StringComparer.Ordinal))
+                {
+                    return UnknownKind();
+                }
+
+                // The blob is committed before the job exists (07 §1.11 step 3): the job never points at a file that is not there.
+                await blob.CommitAsync(cancellationToken).ConfigureAwait(false);
+                blobWritten = true;
+            }
+
+            var requestHash = ImportRequestHash.Compute(person.Value, body.Kind, body.FileSha256);
+            if (!reserved)
+            {
+                // A key already confirmed: the same request is its response again, another is a 422; neither creates a job (07 §1.4).
+                return found.Matches(requestHash) ? Replay(found.Response!) : KeyReused();
+            }
+
+            var jobId = Guid.CreateVersion7();
+            var uploadedAt = ImportClock.Now(timeProvider);
+            var view = ImportView.Of(new ImportJob
+            {
+                Id = jobId,
+                Kind = body.Kind,
+                Status = ImportVocabulary.Uploaded,
+                FileSha256 = body.FileSha256,
+                CreatedAtUtc = uploadedAt,
+            });
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(view, Json);
+            var location = ImportView.Location(jobId);
+            var response = new StoredResponse(
+                StatusCodes.Status202Accepted,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = JsonContentType, ["Location"] = location },
+                bytes);
+            var completion = await dispatcher.Send(
+                    new CompleteImportUploadCommand(
+                        person, scope, upload.UploadId, jobId, body.Kind, body.FileSha256, key, found.StartedAtUtc, requestHash, response, uploadedAt),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (completion.IsFailure)
+            {
+                if (completion.Error.Reason == ImportUploadRules.LostReason)
+                {
+                    http.Response.Headers.RetryAfter = RetryAfterInProgress;
+                }
+
+                return completion.Error.ToProblem();
+            }
+
+            committed = true;
+            return new StoredResult(response, Replayed: false);
+        }
+        finally
+        {
+            if (!committed)
+            {
+                // Without effects (413, 400, 409, 422, replay, lease lost, disconnection or error): the blob goes, the reservation closes and the key is
+                // freed, each only while it is still this request's, and none of it waits for a client that left.
+                var deleted = !blobWritten || await TryDeleteAsync(store, path).ConfigureAwait(false);
+                await dispatcher.Send(new AbortImportUploadCommand(upload.UploadId, deleted), CancellationToken.None).ConfigureAwait(false);
+                if (reserved)
+                {
+                    await keys.ReleaseAsync(key, found.StartedAtUtc, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+
+    // The code of a key in progress, as the middleware of the keys answers it (07 §1.3: Conflict).
+    private const string ConflictCode = "Conflict";
+
+    private const string JsonContentType = "application/json; charset=utf-8";
+
+    // A blob that could not be deleted keeps its reference in the reservation: ImportMaintenanceJob retries it (06 ENT-ImportJob).
+    private static async Task<bool> TryDeleteAsync(IImportBlobStore store, string path)
+    {
+        try
+        {
+            await store.DeleteAsync(path, CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    private static IResult Refusal(HttpContext http, Error error, ImportUploadLimits limits)
+    {
+        if (error.Type == ErrorType.RateLimited)
+        {
+            var seconds = error.Reason == ImportUploadRules.PerHourReason ? limits.PerHourRetryAfterSeconds : limits.InProgressRetryAfterSeconds;
+            http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+        else if (error.Reason == ImportUploadRules.LostReason)
+        {
+            http.Response.Headers.RetryAfter = RetryAfterInProgress;
+        }
+
+        return error.ToProblem();
+    }
+
+    private static IResult Lost(HttpContext http)
+    {
+        http.Response.Headers.RetryAfter = RetryAfterInProgress;
+        return ImportUploadRules.Lost().ToProblem();
+    }
+
+    private static StoredResult Replay(StoredResponse response) => new(response, Replayed: true);
+
+    private static IResult KeyReused() =>
+        Error.BusinessRule("IdempotencyKeyReused", "La cabecera Idempotency-Key ya se usó con otra solicitud; usa un UUID nuevo para otra operación.")
+            .ToProblem();
+
+    private static IResult Malformed() =>
+        Error.Validation(
+                ErrorCodes.ValidationFailed,
+                "El cuerpo no es un multipart/form-data válido con el campo kind y un solo archivo con contenido.",
+                new Dictionary<string, string[]> { [ImportVocabulary.FileField] = ["Envía el campo kind y una sola parte de archivo, no vacía."] })
+            .ToProblem();
+
+    private static IResult UnknownKind() =>
+        Error.Validation(
+                ErrorCodes.ValidationFailed,
+                "El tipo de importación no es válido.",
+                new Dictionary<string, string[]> { [ImportVocabulary.KindField] = ["Por ahora solo se importa Employees."] })
+            .ToProblem();
+
+    /// <summary>The fields of the multipart of <c>POST /imports</c>, for the contract only: the endpoint reads the body itself, in streaming.</summary>
+    /// <param name="Kind">The kind of import: <c>Employees</c>.</param>
+    /// <param name="File">The CSV file, up to 20 MB.</param>
+    internal sealed record ImportUploadForm(string Kind, IFormFile File);
+
+    /// <summary>
+    /// The response a key keeps, written byte for byte: the 202 of the upload, and the same again on a replay with <c>Idempotent-Replayed: true</c>
+    /// (07 §1.4).
+    /// </summary>
+    private sealed record StoredResult(StoredResponse Response, bool Replayed) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            ArgumentNullException.ThrowIfNull(httpContext);
+            httpContext.Response.StatusCode = Response.Status;
+            foreach (var (name, value) in Response.Headers)
+            {
+                httpContext.Response.Headers[name] = value;
+            }
+
+            if (Replayed)
+            {
+                httpContext.Response.Headers["Idempotent-Replayed"] = "true";
+            }
+
+            await httpContext.Response.Body.WriteAsync(Response.Body, httpContext.RequestAborted).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Renews the leases of the reservation and of the key while the file is read: every quarter of the lease, so a pause of a few seconds of the client
+    /// never loses them. A failed renewal stops the reading (409 with <c>Retry-After</c>).
+    /// </summary>
+    private sealed class Renewal(IDispatcher dispatcher, TimeProvider timeProvider, ImportUploadLimits limits, Guid uploadId, Guid? key, DateTime keyStartedAtUtc)
+    {
+        private long _last = timeProvider.GetTimestamp();
+
+        public async ValueTask TickAsync(CancellationToken cancellationToken)
+        {
+            if (timeProvider.GetElapsedTime(_last) < limits.Lease / 4)
+            {
+                return;
+            }
+
+            var renewed = await dispatcher.Send(new RenewImportUploadCommand(uploadId, key, keyStartedAtUtc), cancellationToken).ConfigureAwait(false);
+            if (renewed.IsFailure)
+            {
+                throw new ImportLeaseLostException();
+            }
+
+            _last = timeProvider.GetTimestamp();
+        }
+    }
+}
+
+/// <summary>The reservation of an upload or its key is no longer this request's (07 §1.4: 409 with <c>Retry-After</c>).</summary>
+internal sealed class ImportLeaseLostException : Exception
+{
+    public ImportLeaseLostException()
+        : base("The reservation of the upload is no longer this request's.")
+    {
+    }
+
+    public ImportLeaseLostException(string message)
+        : base(message)
+    {
+    }
+
+    public ImportLeaseLostException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

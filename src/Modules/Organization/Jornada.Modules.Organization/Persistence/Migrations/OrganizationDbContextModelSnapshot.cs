@@ -881,6 +881,339 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportAdmissionCounter", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("LastAdmissionSequence")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("ImportAdmissionCounter", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ImportAdmissionCounter_Last", "[LastAdmissionSequence] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("AdmissionSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("AppliedRows")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BlobPath")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("CommitMode")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("CommitRequestedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("CommitRequestedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CommitResumedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ErrorRows")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FileCleanupAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("FileDeletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("FileSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("HaltReason")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("HaltedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("LastProgressAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("QueuedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<short>("RetakeCount")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("TotalRows")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ValidRows")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "AdmissionSequence" }, "IX_ImportJob_TenantId_AdmissionSequence_NeverTaken")
+                        .HasFilter("[Status] = 'Committing' AND [HaltedAtUtc] IS NULL AND [AttemptId] IS NULL AND [CommitResumedByUserId] IS NULL");
+
+                    b.HasIndex(new[] { "TenantId", "Status", "QueuedAtUtc" }, "IX_ImportJob_TenantId_Status_QueuedAtUtc");
+
+                    b.HasIndex(new[] { "TenantId", "AdmissionSequence" }, "UQ_ImportJob_TenantId_AdmissionSequence")
+                        .IsUnique()
+                        .HasFilter("[AdmissionSequence] IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "Kind", "FileSha256" }, "UQ_ImportJob_TenantId_Kind_FileSha256_Live")
+                        .IsUnique()
+                        .HasFilter("[Status] IN ('Uploaded', 'Validating', 'Validated', 'Committing', 'Committed')");
+
+                    b.ToTable("ImportJob", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ImportJob_BlobPath", "DATALENGTH([BlobPath]) = 73 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 12)");
+
+                            t.HasCheckConstraint("CK_ImportJob_CommitMode", "[CommitMode] IS NULL OR [CommitMode] IN ('ValidOnly', 'AllOrNothing')");
+
+                            t.HasCheckConstraint("CK_ImportJob_Counts", "[TotalRows] >= 0 AND [ValidRows] >= 0 AND [ErrorRows] >= 0 AND [AppliedRows] >= 0 AND [RetakeCount] >= 0 AND [FileCleanupAttempts] >= 0");
+
+                            t.HasCheckConstraint("CK_ImportJob_Kind", "[Kind] IN ('Employees', 'VacationBalances', 'ScheduleAssignments')");
+
+                            t.HasCheckConstraint("CK_ImportJob_Status", "[Status] IN ('Uploaded', 'Validating', 'Validated', 'Committing', 'Committed', 'Failed', 'Expired')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportJobRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ImportJobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RowNumber")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("BusinessKeySha256")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("ErrorsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NormalizedJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("TenantId", "ImportJobId", "RowNumber");
+
+                    b.HasIndex("ImportJobId");
+
+                    b.HasIndex(new[] { "TenantId", "BusinessKeySha256" }, "IX_ImportJobRow_TenantId_BusinessKeySha256");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "TenantId", "BusinessKeySha256" }, "IX_ImportJobRow_TenantId_BusinessKeySha256"), new[] { "ImportJobId", "Status" });
+
+                    b.ToTable("ImportJobRow", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ImportJobRow_ErrorsJson", "[ErrorsJson] IS NULL OR ISJSON([ErrorsJson]) = 1");
+
+                            t.HasCheckConstraint("CK_ImportJobRow_NormalizedJson", "[NormalizedJson] IS NULL OR ISJSON([NormalizedJson]) = 1");
+
+                            t.HasCheckConstraint("CK_ImportJobRow_RowNumber", "[RowNumber] >= 1");
+
+                            t.HasCheckConstraint("CK_ImportJobRow_Status", "[Status] IN ('Valid', 'Error', 'Applied', 'Isolated')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportReceipt", b =>
+                {
+                    b.Property<Guid>("ImportJobId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AppliedRows")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CommitMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CommittedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("FileSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ImportJobId");
+
+                    b.HasIndex(new[] { "TenantId", "Kind", "FileSha256" }, "UQ_ImportReceipt_TenantId_Kind_FileSha256")
+                        .IsUnique();
+
+                    b.ToTable("ImportReceipt", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ImportReceipt_AppliedRows", "[AppliedRows] >= 0");
+
+                            t.HasCheckConstraint("CK_ImportReceipt_CommitMode", "[CommitMode] IN ('ValidOnly', 'AllOrNothing')");
+
+                            t.HasCheckConstraint("CK_ImportReceipt_Kind", "[Kind] IN ('Employees', 'VacationBalances', 'ScheduleAssignments')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportUpload", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BlobPath")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("FileCleanupAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("FileDeletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("ImportJobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LeaseUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImportJobId");
+
+                    b.HasIndex(new[] { "TenantId", "ImportJobId" }, "IX_ImportUpload_TenantId_ImportJobId");
+
+                    b.HasIndex(new[] { "TenantId", "StartedAtUtc" }, "IX_ImportUpload_TenantId_StartedAtUtc");
+
+                    b.HasIndex(new[] { "TenantId", "Status", "LeaseUntilUtc" }, "IX_ImportUpload_TenantId_Status_LeaseUntilUtc");
+
+                    b.ToTable("ImportUpload", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ImportUpload_BlobPath", "DATALENGTH([BlobPath]) = 73 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 12)");
+
+                            t.HasCheckConstraint("CK_ImportUpload_FileCleanupAttempts", "[FileCleanupAttempts] >= 0");
+
+                            t.HasCheckConstraint("CK_ImportUpload_ImportJobId", "([Status] = 'Completed' AND [ImportJobId] IS NOT NULL) OR ([Status] <> 'Completed' AND [ImportJobId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ImportUpload_Lease", "[LeaseUntilUtc] > [StartedAtUtc]");
+
+                            t.HasCheckConstraint("CK_ImportUpload_Status", "[Status] IN ('Streaming', 'Completed', 'Aborted')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Invitation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2109,6 +2442,25 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_GeofenceVersion_Geofence");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportJobRow", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("ImportJobId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ImportJobRow_ImportJob");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportUpload", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("ImportJobId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ImportUpload_ImportJob");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Invitation", b =>
