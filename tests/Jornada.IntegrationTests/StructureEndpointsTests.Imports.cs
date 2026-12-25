@@ -72,8 +72,11 @@ public sealed partial class StructureEndpointsTests
         (await GetImportAsync(otherAdmin, id)).Status.ShouldBe(HttpStatusCode.NotFound, "another tenant");
         (await GetImportAsync(hr, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.NotFound);
 
-        // The same key with the same file repeats the answer byte for byte, creates nothing and leaves no second blob.
+        // The same key with the same file repeats the answer byte for byte, creates nothing and leaves no second blob. It read a body to compare its hash,
+        // so it took one reservation: one admission of the hour (PA 9, comment 8066714140), closed and kept after its blob is gone.
         var replay = await UploadAsync(hr, key, Body("Employees", ImportCsv));
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload;")).ShouldBe("2");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;")).ShouldBe("1");
         replay.Status.ShouldBe(HttpStatusCode.Accepted);
         replay.Replayed.ShouldBe("true");
         replay.Text.ShouldBe(uploaded.Text);
@@ -163,7 +166,8 @@ public sealed partial class StructureEndpointsTests
             (Body("Employees", []), "an empty file"),
             (Body("Employees", ImportCsv, secondFile: ImportCsv), "two files"),
             (Body("Employees", ImportCsv, extraField: "mode"), "a field it does not know"),
-            (Body("VacationBalances", ImportCsv), "a kind not accepted yet"),
+            (Body("VacationBalances", ImportCsv), "a kind of the contract not enabled yet"),
+            (Body("ScheduleAssignments", ImportCsv), "the other kind of the contract not enabled yet"),
             (Body("employees", ImportCsv), "a kind in another case"),
             (Body(new string('E', 65), ImportCsv), "a kind too long"),
         ])
@@ -172,6 +176,12 @@ public sealed partial class StructureEndpointsTests
             refused.Status.ShouldBe(HttpStatusCode.BadRequest, why);
             refused.Code.ShouldBe("ValidationFailed", why);
         }
+
+        // A kind of the contract not enabled yet (PA 8, comment 8066714140): on the field kind, with the kinds supported, and no job.
+        var notYet = await UploadAsync(hr, key, Body("ScheduleAssignments", ImportCsv));
+        notYet.Json!["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["kind"], notYet.Text);
+        notYet.Json["errors"]!["kind"]![0]!.GetValue<string>().ShouldBe("Tipos admitidos: Employees.");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob WHERE Kind <> 'Employees';")).ShouldBe("0");
 
         // Not a multipart: 415, before reading anything.
         using (var json = new HttpRequestMessage(HttpMethod.Post, Imports) { Content = new StringContent("{\"kind\":\"Employees\"}", Encoding.UTF8, "application/json") })
@@ -183,7 +193,7 @@ public sealed partial class StructureEndpointsTests
 
         // Nothing is left behind: only the blob of the upload that went through; every other reservation closed with its file verified gone; the key free.
         (await BlobsAsync(container)).Count.ShouldBe(1);
-        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;")).ShouldBe("11");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status = 'Aborted' AND FileDeletedAtUtc IS NOT NULL;")).ShouldBe("13");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload WHERE Status <> 'Aborted';")).ShouldBe("1");
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
         (await UploadAsync(hr, key, Body("Employees", ImportCsv))).Status.ShouldBe(HttpStatusCode.Accepted, "the key of the refused uploads runs as new");
@@ -209,6 +219,8 @@ public sealed partial class StructureEndpointsTests
         busy.Status.ShouldBe(HttpStatusCode.TooManyRequests);
         busy.Code.ShouldBe("RateLimited");
         busy.RetryAfter.ShouldBe("30");
+        busy.Policy.ShouldBe("\"imports\";q=2", "a limit of concurrency: no window");
+        busy.Limit.ShouldBe("\"imports\";r=0;t=30");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload;")).ShouldBe("2");
 
         // A reservation whose lease ended does not count: the upload goes through (the third of the hour).
@@ -217,9 +229,15 @@ public sealed partial class StructureEndpointsTests
 
         // Ten uploads started in the last hour (aborted or not): 429 until some leave the window.
         await ImportSqlAsync(identity.Database, Reservations(7, "Aborted", "DATEADD(MINUTE, 2, SYSUTCDATETIME())"));
-        var hour = await UploadAsync(hr, Guid.NewGuid(), Body("Employees", Encoding.UTF8.GetBytes("numero\n9\n")));
-        hour.Status.ShouldBe(HttpStatusCode.TooManyRequests);
-        hour.RetryAfter.ShouldBe("360");
+        // A body that is not even a multipart: the 429 comes before reading it (read, it would be a 400), and nothing is reserved. Retry-After is the time
+        // until the oldest of the ten leaves the window (PA 10, comment 8066714140), not a share of the hour.
+        var before = await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload;");
+        var hour = await UploadAsync(hr, Guid.NewGuid(), Encoding.UTF8.GetBytes("no es un multipart"));
+        hour.Status.ShouldBe(HttpStatusCode.TooManyRequests, hour.Text);
+        int.Parse(hour.RetryAfter!, System.Globalization.CultureInfo.InvariantCulture).ShouldBeInRange(3_300, 3_600);
+        hour.Policy.ShouldBe("\"imports\";q=10;w=3600", "a quota of the hour: its window");
+        hour.Limit.ShouldBe($"\"imports\";r=0;t={hour.RetryAfter}");
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportUpload;")).ShouldBe(before);
         await ImportSqlAsync(identity.Database, "UPDATE TOP (2) org.ImportUpload SET StartedAtUtc = DATEADD(MINUTE, -61, StartedAtUtc), LeaseUntilUtc = DATEADD(MINUTE, -59, StartedAtUtc) WHERE Status = 'Aborted';");
         (await UploadAsync(hr, Guid.NewGuid(), Body("Employees", Encoding.UTF8.GetBytes("numero\n9\n")))).Status.ShouldBe(HttpStatusCode.Accepted);
 
@@ -310,7 +328,8 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length > 0 ? JsonNode.Parse(text)!.AsObject() : null);
     }
 
-    private sealed record Uploaded(HttpStatusCode Status, string Text, JsonObject? Json, string? Location, string? Replayed, string? RetryAfter)
+    private sealed record Uploaded(
+        HttpStatusCode Status, string Text, JsonObject? Json, string? Location, string? Replayed, string? RetryAfter, string? Policy = null, string? Limit = null)
     {
         public string? Code => Json?["code"]?.GetValue<string>();
     }
@@ -337,7 +356,9 @@ public sealed partial class StructureEndpointsTests
             json,
             response.Headers.Location?.OriginalString,
             response.Headers.TryGetValues("Idempotent-Replayed", out var replayed) ? replayed.Single() : null,
-            response.Headers.RetryAfter?.Delta is { } delta ? ((int)delta.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+            response.Headers.RetryAfter?.Delta is { } delta ? ((int)delta.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+            response.Headers.TryGetValues("RateLimit-Policy", out var policy) ? policy.Single() : null,
+            response.Headers.TryGetValues("RateLimit", out var limit) ? limit.Single() : null);
     }
 
     private static byte[] Body(
