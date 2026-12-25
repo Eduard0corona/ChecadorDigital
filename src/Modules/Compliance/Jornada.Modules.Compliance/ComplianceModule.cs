@@ -89,6 +89,10 @@ public static class ComplianceModule
         services.AddScoped<IPersonalDataHandler, ArcoCommandRunHandler>();
         services.AddScoped<IPersonalDataHandler, AuditEntryHandler>();
         services.AddScoped<IPersonalDataHandler, AuditEntryNetworkHandler>();
+
+        // The cancellation of the network of the audit log erases only through its signed procedure (part 33g-1f-1), in every host: only the role of
+        // retention executes it, so anywhere else it fails closed (229) and the pipeline rolls the operation back.
+        services.AddScoped<SignedAuditNetworkSuppressionReader>();
         services.AddScoped<IPersonalDataHandler, LegalHoldHandler>();
         services.AddScoped<IPersonalDataHandler, PurgeLogEntryHandler>();
 

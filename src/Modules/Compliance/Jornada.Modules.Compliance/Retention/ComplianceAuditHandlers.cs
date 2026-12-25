@@ -79,12 +79,28 @@ internal sealed class AuditEntryHandler(ComplianceDbContext context, IEmployeeAc
 /// is that person's, never the titular's, even when the entry is about the titular.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The table is suppressible (06 §5.1): the application only inserts it, and only the role of the retention deletes it, after a year (R-IP) or for the
-/// cancellation of the titular (08 §4.10: "Procede salvo disputa o legal hold"). Both go through the signed procedures of part 33g-1 (PR #48), which ask
-/// <c>IsHeld()</c> before deleting (D28); until then every measure fails closed and nothing is deleted, as the network of the punches of
-/// <c>time.PunchNetwork</c>.
+/// cancellation of the titular (08 §4.10: "Procede salvo disputa o legal hold"). Since part 33g-1f-1 the cancellation erases the rows through
+/// <c>retention.usp_SuppressAuditEntryNetworks</c> (<see cref="SignedAuditNetworkSuppressionReader"/>), never through the context of the module. The
+/// procedure selects the networks of the entries where the user of the titular acted (the rule of the access) and authorizes the request itself; the handler
+/// asks <c>IsHeld()</c> for the titular before anything is erased (D28) and reports what it keeps as <see cref="PersonalDataAction.HeldSkipped"/>; the
+/// procedure evaluates the legal holds again, under the same lock and in the same transaction, and refuses the whole call (52002) if one covers the titular
+/// (resolution of the owner of 2026-12-24, open question 111), so the answer of the filter builds the plan, never the authorization. In a dry run nothing is
+/// erased.
+/// </para>
+/// <para>
+/// The entry is never touched: it is append-only and chained (<c>jornada-audit/v1</c>) and keeps its commitment of the IP, which is what its hash covers;
+/// with the salt gone the commitment is irreversible (ADR-004), and the chain, the anchoring and <c>jornada-verify</c> do not change.
+/// </para>
+/// <para>
+/// The retention by term fails closed, dry run included (resolution of the owner of 2026-12-24, open question 112): the database has no verifiable retention
+/// policy to bound its cutoff yet (BLK-F2-001), and the procedure refuses a run with 52002 anyway. <c>SUPUESTO</c> (part 33g-1e): the filter is asked with no
+/// days of the datum (<c>dataDays: null</c>).
+/// </para>
 /// </remarks>
-internal sealed class AuditEntryNetworkHandler(ComplianceDbContext context, IEmployeeAccounts accounts) : ComplianceStoreHandler(context)
+internal sealed class AuditEntryNetworkHandler(ComplianceDbContext context, IEmployeeAccounts accounts, SignedAuditNetworkSuppressionReader suppression)
+    : ComplianceStoreHandler(context)
 {
     /// <inheritdoc />
     public override DataCategory Category => DataCategory.Network;
@@ -95,20 +111,72 @@ internal sealed class AuditEntryNetworkHandler(ComplianceDbContext context, IEmp
     /// <inheritdoc />
     public override PersonalDataRectification Rectification { get; } = PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum);
 
-    /// <summary>The cancellation deletes the network through the privileged path (part 33g-1, PR #48): it fails closed until then.</summary>
-    /// <exception cref="InvalidOperationException">Always: nothing is deleted yet.</exception>
-    public override Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// The cancellation of the titular: lists through the procedure, asks the filter for the titular, erases what is free (unless it is a dry run) and reports
+    /// both. A subject who is no worker has no request that reaches here (the pipeline refuses it), and finds nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The procedure gave a row of another person than the titular, or no command is in progress: nothing is erased, the pipeline rolls the operation back.
+    /// </exception>
+    /// <exception cref="Microsoft.Data.SqlClient.SqlException">
+    /// The procedure refused the call (52002: an entry is no longer a candidate, or a legal hold covers the titular; 229 outside the retention host): nothing is
+    /// erased and the pipeline rolls the operation back.
+    /// </exception>
+    public override async Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        throw SuppressionPending(Store);
+        if (context.Subject.Employee is not { } worker)
+        {
+            return PersonalDataResult.Of([]);
+        }
+
+        var candidates = await suppression.ListAsync(context.Tenant, context.ArcoRequestId, cancellationToken).ConfigureAwait(false);
+        if (candidates.Any(candidate => candidate.Employee != worker))
+        {
+            throw new InvalidOperationException($"{Store}: the procedure gave a row of another person than the titular of the request; nothing is erased.");
+        }
+
+        if (candidates.Count == 0)
+        {
+            return PersonalDataResult.Of([]);
+        }
+
+        List<long> entries = [.. candidates.Select(static candidate => candidate.AuditEntryId)];
+
+        // D28: IsHeld() before anything of the titular is erased.
+        var verdict = await context.LegalHolds.IsHeldAsync(PersonalDataSubject.Of(worker), dataDays: null, cancellationToken).ConfigureAwait(false);
+        if (verdict.IsHeld)
+        {
+            return PersonalDataResult.Of(PersonalDataOutcome.Of(PersonalDataAction.HeldSkipped, worker.Value, entries));
+        }
+
+        if (!context.DryRun)
+        {
+            // The procedure evaluates the legal holds again before it erases and refuses the whole call if one covers the titular; it erases every entry it
+            // is given or none (it checks that none is left before it answers).
+            await suppression.DeleteAsync(context.Tenant, context.ArcoRequestId, entries, cancellationToken).ConfigureAwait(false);
+        }
+
+        return PersonalDataResult.Of(PersonalDataOutcome.Of(PersonalDataAction.Deleted, worker.Value, entries));
     }
 
-    /// <summary>The deletion of R-IP and the dissociation go through the privileged path (part 33g-1); the block by term is of BLK-F2-001.</summary>
+    /// <summary>
+    /// The retention by term (06 §8, R-IP): <see cref="RetentionMeasure.Delete"/> by age, deferred until the database has the retention policy in force
+    /// (BLK-F2-001); a run selects it by its age, never by people; the block of the term is of BLK-F2-001; 06 §8 deletes the row whole, so it is never
+    /// dissociated. All of them fail closed and nothing is erased.
+    /// </summary>
     /// <exception cref="InvalidOperationException">Always: no measure of retention runs here yet.</exception>
     public override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        throw context.Measure == RetentionMeasure.Block ? BlockByTermPending(Store) : PrivilegedPathPending(Store, context.Measure);
+        throw context.Measure switch
+        {
+            RetentionMeasure.Delete when context.Selection is RetentionSelection.RecordedBefore => new InvalidOperationException(
+                $"The retention by term of {Store} waits for a verifiable retention policy in the database (06 ENT-RetentionPolicy, BLK-F2-001); nothing is erased."),
+            RetentionMeasure.Delete => new InvalidOperationException($"{Store} has a fixed term (06 §8, R-IP): a run selects it by its age, never by people; nothing is erased."),
+            RetentionMeasure.Block => BlockByTermPending(Store),
+            _ => new InvalidOperationException($"06 §8 deletes {Store} whole; the measure {context.Measure} does not apply to it and nothing is erased."),
+        };
     }
 
     /// <inheritdoc />
