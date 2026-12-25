@@ -1067,7 +1067,7 @@ export const getApprovalRoutesCreateUrl = () => {
 }
 
 /**
- * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en toda zona de México), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
+ * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en la zona de la organización), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
  * @summary Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)
  */
 export const approvalRoutesCreate = async (approvalRouteDraft: ApprovalRouteDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalRouteView> => {
@@ -1120,7 +1120,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ApprovalRoutesCreateMutationVariables = {data: BodyType<ApprovalRouteDraft>}
 
     /**
- * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en toda zona de México), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
+ * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en la zona de la organización), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
  * @summary Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)
  */
 export const useApprovalRoutesCreate = <TError = ErrorType<ProblemDetails>,
@@ -1142,7 +1142,7 @@ export const useApprovalRoutesCreate = <TError = ErrorType<ProblemDetails>,
 }
 
 /**
- * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en toda zona de México, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
+ * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en la zona de la organización, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
  * @summary Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)
  */
 export const approvalRoutesCreateVersion = async (routeId: string,
@@ -1196,7 +1196,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ApprovalRoutesCreateVersionMutationVariables = {routeId: string;data: BodyType<ApprovalRouteVersionDraft>}
 
     /**
- * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en toda zona de México, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
+ * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en la zona de la organización, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
  * @summary Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)
  */
 export const useApprovalRoutesCreateVersion = <TError = ErrorType<ProblemDetails>,

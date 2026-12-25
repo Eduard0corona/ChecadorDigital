@@ -7,8 +7,8 @@ namespace Jornada.Modules.Requests.Tests.Approvals;
 
 /// <summary>
 /// The body of <c>/approval-routes</c> read into a route (07 API-Admin-Policies; 06 ENT-ApprovalRoute «Validación en servidor»; BLK-F2-004 part 4h-2a): the
-/// API normalizes what it receives and keeps the canonical text (SUPUESTO 140), refuses the shape in the field of 07 before the rules, and a new version
-/// starts after today in every zone of Mexico (SUPUESTO 149).
+/// API normalizes what it receives and keeps the canonical text (SUPUESTO 140) and refuses the shape in the field of 07 before the rules. The first day of a
+/// new version, in the zone of the tenant (part 4h-2b-1), is <see cref="TenantCalendarTests"/>.
 /// </summary>
 public sealed class ApprovalRouteRulesTests
 {
@@ -97,15 +97,6 @@ public sealed class ApprovalRouteRulesTests
         Fields(RouteSubjectKind.Vacation, [Level(1, "DirectManager")], Hr48 with { Window = "PT90S" }).ShouldBe(["escalation.window"], "whole minutes");
         Fields(RouteSubjectKind.Overtime, [Level(1, "DirectManager"), Level(2, "HrOfScope", when: ("minutes", 3_000_000_000m))], Hr48).ShouldBe(["levels[1].when"], "MINOR 5054822198");
         Fields(RouteSubjectKind.Overtime, [Level(1, "DirectManager"), Level(2, "HrOfScope", when: ("hours", 2))], Hr48).ShouldBe(["levels[1].when"], "the catalogue of overtime is minutes");
-    }
-
-    [Fact]
-    public void A_new_version_starts_after_today_in_every_zone_of_Mexico()
-    {
-        // 23:30 of 14 January in Mexico City is already 00:30 of the 15th in Cancún: the 15th has started somewhere, so the first day is the 16th.
-        ApprovalRouteRules.FirstDay(Instant.FromUtc(2027, 1, 15, 5, 30)).ShouldBe(new LocalDate(2027, 1, 16));
-        ApprovalRouteRules.FirstDay(Instant.FromUtc(2027, 1, 15, 4, 30)).ShouldBe(new LocalDate(2027, 1, 15), "still the 14th in all of Mexico");
-        ApprovalRouteRules.FirstDay(Instant.FromUtc(2027, 1, 15, 18, 0)).ShouldBe(new LocalDate(2027, 1, 16));
     }
 
     [Fact]

@@ -32,6 +32,8 @@ import type {
   ApprovalDelegationView,
   ApprovalDelegationsListParams,
   ApprovalInboxPage,
+  ApprovalPreviewGetParams,
+  ApprovalPreviewView,
   ApprovalReassignRequest,
   ApprovalReassignmentView,
   ApprovalRejectRequest,
@@ -814,3 +816,131 @@ export const useApprovalsReject = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getApprovalsRejectMutationOptions(options), queryClient);
     }
+    export const getApprovalPreviewGetUrl = (employeeId: string,
+    params?: ApprovalPreviewGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/employees/${employeeId}/approval-preview?${stringifiedParams}` : `/api/v1/employees/${employeeId}/approval-preview`
+}
+
+/**
+ * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export const approvalPreviewGet = async (employeeId: string,
+    params?: ApprovalPreviewGetParams, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalPreviewView> => {
+
+  return apiFetch<ApprovalPreviewView>(getApprovalPreviewGetUrl(employeeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getApprovalPreviewGetQueryKey = (employeeId: string,
+    params?: ApprovalPreviewGetParams,) => {
+    return [
+    `/api/v1/employees/${employeeId}/approval-preview`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getApprovalPreviewGetQueryOptions = <TData = Awaited<ReturnType<typeof approvalPreviewGet>>, TError = ErrorType<ProblemDetails>>(employeeId: string,
+    params?: ApprovalPreviewGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalPreviewGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getApprovalPreviewGetQueryKey(employeeId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof approvalPreviewGet>>> = ({ signal }) => approvalPreviewGet(employeeId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof approvalPreviewGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ApprovalPreviewGetQueryResult = NonNullable<Awaited<ReturnType<typeof approvalPreviewGet>>>
+export type ApprovalPreviewGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export function useApprovalPreviewGet<TData = Awaited<ReturnType<typeof approvalPreviewGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params: undefined |  ApprovalPreviewGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalPreviewGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalPreviewGet>>,
+          TError,
+          Awaited<ReturnType<typeof approvalPreviewGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export function useApprovalPreviewGet<TData = Awaited<ReturnType<typeof approvalPreviewGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: ApprovalPreviewGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalPreviewGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalPreviewGet>>,
+          TError,
+          Awaited<ReturnType<typeof approvalPreviewGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export function useApprovalPreviewGet<TData = Awaited<ReturnType<typeof approvalPreviewGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: ApprovalPreviewGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalPreviewGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export function useApprovalPreviewGet<TData = Awaited<ReturnType<typeof approvalPreviewGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: ApprovalPreviewGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalPreviewGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getApprovalPreviewGetQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+

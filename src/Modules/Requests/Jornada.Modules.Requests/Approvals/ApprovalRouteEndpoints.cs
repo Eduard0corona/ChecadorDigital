@@ -15,7 +15,8 @@ namespace Jornada.Modules.Requests.Approvals;
 /// <summary>
 /// API-Admin-Policies, the routes of approval (07: <c>GET/POST · PUT /{id}</c> <c>/approval-routes</c>, "ADM", K / E; RF-ADM-009, RN-200, RN-203; BLK-F2-004
 /// part 4h-2a). Read and written with <c>Policy.Configure</c>, the administrator only (<c>SUPUESTO</c> 151: 07 gives the row to ADM, and HR sees whom a
-/// request would reach through <c>approval-preview</c>, part 4h-2b). A route holds nothing of a holder, so no scope of workers applies.
+/// request would reach through <c>approval-preview</c>, also here, part 4h-2b-1). A route holds nothing of a holder, so no scope of workers applies to
+/// <c>/approval-routes</c>; the preview names a worker, so it applies to it.
 /// </summary>
 internal static class ApprovalRouteEndpoints
 {
@@ -44,7 +45,7 @@ internal static class ApprovalRouteEndpoints
         api.MapPost("/approval-routes", CreateAsync).WithName("ApprovalRoutes_Create")
             .WithSummary("Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)")
             .WithDescription(
-                "subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en toda zona de México), levels y " +
+                "subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en la zona de la organización), levels y " +
                 "escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; " +
                 "como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a " +
                 "Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en " +
@@ -61,8 +62,8 @@ internal static class ApprovalRouteEndpoints
         api.MapPut("/approval-routes/{routeId:guid}", CreateVersionAsync).WithName("ApprovalRoutes_CreateVersion")
             .WithSummary("Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)")
             .WithDescription(
-                "routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en toda zona de " +
-                "México, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. " +
+                "routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en la zona de la " +
+                "organización, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. " +
                 "Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 " +
                 "InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RouteContract)
@@ -72,7 +73,31 @@ internal static class ApprovalRouteEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+
+        // "¿A quién llegaría?" (07 API-Approvals, "HR, ADM"; part 4h-2b-1): Approval.Reassign, the permission of the row held by exactly HR (O) and the
+        // administrator (A), with the scope of workers (SUPUESTO 160 of the note).
+        endpoints.MapGroup(Prefix).WithTags("API-Approvals")
+            .MapGet("/employees/{employeeId:guid}/approval-preview", PreviewAsync).WithName("ApprovalPreview_Get")
+            .WithSummary("¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel")
+            .WithDescription(
+                "subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al " +
+                "trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo " +
+                "resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el " +
+                "usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones " +
+                "no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalReassign), RouteContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .Produces<ApprovalPreviewView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return endpoints;
+    }
+
+    private static async Task<IResult> PreviewAsync(
+        Guid employeeId, string? subjectKind, HttpContext http, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(http.User, Permissions.ApprovalReassign, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new GetApprovalPreviewQuery(scope, employeeId, subjectKind), cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
     private static async Task<IResult> ListAsync(

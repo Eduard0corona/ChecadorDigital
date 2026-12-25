@@ -299,3 +299,62 @@ export const ApprovalsRejectResponse = zod.object({
   "etag": zod.string()
 })
 
+/**
+ * subjectKind es obligatorio. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado (con su umbral si es condicional) y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional se muestra como si su umbral se cumpliera. Las delegaciones no se aplican. Sin ruta vigente, route es null y levels está vacío. Un trabajador fuera de tu alcance o que no es de la organización: 404.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export const ApprovalPreviewGetParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const ApprovalPreviewGetQueryParams = zod.object({
+  "subjectKind": zod.string().optional()
+})
+
+export const approvalPreviewGetResponseRouteTwoVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalPreviewGetResponseLevelsItemConfiguredLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalPreviewGetResponseLevelsItemConfiguredWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalPreviewGetResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "subjectKind": zod.string(),
+  "date": zod.string(),
+  "timeZone": zod.string(),
+  "route": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', approvalPreviewGetResponseRouteTwoVersionRegExpTwo)]),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "appliesAfterCutover": zod.boolean(),
+  "note": zod.string().nullable()
+})]),
+  "levels": zod.array(zod.object({
+  "configured": zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalPreviewGetResponseLevelsItemConfiguredLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalPreviewGetResponseLevelsItemConfiguredWhenGtRegExpTwo)]).nullable()
+})).nullable()
+}),
+  "approver": zod.object({
+  "kind": zod.string(),
+  "employeeId": zod.uuid().nullable(),
+  "userId": zod.uuid().nullable(),
+  "displayName": zod.string().nullable()
+})
+})),
+  "escalation": zod.union([zod.null(),zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+})])
+})
+

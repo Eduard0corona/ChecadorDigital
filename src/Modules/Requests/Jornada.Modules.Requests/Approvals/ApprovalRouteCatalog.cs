@@ -12,7 +12,9 @@ namespace Jornada.Modules.Requests.Approvals;
 /// <param name="Scope">Its kind of scope.</param>
 /// <param name="ScopeId">The employer or the group; null for the tenant.</param>
 /// <param name="Route">Its levels and its escalation.</param>
-internal sealed record StoredApprovalRoute(Guid Id, int Version, RouteScopeType Scope, Guid? ScopeId, RouteConfiguration Route);
+/// <param name="ValidFrom">Its first day.</param>
+/// <param name="ValidTo">The first day it no longer applies, or null while it is the last one.</param>
+internal sealed record StoredApprovalRoute(Guid Id, int Version, RouteScopeType Scope, Guid? ScopeId, RouteConfiguration Route, LocalDate ValidFrom, LocalDate? ValidTo);
 
 /// <summary>
 /// The routes of approval of the tenant of the scope (06 ENT-ApprovalRoute; BLK-F2-004 part 4h-1): the idempotent seed of the twelve routes of the scope
@@ -99,6 +101,13 @@ internal sealed class ApprovalRouteCatalog(RequestsDbContext context, TimeProvid
             throw new InvalidOperationException($"The route {row.Id} does not hold the canonical texts of 06 ENT-ApprovalRoute.");
         }
 
-        return new StoredApprovalRoute(row.Id, row.Version, chosen.Scope, row.ScopeId, new RouteConfiguration(kind, levels, escalation));
+        return new StoredApprovalRoute(
+            row.Id,
+            row.Version,
+            chosen.Scope,
+            row.ScopeId,
+            new RouteConfiguration(kind, levels, escalation),
+            LocalDate.FromDateOnly(row.ValidFrom),
+            row.ValidTo is { } end ? LocalDate.FromDateOnly(end) : null);
     }
 }

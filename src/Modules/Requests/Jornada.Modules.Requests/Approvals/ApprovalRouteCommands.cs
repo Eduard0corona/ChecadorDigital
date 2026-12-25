@@ -66,7 +66,7 @@ internal sealed record ApprovalRouteEscalation(
 /// <param name="SubjectKind">The kind of subject, by the names of 06.</param>
 /// <param name="ScopeType"><c>Tenant</c>, <c>Employer</c> or <c>PolicyGroup</c>.</param>
 /// <param name="ScopeId">The employer or the group of policies; absent for the tenant.</param>
-/// <param name="ValidFrom">The first day, <c>YYYY-MM-DD</c>: after today in every zone of Mexico.</param>
+/// <param name="ValidFrom">The first day, <c>YYYY-MM-DD</c>: after today in the zone of the tenant.</param>
 /// <param name="Levels">The levels.</param>
 /// <param name="Escalation">The escalation or the notice.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -79,7 +79,7 @@ internal sealed record ApprovalRouteDraft(
     ApprovalRouteEscalation? Escalation);
 
 /// <summary>The body of <c>PUT /approval-routes/{id}</c>: the next version of the route of <c>{id}</c>, with the kind and the scope of that one.</summary>
-/// <param name="ValidFrom">The first day, <c>YYYY-MM-DD</c>: after today in every zone of Mexico and after the first day of the version it replaces.</param>
+/// <param name="ValidFrom">The first day, <c>YYYY-MM-DD</c>: after today in the zone of the tenant and after the first day of the version it replaces.</param>
 /// <param name="Levels">The levels.</param>
 /// <param name="Escalation">The escalation or the notice.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -195,13 +195,6 @@ internal static partial class ApprovalRouteRules
         errors.AddRange(RouteRules.Validate(route).Select(static violation => Invalid(violation.Field, violation.Message)));
         return (errors.Count == 0 ? route : null, errors);
     }
-
-    /// <summary>
-    /// The first day a new version may take: the day after today in the zone of Mexico where today is the latest (<c>SUPUESTO</c> 149). A version never
-    /// starts today or earlier, so closing the one before it never takes away a day it was already in force (06: nothing of a version that was in force is
-    /// rewritten), whatever the zone of the tenant.
-    /// </summary>
-    public static LocalDate FirstDay(Instant now) => MexicoTimeZones.All.Max(zone => now.InZone(JornadaTzdb.Provider[zone]).Date).PlusDays(1);
 
     /// <summary>Whether the route activates a level beyond its mandatory ones (<c>PA-F2-004-44</c>), which applies only after the cutover.</summary>
     public static bool ActivatesOptional(RouteConfiguration route) => route.Levels.Count > RouteRules.MandatoryLevels(route.Kind).Count;
@@ -444,14 +437,16 @@ internal static partial class ApprovalRouteRules
     [GeneratedRegex(@"^PT(?:(?<h>[0-9]{1,9})H)?(?:(?<m>[0-9]{1,9})M)?(?:(?<s>[0-9]{1,9})S)?$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex DurationText();
 
-    private static ApprovalRouteLevel Wire(ConfiguredLevel level) => new(
+    /// <summary>A configured level on the wire, as the API answers it.</summary>
+    public static ApprovalRouteLevel Wire(ConfiguredLevel level) => new(
         level.Level,
         level.Assignee.ToString(),
         level.User?.Value,
         level.Policy,
         level.When is { } when ? new Dictionary<string, ApprovalRouteThreshold>(StringComparer.Ordinal) { [when.Fact] = new(when.GreaterThan) } : null);
 
-    private static ApprovalRouteEscalation Wire(EscalationRule rule) => rule.Mode == EscalationMode.NoticeOnly
+    /// <summary>An escalation or a notice on the wire, as the API answers it.</summary>
+    public static ApprovalRouteEscalation Wire(EscalationRule rule) => rule.Mode == EscalationMode.NoticeOnly
         ? new(rule.Mode.ToString(), null, null, null, null, rule.Notify!.Kind.ToString())
         : new(
             rule.Mode.ToString(),
@@ -527,7 +522,8 @@ internal sealed class CreateApprovalRouteVersionValidator : IValidator<CreateApp
 /// <summary>
 /// Saves versions of the routes of approval (RF-ADM-009, RN-200, RN-203; 06 ENT-ApprovalRoute, «Versiones y vigencias» and «Validación en servidor»): the
 /// shape and the class of each level (<see cref="RouteRules"/>), the employer or the group of the scope (404 when it is not of the tenant), the user of a
-/// <c>SpecificUser</c> (404 when it is not an active member), and the first day after today in every zone of Mexico. Under the lock of the route, a new
+/// <c>SpecificUser</c> (404 when it is not an active member), and the first day after today in the zone of the tenant (<see cref="TenantCalendar"/>,
+/// part 4h-2b-1). Under the lock of the route, a new
 /// version follows the last one, closes it on its first day (only <c>ValidTo</c>, <c>UpdatedAtUtc</c> and <c>UpdatedByUserId</c> change) and never
 /// overlaps it; the entries of the audit log, last.
 /// </summary>
@@ -537,6 +533,7 @@ internal sealed class ApprovalRouteWriter(
     ITenantMembers members,
     IOrganizationQueries organization,
     IAuditTrail audit,
+    TenantCalendar calendar,
     IClock clock,
     TimeProvider timeProvider)
     : ICommandHandler<CreateApprovalRouteCommand, ApprovalRouteView>, ICommandHandler<CreateApprovalRouteVersionCommand, ApprovalRouteView>
@@ -597,6 +594,9 @@ internal sealed class ApprovalRouteWriter(
         }
 
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A route is of one tenant: the command runs with its tenant in scope.");
+
+        // The zone of the tenant, or nothing is written (it fails closed, PA-F2-004-54); the date is taken under the lock, below.
+        var zone = await calendar.ZoneAsync(cancellationToken).ConfigureAwait(false);
         var kindName = route.Kind.ToString();
         var scopeName = scope.ToString();
         if (!await RequestsLocks.AcquireAsync(context, ApprovalRouteRules.Lock(tenant, kindName, scopeName, scopeId), cancellationToken).ConfigureAwait(false))
@@ -640,7 +640,8 @@ internal sealed class ApprovalRouteWriter(
             }
         }
 
-        var firstDay = ApprovalRouteRules.FirstDay(clock.GetCurrentInstant());
+        // Under the lock of the route, with the clock of the server, in the zone of the tenant (PA-F2-004-54): tomorrow there, never today.
+        var firstDay = TenantCalendar.FirstDay(clock.GetCurrentInstant(), zone);
         if (LocalDate.FromDateOnly(from) < firstDay)
         {
             return ApprovalRouteRules.Invalid(
