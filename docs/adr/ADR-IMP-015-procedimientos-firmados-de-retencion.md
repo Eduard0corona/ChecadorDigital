@@ -101,11 +101,17 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
   - el borrado por solicitud ARCO de ubicación y red queda habilitado en los procedimientos y en los *handlers*, que siguen preguntando `IsHeld()` para el plan. `Network` sigue fallando cerrado en la tubería hasta 33g-1f, por `compl.AuditEntryNetwork`;
   - pruebas de paridad SQL–dominio y las pruebas (1)–(5) de la resolución con un inicio de sesión real del rol, salvo los casos del corte, que son del camino por plazo;
   - TST-119 (b) y (e) **de la supresión por solicitud ARCO** de ubicación y red. No de la corrida ni de los envíos rechazados, ni TST-073.
+- Hecho en la parte 33g-1f-1 (nota de BLK-F1-033, §35): **la red de la bitácora de auditoría** (`compl.AuditEntryNetwork`) por su procedimiento firmado:
+  - `retention.usp_SuppressAuditEntryNetworks`, con su certificado `retention_sign_audit_network_delete` de la tabla de arriba, sigue el patrón de 33g-1e2: valida el tenant (52000), los parámetros (52001), el candado y la transacción (52002) y la resolución autorizada (`Suppress` de `Network` exactamente una vez, con comparaciones binarias), da 52003 si la medida ya se ejecutó en real, lee en `READ COMMITTED` y evalúa los legal holds de los candidatos con la misma regla antes de borrar. Con una corrida da 52002 en las dos llamadas hasta BLK-F2-001;
+  - los candidatos son la red de las entradas donde actuó el usuario vinculado al titular en el tenant (`identity.TenantMembership`, que no tiene RLS: se filtra por el tenant), la misma regla del acceso. Borra solo la fila de la red (la dirección, su sal y el user-agent); la entrada, su compromiso y la cadena no se tocan (ADR-004);
+  - `AuditEntryNetworkHandler` suprime por el procedimiento y pregunta `IsHeld()` para el plan; con eso la supresión ARCO de `Network` funciona de punta a punta por la tubería (red de los marcajes y red de la bitácora). Una ejecución terminada no es una supresión total: la red de un marcaje en disputa, en revisión o con una corrección abierta se conserva;
+  - la concesión directa transitoria del rol sobre `compl.AuditEntryNetwork` se queda (sigue en `TransitionalRetentionTables`) hasta el retiro coordinado;
+  - TST-119 (b) y (e) **de la supresión por solicitud ARCO** de la red de la bitácora, en la frontera del procedimiento. No de la corrida, ni TST-073 ni TST-098.
 - Pendiente de código antes de habilitar la supresión por plazo de `time`:
-  - BLK-F2-001: la política de retención verificable de la que se deriva el corte máximo de una corrida (06 §8, condición 1; pregunta 112); hasta entonces, el camino por plazo falla cerrado en los tres procedimientos;
+  - BLK-F2-001: la política de retención verificable de la que se deriva el corte máximo de una corrida (06 §8, condición 1; pregunta 112); hasta entonces, el camino por plazo falla cerrado en los tres procedimientos de `time` y en el de la red de la bitácora;
   - con ella, la regla de R-IP para los envíos rechazados sin trabajador (pregunta 110 de la nota, §34: borrar sin hold posible, omitir con uno de tenant, posponer con alerta si uno más estrecho no se puede resolver), los casos del corte de la prueba (3) de la resolución y TST-119 (b) y (e) de la corrida.
-- Pendiente de código, en la parte 33g-1f de la nota del bloque (§29):
-  - los procedimientos de supresión de los demás almacenes;
+- Pendiente de código, en la parte 33g-1f-2 de la nota del bloque (§29 y §35):
+  - los procedimientos de supresión de los demás almacenes (`time.PunchNote`, `att.AttendanceNote`, `req.RequestNote`, `notif.Notification` con sus entregas, `org.KioskPairingCode`, `time.EmployeePunchState` y las dos de `notif` de faltantes);
   - el retiro coordinado de la concesión directa de `PermissionScriptBuilder`, al final;
   - TST-119 (e) con la herramienta y `Jornada.PurgeMode`, (f), y los casos de (a), (b) y (h) sin la diferencia transitoria.
 - El *host* operativo queda deshabilitado hasta que se cumpla el punto 3.
@@ -113,7 +119,7 @@ Los PR de código de BLK-F1-033 agregan una fila por procedimiento al crearlo, c
 
 ## Estado
 
-Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería, la 33g-1c sus escrituras, la 33g-1d su bitácora de auditoría la 33g-1e el acceso, la autorización y el simulacro de `Location` y `Network` de TimeTracking, y la 33g-1e2 la evaluación de los legal holds dentro de sus procedimientos de borrado, con lo que el borrado por solicitud ARCO queda habilitado; la supresión por plazo sigue fallando cerrada hasta BLK-F2-001. Los procedimientos de supresión de los demás almacenes, la migración de los *handlers* y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
+Decidido por el dueño en sus resoluciones técnicas del 19 y del 22-dic-2026 en el PR #48 (sin `D##` nueva). El mecanismo (dueño, firma, verificación e inventario) está implementado desde la parte 33g-1a, con un procedimiento; la parte 33g-1b agrega las lecturas de la tubería, la 33g-1c sus escrituras, la 33g-1d su bitácora de auditoría la 33g-1e el acceso, la autorización y el simulacro de `Location` y `Network` de TimeTracking, la 33g-1e2 la evaluación de los legal holds dentro de sus procedimientos de borrado, con lo que el borrado por solicitud ARCO queda habilitado, y la 33g-1f-1 el procedimiento de la red de la bitácora, con lo que la supresión ARCO de `Network` funciona por la tubería; la supresión por plazo sigue fallando cerrada hasta BLK-F2-001. Los procedimientos de supresión de los demás almacenes, la migración de los *handlers* y el retiro de la concesión directa los completan los PR de código de BLK-F1-033 antes del primer *host* operativo.
 
 ## Trazabilidad
 

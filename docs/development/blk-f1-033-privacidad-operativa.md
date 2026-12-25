@@ -27,8 +27,9 @@
 >     - **33g-1c** (§31, PR #519): las escrituras de la operación (`ArcoCommandRun`, `PurgeLogEntry`, `SummaryJson`);
 >     - **33g-1d** (§32, PR #520): la bitácora (`AuditEntry`, `AuditEntryNetwork`, `AuditChainHead`);
 >     - **33g-1e** (§33, PR #522): `Location` y `Network` de TimeTracking (`time.PunchLocation`, `time.PunchNetwork` y `time.RejectedSubmission`): acceso, autorización y simulacro; la supresión falla cerrada hasta 33g-1e2 y BLK-F2-001;
->     - **33g-1e2** (§34, este PR): los legal holds dentro de los procedimientos de borrado, con paridad con el dominio, y el borrado de una solicitud ARCO de ubicación y red; la corrida y la pregunta 110 quedan con BLK-F2-001;
->     - **33g-1f:** las demás Suppressible y el retiro de la concesión directa. **[#48]** para staging.
+>     - **33g-1e2** (§34, PR #523): los legal holds dentro de los procedimientos de borrado, con paridad con el dominio, y el borrado de una solicitud ARCO de ubicación y red; la corrida y la pregunta 110 quedan con BLK-F2-001;
+>     - **33g-1f-1** (§35, este PR): la red de la bitácora (`compl.AuditEntryNetwork`) por su procedimiento firmado, con lo que la supresión ARCO de `Network` funciona por la tubería;
+>     - **33g-1f-2:** las demás Suppressible y el retiro de la concesión directa. **[#48]** para staging.
 > 11. **33g-2 — TST-073** con un job de supresión de prueba (solo en pruebas) y RF-AUT-008 CA1 en su parte mínima. **[#48]** para repetirla en staging.
 > 12. **33h-1 — herramienta administrativa:** `jornada-admin` como **contenedor privado en Azure** con identidad administrada y permisos mínimos, sin acceso SQL general (D56); `arco suprimir|bloquear` con tenant, alcance, folio, resolución autorizada, `dry-run`, `IsHeld()`, control de concurrencia, idempotencia, `AuditEntry` y resultado verificable (salida canónica con su SHA-256); Bicep del contenedor. **[#48]** **[espera 8c-2b]** (acceso a la red privada, decisión del dueño en BLK-F0-008).
 > 13. **33h-2 — `rectificar` y `oponer`:** la propuesta de corrección de BLK-F1-019 y el cambio del método o la regla de verificación asignada. **[#48]** para staging.
@@ -3366,7 +3367,8 @@ Revertir los cuatro commits (el de código, el de pruebas y los dos de las notas
 | **33g-1d** (§32, PR #520) | La bitácora: `AuditEntry`, `AuditEntryNetwork` y la cabeza `integ.AuditChainHead`. El hash de `jornada-audit/v1` sigue en C#. La lectura de la cabeza con `UPDLOCK, ROWLOCK, HOLDLOCK`, la entrada y el avance van en una transacción. Migran `AuditTrail` y `AuditChain` bajo el rol. | (k): carreras, reversión y acceso cruzado |
 | **33g-1e** (§33, PR #522) | Los handlers de TimeTracking para `Location` y `Network`, con procedimientos firmados de supresión. Omiten disputas, revisiones abiertas y lo retenido (`IsHeld()` antes de suprimir, D28). Por la corrección de la revisión 1 (resolución del dueño del 24-dic-2026) fallan cerrados: la corrida da 52002 en las dos llamadas y el borrado de una solicitud da 52002; queda el acceso y el simulacro de una solicitud. | (b), (e) de autorización; la supresión, no |
 | **33g-1e2** (§34, seguimiento de la revisión 1 de #522) | La cobertura de los legal holds evaluada dentro de los procedimientos de borrado de ubicación y red, bajo el mismo candado y en la misma transacción, con semántica equivalente a `LegalHolds.Covers` (adscripciones, categoría, periodo, titular desconocido, `dataDays: null`) y pruebas de paridad con el dominio, escrita sobre los candidatos para que la corrida la use igual. Habilita el borrado de una solicitud ARCO. La supresión por plazo y los envíos rechazados sin trabajador (pregunta 110, que solo se borran por plazo) esperan la política verificable de BLK-F2-001. | (b), (e) de la supresión por solicitud ARCO de ubicación y red, y las pruebas (1)–(5) de la resolución salvo los casos del corte (BLK-F2-001) |
-| **33g-1f** | Las demás Suppressible: `notif.Notification` con sus entregas, `org.KioskPairingCode`, `compl.AuditEntryNetwork`, `req.RequestNote`, `time.PunchNote`, `att.AttendanceNote`, `time.EmployeePunchState` y las dos de `notif` de faltantes. Migran a procedimientos firmados y después se retira la concesión directa de `PermissionScriptBuilder`; la verificación deja de esperarla en el mismo PR. Probablemente se parta en dos por tamaño. | (a) sobre cualquier tabla, (f), (h) sin la diferencia transitoria |
+| **33g-1f-1** | `compl.AuditEntryNetwork`: su procedimiento firmado con certificado propio y la migración de su *handler*, con lo que la supresión ARCO de `Network` funciona por la tubería (§35). La concesión directa se queda. | (b) y (e) de la red de la bitácora, por solicitud ARCO |
+| **33g-1f-2** | Las demás Suppressible: `time.PunchNote`, `att.AttendanceNote`, `req.RequestNote`, `notif.Notification` con sus entregas, `org.KioskPairingCode`, `time.EmployeePunchState` y las dos de `notif` de faltantes. Migran a procedimientos firmados y después se retira la concesión directa de `PermissionScriptBuilder`; la verificación deja de esperarla en el mismo PR. Puede partirse otra vez por tamaño. | (a) sobre cualquier tabla, (f), (h) sin la diferencia transitoria |
 
 Después siguen 33g-2 (TST-073) y las partes de §0.
 
@@ -4130,3 +4132,98 @@ Desde la raíz, con .NET 10 y Docker (24-dic-2026):
 ### Rollback
 
 Revertir los commits de esta parte. No hay migraciones de EF. Con el código anterior, los dos procedimientos vuelven a fallar cerrados en el borrado. Pero el inventario anterior quita tablas enteras (`compl.LegalHold`, `compl.LegalHoldCategory`, `org.Employee`, `org.Employment` y `org.EmployeeAssignment`) de `retention_sign_location_delete` y `retention_sign_network_delete`, y la verificación del DbMigrator lo trata como manipulación y detiene el despliegue (§29, SUPUESTO de la firma). En una base ya desplegada, antes de desplegar el código anterior se quitan a mano, por cada uno de los dos certificados: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE`. El DbMigrator los vuelve a crear con el inventario anterior. Revertir esta parte nunca amplía permisos.
+
+## 35. Supresión privilegiada: la red de la bitácora de auditoría (parte 33g-1f-1)
+
+Primera mitad de 33g-1f (§29, tabla de rebanadas). `compl.AuditEntryNetwork` (la dirección IP, su sal y el user-agent de una entrada de `compl.AuditEntry`) se borra por un procedimiento firmado con certificado propio, `retention.usp_SuppressAuditEntryNetworks`, que sigue exactamente el patrón de 33g-1e2 (§34): valida el contexto de tenant (52000), los parámetros (52001), la transacción con el candado `compl.LegalHold/<tenant>` (52002), autoriza la resolución (`compl.ArcoResolution`, `ArcoCommandRun`), lista solo los candidatos del titular, evalúa los legal holds de los candidatos en SQL con la semántica de `LegalHolds.Covers` y `dataDays: null` antes de borrar, lee en `READ COMMITTED` y compara con `COLLATE Latin1_General_100_BIN2`. `AuditEntryNetworkHandler` migra a ese camino, así que **la supresión ARCO de `Network` funciona de punta a punta por la tubería**: la red de los marcajes (33g-1e2) y la red de la bitácora (esta parte), en la misma operación.
+
+Lo que **no** cambia:
+
+- **La corrida sigue fallando cerrada** (pregunta 112): 52002 en las dos llamadas, con cualquier corte, y el *handler* lanza antes de llamar. Ningún borrado por antigüedad se habilita.
+- **La entrada y la cadena nunca se tocan.** El hash de `jornada-audit/v1` cubre el compromiso de la IP (`IpCommitment`, el HMAC con la sal), no la fila de la red; borrar la sal hace el compromiso irreversible (ADR-004). El procedimiento borra solo la fila de `compl.AuditEntryNetwork`; su certificado recibe `SELECT` de cuatro columnas de `compl.AuditEntry` y ningún permiso de escritura sobre ella.
+- **Una ejecución terminada no es una supresión total** (resolución de la pregunta 113): la red de un marcaje en disputa, en revisión o con una corrección abierta se conserva, y la red que otra persona dejó en una entrada sobre el titular no es del titular. La prueba de la tubería lo comprueba.
+- La concesión directa transitoria del rol sobre `compl.AuditEntryNetwork` (`SELECT`, `UPDATE`, `DELETE`, nunca `INSERT`) **se queda**: la tabla sigue en `TransitionalRetentionTables` hasta el retiro coordinado de 33g-1f-2. El *host* de retención sigue sin arrancar y `WorkerHost` no lo compone.
+- `dataDays: null` se mantiene para ARCO (resolución de la pregunta 114).
+
+### Qué construye 33g-1f-1
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Procedimiento | `db/retention/usp_SuppressAuditEntryNetworks.sql` | Parámetros `@TenantId`, `@RetentionRunId` con `@RecordedBefore`, o `@ArcoRequestId`, y `@AuditEntryIds` (un arreglo JSON de enteros). Sin ids lista `AuditEntryId, EmployeeId` de los candidatos; con ids borra esas filas o ninguna. La solicitud: existe en el tenant, `Answered`, con titular; su resolución ordena `Suppress` de `Network` exactamente una vez; 52003 si ya hay una ejecución real de esa medida. Los ids: todos candidatos (si no, 52002 «no es candidata»); luego `@holds` y `@held` copiados de `usp_SuppressPunchNetworks` con la categoría `Network`; un candidato elegido de un trabajador retenido da 52002 (D28) y no borra nada. Fija `Jornada.PurgeMode` solo mientras borra, comprueba que no quede ninguna fila elegida y lo limpia también en el `CATCH`. |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Certificado `retention_sign_audit_network_delete`, `PerDeployment`, con `SELECT` por columna de `compl.RetentionRun`, `compl.ArcoRequest`, `compl.ArcoResolution`, `compl.ArcoCommandRun`, `compl.AuditEntry` (`Id`, `TenantId`, `OccurredAtUtc`, `ActorUserId`), `identity.TenantMembership` (`TenantId`, `EmployeeId`, `UserId`), las tablas de los holds y de las adscripciones (las mismas columnas que `retention_sign_network_delete`) y `compl.AuditEntryNetwork` (`TenantId`, `AuditEntryId`), más `DELETE` sobre `compl.AuditEntryNetwork`. El rol recibe solo `EXECUTE`. |
+| El *handler* | `Compliance/Retention/ComplianceAuditHandlers.cs`, `SignedAuditNetworkSuppressionReader.cs`, `ComplianceModule.cs`, `PersonalDataInventory.cs` (comentarios), `ComplianceStoreHandler.cs` | `AuditEntryNetworkHandler.SuppressAsync`: sin trabajador, nada; lista por el procedimiento; si una fila listada es de otro trabajador, lanza; con ninguna, nada; pregunta `IsHeld()` una vez (`dataDays: null`): retenido, `HeldSkipped` con las entradas; libre, borra (salvo en el simulacro) y reporta `Deleted`. `ExpireAsync` falla cerrado con un mensaje por medida (por plazo, BLK-F2-001; por personas, nunca; otra medida, no aplica). El lector es ADO.NET dentro de la transacción del comando (regla 5 de 05 §3.4). Se quita `SuppressionPending` de Compliance, que ya no usa nadie. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni referencias. `table-classes.json`, `PermissionScriptBuilder` y los `packages.lock.json` no cambian.
+
+### Los candidatos: la red de las entradas donde actuó el titular
+
+La red de una entrada es dato personal de **quien actuó** (su dirección y su navegador), no de la persona sobre la que actuó. El procedimiento une `compl.AuditEntryNetwork` con su entrada y con `identity.TenantMembership` por `ActorUserId`, y toma las filas cuyo usuario está vinculado en el tenant al titular de la solicitud. Es la misma regla que el acceso de la bitácora (§24) y que el *handler* de C# usaba para el plan. `identity` no tiene RLS: la unión filtra la cuenta por `@TenantId`, y la entrada y la red también, aunque la RLS esté apagada.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La red de una entrada se evalúa con los holds del actor.** El hold que retiene la red de una entrada es el que cubre `Network` del trabajador que actuó; un hold sobre la persona de la que trata la entrada no la retiene, porque esa red no es dato de esa persona. La entrada de Ana sobre Bruno se borra por la solicitud de Ana aunque Bruno esté retenido, y se conserva si Ana lo está.
+- `SUPUESTO:` **La bitácora no tiene disputa ni revisión.** A diferencia de un marcaje, una entrada de auditoría no tiene estado de disputa, revisión o corrección abierta que la excluya: todo candidato libre de holds se borra. (Pregunta 115.)
+- `SUPUESTO:` **La vinculación vigente decide.** Se usa la cuenta actual del tenant (`TenantMembership`, una por usuario y tenant y una por trabajador); no hay histórico de vinculaciones. Es la misma limitación del acceso (§24). (Pregunta 116.)
+- `SUPUESTO:` **`PunchNote` y `AttendanceNote` se difieren a 33g-1f-2.** Son `TimeRecord` y su medida es la disociación por plazo (sus filas guardan el texto con su sal), una forma distinta de procedimiento; su camino por plazo falla cerrado de todos modos hasta BLK-F2-001. Meterlas aquí rebasaba el tamaño de la rebanada sin habilitar nada.
+- `SUPUESTO:` **La concesión directa se queda.** Retirarla de `compl.AuditEntryNetwork` sola dejaría `PermissionScriptBuilder` y su verificación con una excepción a medias; se retira en bloque en 33g-1f-2, como manda ADR-IMP-015, punto 3.
+- `SUPUESTO:` **El *handler* no coteja el conteo del borrado,** como en 33g-1e2: el procedimiento borra cada id que recibe o ninguno.
+
+### Preguntas abiertas
+
+115. `PREGUNTA ABIERTA:` **¿La red de una entrada de la bitácora debe conservarse mientras haya una disputa?** Hoy se borra todo lo libre de holds, porque la bitácora no tiene disputa ni revisión. Si una entrada documenta una corrección o una resolución en disputa, ¿su red debe seguir la exclusión del marcaje? Propuesta: no; la red de la bitácora es evidencia de seguridad, no de la jornada, y su conservación la decide un legal hold.
+116. `PREGUNTA ABIERTA:` **¿Hace falta el histórico de vinculación usuario–trabajador?** Si la cuenta de un titular se desvinculó o se volvió a vincular a otro usuario, las entradas del usuario anterior ya no son candidatas, y las del usuario actual de antes de vincularse sí. Igual que el acceso (§24). Propuesta: registrarlo para 33h (la herramienta administrativa) y la especificación de identidad, sin cambiar esta parte.
+117. `PREGUNTA ABIERTA:` **R-IP de la red de la bitácora sin trabajador.** Por la unión con `TenantMembership`, la corrida (cuando BLK-F2-001 la habilite) solo vería las entradas de actores vinculados a un trabajador; las de usuarios sin trabajador (administradores, RH sin ficha, el sistema) también vencen por R-IP. Hace falta un camino explícito de alcance sin trabajador, como el de la pregunta 110 para los envíos rechazados. Hoy la corrida falla cerrada y no borra nada.
+
+### Pruebas
+
+Todas con SQL Server en Testcontainers, la base migrada y firmada por el DbMigrator real, e inicios de sesión reales de `jornada_retention_role` (salvo los casos de parámetros, con un miembro sin inicio de sesión del rol).
+
+- **`tests/Jornada.IntegrationTests/RetentionAuditNetworkSuppressionTests.cs`** (nueva, `TST-119`, 6 casos). El mundo: en A, Ana (Mérida, Alfa) y Bruno con cuenta; las entradas de Ana sobre sí misma y sobre Bruno con red, una suya sin red, la de RH sobre Ana con red, la de Bruno con red, la de la cuenta de una trabajadora que solo es de B, la de otra cuenta y la de un usuario cuya única cuenta, en B, lleva el id de Ana; en B, una entrada de Ana con red. Marcajes libre y en disputa de Ana y uno de Bruno.
+  - **Parámetros, contexto, candado y autorización:** la identidad de la API recibe 229, y el rol no lee ni escribe directo `compl.AuditEntry`, `identity.TenantMembership`, `compl.ArcoResolution` ni `compl.LegalHold` (229), ni inserta en `compl.AuditEntryNetwork`; 52001 por cada combinación inválida y por ids que no son un arreglo de enteros; 52000 sin contexto o con el de B; 52002 sin candado o fuera de transacción; la corrida (en curso, con un corte viejo o futuro, terminada o inexistente) 52002 en las dos llamadas; la solicitud desconocida, de B, solo de `Location`, con `network` o `suppress` en minúsculas, con `Network` dos veces o de acceso: 52002; 52003 con una ejecución real registrada.
+  - **(1) y (2) llamado directo con el candado y sin `IsHeld()`:** la lista trae solo las dos entradas donde actuó Ana; un hold de `Network` de `Employee`, `WorkSite`, `Employer` o `Tenant` la rechaza como retenida, sola o con otra; otra categoría y un periodo en que no estaba no retienen; un tipo de alcance desconocido y un hold sin categorías retienen; tras levantarlo, el reintento borra exactamente esa red, limpia el modo de purga y las entradas de la bitácora siguen byte a byte.
+  - **(5) ids mezclados:** con la entrada de RH sobre Ana, la de Bruno retenido, la de B, una sin red, la del usuario de B con el id de Ana o una desconocida: 52002 como no candidata (no como retenida) y nada borrado; sin candado, 52002 antes de evaluar; la solicitud de Bruno, retenida.
+  - **(3) aislamiento:** con RLS encendida y apagada, un hold de tenant de B y uno de B sobre el id de Ana no retienen nada de A; la entrada de B no es candidata; la trabajadora que solo es de B queda retenida en A (Organization no la ubica).
+  - **(5) carrera y falla de evaluación:** un hold confirmado entre la lista y el borrado se encuentra, también con la transacción en `SNAPSHOT`; con `DENY SELECT (DataCategory)` al usuario del certificado el borrado falla (230) sin borrar, la lista sigue respondiendo y, al restituirlo, el reintento borra.
+  - **(4) y (5) por la tubería**, en el *host* de retención con Scheduling y TimeTracking: el simulacro de Ana cuenta (3, 0) (su marcaje libre y sus dos entradas) y el de Bruno, retenido, (0, 2), sin cambiar nada; la supresión real borra esas tres redes, conserva la de RH sobre Ana, la de Bruno, la de la trabajadora de B, la de la otra cuenta, la del usuario de B, la de B y la red del marcaje en disputa de Ana; la repetición responde `AlreadyDone` con los mismos totales y el mismo `OutputSha256`; una llamada directa da 52003. La bitácora de purga tiene dos líneas `Deleted` (1 y 2, con el SHA-256 de los ids) y dos `HeldSkipped`; hay dos ejecuciones reales (3/0 y 0/2); la bitácora de auditoría tiene cuatro entradas nuevas, sin la repetición, y verifica con `AuditChainVerifier`; las entradas sembradas no cambian.
+- **`RetentionHoldParityTests`** (2 casos, ampliados): la paridad con `ILegalHoldQueries.IsHeldAsync` y la lista de categorías recorren ahora los tres procedimientos que evalúan holds (las dos de `time` y el de la bitácora), con un mensaje que nombra el procedimiento, y comprueban que los dos procedimientos de `Network` no divergen entre sí: 3 744 comparaciones, ninguna divergencia.
+- **`ArcoAccessExportTests`** (ajustada): la supresión de `compl.AuditEntryNetwork` fuera de la operación con el candado ahora llega al procedimiento y recibe 52002 (antes fallaba cerrada en C#); el vencimiento por plazo sigue fallando cerrado con su mensaje.
+- **`RetentionReadsTests`** (ajustada): el inventario tiene 17 procedimientos.
+- **`ComplianceHandlersTests`** (unitarias, ajustadas): la supresión de la red fuera de un comando lanza (el lector exige la transacción del comando); los mensajes del vencimiento por medida.
+- `Support/SuppressionSession.cs` acepta ids enteros (`@AuditEntryIds`) además de GUID (`@PunchIds`).
+
+No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.txt`). No se acredita TST-073 ni TST-098; de TST-119 solo (b) y (e) de la supresión por solicitud ARCO de la red de la bitácora, en la frontera del procedimiento.
+
+**Mutaciones** (cada una con copia de respaldo y revertida con `cp`; las pruebas fallan con el cambio y pasan sin él). Sobre `usp_SuppressAuditEntryNetworks` salvo donde se indica; corrieron `RetentionAuditNetworkSuppressionTests` (y `RetentionHoldParityTests` donde se indica):
+
+1. Sin el `THROW` del hold: fallan 5 (cuatro de la clase nueva y la paridad).
+2. `TenantMembership` sin el filtro de tenant: fallan 5. (Antes de sembrar el usuario de B con el id de Ana, esta mutación solo fallaba por una violación de clave primaria en `@candidates`; con ese caso falla por la semántica.)
+3. Los candidatos sin el filtro `TenantId = @TenantId` de la red y la entrada: falla SEC-002 (RLS apagada).
+4. Sin `SET TRANSACTION ISOLATION LEVEL READ COMMITTED`: falla la carrera en `SNAPSHOT`.
+5. Sin la comprobación de la decisión (`Suppress` de `Network` exactamente una vez): falla la de autorización.
+6. Sin el 52003: fallan 2 (la de autorización y la tubería).
+7. Sin el fallo cerrado de la corrida: falla la de autorización.
+8. Sin el titular desconocido: fallan 2 (SEC-002 y la paridad).
+9. La categoría de la resolución sin `COLLATE Latin1_General_100_BIN2`: falla la de autorización (`network`).
+10. Los candidatos sin limitarse al titular: fallan 5.
+11. `AuditEntryNetworkHandler` sin omitir lo retenido: falla la tubería.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker (25-dic-2026):
+
+- `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet format` (`whitespace`, `style` y `analyzers`) `--verify-no-changes --include` con los 12 archivos C# tocados: sin cambios.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.Modules.Compliance.Tests` 503, `Jornada.Modules.TimeTracking.Tests` 539, `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316 y `Jornada.Repo.Tests` 42, en verde.
+- Por clase: `RetentionAuditNetworkSuppressionTests` 6; `RetentionHoldParityTests`, `RetentionHoldCoverageTests`, `RetentionSuppressionTests`, `RetentionInventoryTests`, `RetentionReadsTests`, `RetentionSignatureTests`, `ArcoAccessExportTests` y `TransitionalRetentionGrantTests` (109 juntas); y 96 más de las clases que componen Compliance (`PersonalDataPipelineTests`, `RetentionWritesTests`, `RetentionAuditTests`, `LegalHoldQueriesTests` y otras), en verde.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1494 en 33 minutos, 0 fallos.
+- `check_banned_packages.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_expand_contract.py` y `check_conventional_commits.py` (con el título del PR): los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8 y ENT-AuditEntryNetwork:** la red de la bitácora se suprime por un procedimiento firmado que evalúa los legal holds de los candidatos con la regla de §34; los candidatos son la red de las entradas donde actuó el usuario vinculado al titular; la evaluación usa los holds del actor; la entrada y la cadena no se tocan; la corrida falla cerrada hasta BLK-F2-001.
+- **06 ENT-AuditEntryNetwork y la especificación de BLK-F2-001:** R-IP de la red de entradas de actores sin trabajador (pregunta 117).
+- **11 TST-119:** la red de la bitácora en los casos (b) y (e), y la paridad sobre los tres procedimientos que evalúan holds.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF. Con el código anterior, el *handler* vuelve a fallar cerrado y la supresión ARCO de `Network` vuelve a fallar por `compl.AuditEntryNetwork`. En una base ya desplegada quedan el procedimiento, su certificado con su usuario y el `EXECUTE` del rol; con el código anterior nadie lo llama, pero el inventario anterior ya no lo lista. Como en §30, antes de desplegar el código anterior se quitan a mano `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de `retention_sign_audit_network_delete`, y luego `DROP PROCEDURE retention.usp_SuppressAuditEntryNetworks`. La concesión directa transitoria no cambió: revertir esta parte nunca amplía permisos.
