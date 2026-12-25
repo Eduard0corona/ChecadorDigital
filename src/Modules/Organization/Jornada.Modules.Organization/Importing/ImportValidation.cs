@@ -30,8 +30,9 @@ internal enum ImportTurnOutcome
 
     /// <summary>
     /// Its validation is in progress with an attempt whose deadline has not passed: a delivery repeated, or an attempt that fell without giving its turn up
-    /// (a worker stopped, or the abandon that did not answer). It does not take it (never two validations of one job), and the job asks Hangfire to try it
-    /// again, so a fallen attempt is taken back when its deadline passes (review of #535).
+    /// (a worker stopped, or the abandon that did not answer). It does not take it (never two validations of one job), nor counts a retake, and the job
+    /// schedules itself for when that attempt falls (<see cref="ImportValidationTurn.RetakeAt"/>): a durable retake, bounded by the deadline observed, that
+    /// reads everything again under the lock (review of #535, resolution of the owner 5056844821).
     /// </summary>
     InProgress,
 
@@ -45,7 +46,10 @@ internal enum ImportTurnOutcome
 /// <param name="Kind">The kind of import.</param>
 /// <param name="BlobPath">The file.</param>
 /// <param name="FileSha256">The SHA-256 of the version uploaded: the validation works on exactly that one.</param>
-internal sealed record ImportValidationTurn(ImportTurnOutcome Outcome, Guid? AttemptId = null, string? Kind = null, string? BlobPath = null, byte[]? FileSha256 = null)
+/// <param name="RetakeAt">With <see cref="ImportTurnOutcome.InProgress"/>: when the attempt in progress falls if it does not renew its progress (its last
+/// progress plus the deadline of the phase), the instant the job is tried again.</param>
+internal sealed record ImportValidationTurn(
+    ImportTurnOutcome Outcome, Guid? AttemptId = null, string? Kind = null, string? BlobPath = null, byte[]? FileSha256 = null, DateTimeOffset? RetakeAt = null)
 {
     /// <summary>Whether this request holds the turn now.</summary>
     public bool Holds => Outcome is ImportTurnOutcome.Taken or ImportTurnOutcome.Retaken;
@@ -180,7 +184,8 @@ internal sealed partial class TakeImportValidationTurnHandler(
         // its turn up; the job asks for a retry, which takes it back once its deadline passes.
         if (ImportTurn.IsInProgress(mine, now, settings.PhaseTimeout))
         {
-            return Ended(ImportTurnOutcome.InProgress);
+            var expires = DateTime.SpecifyKind(mine.LastProgressAtUtc!.Value, DateTimeKind.Utc) + settings.PhaseTimeout;
+            return new ImportValidationTurn(ImportTurnOutcome.InProgress, RetakeAt: new DateTimeOffset(expires));
         }
 
         var next = ImportTurn.Next(jobs, now, settings.PhaseTimeout);

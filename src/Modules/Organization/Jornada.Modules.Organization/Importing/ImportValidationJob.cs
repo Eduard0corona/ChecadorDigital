@@ -18,6 +18,12 @@ internal interface IImportValidationJobs
     /// <param name="tenant">The tenant of the import.</param>
     /// <param name="importId">The import.</param>
     void Enqueue(TenantId tenant, Guid importId);
+
+    /// <summary>Schedules the validation of an import at an instant (durable: kept by Hangfire in SQL).</summary>
+    /// <param name="tenant">The tenant of the import.</param>
+    /// <param name="importId">The import.</param>
+    /// <param name="at">When it runs.</param>
+    void Schedule(TenantId tenant, Guid importId, DateTimeOffset at);
 }
 
 /// <summary>The jobs on Hangfire, in the queue <c>imports</c> (05 §9.2, 07 §1.7), each with its <see cref="TenantId"/> as argument (<c>TenantJobFilter</c>).</summary>
@@ -25,6 +31,9 @@ internal sealed class HangfireImportValidationJobs(IBackgroundJobClient client) 
 {
     public void Enqueue(TenantId tenant, Guid importId) =>
         client.Enqueue<ImportValidationJob>(JornadaQueues.Imports, job => job.RunAsync(tenant, importId, CancellationToken.None));
+
+    public void Schedule(TenantId tenant, Guid importId, DateTimeOffset at) =>
+        client.Schedule<ImportValidationJob>(JornadaQueues.Imports, job => job.RunAsync(tenant, importId, CancellationToken.None), at);
 }
 
 /// <summary>
@@ -60,8 +69,16 @@ internal sealed class ImportValidationRequestedConsumer(IImportValidationJobs jo
 /// <c>RetakeCount</c>; past the limit the validation fails (06, Retomas acotadas). Nothing of the file, its path or its rows is logged: outcomes and codes.
 /// </summary>
 internal sealed partial class ImportValidationJob(
-    IDispatcher dispatcher, IServiceProvider services, TimeProvider timeProvider, IOptions<ImportTurnOptions> options, ILogger<ImportValidationJob> logger)
+    IDispatcher dispatcher,
+    IServiceProvider services,
+    IImportValidationJobs jobs,
+    TimeProvider timeProvider,
+    IOptions<ImportTurnOptions> options,
+    ILogger<ImportValidationJob> logger)
 {
+    /// <summary>How long after the deadline of an attempt in progress the job tries again: room for the clocks of two instances (ADR-015).</summary>
+    public static readonly TimeSpan RetakeMargin = TimeSpan.FromSeconds(5);
+
     /// <summary>How many times Hangfire retries a validation that failed for something other than the file (each retry is a take back of the turn).</summary>
     public const int Retries = 3;
 
@@ -89,9 +106,11 @@ internal sealed partial class ImportValidationJob(
             LogNotTaken(logger, turn.Outcome);
             if (turn.Outcome == ImportTurnOutcome.InProgress)
             {
-                // A delivery repeated or an attempt that fell without giving its turn up: Hangfire tries again (60, 300 and 900 s), past the deadline of
-                // the phase, so a fallen attempt is taken back instead of leaving the job in Validating and the turn of the tenant held.
-                throw new ImportValidationNotFinishedException("The validation of the import is in progress with another attempt; Hangfire retries it.");
+                // A delivery repeated or an attempt that fell without giving its turn up: never a silent end (the job would stay in Validating and the
+                // turn of the tenant held). It schedules itself for when that attempt falls; then it reads everything again under the lock, and takes it
+                // back only if the deadline passed, or schedules itself again if the attempt renewed it (resolution of the owner 5056844821). If the
+                // schedule fails, the exception makes Hangfire retry. ImportMaintenanceJob (9f-2c) stays a gate of the power-on.
+                jobs.Schedule(tenant, importId, turn.RetakeAt!.Value + RetakeMargin);
             }
 
             return;
@@ -104,8 +123,8 @@ internal sealed partial class ImportValidationJob(
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // The attempt fell: give its turn up at once (the retry takes it back); if even that does not answer, the retries meet it in progress and keep
-            // trying until its deadline passes and they take it back.
+            // The attempt fell: give its turn up at once (the retry takes it back); if even that does not answer, the retry meets it in progress and
+            // schedules itself for its deadline.
             var abandoned = await AbandonAsync(importId, attempt).ConfigureAwait(false);
             ImportValidationRules.Count("abandoned");
             LogAbandoned(logger, exception.GetType().Name, abandoned);

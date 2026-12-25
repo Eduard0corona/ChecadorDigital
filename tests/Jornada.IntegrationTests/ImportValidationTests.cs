@@ -104,7 +104,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RF_ADM_007_two_instances_never_hold_the_turn_of_a_tenant_at_once_and_a_run_during_a_validation_retries_until_its_deadline()
+    public async Task RF_ADM_007_two_instances_never_hold_the_turn_of_a_tenant_at_once_and_a_delivery_repeated_during_a_validation_never_takes_it()
     {
         await using var world = await WorldAsync();
         var first = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
@@ -131,13 +131,77 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(0);
         holder.Outcome.ShouldBe(ImportTurnOutcome.Taken);
 
-        // The attempt that holds it never runs (its worker stopped without giving the turn up): the job run again before the deadline does not end in
-        // silence, it asks Hangfire to retry (review of #535); the retry after the deadline takes it back and validates it.
-        await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.Two, TestDatabase.TenantA, held));
-        (await world.InProgressAsync(TestDatabase.TenantA)).ShouldBe(1);
-        world.Clock.Now = T0.AddMinutes(11);
-        (await world.RunAsync(world.Two, TestDatabase.TenantA, held)).ShouldBe("Validated");
+        world.Jobs.Scheduled.ShouldBeEmpty("a take alone schedules nothing: the job does");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_an_attempt_that_fell_without_giving_its_turn_up_is_taken_back_when_its_deadline_passes_without_a_second_write()
+    {
+        // (i) of the resolution of the owner 5056844821: the worker stops after a batch, without Abandon; a delivery before the deadline schedules the retake
+        // for that deadline (never a silent end, never a retake counted), and the run at that instant takes it back and validates it.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var dead = await World.TakeAsync(world.One, TestDatabase.TenantA, job);
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, dead.AttemptId!.Value, 7)).IsSuccess.ShouldBeTrue();
+
+        world.Clock.Now = T0.AddMinutes(5);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating");
+        var at = world.Jobs.Scheduled.ShouldHaveSingleItem();
+        at.ShouldBe((job, T0.AddMinutes(10) + ImportValidationJob.RetakeMargin), "its last progress plus the deadline of the phase");
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(0, "a wait is not a retake");
+
+        world.Clock.Now = at.At;
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
         (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(1);
+        (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static row => row.Number).ShouldBe([2], "only the row of the file: the partial row 7 of the dead attempt was deleted");
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, dead.AttemptId.Value, 3)).Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode);
+        world.Jobs.Scheduled.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_when_the_abandon_did_not_reach_the_database_the_retry_schedules_the_retake_for_the_deadline()
+    {
+        // (ii): a failure that may heal, and the abandon does not reach the database (its progress stays in the deadline); SQL answers again before it.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        world.Files.FailReads = true;
+        await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.One, TestDatabase.TenantA, job));
+        await world.ScalarAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET LastProgressAtUtc = '{T0:yyyy-MM-ddTHH:mm:ss}' WHERE Id = '{job}'; SELECT @@ROWCOUNT;");
+        world.Files.FailReads = false;
+
+        world.Clock.Now = T0.AddMinutes(1);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating", "the retry of Hangfire at 60 s meets it in progress");
+        var at = world.Jobs.Scheduled.ShouldHaveSingleItem().At;
+        at.ShouldBe(T0.AddMinutes(10) + ImportValidationJob.RetakeMargin);
+        world.Clock.Now = at;
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_delivery_repeated_while_the_attempt_lives_never_steals_its_turn_and_ends_without_effects_once_it_finishes()
+    {
+        // (iii): the attempt that holds it renews its progress, so the scheduled run finds it in progress again and schedules itself for the new deadline;
+        // once it finishes, the next scheduled run ends without effects. No retake counted, never two validations.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var live = await World.TakeAsync(world.One, TestDatabase.TenantA, job);
+
+        world.Clock.Now = T0.AddMinutes(5);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating");
+        world.Clock.Now = T0.AddMinutes(8);
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, live.AttemptId!.Value, 2)).IsSuccess.ShouldBeTrue();
+        world.Clock.Now = world.Jobs.Scheduled[^1].At;
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating", "it renewed its progress: not stolen");
+        world.Jobs.Scheduled[^1].At.ShouldBe(T0.AddMinutes(18) + ImportValidationJob.RetakeMargin);
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(0);
+
+        (await World.CompleteAsync(world.One, TestDatabase.TenantA, job, live.AttemptId.Value)).IsSuccess.ShouldBeTrue();
+        world.Clock.Now = world.Jobs.Scheduled[^1].At;
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
+        world.Jobs.Scheduled.Count.ShouldBe(2, "a finished job schedules nothing more");
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(0);
+        (await world.InProgressAsync(TestDatabase.TenantA)).ShouldBe(0);
     }
 
     [Fact]
@@ -257,6 +321,8 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
 
         public Files Files { get; } = new();
 
+        public Jobs Jobs { get; } = new();
+
         private ServiceProvider? _one;
         private ServiceProvider? _two;
 
@@ -320,6 +386,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
                 var validation = new ImportValidationJob(
                     services.GetRequiredService<IDispatcher>(),
                     services,
+                    Jobs,
                     Clock,
                     services.GetRequiredService<IOptions<ImportTurnOptions>>(),
                     NullLogger<ImportValidationJob>.Instance);
@@ -450,6 +517,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
             services.AddLogging();
             services.AddMetrics();
             services.AddSingleton<TimeProvider>(Clock);
+            services.AddSingleton<IImportValidationJobs>(Jobs);
             services.AddPlatformModule();
             services.AddOrganizationModule();
             services.AddComplianceModule();
@@ -457,6 +525,35 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddSingleton<IImportBlobStore>(Files);
         });
+    }
+
+    /// <summary>The jobs of the imports, recorded instead of given to Hangfire: what each run scheduled and for when.</summary>
+    private sealed class Jobs : IImportValidationJobs
+    {
+        private readonly List<(Guid Import, DateTimeOffset At)> _scheduled = [];
+
+        public IReadOnlyList<(Guid Import, DateTimeOffset At)> Scheduled
+        {
+            get
+            {
+                lock (_scheduled)
+                {
+                    return [.. _scheduled];
+                }
+            }
+        }
+
+        public void Enqueue(TenantId tenant, Guid importId)
+        {
+        }
+
+        public void Schedule(TenantId tenant, Guid importId, DateTimeOffset at)
+        {
+            lock (_scheduled)
+            {
+                _scheduled.Add((importId, at));
+            }
+        }
     }
 
     /// <summary>The clock of the test; its timers are the ones of the system.</summary>
