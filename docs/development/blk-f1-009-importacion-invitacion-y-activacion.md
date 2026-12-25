@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (18-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1, 9i-2, 9e y 9e-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204, Eduard0corona/ChecadorDigital#205, Eduard0corona/ChecadorDigital#445, con su corrección Eduard0corona/ChecadorDigital#448, y Eduard0corona/ChecadorDigital#467), y la corrección 9e-3 de la web (el foco al reintentar, §14) es este PR.
+> **Estado (25-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1, 9i-2, 9e, 9e-2 y 9e-3 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204, Eduard0corona/ChecadorDigital#205, Eduard0corona/ChecadorDigital#445, con su corrección Eduard0corona/ChecadorDigital#448, Eduard0corona/ChecadorDigital#467 y la corrección 9e-3), y la parte 9f-2a (§15: el esquema de la importación, la subida del archivo por la API y `GET /imports/{id}`) es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -19,7 +19,10 @@
    - **9e-2** (§14; su corrección 9e-3 es este PR): la web: "Invitar por correo" en la ficha y en Personas, "Reenviar" en la página de invitaciones (9i-1) y el nombre en palabras de la acción `InvitationRequested` en la bitácora (UX-076).
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
    - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
-   - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
+   - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. La subida va por la API (D57, opción B de §8). Se divide en tres partes:
+     - **9f-2a** (§15, este PR): el esquema (`org.ImportJob`, `org.ImportJobRow` y sus tablas de control), `POST /imports` en *streaming* con su SHA-256, sus límites, sus cuotas y su `Idempotency-Key`, y `GET /imports/{id}`. El trabajo queda en `Uploaded`.
+     - **9f-2b**: la validación asíncrona (`Uploaded` → `Validating` → `Validated`, con el lector de 9f-1 y las claves resueltas), los errores por fila en `org.ImportJobRow`, el encolado por el *outbox* y Hangfire con el contexto del tenant, y `GET /imports/{id}/errors`.
+     - **9f-2c**: el mantenimiento (`ImportMaintenanceJob`): vencer los trabajos (`Expired`), borrar los archivos huérfanos o vencidos y auditar `ImportFileDeleted`. Además, en infraestructura, la regla del WAF para el cuerpo de `POST /imports` (ADR-009), que no se pudo validar sin `bicep` en este equipo.
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
    - **9i-1** (§11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
@@ -334,7 +337,9 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - `SUPUESTO:` los mensajes nunca llevan el valor de la celda. Una columna desconocida se nombra por su posición, porque la primera fila podría ser de datos. Van al reporte y a `ImportJobRow`; la web mostrará el valor junto al motivo leyéndolo del archivo que el usuario tiene (9h).
 - El espacio de nombres es `Importing` y no `Imports`, que es palabra reservada de Visual Basic (CA1716).
 
-### La subida del archivo (pregunta para el dueño)
+### La subida del archivo (resuelta por D57)
+
+> **Resuelta (D57, opción B):** el archivo se sube por la API en un solo `POST /imports` en `multipart/form-data` leído en *streaming*, sin SAS ni contenedor `staging` (07 §1.11, ADR-009). Se construye en 9f-2a (§15). El texto de abajo queda como registro de la pregunta.
 
 07 §1.11 pide que el navegador suba el CSV con una SAS de delegación de usuario directo al contenedor `staging`. Tal como está la infraestructura, eso no funciona:
 
@@ -346,7 +351,7 @@ Opciones:
 - **A.** Una cuenta de Storage aparte, solo para `staging`, con acceso público limitado a la SAS, CORS para el origen de la web, borrado a los 15 minutos y sin datos en reposo más allá de eso.
 - **B (recomendada).** Subir por la API, como la selfie (D33): `PUT /imports/{id}/file` en `multipart/form-data` de hasta 20 MB, con el límite de subida del WAF en 20 MB. La API valida, calcula el hash, cifra y escribe en el contenedor `imports`, que ya existe. No abre ninguna cuenta a internet.
 
-Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f-2 espera la decisión.
+Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. El dueño eligió B (D57).
 
 ### Trazabilidad (parte 9f-1)
 
@@ -357,7 +362,7 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 ### Cambios a docs propuestos (parte 9f-1)
 
-- 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba).
+- 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba). Ya aplicado en el paquete normativo con D57.
 - 02 RF-ADM-007 o 09 UX-079: las columnas de la plantilla de trabajadores y sus formatos aceptados (fechas, celular, periodicidad, "sí"/"no").
 
 ## 9. La activación en la app (parte 9j-1)
@@ -719,3 +724,75 @@ pnpm --filter @jornada/web exec vitest run src/pages/people src/pages/audit
 - Revertir el PR. Cambian solo la web y sus textos: sin migraciones y sin cambios en la API, en `openapi/v1.json` ni en el cliente generado.
 - Tras revertir, la web deja de ofrecer el correo, y la bitácora muestra `InvitationRequested` con el nombre de la API.
 - Los correos ya pedidos los envía el *worker* igual, si la bandera está encendida.
+
+## 15. El esquema de la importación y la subida del archivo (parte 9f-2a)
+
+Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el archivo se sube por la API en un solo `POST /imports` en `multipart/form-data`, leído en *streaming*, sin SAS ni contenedor `staging` (07 §1.11, ADR-009). El trabajo queda en `Uploaded`. La validación (9f-2b) y el mantenimiento (9f-2c) llegan después.
+
+### Qué se construyó
+
+- **Esquema** (06 ENT-ImportJob y ENT-ImportJobRow; migración `Imports` de Organización, solo de expansión):
+  - `org.ImportJob` y `org.ImportJobRow` con sus columnas, sus índices y CHECK para cada enumeración (tipo, estado, modo de confirmación y estado de fila). Los conteos nunca son negativos, `RowJson` y `ErrorsJson` deben ser JSON, y `BlobPath` es exactamente `{tenant}/{uuid}` en minúsculas bajo el prefijo de su tenant.
+  - Tres tablas de control: `org.ImportUpload` (la reserva de cada subida, con su *lease*), `org.ImportReceipt` (el recibo de un archivo, que sobrevive al trabajo) y `org.ImportAdmissionCounter` (la secuencia de admisión).
+  - Un solo trabajo vivo y un solo recibo por archivo en cada tenant (índices únicos filtrados).
+  - Las cinco tablas tienen `TenantId`, RLS con `SESSION_CONTEXT` por introspección (`db/security/table-classes.json`) y filtro de EF.
+- **Idempotencia de la subida** (07 §1.4, D57; migración `UploadIdempotencyLease` de la API, solo de expansión):
+  - `api.IdempotencyRecord.RequestHash` acepta nulo mientras la clave está reservada. Se agrega `LeaseUntilUtc`, y `CK_IdempotencyRecord_RequestHash` limita el nulo a una solicitud en curso.
+  - `IUploadIdempotencyKeys` reserva la clave antes de leer el cuerpo y la renueva mientras llega el archivo. Al final la confirma con `RequestHash` (SHA-256 del JCS de `{operation:"Imports_Create",userId,kind,fileSha256}`) y la respuesta, o la libera.
+  - Una clave en curso responde 409 con `Retry-After`. Una confirmada responde con su réplica o con 422 `IdempotencyKeyReused`. El middleware solo valida el encabezado y deja el resto al *endpoint* (`RequireStreamedIdempotencyKey`).
+- **`POST /imports`** (`Imports_Create`), con `Organization.Manage` y el DPA aceptado:
+  - 415 si no es `multipart/form-data` con frontera.
+  - 413 si `Content-Length` pasa los 26,214,400 bytes, si el cuerpo contado los pasa (también con `chunked`) o si el archivo pasa los 20,971,520 bytes.
+  - 400 si el multipart está mal formado dentro del tamaño: sin `kind` o sin `file`, partes repetidas o desconocidas, archivo vacío, `kind` de más de 64 bytes o que no es UTF-8.
+  - 400 `ValidationFailed` si el `kind` no se acepta (07 §1.11), y 409 `DpaNotAccepted` sin el DPA vigente (PRV-001).
+  - Cuotas: 10 por hora y 2 en *streaming* por tenant, contadas en SQL bajo el *applock* `imports:{TenantId}` antes de leer el cuerpo (429 con `Retry-After`). Además, 4 a la vez por instancia, en memoria (política `imports`).
+  - El archivo va directo al contenedor privado `imports` con identidad administrada, en bloques, mientras se calcula su SHA-256. El *blob* se confirma antes de crear el trabajo.
+  - Mismo archivo otra vez: 409 `ImportAlreadyExists`, con `existingImportId` solo si quien pide puede leer el trabajo.
+  - Si se aborta (error, límite o cancelación), se borra el *blob*, la reserva se cierra como abortada y la clave se libera. Nada queda a medias.
+  - Responde 202 con `Location` y la auditoría `ImportUploaded` (alcance: tipo y SHA-256 del archivo; nunca el contenido).
+- **`GET /imports/{id}`** (`Imports_Get`): el estado y los conteos. Responde 404 si el trabajo no existe, es de otro tenant (RLS) o quien pide no lo puede leer.
+- **Infraestructura**: `Imports:ContainerUri` en la API (`infra/modules/appservice.bicep`, `writesImports`). Sin contenedor, la subida responde 503 con `Retry-After` y no lee nada.
+- **Inventario de datos personales** (D56): `org.ImportJob`, `org.ImportJobRow`, `org.ImportUpload` y el contenedor `imports` son almacenes operativos. `org.ImportReceipt` y `org.ImportAdmissionCounter` son de control, sin datos del titular.
+
+### `SUPUESTO:` y preguntas (parte 9f-2a)
+
+- `SUPUESTO:` solo se acepta `Employees`, el único tipo con lector (9f-1). `VacationBalances` y `ScheduleAssignments` están en el esquema pero responden 400 hasta tener lector.
+- `SUPUESTO:` el *lease* de una subida dura 2 minutos y se renueva cada cuarto de *lease* mientras llegan bytes (`RateLimiting:Imports:LeaseSeconds`). Una subida que deja de avanzar libera su lugar al vencer.
+- `SUPUESTO:` `Retry-After` vale 30 s para 2 subidas en curso por tenant y para 4 por instancia, 3600/N s para la cuota por hora (360 s con N = 10), 1 s para una clave en curso y 60 s sin contenedor. 07 pide el encabezado pero no fija los valores.
+- `SUPUESTO:` el 429 de la política `imports` dice `RateLimit-Policy: "imports";q=4` sin `w`: es un límite de concurrencia, sin ventana.
+- `SUPUESTO:` el `kind` mide 64 bytes como máximo y el archivo vacío es un multipart mal formado (400), no un 422.
+- `SUPUESTO:` una subida abortada cuenta en la ventana de 10 por hora: así un cliente que corta y reintenta no evita la cuota.
+- `SUPUESTO:` puede leer un trabajo quien tiene `Organization.Manage` sobre todo el tenant, o quien lo subió. Un alcance más estrecho no ve los archivos de otros, porque el CSV trae a toda la plantilla.
+- `SUPUESTO:` la subida exige el DPA aceptado, como el resto de las escrituras con datos personales.
+- `SUPUESTO:` las cinco tablas son `Mutable` en `table-classes.json`, porque el estado y los conteos cambian. Ninguna es probatoria.
+- `SUPUESTO:` en el JCS del `RequestHash`, `userId` va con guiones (`D`) y `fileSha256` en hexadecimal en minúsculas.
+- `SUPUESTO:` `org.ImportUpload` lleva índices por `(TenantId, Status, LeaseUntilUtc)`, `(TenantId, StartedAtUtc)` y `(TenantId, ImportJobId)` para contar las cuotas y para 9f-2c. 06 no la describe.
+- `SUPUESTO:` el trabajo se queda en `Uploaded` sin encolar nada. El encolado por el *outbox* llega con 9f-2b.
+- `SUPUESTO:` el *worker* no escribe en `imports` por ahora (`writesImports: false`). 9f-2b le dará lectura y 9f-2c, borrado.
+- `PREGUNTA ABIERTA:` (8) ¿cuándo se aceptan `VacationBalances` y `ScheduleAssignments`? 07 los nombra, pero no hay plantilla ni lector en el plan del bloque.
+- `PREGUNTA ABIERTA:` (9) ¿deben contar en la cuota de 10 por hora las subidas abortadas (cortadas, demasiado grandes o mal formadas)? Hoy cuentan.
+- `PREGUNTA ABIERTA:` (10) ¿qué `Retry-After` deben llevar los 429 de la importación? 07 §1.7 fija las cuotas pero no la espera; hoy van los valores del supuesto de arriba.
+
+### Trazabilidad (parte 9f-2a)
+
+- RF-ADM-007, **sin acreditarlo**: el requisito no queda completo, porque faltan la validación con los errores por fila (9f-2b), la confirmación (9g) y la página (9h). Por eso no entra en `tools/gates/implemented-rf.txt`.
+- `StructureEndpointsTests.Imports.cs` (Azurite y SQL Server):
+  - `RF_ADM_007_an_upload_streams_the_file_to_the_private_container_and_creates_its_import_once`: el *blob* y su SHA-256, el 202, la réplica, los 422 de la clave, los 409 con y sin `existingImportId`, el recibo, y la lectura por tenant, alcance y autor.
+  - `RF_ADM_007_an_upload_over_its_limits_or_malformed_is_refused_and_leaves_nothing_behind`: 413, 400 y 415 sin *blob*, sin trabajo y sin clave.
+  - `RF_ADM_007_the_limits_of_the_tenant_and_a_key_in_progress_answer_before_the_body_is_read`: los 429 de cada cuota y el 409 de una clave en curso.
+  - `PRV_001_without_the_agreement_or_the_container_an_upload_reads_nothing_and_keeps_no_key`.
+- `ImportSchemaTests` (4 pruebas): los CHECK, los índices únicos, la llave foránea y el aislamiento (`SEC_002_the_imports_of_a_tenant_are_invisible_and_closed_to_another`).
+- `IdempotencyStoreTests.RF_ADM_007_the_key_of_an_upload_is_reserved_without_a_hash_and_only_its_own_reservation_renews_confirms_or_releases_it`.
+- TST-050: `Imports_Create` e `Imports_Get` en las compuertas de cada operación, y `Imports_Get` en la de aislamiento entre tenants.
+- Unitarias: `ImportMultipartTests` (15 pruebas: frontera, orden de las partes, mal formados, límites de archivo y de cuerpo, progreso, `RequestHash` y rutas del *blob*) e `ImportsRateLimitTests` (3 pruebas).
+
+### Cambios a docs propuestos (parte 9f-2a)
+
+- 06: describir `org.ImportUpload`, `org.ImportReceipt` y `org.ImportAdmissionCounter`, y `api.IdempotencyRecord.LeaseUntilUtc` con su `RequestHash` nulo mientras la clave está reservada.
+- 07 §1.7 y §1.11: los valores de `Retry-After` (pregunta 10) y si una subida abortada cuenta (pregunta 9).
+
+### Rollback (parte 9f-2a)
+
+- Revertir el PR. Las dos migraciones son solo de expansión y se pueden dejar aplicadas: el código anterior no lee las tablas nuevas ni `LeaseUntilUtc`. Antes de desplegar el código anterior, no debe quedar ningún registro de `api.IdempotencyRecord` con `RequestHash` nulo, porque ese código espera un hash en cada registro. Una reserva abandonada se queda hasta que vence (24 h), así que hay que esperar o borrar esos registros.
+- Si se quiere quitarlas: primero el código, y luego `Down` de `Imports` y de `UploadIdempotencyLease`, con las tablas vacías y sin claves reservadas.
+- Los archivos del contenedor `imports` de subidas ya hechas se borran a mano hasta que llegue 9f-2c.
