@@ -728,7 +728,7 @@ internal sealed class ListApprovalRoutesValidator : IValidator<ListApprovalRoute
             errors.Add(ApprovalRouteRules.Invalid(ApprovalRouteRules.ScopeTypeField, "El alcance es Tenant, Employer o PolicyGroup."));
         }
 
-        if (instance.Date is not null && ApprovalDelegationRules.Date(instance.Date) is null)
+        if (instance.Date is not null && ApprovalDelegationRules.Date(instance.Date) is not { Year: >= 1 })
         {
             errors.Add(ApprovalRouteRules.Invalid("date", "La fecha va en formato AAAA-MM-DD."));
         }
@@ -800,7 +800,7 @@ internal sealed class ListApprovalRoutesHandler(RequestsDbContext context, IOrga
             rows = rows.Where(row => row.ScopeId == scopeId);
         }
 
-        if (ApprovalDelegationRules.Date(query.Date) is { } date)
+        if (ApprovalDelegationRules.Date(query.Date) is { Year: >= 1 } date)
         {
             var day = date.ToDateOnly();
             rows = rows.Where(row => row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo > day));
