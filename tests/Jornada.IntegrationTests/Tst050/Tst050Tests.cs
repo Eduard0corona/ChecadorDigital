@@ -157,7 +157,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
                 "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate", "Users_Get", "Invitations_Print",
-                "Invitations_Invite", "Invitations_Resend",
+                "Invitations_Invite", "Invitations_Resend", "Imports_Get",
                 "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions", "Geofences_Evaluate",
                 "Agreements_List", "Agreements_Create", "Agreements_Get", "AgreementVersions_Get", "Agreements_SaveDraft", "Agreements_Publish",
                 "Agreements_Retire", "Agreements_AcceptanceProgress", "PrivacyNotices_List", "PrivacyNotices_Create", "PrivacyNotices_Get",
