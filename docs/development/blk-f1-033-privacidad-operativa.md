@@ -4217,6 +4217,8 @@ No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.
 3. El *handler* borra la red por EF con el `DELETE` transitorio del rol y responde no aplicable: falla `PA_115_…` (quedan menos redes de la bitácora). Prueba que la concesión transitoria sí permitiría borrar y que la prueba lo detecta.
 4. El *handler* «aplica» sin resultados en vez de no aplicable: fallan `PA_115_…`, `ArcoAccessExportTests.D28_…` y `ComplianceHandlersTests.PRV_020_…`.
 
+- **Corrección del MINOR 5052049477 de la revisión de #525 (PR siguiente):** las llamadas sin el candado o fuera de una transacción, y las de una corrida que terminó o no existe, comparaban solo el 52002, que también dan el rechazo de toda solicitud (08 §4.10) y el diferimiento de BLK-F2-001. Ahora `TST_119_e_…` comprueba el mensaje de cada rama y que no sea el de la rama siguiente. Mutaciones: sin la verificación del candado y la transacción, o sin la del estado de la corrida, la prueba falla. Con esto el crédito de TST-119 (e) de este almacén cubre el candado y el estado de la corrida, como dice el párrafo del crédito.
+
 ### Comandos y evidencia
 
 Desde la raíz, con .NET 10 y Docker (25-dic-2026):
