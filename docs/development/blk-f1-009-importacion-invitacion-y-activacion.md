@@ -727,7 +727,7 @@ pnpm --filter @jornada/web exec vitest run src/pages/people src/pages/audit
 
 ## 15. El esquema de la importación y la subida del archivo (parte 9f-2a)
 
-Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el archivo se sube por la API en un solo `POST /imports` en `multipart/form-data`, leído en *streaming*, sin SAS ni contenedor `staging` (07 §1.11, ADR-009). El trabajo queda en `Uploaded`. La validación (9f-2b) y el mantenimiento (9f-2c) llegan después.
+Primera de las tres partes de 9f-2 (§ plan, punto 6). Las preguntas (8), (9) y (10) de esta parte las resolvió el dueño en el comentario 8066714140 del PR Eduard0corona/ChecadorDigital#533 (abajo, "Resolución del dueño sobre las preguntas 8 a 10"), y esta parte ya la aplica. Con D57 (opción B), el archivo se sube por la API en un solo `POST /imports` en `multipart/form-data`, leído en *streaming*, sin SAS ni contenedor `staging` (07 §1.11, ADR-009). El trabajo queda en `Uploaded`. La validación (9f-2b) y el mantenimiento (9f-2c) llegan después.
 
 ### Qué se construyó
 
@@ -746,6 +746,7 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el a
   - 400 si el multipart está mal formado dentro del tamaño: sin `kind` o sin `file`, partes repetidas o desconocidas, archivo vacío, `kind` de más de 64 bytes o que no es UTF-8.
   - 400 `ValidationFailed` si el `kind` no se acepta (07 §1.11), y 409 `DpaNotAccepted` sin el DPA vigente (PRV-001).
   - Cuotas: 10 por hora y 2 en *streaming* por tenant, contadas en SQL bajo el *applock* `imports:{TenantId}` antes de leer el cuerpo (429 con `Retry-After`). Además, 4 a la vez por instancia, en memoria (política `imports`).
+  - El 429 de la hora espera a que salga de la ventana la reserva que abre un lugar (pregunta 10). Lleva `RateLimit-Policy: "imports";q=10;w=3600`. Los 429 de concurrencia llevan `"imports";q=2` (tenant) o `"imports";q=4` (instancia), sin `w`.
   - El archivo va directo al contenedor privado `imports` con identidad administrada, en bloques, mientras se calcula su SHA-256. El *blob* se confirma antes de crear el trabajo.
   - Mismo archivo otra vez: 409 `ImportAlreadyExists`, con `existingImportId` solo si quien pide puede leer el trabajo.
   - Si se aborta (error, límite o cancelación), se borra el *blob*, la reserva se cierra como abortada y la clave se libera. Nada queda a medias.
@@ -756,12 +757,8 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el a
 
 ### `SUPUESTO:` y preguntas (parte 9f-2a)
 
-- `SUPUESTO:` solo se acepta `Employees`, el único tipo con lector (9f-1). `VacationBalances` y `ScheduleAssignments` están en el esquema pero responden 400 hasta tener lector.
 - `SUPUESTO:` el *lease* de una subida dura 2 minutos y se renueva cada cuarto de *lease* mientras llegan bytes (`RateLimiting:Imports:LeaseSeconds`). Una subida que deja de avanzar libera su lugar al vencer.
-- `SUPUESTO:` `Retry-After` vale 30 s para 2 subidas en curso por tenant y para 4 por instancia, 3600/N s para la cuota por hora (360 s con N = 10), 1 s para una clave en curso y 60 s sin contenedor. 07 pide el encabezado pero no fija los valores.
-- `SUPUESTO:` el 429 de la política `imports` dice `RateLimit-Policy: "imports";q=4` sin `w`: es un límite de concurrencia, sin ventana.
 - `SUPUESTO:` el `kind` mide 64 bytes como máximo y el archivo vacío es un multipart mal formado (400), no un 422.
-- `SUPUESTO:` una subida abortada cuenta en la ventana de 10 por hora: así un cliente que corta y reintenta no evita la cuota.
 - `SUPUESTO:` puede leer un trabajo quien tiene `Organization.Manage` sobre todo el tenant, o quien lo subió. Un alcance más estrecho no ve los archivos de otros, porque el CSV trae a toda la plantilla.
 - `SUPUESTO:` la subida exige el DPA aceptado, como el resto de las escrituras con datos personales.
 - `SUPUESTO:` las cinco tablas son `Mutable` en `table-classes.json`, porque el estado y los conteos cambian. Ninguna es probatoria.
@@ -769,9 +766,73 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el a
 - `SUPUESTO:` `org.ImportUpload` lleva índices por `(TenantId, Status, LeaseUntilUtc)`, `(TenantId, StartedAtUtc)` y `(TenantId, ImportJobId)` para contar las cuotas y para 9f-2c. 06 no la describe.
 - `SUPUESTO:` el trabajo se queda en `Uploaded` sin encolar nada. El encolado por el *outbox* llega con 9f-2b.
 - `SUPUESTO:` el *worker* no escribe en `imports` por ahora (`writesImports: false`). 9f-2b le dará lectura y 9f-2c, borrado.
-- `PREGUNTA ABIERTA:` (8) ¿cuándo se aceptan `VacationBalances` y `ScheduleAssignments`? 07 los nombra, pero no hay plantilla ni lector en el plan del bloque.
-- `PREGUNTA ABIERTA:` (9) ¿deben contar en la cuota de 10 por hora las subidas abortadas (cortadas, demasiado grandes o mal formadas)? Hoy cuentan.
-- `PREGUNTA ABIERTA:` (10) ¿qué `Retry-After` deben llevar los 429 de la importación? 07 §1.7 fija las cuotas pero no la espera; hoy van los valores del supuesto de arriba.
+- `SUPUESTO:` el 429 de una cuota del tenant nombra la política `imports` en `RateLimit-Policy` y `RateLimit`, como el de la instancia. La ventana se distingue de la concurrencia por `w`, y el motivo (`UploadsPerHour` o `UploadsInProgress`) va en el cuerpo del problema.
+- ~~`PREGUNTA ABIERTA:` (8)~~ **Resuelta** por el dueño (comentario 8066714140): ver abajo.
+- ~~`PREGUNTA ABIERTA:` (9)~~ **Resuelta** por el dueño (comentario 8066714140): ver abajo.
+- ~~`PREGUNTA ABIERTA:` (10)~~ **Resuelta** por el dueño (comentario 8066714140): ver abajo.
+
+### Resolución del dueño sobre las preguntas 8 a 10 (comentario 8066714140)
+
+Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`. Esta parte la aplica así.
+
+**(8) Los tipos `VacationBalances` y `ScheduleAssignments`.** Siguen respondiendo 400, pero no se difieren sin plan: son alcance MVP (RF-ADM-007, RF-VAC-004, RF-TUR-010).
+
+- Hoy: 400 `ValidationFailed` en el campo `kind`, con los tipos admitidos ("Tipos admitidos: Employees."), sin trabajo ni otro efecto. La reserva ya tomada cuenta como admisión (pregunta 9) y se cierra con su *blob* borrado. El contrato conserva los tres valores, sin confundirlos con los tipos habilitados.
+- RF-ADM-007 **no se acredita** solo con `Employees`. `Employees` tampoco queda disponible para usuarios reales hasta cerrar 9f-2b, 9f-2c y 9g: el 202 de esta parte es de desarrollo.
+- Ningún tipo se admite si solo puede quedar en `Uploaded` o `Validated` sin una confirmación real.
+- **Condiciones para habilitar cada `kind`**, todas disponibles y probadas de punta a punta:
+  1. plantilla versionada y descargable;
+  2. lector (*parser*) puro, como el de 9f-1;
+  3. resolución de claves y del permiso del dominio;
+  4. validación asíncrona con errores por fila;
+  5. confirmación en los dos modos (`ValidOnly` y `AllOrNothing`);
+  6. idempotencia y recibo;
+  7. limpieza (9f-2c);
+  8. pruebas de punta a punta, incluido el CA1 del RF del dominio.
+  - La UI y los docs anuncian la capacidad y la plantilla de forma coherente con lo habilitado.
+- **Rebanada 9f-4 — `VacationBalances`** (RF-VAC-004 CA1, saldos iniciales y ajustes).
+  - Depende de BLK-F2-008 (vacaciones: dominio, con `ENT-VacationLedgerEntry` y `ENT-VacationBalance`), de 9f-2b, de 9f-2c y de 9g.
+  - Reglas del dueño:
+    - trabajador y periodo válidos, días ≥ 0;
+    - cada fila es un movimiento trazable e idempotente por `SourceId` o clave;
+    - nunca sobrescribe el historial ni duplica el saldo;
+    - dos confirmaciones del mismo efecto se reconcilian, no se suman.
+  - Salida: la prueba de RF-VAC-004 CA1 (85 saldos validados y reportados por fila).
+- **Rebanada 9f-5 — `ScheduleAssignments`** (RF-TUR-010 CA1 y CA2, asignación masiva por CSV).
+  - Depende de BLK-F1-004 (`ScheduleAssignment` con vigencia), del cierre de periodo de BLK-F3-001 para CA2, de 9f-2b, de 9f-2c y de 9g.
+  - Reglas del dueño:
+    - clave y alcance vigentes;
+    - vigencias, traslapes y especificidad (gana el más específico);
+    - revalidación de periodos cerrados (CA2: se bloquea con mensaje);
+    - el CSV nunca evita las reglas del dominio.
+  - Salida: las pruebas de RF-TUR-010 CA1 (120 operadores a la rotación B, con la bitácora del lote) y CA2.
+- Las dos rebanadas son requisito para acreditar RF-ADM-007 completo.
+
+**(9) Una reserva persistida es una admisión.**
+
+- Cuenta en la ventana de 10 por hora por su `StartedAtUtc`, sea cual sea su destino: completada, abortada (desconexión, multipart inválido, exceso descubierto al leer, archivo repetido) o con su *lease* vencido. No se devuelve a la cuota. Sí deja de ocupar concurrencia en cuanto se aborta o vence su *lease*.
+- Lo que se rechaza **antes** de la reserva no crea admisión:
+  - sin autorización;
+  - 413 por `Content-Length`, 415 o 503;
+  - 429 de la instancia o del tenant;
+  - 409 de clave en curso;
+  - DPA no aceptado.
+  El 429 del tenant tampoco escribe nada.
+- Un *replay* que lee un cuerpo nuevo para comparar su hash toma una reserva y cuenta una vez.
+- Renovar el *lease* no cuenta otra admisión ni cambia `StartedAtUtc`.
+- Borrar el *blob* no borra la reserva. La reserva se confirma en su propia transacción, así que una desconexión o un *rollback* posterior no la borran.
+- **Para 9f-2c:** la limpieza nunca borra una reserva cuya admisión siga dentro de la ventana.
+- Las cuotas iniciales se mantienen hasta medir (05 §20).
+
+**(10) `Retry-After` de la cuota por hora.**
+
+- `Retry-After = max(1, ceil((StartedAtUtc + 1 h − now).TotalSeconds))`, en segundos enteros.
+  - Se calcula bajo el mismo *applock* y con el mismo `now` del rechazo, desde la reserva que debe salir de la ventana: con M ≥ N reservas en la ventana, la (M − N + 1)-ésima más antigua (la más antigua cuando M = N).
+  - La ventana cuenta las reservas con `StartedAtUtc > now − 1 h`, así que en el instante que se anuncia ya se admite, salvo que otra petición tome el lugar antes. No se promete la plaza; el cliente reintenta con *jitter*.
+  - No se lee el cuerpo. El valor viaja del resultado de la admisión (`ImportUploadAdmission`) a la respuesta.
+- Los 30 s de concurrencia (2 por tenant y 4 por instancia) son una estimación operativa configurable (`InProgressRetryAfterSeconds`, `RetryAfterSeconds`), no la garantía de que se libere un lugar.
+- Se mantienen el 1 s del 409 de clave en curso o perdida y los 60 s del 503.
+- Cabeceras según 07 §1.7: la ventana con `w`, la concurrencia sin ella.
 
 ### Trazabilidad (parte 9f-2a)
 
@@ -781,6 +842,16 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el a
   - `RF_ADM_007_an_upload_over_its_limits_or_malformed_is_refused_and_leaves_nothing_behind`: 413, 400 y 415 sin *blob*, sin trabajo y sin clave.
   - `RF_ADM_007_the_limits_of_the_tenant_and_a_key_in_progress_answer_before_the_body_is_read`: los 429 de cada cuota y el 409 de una clave en curso.
   - `PRV_001_without_the_agreement_or_the_container_an_upload_reads_nothing_and_keeps_no_key`.
+- `ImportAdmissionTests` (4 pruebas, SQL Server con reloj controlado; preguntas 9 y 10):
+  - diez al mismo instante → 3600 s; la más antigua a 59 min 59.2 s → 1 s; el instante exacto se admite; otro tenant no espera;
+  - reservas escalonadas, y el límite que baja de 10 a 6 con 10 en la ventana → la quinta más antigua;
+  - abortada (con su *blob* borrado) y vencida: liberan la concurrencia y siguen contando en la hora; renovar no cambia `StartedAtUtc`; un rechazo no escribe;
+  - dos instancias a la vez: solo se admite el límite, y los demás reciben la misma espera.
+- `StructureEndpointsTests.Imports.cs` también prueba, por HTTP:
+  - el 429 de la hora con un cuerpo que ni siquiera es multipart: no se lee (leído, sería 400) y no se reserva nada;
+  - las cabeceras de ventana y de concurrencia;
+  - el *replay* como una sola admisión;
+  - el 400 de `ScheduleAssignments` en el campo `kind`, con los tipos admitidos y sin trabajo.
 - `ImportSchemaTests` (4 pruebas): los CHECK, los índices únicos, la llave foránea y el aislamiento (`SEC_002_the_imports_of_a_tenant_are_invisible_and_closed_to_another`).
 - `IdempotencyStoreTests.RF_ADM_007_the_key_of_an_upload_is_reserved_without_a_hash_and_only_its_own_reservation_renews_confirms_or_releases_it`.
 - TST-050: `Imports_Create` e `Imports_Get` en las compuertas de cada operación, y `Imports_Get` en la de aislamiento entre tenants.
@@ -789,7 +860,9 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Con D57 (opción B), el a
 ### Cambios a docs propuestos (parte 9f-2a)
 
 - 06: describir `org.ImportUpload`, `org.ImportReceipt` y `org.ImportAdmissionCounter`, y `api.IdempotencyRecord.LeaseUntilUtc` con su `RequestHash` nulo mientras la clave está reservada.
-- 07 §1.7 y §1.11: los valores de `Retry-After` (pregunta 10) y si una subida abortada cuenta (pregunta 9).
+- 07 §1.7 y §1.11: la resolución de las preguntas 9 y 10 (comentario 8066714140): la reserva como admisión, la fórmula de `Retry-After` de la hora, los 30 s de concurrencia como estimación configurable, y las cabeceras de ventana y de concurrencia.
+- 06 ENT-ImportJob (Reserva de subida): la limpieza no borra una reserva cuya admisión siga dentro de la ventana.
+- 07 §1.11 y la plantilla de importación: los tres valores de `kind` del contrato frente a los habilitados, y el 400 con los tipos admitidos (pregunta 8).
 
 ### Rollback (parte 9f-2a)
 
