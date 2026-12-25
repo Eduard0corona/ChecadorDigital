@@ -355,6 +355,205 @@ export const AgreementVersionsGetResponse = zod.object({
 })
 
 /**
+ * Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia [validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un grupo de políticas de la organización: 404.
+ * @summary Rutas de aprobación por tipo de solicitud y alcance, con sus versiones
+ */
+export const approvalRoutesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ApprovalRoutesListQueryParams = zod.object({
+  "subjectKind": zod.string().optional(),
+  "scopeType": zod.string().optional(),
+  "scopeId": zod.uuid().optional(),
+  "date": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const approvalRoutesListResponseItemsItemVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesListResponseItemsItemLevelsItemLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesListResponseItemsItemLevelsItemWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalRoutesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "subjectKind": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesListResponseItemsItemVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "levels": zod.array(zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesListResponseItemsItemLevelsItemLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalRoutesListResponseItemsItemLevelsItemWhenGtRegExpTwo)]).nullable()
+})).nullable()
+})),
+  "escalation": zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+}),
+  "appliesAfterCutover": zod.boolean(),
+  "note": zod.string().nullable(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en toda zona de México), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
+ * @summary Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)
+ */
+export const ApprovalRoutesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const approvalRoutesCreateBodyLevelsItemLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesCreateBodyLevelsItemWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalRoutesCreateBody = zod.object({
+  "subjectKind": zod.string().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable(),
+  "levels": zod.array(zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesCreateBodyLevelsItemLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalRoutesCreateBodyLevelsItemWhenGtRegExpTwo)]).nullable()
+})).nullable()
+})).nullable(),
+  "escalation": zod.union([zod.null(),zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+})])
+})
+
+export const approvalRoutesCreateResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesCreateResponseLevelsItemLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesCreateResponseLevelsItemWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalRoutesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "subjectKind": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesCreateResponseVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "levels": zod.array(zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesCreateResponseLevelsItemLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalRoutesCreateResponseLevelsItemWhenGtRegExpTwo)]).nullable()
+})).nullable()
+})),
+  "escalation": zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+}),
+  "appliesAfterCutover": zod.boolean(),
+  "note": zod.string().nullable(),
+  "etag": zod.string()
+})
+
+/**
+ * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en toda zona de México, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
+ * @summary Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)
+ */
+export const ApprovalRoutesCreateVersionParams = zod.object({
+  "routeId": zod.uuid()
+})
+
+export const ApprovalRoutesCreateVersionHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const approvalRoutesCreateVersionBodyLevelsItemLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesCreateVersionBodyLevelsItemWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalRoutesCreateVersionBody = zod.object({
+  "validFrom": zod.string().nullable(),
+  "levels": zod.array(zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesCreateVersionBodyLevelsItemLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalRoutesCreateVersionBodyLevelsItemWhenGtRegExpTwo)]).nullable()
+})).nullable()
+})).nullable(),
+  "escalation": zod.union([zod.null(),zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+})])
+})
+
+export const approvalRoutesCreateVersionResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesCreateVersionResponseLevelsItemLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalRoutesCreateVersionResponseLevelsItemWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalRoutesCreateVersionResponse = zod.object({
+  "id": zod.uuid(),
+  "subjectKind": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesCreateVersionResponseVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "levels": zod.array(zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalRoutesCreateVersionResponseLevelsItemLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalRoutesCreateVersionResponseLevelsItemWhenGtRegExpTwo)]).nullable()
+})).nullable()
+})),
+  "escalation": zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+}),
+  "appliesAfterCutover": zod.boolean(),
+  "note": zod.string().nullable(),
+  "etag": zod.string()
+})
+
+/**
  * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
  * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
  */
