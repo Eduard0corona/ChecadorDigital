@@ -4435,7 +4435,7 @@ Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas, paquetes ni refere
   - `NotificationSchemaTests.SEC_005_of_a_notification_only_its_read_mark_and_the_status_of_its_deliveries_change_and_the_retention_role_has_no_direct_dml_on_them`;
   - `RequestsHandlersTests.PRV_020_the_cancellation_of_a_step_a_note_a_delegation_an_escalation_a_request_or_its_event_does_not_apply_while_it_supports_the_record_and_none_asks_a_hold`;
   - `TransitionalRetentionGrantTests.SEC_004_no_suppressible_table_gets_direct_dml_and_a_grant_given_back_by_hand_is_revoked_by_the_next_deployment`;
-  - `MissingPunchEscalationNoticeTests.When_the_notifications_go_at_their_term_the_notice_stays_so_the_event_again_gives_no_second_notice_and_the_handler_fails_closed_today`.
+  - `MissingPunchEscalationNoticeTests.When_the_notifications_go_at_their_term_the_notice_stays_so_the_event_again_gives_no_second_notice_and_the_handler_deletes_nothing_without_its_boundary`.
 
   Los mensajes «only the retention role deletes …» de `KioskSchemaTests`, `NotificationSchemaTests`, `PunchSchemaTests`, `AppendOnlyTests` y los comentarios de `AttendanceEventSchemaTests` dicen ahora que el rol no tiene DML directo. Las tablas de trazabilidad de las notas de BLK-F1-003 y BLK-F1-021 citan los nombres nuevos.
 
