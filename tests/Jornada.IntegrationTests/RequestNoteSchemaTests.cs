@@ -49,7 +49,7 @@ public sealed class RequestNoteSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_005_the_application_inserts_and_reads_a_note_and_only_the_retention_role_suppresses_its_text_keeping_its_commitment()
+    public async Task SEC_005_the_application_inserts_and_reads_a_note_the_retention_role_has_no_direct_dml_on_it_and_a_suppression_keeps_its_commitment()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRequests: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);

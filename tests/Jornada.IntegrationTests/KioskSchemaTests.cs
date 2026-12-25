@@ -444,7 +444,7 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_application_writes_kiosks_and_heartbeats_but_of_a_pairing_code_only_its_redemption_and_only_the_retention_role_deletes_it()
+    public async Task The_application_writes_kiosks_and_heartbeats_but_of_a_pairing_code_only_its_redemption_and_the_retention_role_has_no_direct_dml_on_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);

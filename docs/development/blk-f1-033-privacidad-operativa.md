@@ -4301,7 +4301,7 @@ Ninguno sirve para una rebanada coherente sin una resolución del dueño, así q
 - `SUPUESTO:` **Una tabla sin consumidor del DML directo sale de la lista sin esperar su procedimiento firmado.** PA-107 dice que la lista solo se achica y pone como ejemplo de salida que el consumidor pase a un procedimiento firmado; ADR-IMP-015 (punto 3) pide retirar las concesiones residuales antes de habilitar. Quitar un permiso que nadie usa es la opción más conservadora: el camino futuro de cada tabla se escribe firmado y con su certificado (pregunta 122).
 - `SUPUESTO:` **Se retira también el `SELECT`**, no solo `UPDATE` y `DELETE`. Ningún código lee esas tablas con el rol: el acceso corre con la identidad de la aplicación, y los procedimientos leen con su certificado.
 - `SUPUESTO:` **Las pruebas de esquema que mostraban el DML directo del rol pasan a mostrar 229.** La forma de la supresión se sigue probando con el dueño de la base. Esas pruebas no acreditaban ningún camino del producto: eran la demostración de la concesión.
-- `SUPUESTO:` **Los nombres de las pruebas no cambian** (`…only_the_retention_role_suppresses…`, `…only_the_retention_deletes_it`): siguen siendo ciertos, porque el rol actúa por sus procedimientos firmados, y los gates los referencian por nombre.
+- **Nombres de las pruebas (corregido tras #527, hilo 5052989002).** En #527 se mantuvieron, con el `SUPUESTO` de que seguían siendo ciertos porque el rol actúa por sus procedimientos firmados. Eso solo vale para `time.PunchLocation` y `time.PunchNetwork`. En cinco tablas sin procedimiento, el nombre prometía un camino de supresión del rol que no existe (11, TST-090), y esas cinco pruebas se renombraron a la forma `…_the_retention_role_has_no_direct_dml_…`: `AttendanceEventSchemaTests.SEC_005_…`, `RequestNoteSchemaTests.SEC_005_…`, `KioskSchemaTests.The_application_writes_kiosks_…` y las dos de `NotificationSchemaTests` (aviso escalado y reconciliación). Se conserva el prefijo `SEC_005_` que leen los gates. `NotificationSchemaTests.SEC_005_of_a_notification_…_only_the_retention_role_deletes` no cambia, porque `notif.Notification` conserva la concesión. Las tablas de trazabilidad de las notas de BLK-F1-019 y BLK-F1-024 citan los nombres nuevos.
 - **`compl.AuditEntryNetwork` se queda** hasta que el dueño resuelva la pregunta 118 (sin cambios desde §35).
 
 ### Preguntas abiertas
@@ -4379,7 +4379,7 @@ python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-
 - **06 §8 (diferencia transitoria):** que la concesión directa del rol queda en `compl.AuditEntryNetwork`, `notif.Notification` y `notif.NotificationDelivery` y por qué; que una tabla sin consumidor la pierde (pregunta 122).
 - **08 §4.10, «Solicitudes»:** aclarar si la cancelación de las notas de una solicitud es un bloqueo hasta el plazo o una supresión inmediata (pregunta 121).
 - **08 §4.10, «Notificaciones e in-app»:** que la supresión por solicitud exige la atribución histórica del destinatario (pregunta 116), no el vínculo actual de la cuenta.
-- **11 TST-119:** (b) sobre las tablas retiradas con un inicio de sesión real; (a), (f) y (h) sin la diferencia solo cuando la lista quede vacía.
+- **11 TST-119:** (a) y (h) sobre las tablas retiradas con un inicio de sesión real; (a) «sobre cualquiera», (f) y (h) sin la diferencia solo cuando la lista quede vacía.
 
 ### Rollback
 
