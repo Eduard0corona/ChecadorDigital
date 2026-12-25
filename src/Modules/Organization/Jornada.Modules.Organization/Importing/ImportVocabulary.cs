@@ -38,6 +38,12 @@ internal static class ImportVocabulary
     public const string Failed = nameof(Failed);
     public const string Expired = nameof(Expired);
 
+    /// <summary>A row of the file without errors (<c>ImportJobRow.Status</c>).</summary>
+    public const string ValidRow = "Valid";
+
+    /// <summary>A row of the file with errors (<c>ImportJobRow.Status</c>).</summary>
+    public const string ErrorRow = "Error";
+
     public const string Streaming = nameof(Streaming);
     public const string Completed = nameof(Completed);
     public const string Aborted = nameof(Aborted);

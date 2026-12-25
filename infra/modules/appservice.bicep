@@ -128,6 +128,7 @@ var apps = [
     readsExports: true
     // Escribe en streaming el CSV de cada importación en imports (Contributor, D57, BLK-F1-009 parte 9f-2a).
     writesImports: true
+    readsImports: false
     writesAnchors: false
     // Lee los anclajes diarios de la cuenta WORM para las pruebas de /integrity (Reader, 05 §5.6, BLK-F1-015).
     readsAnchors: true
@@ -146,6 +147,7 @@ var apps = [
     writesExports: false
     readsExports: false
     writesImports: false
+    readsImports: false
     writesAnchors: false
     readsAnchors: false
     signsManifests: false
@@ -168,8 +170,10 @@ var apps = [
     // Genera las exportaciones de la cola exports y escribe sus archivos en exports (Contributor, 05 §11.4, BLK-F1-029 parte 29g-2).
     writesExports: true
     readsExports: false
-    // La validación de las importaciones (BLK-F1-009 parte 9f-2b) leerá de imports; hoy no lo toca.
     writesImports: false
+    // ImportValidationJob lee el CSV de cada importación de imports para validarlo (D57, BLK-F1-009 parte 9f-2b). Su rol en el
+    // contenedor ya es Contributor (blobWriters, main.bicep), que 9f-2c usará para borrar; esta parte solo lee.
+    readsImports: true
     // Escribe una sola vez el anclaje diario de cada tenant en la cuenta WORM (Contributor, 05 §5.6, BLK-F1-015).
     writesAnchors: true
     readsAnchors: false
@@ -271,7 +275,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {}, app.writesImports ? importsSettings : {}, app.writesAnchors || app.readsAnchors ? anchorsSettings : {}, app.signsManifests || app.publishesSigningKeys ? exportSigningSettings : {})
+  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {}, app.writesImports || app.readsImports ? importsSettings : {}, app.writesAnchors || app.readsAnchors ? anchorsSettings : {}, app.signsManifests || app.publishesSigningKeys ? exportSigningSettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.

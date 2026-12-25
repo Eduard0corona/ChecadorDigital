@@ -23,6 +23,19 @@ public interface IImportBlobStore
     IImportBlobUpload Start(string path);
 
     /// <summary>
+    /// The bytes of the committed blob at <paramref name="path"/> (06 ENT-ImportJob: the validation works on the version of <c>FileSha256</c>; BLK-F1-009
+    /// part 9f-2b), or null when no blob is committed there. The whole file is read into memory: it is at most <paramref name="maxBytes"/> (07 §1.1:
+    /// 20 MB), which the upload already enforced; a longer one throws <see cref="InvalidDataException"/> before more than that is read. A failure or a timeout
+    /// of Storage throws as it comes, and the caller retries. Nothing of the path or the content is logged.
+    /// </summary>
+    /// <param name="path">A path of <see cref="NewPath"/>.</param>
+    /// <param name="maxBytes">The longest file accepted.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    /// <exception cref="ArgumentException">The path is not of an import of the tenant of the scope.</exception>
+    /// <exception cref="InvalidDataException">The blob is longer than <paramref name="maxBytes"/>.</exception>
+    Task<byte[]?> ReadAsync(string path, long maxBytes, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The one cleanup of the file of an import (review of PR #533, resolution of the owner 8067920878): on the exact path, with its writer already stopped,
     /// discards the uncommitted blocks (it commits an empty list, never one with the data, and never over a blob that is there), deletes the blob, and then
     /// verifies that neither the blob nor any block, committed or not, is left (Get Block List). Nothing there counts as deleted (06 ENT-ImportJob, cleanup

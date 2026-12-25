@@ -120,6 +120,12 @@ public static class OrganizationModule
             .ValidateOnStart();
         services.TryAddScoped<IUploadIdempotencyKeys, NoUploadIdempotencyKeys>();
         services.AddOptions<ImportOptions>().BindConfiguration(ImportOptions.Section);
+
+        // The turn of the imports of each tenant (06 ENT-ImportJob; BLK-F1-009 part 9f-2b): its deadline, its takes back and its batches.
+        services.AddOptions<ImportTurnOptions>()
+            .BindConfiguration(ImportTurnOptions.Section)
+            .Validate(static turn => turn.IsValid, "Imports:Turn: PhaseTimeoutSeconds va de 30 a 86400, RetakeLimit de 0 a 100 y RowsPerBatch de 1 a 5000.")
+            .ValidateOnStart();
         services.AddSingleton<ImportUploadCleanup>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
@@ -127,7 +133,8 @@ public static class OrganizationModule
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddOrganizationModule"/>, <c>AddOutboxDispatcher</c> and Hangfire): the invitations
     /// by e-mail (D58; BLK-F1-009 part 9e), the consumer of <see cref="InvitationEmailRequestedV1"/> and the job of the queue <c>notifications</c> that issues
-    /// each code and sends it through Notifications. The worker issues codes only with e-mail on, when it also registers their pepper
+    /// each code and sends it through Notifications; and the validation of the imports (part 9f-2b), the consumer of
+    /// <see cref="ImportValidationRequestedV1"/> and the job of the queue <c>imports</c>. The worker issues codes only with e-mail on, when it also registers their pepper
     /// (<c>AddActivationCodeIssuing</c>); with it off the job sends nothing and issues nothing.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -139,6 +146,12 @@ public static class OrganizationModule
         services.TryAddScoped<IInvitationEmailJobs, HangfireInvitationEmailJobs>();
         services.TryAddScoped<SendInvitationEmailJob>();
         services.AddIntegrationEventConsumer<InvitationEmailRequestedV1, InvitationEmailRequestedConsumer>();
+
+        // The validation of the imports (06 ENT-ImportJob, 05 §9.2; BLK-F1-009 part 9f-2b): the consumer of ImportValidationRequestedV1 and the job of the
+        // queue imports, which takes the turn of the tenant and reads the file with the store of the host (AddJornadaImportFiles).
+        services.TryAddScoped<IImportValidationJobs, HangfireImportValidationJobs>();
+        services.TryAddScoped<ImportValidationJob>();
+        services.AddIntegrationEventConsumer<ImportValidationRequestedV1, ImportValidationRequestedConsumer>();
         return services;
     }
 

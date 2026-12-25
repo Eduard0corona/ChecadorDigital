@@ -6,6 +6,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Idempotency;
 using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Contracts.Dpa;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
@@ -313,7 +314,7 @@ internal sealed class RenewImportUploadHandler(
 }
 
 internal sealed class CompleteImportUploadHandler(
-    OrganizationDbContext context, ITenantContext tenantContext, IUploadIdempotencyKeys keys, IAuditTrail audit, TimeProvider timeProvider)
+    OrganizationDbContext context, ITenantContext tenantContext, IUploadIdempotencyKeys keys, IAuditTrail audit, IOutbox outbox, TimeProvider timeProvider)
     : ICommandHandler<CompleteImportUploadCommand, Guid>
 {
     // SQL Server errors of a duplicate key in a unique index or constraint.
@@ -401,6 +402,10 @@ internal sealed class CompleteImportUploadHandler(
                 },
                 cancellationToken)
             .ConfigureAwait(false);
+
+        // 07 §1.11 step 4: the same transaction enqueues the validation (Outbox + Hangfire; BLK-F1-009 part 9f-2b). The worker takes the turn of the
+        // tenant in SQL, so it waits there while another import of the tenant is in progress.
+        outbox.Add(new ImportValidationRequestedV1(command.JobId));
         return command.JobId;
     }
 }
