@@ -302,12 +302,20 @@ internal static partial class ApprovalRouteRules
             }
             else
             {
-                if ((assignee == LevelAssignee.SpecificUser) != (level.UserId is { } user && user != Guid.Empty))
+                if (level.UserId == Guid.Empty)
+                {
+                    errors.Add(Invalid($"{field}.userId", "El userId no puede ser el UUID vacío."));
+                }
+                else if ((assignee == LevelAssignee.SpecificUser) != level.UserId.HasValue)
                 {
                     errors.Add(Invalid($"{field}.userId", "Solo un nivel SpecificUser lleva userId, y siempre."));
                 }
 
-                if ((assignee == LevelAssignee.PolicyReference) != !string.IsNullOrEmpty(level.Policy))
+                if (level.Policy is { Length: 0 })
+                {
+                    errors.Add(Invalid($"{field}.policy", "La policy no puede ir vacía."));
+                }
+                else if ((assignee == LevelAssignee.PolicyReference) != level.Policy is not null)
                 {
                     errors.Add(Invalid($"{field}.policy", "Solo un nivel PolicyReference lleva policy, y siempre."));
                 }
@@ -621,7 +629,8 @@ internal sealed class ApprovalRouteWriter(
 
             if (last.ValidFrom == from && last.LevelsJson == levels && last.EscalationJson == escalation)
             {
-                // Repeating exactly the last version (a retry after a lost answer) changes nothing and answers it, as the values of the policies.
+                // Repeating exactly the last version on its own id changes nothing and answers it, as the values of the policies. This is not a retry of a lost answer:
+                // repeating a PUT over the version it replaced is refused above (409), and the client reads the list again (review 5056529001).
                 return ApprovalRouteRules.View(last);
             }
 

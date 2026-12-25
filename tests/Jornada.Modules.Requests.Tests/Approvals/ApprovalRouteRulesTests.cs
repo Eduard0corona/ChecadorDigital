@@ -52,8 +52,16 @@ public sealed class ApprovalRouteRulesTests
         // A user only in a specific user and a key only in a reference, always there.
         Fields(RouteSubjectKind.Vacation, [Level(1, "DirectManager", user: Guid.NewGuid())], Hr48).ShouldBe(["levels[0].userId"]);
         Fields(RouteSubjectKind.Overtime, [Level(1, "DirectManager"), Level(2, "SpecificUser", when: ("minutes", 1))], Hr48).ShouldBe(["levels[1].userId"]);
+
+        // The empty UUID is refused in its field, in any level: never an exception from the identifier (review 5056531102).
+        Fields(RouteSubjectKind.Vacation, [Level(1, "DirectManager", user: Guid.Empty)], Hr48).ShouldBe(["levels[0].userId"]);
+        Fields(RouteSubjectKind.Overtime, [Level(1, "DirectManager"), Level(2, "SpecificUser", user: Guid.Empty, when: ("minutes", 1))], Hr48).ShouldBe(["levels[1].userId"]);
         Fields(RouteSubjectKind.Vacation, [Level(1, "DirectManager", policy: "Correction.employee_request_approver")], Hr48).ShouldBe(["levels[0].policy"]);
         Fields(RouteSubjectKind.PunchCorrection, [Level(1, "PolicyReference")], Hr48).ShouldBe(["levels[0].policy"]);
+
+        // An empty policy is refused in its field, in any level: never stored in LevelsJson (review of #534).
+        Fields(RouteSubjectKind.Overtime, [Level(1, "DirectManager", policy: "")], Hr48).ShouldBe(["levels[0].policy"]);
+        Fields(RouteSubjectKind.PunchCorrection, [Level(1, "PolicyReference", policy: "")], Hr48).ShouldBe(["levels[0].policy"]);
         Fields(RouteSubjectKind.Vacation, [], Hr48).ShouldBe(["levels"]);
         Fields(RouteSubjectKind.Vacation, [Level(0, "DirectManager")], Hr48).ShouldBe(["levels[0].level"]);
         Fields(RouteSubjectKind.Vacation, [Level(1, "DirectManager")], null).ShouldBe(["escalation"]);
