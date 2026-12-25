@@ -15,9 +15,9 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The events of the transitions of a case of objection and their notes (BLK-F1-028 part 28f-1b-1; 06 ENT-AttendanceEvent, ENT-AttendanceNote; 03 §10;
 /// PA-028-15, PA-028-40): the check constraints written from the core of part 28a refuse an event it would not allow, whoever writes it; the events are
-/// append-only (the application roles neither update nor delete them, and the trigger stops even the owner); a note is suppressible (only the retention role
-/// suppresses its text, with its salt, and its commitment stays); and row-level security and the filter of EF Core keep both in their tenant. Nothing of the
-/// product writes in them yet.
+/// append-only (the application roles neither update nor delete them, and the trigger stops even the owner); a note is suppressible (its text goes with its
+/// salt and its commitment stays, by a signed procedure of retention to come: the role has no direct DML on it); and row-level security and the filter of
+/// EF Core keep both in their tenant. Nothing of the product writes in them yet.
 /// </summary>
 public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
 {

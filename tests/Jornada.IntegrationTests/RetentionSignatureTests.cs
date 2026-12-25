@@ -32,6 +32,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         "identity.TenantMembership", "compl.RetentionRun", "compl.ArcoRequest", "compl.ArcoResolution", "compl.ArcoCommandRun", "compl.LegalHold",
         "compl.LegalHoldCategory", "compl.PurgeLogEntry", "compl.AuditEntry", "integ.AuditChainHead", "org.Employee", "org.EmployeeAssignment", "org.Employment",
         "time.PunchLocation", "time.PunchNetwork", "time.PunchNote", "time.EmployeePunchState", "notif.MissingPunchEscalationNotice",
+        "notif.Notification", "notif.NotificationDelivery", "compl.AuditEntryNetwork",
     ];
 
     [Fact]
@@ -41,10 +42,10 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync();
         var catalog = await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken);
         List<string> suppressible = [.. Suppressible.Where(catalog.ContainsKey)];
-        suppressible.ShouldBe(
-            ["notif.Notification", "notif.NotificationDelivery"],
-            ignoreOrder: true,
-            "control: the Suppressible tables of this database that keep the transitional grant; those of time left it in part 33g-1f-2a");
+        suppressible.ShouldContain("notif.Notification", "control: the Suppressible tables of this database, none of which keeps the transitional grant");
+        suppressible.ShouldContain("notif.NotificationDelivery");
+        suppressible.ShouldContain("time.PunchNote");
+        TestDatabase.Classification.Rules.Values.Where(PermissionScriptBuilder.HasTransitionalGrant).ShouldBeEmpty("parts 33g-1f-2a and 33g-1f-2b");
 
         // The owner: a user without login, not dbo, in no role, with no permission of its own and none on it.
         (await RowsAsync(connection, """
@@ -64,13 +65,14 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         (await RowsAsync(connection, "SELECT name FROM sys.objects WHERE schema_id = SCHEMA_ID(N'retention') AND principal_id IS NOT NULL;")).ShouldBeEmpty(
             "every object of retention is of the owner of the schema");
 
-        // The role: EXECUTE on the procedure, without grant option, and, while the transitional difference of 06 §8 lasts, SELECT, UPDATE and DELETE on the
-        // Suppressible tables; nothing on the schema, on its owner or on any other object.
+        // The role: EXECUTE on the procedure, without grant option, and nothing else: the transitional difference of 06 §8 is retired since part 33g-1f-2b,
+        // so nothing on a Suppressible table, on the schema, on its owner or on any other object.
         var role = await PermissionsAsync(connection, "jornada_retention_role");
-        role.ShouldContain($"{Procedure} EXECUTE G");
-        role.Where(permission => !permission.StartsWith(Procedure, StringComparison.Ordinal)).ShouldAllBe(
-            permission => suppressible.Any(table => permission == $"{table} SELECT G" || permission == $"{table} UPDATE G" || permission == $"{table} DELETE G"));
-        role.Count.ShouldBe(1 + (3 * suppressible.Count));
+        role.ShouldBe([$"{Procedure} EXECUTE G"]);
+        foreach (var table in suppressible)
+        {
+            role.ShouldNotContain(permission => permission.StartsWith(table + " ", StringComparison.Ordinal), table);
+        }
         foreach (var target in Unreachable)
         {
             role.ShouldNotContain(permission => permission.StartsWith(target + " ", StringComparison.Ordinal), target);
@@ -838,7 +840,7 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
             .ShouldBe(["1"]);
         (await RetentionSignatureReader.FindAsync(
             connection, RetentionInventory.Embedded, TableClassification.Embedded, await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken),
-            TestContext.Current.CancellationToken)).ShouldBeEmpty("with the classification of the product: the transitional grants on every Suppressible table");
+            TestContext.Current.CancellationToken)).ShouldBeEmpty("with the classification of the product: no direct DML on any table since part 33g-1f-2b");
 
         // The deployment evidence of PA-108 in what the process emits: the public identity of the certificate, what it signed, and the versions.
         var thumbprint = (await RowsAsync(connection, $"SELECT CONVERT(varchar(64), thumbprint, 2) FROM sys.certificates WHERE name = N'{Certificate}';")).Single();
@@ -857,9 +859,9 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
         tampered.Output.ShouldContain($"jornada_app_role: EXECUTE GRANT ON {Procedure}");
     }
 
-    // The tables of the transitional grant: the frozen list ∩ Suppressible (PA-107).
+    // The Suppressible tables of the classification; none of them has the transitional grant any more (the frozen list is empty since part 33g-1f-2b).
     private static IReadOnlyList<string> Suppressible { get; } =
-        [.. TestDatabase.Classification.Rules.Values.Where(PermissionScriptBuilder.HasTransitionalGrant).Select(static rule => rule.Table)];
+        [.. TestDatabase.Classification.Rules.Values.Where(static rule => rule.Class == TableClass.Suppressible).Select(static rule => rule.Table)];
 
     private async Task<TestDatabase> CreateAsync(bool withPunches = false, bool withNotifications = false)
     {

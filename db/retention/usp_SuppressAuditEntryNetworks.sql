@@ -14,8 +14,9 @@
 -- (pregunta 110), no de un INNER JOIN con el trabajador del actor.
 -- El usuario del certificado solo puede leer el estado de las corridas de su tenant (compl.RetentionRun con RLS): no tiene DELETE sobre
 -- compl.AuditEntryNetwork ni lee identity, la bitácora, las solicitudes o los holds, así que ni un cambio de este texto (que además borra la firma) le daría
--- con qué borrar. La concesión directa transitoria del rol (PermissionScriptBuilder.TransitionalRetentionTables, PA-107) sigue sobre la tabla hasta su
--- retiro coordinado (33g-1f-2); ningún código de src/ la usa para borrar esta red.
+-- con qué borrar. Desde la parte 33g-1f-2b (pregunta 118, resolución delegada del 25-dic-2026 en el PR #525) el rol tampoco tiene DML directo sobre la
+-- tabla: la concesión transitoria (PermissionScriptBuilder.TransitionalRetentionTables, PA-107) se retiró, y la purga futura de R-AUD irá por su propio
+-- camino firmado, la red antes que su entrada en la misma transacción.
 -- Errores: 52000 sin contexto de tenant o con otro; 52001 un parámetro obligatorio nulo o una combinación que no es una corrida ni una solicitud; 52002
 -- fuera de la operación (sin su candado), cualquier solicitud ARCO, o cualquier corrida (que no existe, terminó, o mientras falla cerrado). Los mensajes no
 -- llevan datos personales ni ids. Las comparaciones del estado son binarias (COLLATE Latin1_General_100_BIN2).

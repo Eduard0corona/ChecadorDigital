@@ -19,8 +19,8 @@ namespace Jornada.IntegrationTests;
 /// Crockford's base32, unique in its tenant; its step goes from 15 to 120 seconds. Its heartbeat is one row updated in place, apart from its
 /// <c>RowVersion</c>. A pairing code is kept only as its hash, for at most 10 minutes from its creation, and redeemed once inside them: once written, its
 /// moment never changes (<c>TR_KioskPairingCode_SingleUse</c>). The three tables are isolated by tenant (06 §4.1), and the heartbeat and the codes hang
-/// from their kiosk by a key with the tenant; the application writes of a pairing code only its redemption, and only the retention role deletes it (class
-/// <c>Suppressible</c>). The free short code is looked for with the allocator of the module. The secret, the key and the hashes here are test bytes,
+/// from their kiosk by a key with the tenant; the application writes of a pairing code only its redemption, and the retention role has no direct DML on it (class
+/// <c>Suppressible</c>; BLK-F1-033 part 33g-1f-2a). The free short code is looked for with the allocator of the module. The secret, the key and the hashes here are test bytes,
 /// never a real key.
 /// </summary>
 public sealed class KioskSchemaTests(SqlServerFixture sql)
@@ -476,7 +476,7 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
                 }
 
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.KioskPairingCode;"))).Number
-                    .ShouldBe(229, $"{role}: only the retention role deletes a pairing code");
+                    .ShouldBe(229, $"{role} does not delete it, and the retention role has no direct DML either");
             }
         }
 
