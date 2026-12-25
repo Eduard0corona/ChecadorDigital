@@ -301,7 +301,7 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
     {
         // 06 ENT-KioskPairingCode: "un uso". The application may update only UsedAtUtc (class Suppressible), and a grant of a column does not tell the first
         // redemption from a rewrite: TR_KioskPairingCode_SingleUse (db/security/070_org_kiosk.sql) refuses the rewrite (51006) for everyone, the owner of the
-        // database included, and watches no DELETE, so the retention role still removes the codes.
+        // database included, and watches no DELETE, so the removal of the codes (R-OPS, through a signed procedure of retention since part 33g-1f-2a) still can.
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await AddSiteAsync(connection, Site);
@@ -367,11 +367,8 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
             }
         }
 
-        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
-        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
-        {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.KioskPairingCode;")).ShouldBe(9, "the retention role deletes the codes, used or not");
-        }
+        // The trigger watches no DELETE: the owner of the database (as a signed procedure would) removes the codes, used or not.
+        (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.KioskPairingCode;")).ShouldBe(9, "the trigger lets the codes, used or not, be deleted");
     }
 
     [Fact]
@@ -485,14 +482,18 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
 
         (await IntAsync(connection, "SELECT COUNT(*) FROM org.KioskStatus WHERE QueueLength = 3;")).ShouldBe(2, "control: what both roles wrote");
 
-        // The grant that the removal of the codes 7 days after they can no longer be redeemed (R-OPS) will use; part 24b schedules no removal.
+        // The removal of the codes 7 days after they can no longer be redeemed (R-OPS) is to go through a signed procedure of retention; part 24b schedules
+        // no removal and nothing used the transitional grant of the role, so it left this table in part 33g-1f-2a (PA-107): the role has no direct DML on it.
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.KioskPairingCode;")).ShouldBe(2, "the retention role deletes the codes");
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.Kiosk;"))).Number
-                .ShouldBe(229, "and nothing else of the kiosk");
+            foreach (var statement in new[] { "SELECT TOP (1) Id FROM org.KioskPairingCode;", "UPDATE org.KioskPairingCode SET UsedAtUtc = UsedAtUtc;", "DELETE FROM org.KioskPairingCode;", "DELETE FROM org.Kiosk;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        (await IntAsync(connection, "SELECT COUNT(*) FROM org.KioskPairingCode;")).ShouldBe(2, "nothing deleted");
     }
 
     // What the pairing writes on a kiosk, all at once (ADR-006, 05 §7.4): its key as a JWK (test values, not a key), its thumbprint, where the key lives,

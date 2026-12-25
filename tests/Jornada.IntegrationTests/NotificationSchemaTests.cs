@@ -431,8 +431,15 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.MissingPunchEscalationNotice;")).ShouldBe(2, "the retention role deletes them");
+            // Nothing deletes a notice (its suppression does not apply and R-LAB dissociates it touching nothing), so the transitional grant left it in part
+            // 33g-1f-2a (PA-107): a deletion would go through a signed procedure of retention.
+            foreach (var statement in new[] { "SELECT TOP (1) OccurrenceId FROM notif.MissingPunchEscalationNotice;", "UPDATE notif.MissingPunchEscalationNotice SET Attempts = 0;", "DELETE FROM notif.MissingPunchEscalationNotice;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM notif.MissingPunchEscalationNotice;")).ShouldBe(2, "nothing deleted");
     }
 
     [Fact]
@@ -557,8 +564,15 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.MissingPunchReconciliation;")).ShouldBe(1, "the retention role deletes it");
+            // The purge of the tenant (retention.usp_PurgeTenant, PA-021-33) does not exist yet and nothing else deletes the row, so the transitional grant left
+            // it in part 33g-1f-2a (PA-107): that purge is to be a signed procedure of retention.
+            foreach (var statement in new[] { "SELECT TOP (1) CutoffUtc FROM notif.MissingPunchReconciliation;", "UPDATE notif.MissingPunchReconciliation SET Attempts = 0;", "DELETE FROM notif.MissingPunchReconciliation;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM notif.MissingPunchReconciliation;")).ShouldBe(1, "nothing deleted");
     }
 
     [Fact]

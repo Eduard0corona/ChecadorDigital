@@ -134,14 +134,26 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
             }
         }
 
+        // The dissociation fails closed until its signed procedure of retention, so nothing used the transitional grant of the role and it left this table in
+        // part 33g-1f-2a (PA-107): the role has no direct DML on the note.
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE att.AttendanceNote SET Text = NULL WHERE Id = '{note}';")))
-                .Number.ShouldBe(547, "the text goes with its salt and the instant of its suppression (CK_AttendanceNote_Suppression)");
-            (await AppendOnlyTests.ExecuteAsync(
-                connection, $"UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';"))
-                .ShouldBe(1, "the retention role suppresses the text");
+            foreach (var statement in new[]
+            {
+                "SELECT TOP (1) Text FROM att.AttendanceNote;", $"UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';",
+                "DELETE FROM att.AttendanceNote;",
+            })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        // The shape of the suppression, as a signed procedure (with the permissions of its certificate) will write it.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE att.AttendanceNote SET Text = NULL WHERE Id = '{note}';")))
+            .Number.ShouldBe(547, "the text goes with its salt and the instant of its suppression (CK_AttendanceNote_Suppression)");
+        (await AppendOnlyTests.ExecuteAsync(
+            connection, $"UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';"))
+            .ShouldBe(1, "the suppression erases the text");
 
         // The owner of the database has every permission: the trigger keeps the transition.
         foreach (var statement in new[] { "UPDATE att.AttendanceEvent SET NoteId = NULL;", "DELETE FROM att.AttendanceEvent;" })
