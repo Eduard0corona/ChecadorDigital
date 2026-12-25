@@ -751,12 +751,23 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Las preguntas (8), (9) y 
   - El 429 de la hora espera a que salga de la ventana la reserva que abre un lugar (pregunta 10). Lleva `RateLimit-Policy: "imports";q=10;w=3600`. Los 429 de concurrencia llevan `"imports";q=2` (tenant) o `"imports";q=4` (instancia), sin `w`.
   - El archivo va directo al contenedor privado `imports` con identidad administrada, en bloques, mientras se calcula su SHA-256. El *blob* se confirma antes de crear el trabajo.
   - Mismo archivo otra vez: 409 `ImportAlreadyExists`, con `existingImportId` solo si quien pide puede leer el trabajo.
-  - Si se aborta (error, límite o cancelación), se borra el *blob*, la reserva se cierra como abortada y la clave se libera. Nada queda a medias.
+  - Si la subida no termina en su trabajo (error, límite, cancelación o una confirmación con resultado incierto), primero se adjudica la reserva y solo después se limpia el archivo, como explica "Abandono de una subida" abajo. El borrado se da por hecho solo cuando queda registrado en `FileDeletedAtUtc`; mientras no, la referencia se conserva para 9f-2c.
   - Responde 202 con `Location` y la auditoría `ImportUploaded` (alcance: tipo y SHA-256 del archivo; nunca el contenido).
 - **`GET /imports/{id}`** (`Imports_Get`): el estado y los conteos. Responde 404 si el trabajo no existe, es de otro tenant (RLS) o quien pide no lo puede leer.
 - **Infraestructura**: `Imports:ContainerUri` en la API (`infra/modules/appservice.bicep`, `writesImports`). Sin contenedor, la subida responde 503 con `Retry-After` y no lee nada.
 - **Interruptor** `Imports:Enabled`, apagado por defecto y sin encender en ningún ambiente (ni Bicep ni `appsettings`). Apagado, `POST /imports` responde 503 con `Retry-After: 60` antes de todo lo demás: no lee el cuerpo, no toma clave ni reserva, no cuenta admisión y no toca Blob. `GET /imports/{id}` no cambia. Las pruebas que suben archivos lo encienden.
-- **Commit del *blob* que lanza** (revisión, comentario 5055206086): el *blob* se da por posiblemente escrito **antes** de enviar el commit. Así, un commit que Storage aplicó y luego lanzó (el cliente se fue, un *timeout*) termina con el archivo borrado (`DeleteIfExists`) antes de registrar `FileDeletedAtUtc`. Si el borrado falla, `FileDeletedAtUtc` queda nulo y 9f-2c lo reintenta. El borrado usa un token propio con límite de 30 s, nunca el de la petición, que ya está cancelado cuando el cliente se va.
+- **Abandono de una subida** (resolución técnica del dueño, comentario 8067920878, que cierra los MAJOR 5055336302, 5055339165 y 5055351625 y sustituye el arreglo de la ronda 3 para el comentario 5055206086). Principio: nunca se hace una limpieza destructiva a partir del resultado local de un commit remoto que pudo aplicarse o no. Que la petición haya visto un error no prueba nada. `ImportUploadCleanup` sigue estos pasos:
+  1. **(A) Adjudicación.** En una unidad de trabajo propia, con conexión nueva y un límite de 30 s, hace bajo el *applock* `imports:{TenantId}` el compare-and-set `Streaming → Aborted` de esta reserva, sin trabajo (`AbortImportUploadCommand`, que devuelve si afectó la fila y ya no recibe `FileDeleted`). Solo una transición confirmada hace de esta petición la dueña del archivo. Si la reserva quedó en `Completed` con su trabajo (el commit de SQL se aplicó aunque se perdió la respuesta), el archivo y la respuesta son del trabajo: no se toca nada y la clave repite el 202. Si la adjudicación vence, falla o su resultado es incierto, no se borra nada, no se fija `FileDeletedAtUtc` y la referencia queda para 9f-2c.
+  2. **Clave.** Se libera solo con el compare-and-set de `ReleaseAsync`, que exige la reserva propia aún en curso y sin `RequestHash`. Nunca libera una clave confirmada ni una que tomó otro. Si no se libera, la libera su *lease*.
+  3. **Escritor detenido.** Cada llamada a Storage (cada bloque al llenarse y el commit) se espera dentro de la petición, y la renovación del *lease* ocurre durante la lectura: no hay renovador en segundo plano. Antes de limpiar, la subida ya está desechada y cualquier escritura posterior falla con `ObjectDisposedException`. La salida del cliente ya no corta una llamada a Storage a la mitad: cada una termina con la respuesta de Storage o con el *timeout* de su cliente. El *applock* no se sostiene durante la E/S de Blob.
+  4. **Ruta poblada.** La ruta cuenta como poblada desde el primer bloque enviado, aunque su respuesta se haya perdido, o desde que se intentó el commit (`IImportBlobUpload.SentAny`); ya no desde el commit. Si nada llegó a Storage, se registra tal cual.
+  5. **Retención legal (D28).** Antes de borrar se consulta `ILegalHoldQueries.HasAnyHoldAsync`, la regla a nivel tenant de 06 ENT-ImportJob para un archivo nunca validado. Si el tenant tiene alguna retención no liberada, o la consulta falla o vence, se pospone con alerta (métrica `imports.upload_cleanup` y un *warning* sin ruta, tenant ni contenido) y la referencia queda.
+  6. **Limpieza única de importaciones** (`IImportBlobStore.DeleteAsync`; el protocolo de exportaciones no cambia):
+     - sobre la ruta exacta, descarta los bloques sin confirmar con un commit de lista vacía e `If-None-Match: *`, que nunca sobrescribe un *blob* existente ni confirma bloques con datos;
+     - borra el *blob* (`DeleteIfExists`);
+     - verifica con `Get Block List (All)` que no quedan *blob* ni bloques, confirmados o no.
+     Si Storage falla o algo queda, lanza.
+  7. **(B) Constancia.** Un compare-and-set fija `FileDeletedAtUtc` en la misma reserva, solo si está en `Aborted`, sin trabajo y sin constancia previa (`RecordImportFileDeletedCommand`). Ocurre solo después de una limpieza verificada y si ninguna llamada del escritor quedó sin respuesta (`IImportBlobUpload.InDoubt`). Con una llamada sin respuesta, la ruta se limpia igual pero no se registra, porque esa escritura todavía podría aplicarse después de la verificación.
 - **Inventario de datos personales** (D56): `org.ImportJob`, `org.ImportJobRow`, `org.ImportUpload` y el contenedor `imports` son almacenes operativos. `org.ImportReceipt` y `org.ImportAdmissionCounter` son de control, sin datos del titular.
 
 ### `SUPUESTO:` y preguntas (parte 9f-2a)
@@ -772,7 +783,13 @@ Primera de las tres partes de 9f-2 (§ plan, punto 6). Las preguntas (8), (9) y 
   - No aparecen por nombre en 06 §5.1. Cambian de estado y de conteos (ENT-ImportJob), y 06 §8 los pone en "Operativas" con `DELETE` (30 días, o 24 h para `ImportUpload`), así que no son append-only ni probatorias.
   - `ImportAdmissionCounter` se incrementa y solo lo borra `usp_PurgeTenant` (ENT-ImportJob, contador de admisión).
 - `SUPUESTO:` apagadas, las importaciones responden el 503 de dependencia de 07 (`ServiceUnavailable` con `Retry-After`), el mismo de cuando no hay contenedor. 07 no tiene un código para una función no habilitada, y un 404 escondería una ruta que el contrato declara.
-- `SUPUESTO:` el borrado del *blob* al abortar espera hasta 30 s. Pasado ese tiempo cuenta como fallido, `FileDeletedAtUtc` queda nulo y lo reintenta 9f-2c.
+- `SUPUESTO:` cada paso del abandono (adjudicación, clave, retención, limpieza y constancia) espera hasta 30 s con su propio token, nunca el de la petición. Pasado ese tiempo el paso cuenta como incierto o fallido: no hay llamada destructiva posterior ni constancia, y la referencia queda para 9f-2c.
+- `SUPUESTO:` si el *applock* no llega a tiempo, la adjudicación responde que no y no se toca nada. La reserva sigue en `Streaming` hasta que vence su *lease* y queda como huérfana para 9f-2c.
+- `SUPUESTO:` el archivo de una subida abandonada nunca se validó, así que su alcance no se puede determinar. Se le aplica la regla a nivel tenant de 06 ENT-ImportJob para huérfanos: se borra si el tenant no tiene ninguna retención no liberada; si tiene alguna, o no se puede saber, se pospone con alerta. Por eso `Compliance.Contracts` gana `ILegalHoldQueries.HasAnyHoldAsync`, que es de solo lectura, se ejecuta bajo RLS y falla cerrado.
+- `SUPUESTO:` riesgo que decide el dueño, no esta parte. Storage descarta por sí mismo los bloques sin confirmar a los 7 días (Put Block), con o sin retención legal. El archivo de una subida abandonada bajo retención que nunca llegó a confirmarse se pierde a los 7 días aunque la limpieza se haya pospuesto. Confirmar sus bloques solo para conservarlo está prohibido por la resolución, y esta parte no lo hace.
+- `SUPUESTO:` una llamada a Storage que terminó sin respuesta definitiva (un *timeout*, una conexión perdida, un 5xx) pudo aplicarse; un 4xx no. Con una de esas, la ruta se limpia pero no se registra. El *fence* verificable en Storage que excluya a un escritor tardío (por ejemplo, un *lease* de Blob con token en cada escritura) queda para 9f-2c, igual que la verificación posterior que registra esas rutas.
+- `SUPUESTO:` Azurite borra los bloques sin confirmar con Delete Blob y Azure no. Por eso la prueba del descarte (`ImportBlobStoreTests`) usa una política del *pipeline* que responde como Azure, y no basta con el emulador solo.
+- `SUPUESTO:` el commit de una lista vacía descarta los bloques sin confirmar. Está documentado por Azure (Put Block List y Get Block List) y probado aquí con Azurite. **Pendiente no acreditado:** comprobarlo en una cuenta real de Azure en *staging*, junto con los estados pendientes de los bloques. Las cuentas son del dueño y desde aquí no se puede.
 - `SUPUESTO:` en el JCS del `RequestHash`, `userId` va con guiones (`D`) y `fileSha256` en hexadecimal en minúsculas.
 - `SUPUESTO:` `org.ImportUpload` lleva índices por `(TenantId, Status, LeaseUntilUtc)`, `(TenantId, StartedAtUtc)` y `(TenantId, ImportJobId)` para contar las cuotas y para 9f-2c. 06 no la describe.
 - `SUPUESTO:` el trabajo se queda en `Uploaded` sin encolar nada. El encolado por el *outbox* llega con 9f-2b.
@@ -788,7 +805,7 @@ Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`.
 
 **(8) Los tipos `VacationBalances` y `ScheduleAssignments`.** Siguen respondiendo 400, pero no se difieren sin plan: son alcance MVP (RF-ADM-007, RF-VAC-004, RF-TUR-010).
 
-- Hoy: 400 `ValidationFailed` en el campo `kind`, con los tipos admitidos ("Tipos admitidos: Employees."), sin trabajo ni otro efecto. La reserva ya tomada cuenta como admisión (pregunta 9) y se cierra con su *blob* borrado. El contrato conserva los tres valores, sin confundirlos con los tipos habilitados.
+- Hoy: 400 `ValidationFailed` en el campo `kind`, con los tipos admitidos ("Tipos admitidos: Employees."), sin trabajo ni otro efecto. La reserva ya tomada cuenta como admisión (pregunta 9) y se cierra como abortada. Como el archivo ya se leyó, sus bloques ya están en Storage: se limpian y la limpieza se registra solo como describe "Abandono de una subida". El contrato conserva los tres valores, sin confundirlos con los tipos habilitados.
 - RF-ADM-007 **no se acredita** solo con `Employees`. `Employees` tampoco queda disponible para usuarios reales hasta cerrar 9f-2b, 9f-2c y 9g: el 202 de esta parte es de desarrollo.
 - Ningún tipo se admite si solo puede quedar en `Uploaded` o `Validated` sin una confirmación real.
 - **Condiciones para habilitar cada `kind`**, todas disponibles y probadas de punta a punta:
@@ -850,13 +867,14 @@ Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`.
 - RF-ADM-007, **sin acreditarlo**: el requisito no queda completo, porque faltan la validación con los errores por fila (9f-2b), la confirmación (9g) y la página (9h). Por eso no entra en `tools/gates/implemented-rf.txt`.
 - `StructureEndpointsTests.Imports.cs` (Azurite y SQL Server):
   - `RF_ADM_007_an_upload_streams_the_file_to_the_private_container_and_creates_its_import_once`: el *blob* y su SHA-256, el 202, la réplica, los 422 de la clave, los 409 con y sin `existingImportId`, el recibo, y la lectura por tenant, alcance y autor.
-  - `RF_ADM_007_an_upload_over_its_limits_or_malformed_is_refused_and_leaves_nothing_behind`: 413, 400 y 415 sin *blob*, sin trabajo y sin clave.
+  - `RF_ADM_007_an_upload_over_its_limits_or_malformed_is_refused_and_leaves_nothing_behind`: 413, 400 y 415 sin *blob*, sin bloques sin confirmar, sin trabajo y sin clave. Incluye el 400 de `kind` y el multipart sin cierre con un archivo de 3 MiB, que ya subió bloques. Cuenta con `BlobStates.Uncommitted` y revisa con `Get Block List (All)` la ruta de cada reserva abortada (comentario 5055351625).
   - `RF_ADM_007_the_limits_of_the_tenant_and_a_key_in_progress_answer_before_the_body_is_read`: los 429 de cada cuota y el 409 de una clave en curso.
   - `PRV_001_without_the_agreement_or_the_container_an_upload_reads_nothing_and_keeps_no_key`.
-- `ImportAdmissionTests` (4 pruebas, SQL Server con reloj controlado; preguntas 9 y 10):
+- `ImportAdmissionTests` (5 pruebas, SQL Server con reloj controlado; preguntas 9 y 10, y la adjudicación de la ronda 4):
   - diez al mismo instante → 3600 s; la más antigua a 59 min 59.2 s → 1 s; el instante exacto se admite; otro tenant no espera;
   - reservas escalonadas, y el límite que baja de 10 a 6 con 10 en la ventana → la quinta más antigua;
-  - abortada (con su *blob* borrado) y vencida: liberan la concurrencia y siguen contando en la hora; renovar no cambia `StartedAtUtc`; un rechazo no escribe;
+  - abortada (adjudicada y con su limpieza registrada) y vencida: liberan la concurrencia y siguen contando en la hora; renovar no cambia `StartedAtUtc`; un rechazo no escribe;
+  - (A) y (B) como compare-and-set: no se aborta una reserva `Completed` con trabajo, no se aborta dos veces, otro tenant no la ve, y la constancia cae solo sobre `Aborted` sin trabajo y una sola vez;
   - dos instancias a la vez: solo se admite el límite, y los demás reciben la misma espera.
 - `StructureEndpointsTests.Imports.cs` también prueba, por HTTP:
   - el 429 de la hora con un cuerpo que ni siquiera es multipart: no se lee (leído, sería 400) y no se reserva nada;
@@ -865,7 +883,17 @@ Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`.
   - el 400 de `ScheduleAssignments` en el campo `kind`, con los tipos admitidos y sin trabajo.
 - Arreglos de la última ronda de revisión:
   - `StructureEndpointsTests.RF_ADM_007_uploads_are_off_by_default_and_then_an_upload_reads_nothing_reserves_nothing_and_counts_no_admission` (interruptor apagado: 503 sin reserva, *blob*, trabajo ni clave);
-  - `StructureEndpointsTests.RF_ADM_007_a_commit_that_throws_after_storage_applied_it_deletes_the_file_or_never_records_its_deletion` (comentario 5055206086: un commit aplicado que lanza; con el borrado bien, el *blob* se borra y `FileDeletedAtUtc` queda puesto; con el borrado fallido, queda nulo);
+  - `StructureEndpointsTests.ImportsAbandon.cs` (resolución 8067920878; Azurite y SQL Server, con *wrappers* donde el emulador no puede fallar a pedido):
+    - `…_a_completion_committed_in_sql_whose_answer_is_lost_keeps_its_job_its_file_and_its_answer`: el commit de SQL se aplica y luego lanza. Quedan el trabajo, la reserva `Completed`, el CSV y sus bloques, sin ninguna llamada de limpieza, y la misma clave repite el 202 con el mismo id.
+    - `…_a_completion_that_never_reached_sql_is_aborted_and_its_file_cleaned_verified_and_recorded`: sin trabajo, limpieza verificada, constancia y clave libre.
+    - `…_an_abort_without_its_answer_makes_no_destructive_call_and_keeps_the_reference_and_the_key`: el aborto falla antes o después de llegar a SQL. Ninguna llamada destructiva, los bloques siguen ahí, sin constancia y sin liberar la clave.
+    - `…_a_call_to_storage_applied_without_its_answer_is_cleaned_but_its_deletion_is_never_recorded`: un commit de Storage o un bloque aplicados sin respuesta. La ruta se limpia y no se registra; con la limpieza fallida, el archivo y la referencia quedan.
+    - `…_a_lost_lease_or_a_client_that_leaves_after_a_block_with_content_leaves_nothing_behind`: *lease* perdido (409) y cliente que se va a los 2.5 MiB.
+    - `…_storage_or_the_legal_holds_failing_or_holding_leave_the_file_and_its_reference_without_a_false_record`: Storage falla o vence; el tenant tiene retención, o la consulta falla.
+    - `…_after_the_record_a_late_write_is_refused_and_a_second_cleanup_recreates_nothing`: escritura tardía rechazada, dos limpiezas más que no recrean nada, constancia una sola vez.
+  - `ImportBlobStoreTests` (Azurite con la semántica de Delete Blob de Azure, mediante una política del *pipeline*): la limpieza descarta los bloques que Delete Blob no alcanza, borra y verifica, en ese orden y de forma idempotente; si el borrado no surte efecto, la verificación lanza; un *blob* confirmado nunca se sobrescribe;
+  - `LegalHoldQueriesTests.D28_a_tenant_has_a_hold_while_any_hold_of_its_own_is_not_released_whatever_it_covers`;
+  - prueba roja del comentario 5055351625: con el código de `69ec0887`, `RF_ADM_007_an_upload_over_its_limits_or_malformed_…` con el listado de `BlobStates.Uncommitted` falla (cuenta 4 rutas donde espera 1: el 413 de 20 MB + 1 y los dos 400 de 3 MiB dejaban bloques sin confirmar); con el arreglo pasa;
   - `ImportSchemaTests.SEC_005_a_receipt_is_append_only_and_only_a_signed_procedure_of_retention_deletes_it_in_the_retention_mode` (comentario 5055208026: `UPDATE` y `DELETE` negados a la aplicación, el trigger para el dueño, y el modo `Retention` desde un procedimiento firmado de prueba; esto último es estructural y no acredita la purga real).
 - `ImportSchemaTests` (4 pruebas): los CHECK, los índices únicos, la llave foránea y el aislamiento (`SEC_002_the_imports_of_a_tenant_are_invisible_and_closed_to_another`).
 - `IdempotencyStoreTests.RF_ADM_007_the_key_of_an_upload_is_reserved_without_a_hash_and_only_its_own_reservation_renews_confirms_or_releases_it`.
@@ -878,6 +906,13 @@ Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`.
 - 07 §1.7 y §1.11: la resolución de las preguntas 9 y 10 (comentario 8066714140): la reserva como admisión, la fórmula de `Retry-After` de la hora, los 30 s de concurrencia como estimación configurable, y las cabeceras de ventana y de concurrencia.
 - 06 ENT-ImportJob (Reserva de subida): la limpieza no borra una reserva cuya admisión siga dentro de la ventana.
 - 07 §1.11 y la plantilla de importación: los tres valores de `kind` del contrato frente a los habilitados, y el 400 con los tipos admitidos (pregunta 8).
+- 06 ENT-ImportJob (Reserva de subida) y 07 §1.11, paso 3, y §1.4 (resolución 8067920878): una subida abortada no "intenta borrar su *blob* en el acto" sin más.
+  - Primero se adjudica con el compare-and-set `Streaming → Aborted` bajo el *applock*, en una unidad de trabajo propia.
+  - Solo limpia una transición confirmada sin trabajo, previa consulta de la retención a nivel tenant.
+  - `FileDeletedAtUtc` se fija solo con una limpieza verificada (B).
+  - Una reserva `Completed` con trabajo conserva su CSV y su respuesta aunque la petición haya visto un error.
+- 06 ENT-ImportJob (Archivo temporal, paso 2): el borrado de una ruta descarta antes los bloques sin confirmar (commit de lista vacía con `If-None-Match: *`) y verifica con `Get Block List (All)`; ninguna regla confirma bloques con datos para borrarlos. También el riesgo de los 7 días de Storage para los bloques sin confirmar bajo retención legal.
+- 05 §3.4 o 06 ENT-LegalHold: `ILegalHoldQueries.HasAnyHoldAsync`, la consulta a nivel tenant que usa la regla de huérfanos.
 
 ### Rollback (parte 9f-2a)
 
@@ -886,3 +921,4 @@ Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`.
 - Los archivos del contenedor `imports` de subidas ya hechas se borran a mano hasta que llegue 9f-2c.
 - Las clases de `table-classes.json` las aplica el migrador en cada corrida, con sus permisos y triggers. Si se revierte el código pero se dejan las tablas, hay que conservar su clasificación (incluido `org.ImportReceipt` como `AppendOnly`, con su trigger `TR_ImportReceipt_AppendOnly`), o quitar antes las tablas con el `Down` de `Imports`; si no, la compuerta del migrador falla por tablas sin clasificar. Cambiar la clase de una tabla en una base ya migrada hace que el migrador regenere sus permisos y su trigger en la siguiente corrida.
 - El interruptor `Imports:Enabled` no tiene estado: apagado, nada cambia.
+- La ronda 4 no tiene migraciones. `ILegalHoldQueries.HasAnyHoldAsync` es aditiva y de solo lectura, y nadie más la usa. Revertir la ronda deja intactas las reservas ya adjudicadas y sus constancias, y las referencias sin constancia siguen esperando a 9f-2c.
