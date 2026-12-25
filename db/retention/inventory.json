@@ -160,6 +160,14 @@
         { "object": "time.PunchNetwork", "permission": "DELETE" }
       ]
     },
+    "retention_sign_audit_network_guard": {
+      "purpose": "Frontera firmada de la supresión de la red de la bitácora de auditoría: hoy rechaza toda llamada; la cancelación ARCO anticipada no procede durante la retención de seguridad (08 §4.10) y la corrida por plazo espera la política de BLK-F2-001",
+      "trustScope": "Fallo cerrado en compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: coteja el contexto de tenant, rechaza toda solicitud ARCO antes de leerla y toda corrida después de leer su estado; no borra ni lee la red, la bitácora, identity ni los holds",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] }
+      ]
+    },
     "retention_sign_rejected_delete": {
       "purpose": "Borrar por R-IP los envíos rechazados atribuidos a un trabajador, salvo legal hold (D28)",
       "trustScope": "Borrado de retención de una tabla append-only de time con RLS, con Jornada.PurgeMode, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y autoriza la corrida",
@@ -187,6 +195,7 @@
     "retention.usp_RecordAuditEntry": { "certificate": "retention_sign_audit_entry_write" },
     "retention.usp_SuppressPunchLocations": { "certificate": "retention_sign_location_delete" },
     "retention.usp_SuppressPunchNetworks": { "certificate": "retention_sign_network_delete" },
-    "retention.usp_DeleteRejectedSubmissions": { "certificate": "retention_sign_rejected_delete" }
+    "retention.usp_DeleteRejectedSubmissions": { "certificate": "retention_sign_rejected_delete" },
+    "retention.usp_SuppressAuditEntryNetworks": { "certificate": "retention_sign_audit_network_guard" }
   }
 }
