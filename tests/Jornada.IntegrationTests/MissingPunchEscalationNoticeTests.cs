@@ -353,7 +353,7 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task When_the_notifications_go_at_their_term_the_notice_stays_so_the_event_again_gives_no_second_notice_and_the_handler_fails_closed_today()
+    public async Task When_the_notifications_go_at_their_term_the_notice_stays_so_the_event_again_gives_no_second_notice_and_the_handler_deletes_nothing_without_its_boundary()
     {
         await using var database = await DatabaseAsync();
         var world = await TenantAWorldAsync(database);
@@ -363,17 +363,18 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
         await DeliverAsync(worker, TestDatabase.TenantA, escalated);
 
         // The handler of notif.Notification as the pipeline of Compliance calls it, 91 days later: since BLK-F1-033 part 33g-1f-2b (open question 120) it
-        // goes to the signed boundary first, which this database does not deploy (and which refuses the term until BLK-F2-001 where it is), so it fails
-        // closed and the notification stays.
+        // goes to the signed boundary first. This database does not deploy it, so the call ends in 2812 (no such procedure) before any read or deletion
+        // and the notification stays; the refusal of the boundary itself (52002 until BLK-F2-001) is NotificationRetentionTests.PA_120_….
         using (TenantScope.Begin(TestDatabase.TenantA))
         {
             await using var scope = worker.CreateAsyncScope();
             var handler = scope.ServiceProvider.GetServices<IPersonalDataHandler>().Single(static handler => handler.Store.Name == "notif.Notification");
             var retention = new RetentionContext(
                 TestDatabase.TenantA, Guid.CreateVersion7(), RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Now + Duration.FromDays(91)), false, new NoHolds());
-            await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() => scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
+            var failure = await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() => scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
                 async _ => await handler.ExpireAsync(retention, Token),
                 Token));
+            failure.Number.ShouldBe(2812, "the handler calls retention.usp_SuppressNotifications first, which this database does not deploy");
         }
 
         (await NotificationsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem("nothing is deleted by the handler");
