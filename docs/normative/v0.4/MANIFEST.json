@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 64198,
-      "sha256": "fa6c018615266aa51307a2d5907dce0eb5d678b66847c2a6db6cf100ce7eaaa6"
+      "bytes": 64907,
+      "sha256": "d8c0acf4f097fd2e9997cfc14d4440a82ecab1e5a5422b56393c6b62c539627e"
     },
     {
       "path": "README.md",
@@ -48,13 +48,13 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 304548,
-      "sha256": "2d85ac40bc8af04f171cf12b9607de4a5d6d1518780aad0d53aa6b3de7a60717"
+      "bytes": 311311,
+      "sha256": "59c741acdabccb6d53c9d13b08449f23518cb2de6983e631b2007ccf161483c6"
     },
     {
       "path": "decision-log.md",
-      "bytes": 33281,
-      "sha256": "6502bedccae51879350b5ab462f9643820b4bfa7f1201aaa5e0ac811885d0b79"
+      "bytes": 34940,
+      "sha256": "460de59742404f02480756532ff3bba23279ff0860119f3d540c8d5f2baeb5c9"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 53804,
-      "sha256": "2196b2efa5cfaf5e90b139b2af4a5e9c6c2d247fd86b90b277e4e71d46cbb606"
+      "bytes": 56170,
+      "sha256": "c3d6373831bfd400d5b02b2fc859cb9b269efa25ef77eb6a8e0a454a4dc154de"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -193,8 +193,8 @@
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 127608,
-      "sha256": "daa8afae10f6534423670296861f81de59d4270845845aefc12dafd157e02ab5"
+      "bytes": 129072,
+      "sha256": "184f9eb4ed52261f51e7ca7008fed6ef5ec08ed8131d5c2772e9285b683cf60c"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 209177,
-      "sha256": "461790f2934f0d8110ecea72b75a864e54c9a4a7389d240d6fda53c7ac8fea5d"
+      "bytes": 209937,
+      "sha256": "ae60f980114a92d21f6c030da38dc3f9be224204e7c0beb56cbf01e3e5f309c0"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
@@ -213,8 +213,8 @@
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 99220,
-      "sha256": "3df80ce6e53a15cd5aac8da4b60e4f49793f4fec737a25b341f29b13d248014a"
+      "bytes": 102275,
+      "sha256": "f518a946ee93df7a3cb444679b79e7aaf9251bc45d7088d6452f5d333ec6a6a7"
     },
     {
       "path": "tools/build_matrix.py",
