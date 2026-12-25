@@ -76,15 +76,27 @@ public sealed class RequestNoteSchemaTests(SqlServerFixture sql)
                 .ShouldBe(229, "nor deletes it");
         }
 
+        // The cancellation and the dissociation fail closed until their signed procedure of retention, so nothing used the transitional grant of the role and
+        // it left this table in part 33g-1f-2a (PA-107): the role has no direct DML on the note.
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
-                connection, $"UPDATE req.RequestNote SET Text = NULL WHERE Id = '{note}';"))).Number
-                .ShouldBe(547, "the text goes with its salt and the instant of its suppression (CK_RequestNote_Suppression)");
-            (await AppendOnlyTests.ExecuteAsync(
-                connection, $"UPDATE req.RequestNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';"))
-                .ShouldBe(1, "the retention role suppresses the text");
+            foreach (var statement in new[]
+            {
+                "SELECT TOP (1) Text FROM req.RequestNote;", $"UPDATE req.RequestNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';",
+                "DELETE FROM req.RequestNote;",
+            })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        // The shape of the suppression, as a signed procedure (with the permissions of its certificate) will write it.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+            connection, $"UPDATE req.RequestNote SET Text = NULL WHERE Id = '{note}';"))).Number
+            .ShouldBe(547, "the text goes with its salt and the instant of its suppression (CK_RequestNote_Suppression)");
+        (await AppendOnlyTests.ExecuteAsync(
+            connection, $"UPDATE req.RequestNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';"))
+            .ShouldBe(1, "the suppression erases the text");
 
         (await CountAsync(connection, $"""
             SELECT COUNT(*) FROM req.RequestNote

@@ -11,7 +11,7 @@ namespace Jornada.IntegrationTests;
 /// its dedicated owner, the certificate made and thrown away by the signing step, the verification that stops the deployment, and the first procedure,
 /// the account of a worker in <c>identity.TenantMembership</c> (no row-level security). Every case runs as a member of <c>jornada_retention_role</c> with
 /// the permissions of the deployment, never with those of a test helper. The cases of TST-119 that need the procedures of later parts (e), (f), (j), (k)
-/// and the absence of the transitional grants are not here.
+/// and the absence of the transitional grants are not here (the retirement of part 33g-1f-2a is in <c>TransitionalRetentionGrantTests</c>).
 /// </summary>
 [Trait("TST", "TST-119")]
 public sealed class RetentionSignatureTests(SqlServerFixture sql)
@@ -31,16 +31,20 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
     [
         "identity.TenantMembership", "compl.RetentionRun", "compl.ArcoRequest", "compl.ArcoResolution", "compl.ArcoCommandRun", "compl.LegalHold",
         "compl.LegalHoldCategory", "compl.PurgeLogEntry", "compl.AuditEntry", "integ.AuditChainHead", "org.Employee", "org.EmployeeAssignment", "org.Employment",
+        "time.PunchLocation", "time.PunchNetwork", "time.PunchNote", "time.EmployeePunchState", "notif.MissingPunchEscalationNotice",
     ];
 
     [Fact]
     public async Task SEC_004_retention_belongs_to_its_dedicated_owner_and_the_role_and_the_certificate_hold_only_what_the_inventory_says()
     {
-        await using var database = await CreateAsync(withPunches: true);
+        await using var database = await CreateAsync(withPunches: true, withNotifications: true);
         await using var connection = await database.OpenAsync();
         var catalog = await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken);
         List<string> suppressible = [.. Suppressible.Where(catalog.ContainsKey)];
-        suppressible.ShouldContain("time.PunchLocation", "control: the database has Suppressible tables");
+        suppressible.ShouldBe(
+            ["notif.Notification", "notif.NotificationDelivery"],
+            ignoreOrder: true,
+            "control: the Suppressible tables of this database that keep the transitional grant; those of time left it in part 33g-1f-2a");
 
         // The owner: a user without login, not dbo, in no role, with no permission of its own and none on it.
         (await RowsAsync(connection, """
@@ -857,9 +861,9 @@ public sealed class RetentionSignatureTests(SqlServerFixture sql)
     private static IReadOnlyList<string> Suppressible { get; } =
         [.. TestDatabase.Classification.Rules.Values.Where(PermissionScriptBuilder.HasTransitionalGrant).Select(static rule => rule.Table)];
 
-    private async Task<TestDatabase> CreateAsync(bool withPunches = false)
+    private async Task<TestDatabase> CreateAsync(bool withPunches = false, bool withNotifications = false)
     {
-        var database = await TestDatabase.CreateAsync(sql, withIdentity: true, withPunches: withPunches);
+        var database = await TestDatabase.CreateAsync(sql, withIdentity: true, withPunches: withPunches, withNotifications: withNotifications);
         await using var connection = await database.OpenAsync();
         await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, UserA, EmployeeA, "Active");
         await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantB, UserB, EmployeeB, "Active");

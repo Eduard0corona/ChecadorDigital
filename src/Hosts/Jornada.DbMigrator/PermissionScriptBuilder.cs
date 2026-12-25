@@ -11,7 +11,7 @@ namespace Jornada.DbMigrator;
 /// </summary>
 /// <remarks>
 /// The retention role gets direct <c>SELECT</c>, <c>UPDATE</c> and <c>DELETE</c> only on the tables of <see cref="TransitionalRetentionTables"/> that are still
-/// Suppressible (resolution of the owner of 23-dic-2026 on #515, PA-107: frozen at the twelve tables of that day; a new Suppressible table gets no direct DML,
+/// Suppressible (resolution of the owner of 23-dic-2026 on #515, PA-107: frozen at the twelve tables of that day, three since part 33g-1f-2a; a new Suppressible table gets no direct DML,
 /// and a table classified out of Suppressible loses it, because every classified table first loses every grant of the role): the transitional difference of 06 §8, which the
 /// resolutions of the owner of 19 and 22-dic-2026 keep until the consumers that suppress with direct DML move to signed procedures (ADR-IMP-015, point 3; no real
 /// purge is enabled while it lasts), and which the verification of the migrator expects exactly (<see cref="RetentionSignatureReader"/>). Everywhere else, append-only
@@ -29,22 +29,22 @@ internal static class PermissionScriptBuilder
     /// <summary>
     /// The reviewed list of the transitional grant (resolution of the owner of 23-dic-2026 on #515, PA-107: «Congelar como máximo las doce tablas actuales de la
     /// concesión transitoria. Usar la intersección de la lista explícita revisada y las que siguen siendo Suppressible. Una nueva tabla no hereda DML
-    /// directo.»). Only ever shrinks: a table leaves it when its consumer moves to a signed procedure (33g-1b to 33g-1f); none is ever added.
+    /// directo.»). Only ever shrinks: a table leaves it when its consumer moves to a signed procedure (33g-1b to 33g-1f) or when nothing uses the direct DML
+    /// of the role on it; none is ever added.
     /// </summary>
+    /// <remarks>
+    /// Part 33g-1f-2a (note of BLK-F1-033, §36) took out nine of the twelve: <c>time.PunchLocation</c> and <c>time.PunchNetwork</c>, which the handlers suppress
+    /// only through their signed procedures (33g-1e, 33g-1e2), and <c>att.AttendanceNote</c>, <c>notif.MissingPunchEscalationNotice</c>,
+    /// <c>notif.MissingPunchReconciliation</c>, <c>org.KioskPairingCode</c>, <c>req.RequestNote</c>, <c>time.EmployeePunchState</c> and <c>time.PunchNote</c>,
+    /// whose every path of retention fails closed or does not apply, so no code of the product uses the grant on them. What stays has a consumer of the direct
+    /// DML: the two tables of <c>notif</c> (the handler of the notifications deletes them with the context of the module) and <c>compl.AuditEntryNetwork</c>
+    /// (the purge of R-AUD deletes the network before its entry; open question 118).
+    /// </remarks>
     internal static readonly IReadOnlySet<string> TransitionalRetentionTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "att.AttendanceNote",
         "compl.AuditEntryNetwork",
-        "notif.MissingPunchEscalationNotice",
-        "notif.MissingPunchReconciliation",
         "notif.Notification",
         "notif.NotificationDelivery",
-        "org.KioskPairingCode",
-        "req.RequestNote",
-        "time.EmployeePunchState",
-        "time.PunchLocation",
-        "time.PunchNetwork",
-        "time.PunchNote",
     };
 
     /// <summary>Whether the retention role keeps the transitional direct DML on the table: listed and still Suppressible (PA-107).</summary>

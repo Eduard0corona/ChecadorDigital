@@ -73,8 +73,8 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, AppUser, "jornada_app_role");
 
-        // TST-119 (j): the tables the procedures read or erase that the role never reaches directly. time.PunchLocation and time.PunchNetwork keep, until
-        // part 33g-1f, the transitional SELECT, UPDATE and DELETE of the role (PA-107); never an INSERT.
+        // TST-119 (j): the tables the procedures read or erase that the role never reaches directly. Since part 33g-1f-2a that includes time.PunchLocation
+        // and time.PunchNetwork, which lost the transitional SELECT, UPDATE and DELETE of the role (PA-107): the procedures are the only way.
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, RetentionUser))
         {
             foreach (var statement in new[]
@@ -84,6 +84,8 @@ public sealed class RetentionSuppressionTests(SqlServerFixture sql)
                 "SELECT TOP (1) CanonicalJson FROM compl.ArcoResolution;", "SELECT TOP (1) Id FROM [time].Punch;",
                 $"DELETE FROM [time].Punch WHERE Id = '{world.AnaOld}';",
                 $"INSERT INTO [time].PunchLocation (TenantId, PunchId, CapturedAtUtc, Salt, KeyVersion, AccuracyM, IsMocked, IsApproximate, RetainUntilUtc) VALUES (@tenant, '{world.AnaOld}', '2026-01-01', 0x00, 1, 1, 0, 0, '2026-01-01');",
+                "SELECT TOP (1) PunchId FROM [time].PunchLocation;", "UPDATE [time].PunchLocation SET AccuracyM = AccuracyM;", "DELETE FROM [time].PunchLocation;",
+                "SELECT TOP (1) PunchId FROM [time].PunchNetwork;", "UPDATE [time].PunchNetwork SET UserAgent = UserAgent;", "DELETE FROM [time].PunchNetwork;",
             })
             {
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement.Replace("@tenant", $"'{TestDatabase.TenantA.Value}'", StringComparison.Ordinal))))

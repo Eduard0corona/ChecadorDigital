@@ -68,8 +68,15 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].EmployeePunchState;")).ShouldBe(2, "the retention role deletes them");
+            // Not directly either (part 33g-1f-2a): the dissociation goes through a signed procedure of retention (06 §8), which does not exist yet, so the
+            // transitional grant of the role left this table (PA-107).
+            foreach (var statement in new[] { "SELECT TOP (1) EmployeeId FROM [time].EmployeePunchState;", "UPDATE [time].EmployeePunchState SET WorkState = 'Off';", "DELETE FROM [time].EmployeePunchState;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].EmployeePunchState;")).ShouldBe(2, "nothing deleted");
     }
 
     [Fact]
@@ -281,8 +288,14 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
 
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchNetwork;")).ShouldBe(3, "R-IP: the retention role deletes them");
+            // R-IP and the cancellation go only through retention.usp_SuppressPunchNetworks (parts 33g-1e and 33g-1e2): the transitional grant left (33g-1f-2a).
+            foreach (var statement in new[] { "SELECT TOP (1) PunchId FROM [time].PunchNetwork;", "UPDATE [time].PunchNetwork SET UserAgent = N'otro';", "DELETE FROM [time].PunchNetwork;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].PunchNetwork;")).ShouldBe(3, "nothing deleted");
     }
 
     [Fact]
@@ -339,8 +352,14 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
 
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchLocation;")).ShouldBe(4, "R-GEO: the retention role deletes them");
+            // R-GEO and the cancellation go only through retention.usp_SuppressPunchLocations (parts 33g-1e and 33g-1e2): the transitional grant left (33g-1f-2a).
+            foreach (var statement in new[] { "SELECT TOP (1) PunchId FROM [time].PunchLocation;", "UPDATE [time].PunchLocation SET DistanceToGeofenceM = 0;", "DELETE FROM [time].PunchLocation;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].PunchLocation;")).ShouldBe(4, "nothing deleted");
     }
 
     [Fact]
