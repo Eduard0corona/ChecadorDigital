@@ -179,5 +179,44 @@ public sealed class RouteRulesTests
         RouteScopes.MostSpecific([ofOtherEmployer], employer, []).ShouldBeNull("no route reaches the worker");
     }
 
+    [Fact]
+    public void A_route_the_validation_accepts_is_written_and_read_back_the_same_at_the_limits_of_the_canonical_text()
+    {
+        // MINOR 5054822198 of #532: Validate applies the limits of RouteJson, so a valid route never fails to be written (a 500) or to be read back (a row
+        // FindAsync refuses), and what is past them is a violation of its field.
+        var overtime = RouteDefaults.All.Single(static route => route.Kind == RouteSubjectKind.Overtime);
+        var hourly = RouteDefaults.All.Single(static route => route.Kind == RouteSubjectKind.HourlyLeave);
+        RouteConfiguration Threshold(decimal value) =>
+            overtime with { Levels = [new(1, LevelAssignee.DirectManager), new(2, LevelAssignee.HrOfScope, when: new RouteThreshold("minutes", value))] };
+        RouteConfiguration Window(Duration window) => overtime with { Escalation = new EscalationRule(window, EscalationClock.Business, [Spec(ApproverKind.HrOfScope)]) };
+        RouteConfiguration Lead(Duration lead) =>
+            hourly with { Escalation = new EscalationRule(Duration.FromHours(2), EscalationClock.Natural, [Spec(ApproverKind.HrOfScope)], lead) };
+
+        var largestWindow = Duration.FromHours(999_999) + Duration.FromMinutes(59);
+        foreach (var route in new[] { Threshold(0), Threshold(int.MaxValue), Window(largestWindow), Window(Duration.FromMinutes(1)), Lead(Duration.Zero), Lead(Duration.FromMinutes(999_999)) })
+        {
+            RouteRules.Validate(route).ShouldBeEmpty();
+            var levels = RouteJson.WriteLevels(route.Levels);
+            var escalation = RouteJson.WriteEscalation(route.Escalation);
+            var back = new RouteConfiguration(route.Kind, RouteJson.ReadLevels(levels).ShouldNotBeNull(levels), RouteJson.ReadEscalation(escalation).ShouldNotBeNull(escalation));
+            (RouteJson.WriteLevels(back.Levels), RouteJson.WriteEscalation(back.Escalation)).ShouldBe((levels, escalation));
+            RouteRules.Validate(back).ShouldBeEmpty();
+        }
+
+        RouteJson.WriteEscalation(Window(largestWindow).Escalation).ShouldContain("\"window\":\"PT999999H59M\"");
+        RouteJson.WriteEscalation(Lead(Duration.FromMinutes(999_999)).Escalation).ShouldContain("\"leadBeforeStart\":\"PT999999M\"");
+
+        Fields(Threshold(int.MaxValue + 1m)).ShouldBe(["levels[1].when"], "the writer takes no threshold past int.MaxValue");
+        Fields(Window(Duration.FromHours(1_000_000))).ShouldBe(["escalation.window"], "PT1000000H would not be read back");
+        Fields(Window(Duration.FromSeconds(90))).ShouldBe(["escalation.window"], "whole minutes");
+        Fields(Lead(Duration.FromMinutes(1_000_000))).ShouldBe(["escalation.leadBeforeStart"], "PT1000000M would not be read back");
+        Fields(Lead(Duration.FromSeconds(30))).ShouldBe(["escalation.leadBeforeStart"], "whole minutes");
+
+        // The writer refuses the same values, so nothing past the limits is ever stored.
+        Should.Throw<ArgumentException>(() => RouteJson.WriteWindow(Duration.FromHours(1_000_000)));
+        Should.Throw<ArgumentException>(() => RouteJson.WriteLead(Duration.FromMinutes(1_000_000)));
+        RouteJson.ReadEscalation("""{"mode":"Escalation","window":"PT1000000H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null}""").ShouldBeNull();
+    }
+
     private static List<string> Fields(RouteConfiguration route) => [.. RouteRules.Validate(route).Select(static violation => violation.Field)];
 }

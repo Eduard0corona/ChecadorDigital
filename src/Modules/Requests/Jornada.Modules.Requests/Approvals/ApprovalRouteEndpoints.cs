@@ -1,0 +1,113 @@
+using System.Security.Claims;
+using Jornada.Application;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Infrastructure.Identity;
+using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+
+namespace Jornada.Modules.Requests.Approvals;
+
+/// <summary>
+/// API-Admin-Policies, the routes of approval (07: <c>GET/POST · PUT /{id}</c> <c>/approval-routes</c>, "ADM", K / E; RF-ADM-009, RN-200, RN-203; BLK-F2-004
+/// part 4h-2a). Read and written with <c>Policy.Configure</c>, the administrator only (<c>SUPUESTO</c> 151: 07 gives the row to ADM, and HR sees whom a
+/// request would reach through <c>approval-preview</c>, part 4h-2b). A route holds nothing of a holder, so no scope of workers applies.
+/// </summary>
+internal static class ApprovalRouteEndpoints
+{
+    private const string Prefix = "/api/v1";
+
+    // RF-ADM-009 without x-rf: the seed does not credit it (06), its view "¿a quién llegaría?" is part 4h-2b and the gap of configuration of PA-F2-004-50
+    // stays registered.
+    private static readonly ContractExtensions RouteContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    public static IEndpointRouteBuilder MapApprovalRouteEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var api = endpoints.MapGroup(Prefix).WithTags("API-Admin-Policies");
+        api.MapGet("/approval-routes", ListAsync).WithName("ApprovalRoutes_List")
+            .WithSummary("Rutas de aprobación por tipo de solicitud y alcance, con sus versiones")
+            .WithDescription(
+                "Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia " +
+                "[validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, " +
+                "appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un " +
+                "grupo de políticas de la organización: 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RouteContract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .Produces<ApprovalRoutePage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        api.MapPost("/approval-routes", CreateAsync).WithName("ApprovalRoutes_Create")
+            .WithSummary("Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)")
+            .WithDescription(
+                "subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en toda zona de México), levels y " +
+                "escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; " +
+                "como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a " +
+                "Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en " +
+                "MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel " +
+                "SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel " +
+                "opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RouteContract)
+            .RequireIdempotencyKey()
+            .ReturnsEntityTag()
+            .Produces<ApprovalRouteView>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        api.MapPut("/approval-routes/{routeId:guid}", CreateVersionAsync).WithName("ApprovalRoutes_CreateVersion")
+            .WithSummary("Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)")
+            .WithDescription(
+                "routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en toda zona de " +
+                "México, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. " +
+                "Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 " +
+                "InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RouteContract)
+            .RequireIfMatch()
+            .Produces<ApprovalRouteView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+        return endpoints;
+    }
+
+    private static async Task<IResult> ListAsync(
+        string? subjectKind, string? scopeType, Guid? scopeId, string? date, int? limit, string? cursor, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new ListApprovalRoutesQuery(subjectKind, scopeType, scopeId, date, limit, cursor), cancellationToken).ConfigureAwait(false))
+        .ToHttpResult();
+
+    private static async Task<IResult> CreateAsync(ApprovalRouteDraft draft, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new CreateApprovalRouteCommand(Person(http.User), draft), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(view =>
+        {
+            http.Response.Headers.ETag = view.ETag;
+            return TypedResults.Created($"{Prefix}/approval-routes/{view.Id}", view);
+        });
+    }
+
+    private static async Task<IResult> CreateVersionAsync(
+        Guid routeId,
+        ApprovalRouteVersionDraft draft,
+        [FromHeader(Name = EntityTags.IfMatchHeader)] string? ifMatch,
+        HttpContext http,
+        IDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new CreateApprovalRouteVersionCommand(Person(http.User), routeId, ifMatch, draft), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(view =>
+        {
+            http.Response.Headers.ETag = view.ETag;
+            return TypedResults.Ok(view);
+        });
+    }
+
+    private static UserId Person(ClaimsPrincipal user) =>
+        UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)
+            ? person
+            : throw new InvalidOperationException("An endpoint with a permission ran without the subject of the caller.");
+}

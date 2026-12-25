@@ -27,7 +27,22 @@ namespace Jornada.Modules.Requests.Domain.Approvals;
 /// </remarks>
 internal static partial class RouteJson
 {
+    /// <summary>
+    /// The largest number of each component of a duration: six digits, what <see cref="DurationText"/> reads. A window is at most this many hours (and the
+    /// minutes left), a lead at most this many minutes, so every duration <see cref="RouteRules.Validate"/> accepts is written and read back.
+    /// </summary>
+    public const long MaxDurationComponent = 999_999;
+
     private static readonly ApproverKind[] DestinationKinds = [ApproverKind.ManagerOfManager, ApproverKind.HrOfScope];
+
+    /// <summary>Whether <see cref="WriteLevels"/> writes a threshold: a whole number from zero to <see cref="int.MaxValue"/>.</summary>
+    public static bool IsWritableThreshold(decimal value) => value >= 0 && decimal.Truncate(value) == value && value <= int.MaxValue;
+
+    /// <summary>Whether <see cref="WriteWindow"/> writes a window that the reader reads back: whole minutes, never negative, at most six digits of hours.</summary>
+    public static bool IsWritableWindow(Duration duration) => IsWholeMinutes(duration) && (long)duration.TotalMinutes / 60 <= MaxDurationComponent;
+
+    /// <summary>Whether <see cref="WriteLead"/> writes a lead that the reader reads back: whole minutes, never negative, at most six digits.</summary>
+    public static bool IsWritableLead(Duration duration) => IsWholeMinutes(duration) && (long)duration.TotalMinutes <= MaxDurationComponent;
 
     /// <summary>The canonical text of the levels.</summary>
     /// <exception cref="ArgumentException">No level, or a threshold that is not a whole number at least zero.</exception>
@@ -59,7 +74,7 @@ internal static partial class RouteJson
 
                 if (level.When is { } when)
                 {
-                    if (when.GreaterThan < 0 || decimal.Truncate(when.GreaterThan) != when.GreaterThan || when.GreaterThan > int.MaxValue)
+                    if (!IsWritableThreshold(when.GreaterThan))
                     {
                         throw new ArgumentException("A threshold is a whole number, never negative.", nameof(levels));
                     }
@@ -198,9 +213,14 @@ internal static partial class RouteJson
     }
 
     /// <summary>A window in its canonical form: hours, then the minutes that are left (<c>PT48H</c>, <c>PT1H30M</c>, <c>PT0M</c>).</summary>
-    /// <exception cref="ArgumentException">A negative duration, or one that is not whole minutes.</exception>
+    /// <exception cref="ArgumentException">A negative duration, one that is not whole minutes, or more than six digits of hours.</exception>
     public static string WriteWindow(Duration duration)
     {
+        if (!IsWritableWindow(duration))
+        {
+            throw new ArgumentException("A window of a route is whole minutes, never negative, and at most six digits of hours.", nameof(duration));
+        }
+
         var minutes = WholeMinutes(duration);
         var (hours, rest) = (minutes / 60, minutes % 60);
         var text = new StringBuilder("PT");
@@ -218,12 +238,17 @@ internal static partial class RouteJson
     }
 
     /// <summary>A lead before the start in its canonical form: whole minutes (<c>PT60M</c>, as 06 writes it; <c>PT0M</c>).</summary>
-    /// <exception cref="ArgumentException">A negative duration, or one that is not whole minutes.</exception>
-    public static string WriteLead(Duration duration) => string.Create(CultureInfo.InvariantCulture, $"PT{WholeMinutes(duration)}M");
+    /// <exception cref="ArgumentException">A negative duration, one that is not whole minutes, or more than six digits.</exception>
+    public static string WriteLead(Duration duration) =>
+        IsWritableLead(duration)
+            ? string.Create(CultureInfo.InvariantCulture, $"PT{WholeMinutes(duration)}M")
+            : throw new ArgumentException("A lead of a route is whole minutes, never negative, and at most six digits.", nameof(duration));
+
+    private static bool IsWholeMinutes(Duration duration) => duration >= Duration.Zero && duration.SubsecondNanoseconds == 0 && duration.Seconds == 0;
 
     private static long WholeMinutes(Duration duration)
     {
-        if (duration < Duration.Zero || duration.SubsecondNanoseconds != 0 || duration.Seconds != 0)
+        if (!IsWholeMinutes(duration))
         {
             throw new ArgumentException("A duration of a route is whole minutes, never negative.", nameof(duration));
         }

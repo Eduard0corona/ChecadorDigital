@@ -44,7 +44,7 @@ public static class RequestsModule
         services.AddScoped<IPersonalDataHandler, RequestHandler>();
         services.AddScoped<IPersonalDataHandler, RequestEventHandler>();
 
-        // The routes of approval (BLK-F2-004 part 4h-1): their seed and the route that applies to a worker, for /approval-routes (4h-2) and the port (4i).
+        // The routes of approval (BLK-F2-004 part 4h-1): their seed and the route that applies to a worker, for /approval-routes (4h-2a) and the port (4i).
         services.AddScoped<ApprovalRouteCatalog>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
@@ -81,13 +81,13 @@ public static class RequestsModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the inbox and the decisions of approvals (API-Approvals, BLK-F1-019 parts 19h-1
-    /// and 19h-3), the delegations (BLK-F2-004 part 4c-1) and the reads of the requests (API-Requests, part 4e-2a). Returns the same builder to allow
-    /// chaining.
+    /// and 19h-3), the delegations (BLK-F2-004 part 4c-1), the routes of approval (API-Admin-Policies, part 4h-2a) and the reads of the requests
+    /// (API-Requests, part 4e-2a). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapRequestsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints().MapRequestEndpoints();
+        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints().MapRequestEndpoints().MapApprovalRouteEndpoints();
     }
 }
