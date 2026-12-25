@@ -128,7 +128,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
             """);
         (await RawAsync(database, Request(world.BrunoRequest, $"[{world.BrunoSelf}]"))).Error.ShouldBe(52003);
 
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6, "nothing was erased");
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
     }
 
     [Fact]
@@ -165,14 +165,14 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         await RetentionHoldParityTests.ReleaseAsync(database, team);
         var none = await HoldAsync(database, "Employee", $"'{world.Ana}'", []);
         (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf])).Held.ShouldBeTrue("a hold without categories");
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6, "nothing was erased");
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
 
         // Released, the retry erases exactly the entry chosen, and only its network: the entries of the audit log and their chain are untouched.
         await RetentionHoldParityTests.ReleaseAsync(database, none);
         var erased = await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf]);
         (erased.Deleted, erased.PurgeMode).ShouldBe((1, null), "after the release; the mode of the purge is cleared");
         (await NetworksAsync(database, TestDatabase.TenantA)).ShouldNotContain(world.AnaSelf.ToString(CultureInfo.InvariantCulture));
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(5);
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6);
         (await EntriesAsync(database)).ShouldBe(entries, "no entry, commitment or hash of the chain changed");
     }
 
@@ -187,7 +187,8 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         foreach (var (other, why) in new[]
         {
             (world.HrOnAna, "of an entry where HR acted on Ana"), (world.BrunoSelf, "of another titular, held"), (world.AnaInB, "of tenant B"),
-            (world.AnaNoNetwork, "of an entry without network"), (long.MaxValue, "unknown"),
+            (world.AnaNoNetwork, "of an entry without network"), (world.BAccountInA, "of a user whose only account, in B, carries Ana's id"),
+            (long.MaxValue, "unknown"),
         })
         {
             var answer = await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf, world.AnaOnBruno, other]);
@@ -198,7 +199,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         (unlocked.Error, unlocked.Held).ShouldBe((52002, false), "without the lock, refused before any hold is evaluated");
         (await session.OnceAsync(Procedure, world.BrunoRequest, [world.BrunoSelf])).Held.ShouldBeTrue("Bruno's own request, held");
 
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6, "nothing was erased");
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
         (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
         await RetentionHoldParityTests.ReleaseAsync(database, bruno);
     }
@@ -210,7 +211,8 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         var world = await WorldAsync(database);
         await using var session = await SuppressionSession.OpenAsync(await RetentionReadsTests.LoginAsync(database), TestDatabase.TenantA);
 
-        // B holds Network of its whole tenant and of a worker with Ana's id; B also has an entry of Ana's user whose account there is Ana's id.
+        // B holds Network of its whole tenant and of a worker with Ana's id; B has an entry of Ana's user, and an account with Ana's id whose user acted in
+        // an entry of A.
         var (bTenant, bAna) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await LegalHoldQueriesTests.ExecuteAsync(
             database, TestDatabase.TenantB, LegalHoldQueriesTests.HoldOf(bTenant, ("ScopeType", "'Tenant'"), ("ScopeId", "@tenant")), LegalHoldQueriesTests.CategoryOf(bTenant, "Network"),
@@ -234,7 +236,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
             }
         }
 
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6, "every call was rolled back");
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "every call was rolled back");
         (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
     }
 
@@ -265,7 +267,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         var failed = await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf]);
         (failed.Error, failed.Deleted).ShouldBe((230, null), failed.Message);
         (await session.OnceAsync(Procedure, world.AnaRequest)).Rows.Count.ShouldBe(2, "the listing reads no hold: it still answers");
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6, "nothing was erased");
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "nothing was erased");
         await AsOwnerAsync(database, $"REVOKE SELECT (DataCategory) ON compl.LegalHoldCategory FROM [{signer}]; GRANT SELECT (DataCategory) ON compl.LegalHoldCategory TO [{signer}];");
         (await session.OnceAsync(Procedure, world.AnaRequest, [world.AnaSelf])).Deleted.ShouldBe(1, "the retry");
     }
@@ -288,7 +290,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         // The dry runs: Ana's free web punch and her two entries; Bruno held (his punch and his entry). Nothing changes.
         (await ArcoAsync(retention, world.AnaRequest, world.AnaSha, dryRun: true)).ShouldBe((false, 3, 0));
         (await ArcoAsync(retention, world.BrunoRequest, world.BrunoSha, dryRun: true)).ShouldBe((false, 0, 2));
-        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(6, "a dry run erases nothing");
+        (await NetworksAsync(database, TestDatabase.TenantA)).Count.ShouldBe(7, "a dry run erases nothing");
 
         // The real suppressions, once each; the repetition answers what was recorded, and a direct call for the executed measure gets 52003.
         var real = await SendAsync(retention, world.AnaRequest, world.AnaSha, dryRun: false);
@@ -305,7 +307,8 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         // Erased: the network of Ana's two entries and of her free punch. Kept: the network HR left on her entry, Bruno's (held), the worker of B's, B's,
         // and the network of Ana's disputed punch: a finished execution is no total suppression.
         (await NetworksAsync(database, TestDatabase.TenantA)).ShouldBe(
-            [world.HrOnAna.ToString(CultureInfo.InvariantCulture), world.BrunoSelf.ToString(CultureInfo.InvariantCulture), world.ForeignSelf.ToString(CultureInfo.InvariantCulture), world.OtherSelf.ToString(CultureInfo.InvariantCulture)],
+            [world.HrOnAna.ToString(CultureInfo.InvariantCulture), world.BrunoSelf.ToString(CultureInfo.InvariantCulture), world.ForeignSelf.ToString(CultureInfo.InvariantCulture), world.OtherSelf.ToString(CultureInfo.InvariantCulture),
+                world.BAccountInA.ToString(CultureInfo.InvariantCulture)],
             ignoreOrder: true);
         (await NetworksAsync(database, TestDatabase.TenantB)).Count.ShouldBe(1);
         (await RowsAsync(database, "SELECT PunchId FROM [time].PunchNetwork;")).ShouldBe([world.AnaDisputed.ToString(), world.BrunoPunch.ToString()], ignoreOrder: true);
@@ -524,14 +527,15 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
     /// <summary>
     /// In tenant A: Ana (Mérida, Alfa) and Bruno (Cancún, Alfa), each with an account; Ana's entries on herself and on Bruno with their network, one of hers
     /// without network, HR's on her with HR's network, Bruno's on himself with his network, the entry with network of the account of a worker who is only
-    /// B's, and one of another account; Ana with a free web punch and a disputed one, Bruno with one; answered ARCO requests of Ana, Bruno and the worker of
-    /// B whose resolution orders the suppression of Network. In tenant B: its worker with a request, and an entry with network of Ana's user, whose account
-    /// in B carries Ana's id.
+    /// B's, one of another account, and one on Ana of a user whose only account, in B, carries Ana's id (identity has no row-level security); Ana with a
+    /// free web punch and a disputed one, Bruno with one; answered ARCO requests of Ana, Bruno and the worker of B whose resolution orders the suppression of
+    /// Network. In tenant B: its worker with a request, an entry with network of Ana's user, and the account with Ana's id of that other user.
     /// </summary>
     private static async Task<World> WorldAsync(TestDatabase database)
     {
         var (ana, bruno, bAna, other) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
-        var (anaUser, brunoUser, foreignUser, otherUser) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (anaUser, brunoUser, foreignUser, otherUser, bOnlyUser) =
+            (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var a = await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantA, ana, bruno);
         var b = await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantB, bAna, Guid.CreateVersion7());
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
@@ -540,7 +544,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
             await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, brunoUser, bruno, "Suspended");
             await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, foreignUser, bAna, "Active");
             await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, otherUser, other, "Active");
-            await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantB, anaUser, ana, "Active");
+            await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantB, bOnlyUser, ana, "Active");
         }
 
         var (anaRequest, anaSha) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, ana, 1, "Cancellation", ("Network", "Suppress"));
@@ -558,6 +562,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
             BrunoSelf: await EntryAsync(database, TestDatabase.TenantA, 1005, brunoUser, bruno),
             ForeignSelf: await EntryAsync(database, TestDatabase.TenantA, 1006, foreignUser, bAna),
             OtherSelf: await EntryAsync(database, TestDatabase.TenantA, 1007, otherUser, other),
+            BAccountInA: await EntryAsync(database, TestDatabase.TenantA, 1008, bOnlyUser, ana),
             AnaInB: await EntryAsync(database, TestDatabase.TenantB, 1001, anaUser, ana),
             AnaPunch: await RetentionSuppressionTests.PunchAsync(database, TestDatabase.TenantA, a, ana, Old),
             AnaDisputed: await RetentionSuppressionTests.PunchAsync(database, TestDatabase.TenantA, a, ana, Old.AddMinutes(1), disputed: true),
@@ -591,6 +596,7 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
         long BrunoSelf,
         long ForeignSelf,
         long OtherSelf,
+        long BAccountInA,
         long AnaInB,
         Guid AnaPunch,
         Guid AnaDisputed,
