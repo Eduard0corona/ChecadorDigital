@@ -21,8 +21,8 @@ namespace Jornada.IntegrationTests;
 /// The notifications of the schema <c>notif</c> as the migrator leaves them (06 ENT-Notification, ENT-NotificationDelivery; BLK-F1-021 part 21b): a
 /// notification keeps an event of the catalog of part 21a with the key of its in-app text, its criticality and the subject it points to, a deep link inside
 /// the app and its 90 days; a delivery is one per channel (push or e-mail), and its status says whether it was sent, failed or skipped and why. Both are
-/// isolated by tenant (06 §4.1); the application reads, inserts and moves only the read mark and the status of a delivery, and only the retention role
-/// deletes (class <c>Suppressible</c>). The notice of an escalated missing punch (06 ENT-MissingPunchEscalationNotice; part 21g-1) is one per occurrence and
+/// isolated by tenant (06 §4.1); the application reads, inserts and moves only the read mark and the status of a delivery, and the retention role has
+/// no direct DML on them (class <c>Suppressible</c>; since BLK-F1-033 part 33g-1f-2b their suppression goes only by the signed boundary, which refuses it). The notice of an escalated missing punch (06 ENT-MissingPunchEscalationNotice; part 21g-1) is one per occurrence and
 /// channel, its status says whether it waits, was delivered or was closed, and the application moves only its status. The state of its reconciliation
 /// (06 ENT-MissingPunchReconciliation; part 21g-2) is one row per tenant whose checkpoints are only an instant and an occurrence, and whose cutoff the
 /// application never moves.
@@ -240,7 +240,7 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_005_of_a_notification_only_its_read_mark_and_the_status_of_its_deliveries_change_and_only_the_retention_role_deletes()
+    public async Task SEC_005_of_a_notification_only_its_read_mark_and_the_status_of_its_deliveries_change_and_the_retention_role_has_no_direct_dml_on_them()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -293,9 +293,9 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
                 }
 
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.NotificationDelivery;"))).Number
-                    .ShouldBe(229, $"{role}: only the retention role deletes a delivery");
+                    .ShouldBe(229, $"{role} does not delete a delivery, and the retention role has no direct DML either");
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.Notification;"))).Number
-                    .ShouldBe(229, $"{role}: only the retention role deletes a notification");
+                    .ShouldBe(229, $"{role} does not delete a notification, and the retention role has no direct DML either");
             }
         }
 
@@ -304,18 +304,34 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
             WHERE (Channel = 'Push' AND Status = 'Sent' AND Attempts = 2) OR (Channel = 'Email' AND Status = 'Skipped' AND LastErrorCode = 'ChannelDisabled');
             """)).ShouldBe(4, "control: what both roles wrote");
 
-        // The grant that the deletion of the notifications past their 90 days will use; part 21b schedules no deletion: it waits for IsHeld() of BLK-F1-033
-        // (D28). The deliveries go first (FK_NotificationDelivery_Notification).
+        // BLK-F1-033 part 33g-1f-2b (open question 120, #527): the transitional grant that the deletion past the 90 days would have used is retired; the
+        // suppression goes only by the signed boundary retention.usp_SuppressNotifications, which refuses it (D28; BLK-F2-001). The retention role gets 229
+        // on reading, updating and deleting both tables, with or without the Retention mode; the foreign key that orders the deletion is still there.
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
-        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        foreach (var purge in new[] { false, true })
         {
-            var first = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"DELETE FROM notif.Notification WHERE Id = '{notifications[0]}';"));
-            first.Number.ShouldBe(547, "a notification with its deliveries");
-            first.Message.ShouldContain("\"FK_NotificationDelivery_Notification\"", Case.Sensitive);
+            if (purge)
+            {
+                await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+            }
 
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.NotificationDelivery;")).ShouldBe(4, "the retention role deletes the deliveries");
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.Notification;")).ShouldBe(2, "and then their notifications");
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+            {
+                foreach (var statement in new[]
+                {
+                    "SELECT COUNT(*) FROM notif.Notification;", "UPDATE notif.Notification SET ReadAtUtc = ReadAtUtc;", "DELETE FROM notif.Notification;",
+                    "SELECT COUNT(*) FROM notif.NotificationDelivery;", "UPDATE notif.NotificationDelivery SET Attempts = Attempts;", "DELETE FROM notif.NotificationDelivery;",
+                })
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, $"{statement} (purge mode {purge})");
+                }
+            }
         }
+
+        var first = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"DELETE FROM notif.Notification WHERE Id = '{notifications[0]}';"));
+        first.Number.ShouldBe(547, "control, as the owner: a notification with its deliveries");
+        first.Message.ShouldContain("\"FK_NotificationDelivery_Notification\"", Case.Sensitive);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM notif.NotificationDelivery;")).ShouldBe(4, "nothing was deleted");
     }
 
     [Fact]
@@ -422,7 +438,7 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
                 }
 
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.MissingPunchEscalationNotice;"))).Number
-                    .ShouldBe(229, $"{role}: only the retention role deletes a notice");
+                    .ShouldBe(229, $"{role} does not delete it, and the retention role has no direct DML either");
             }
         }
 
@@ -540,7 +556,7 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
                 }
 
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(session, "DELETE FROM notif.MissingPunchReconciliation;"))).Number
-                    .ShouldBe(229, $"{role}: only the retention role deletes it (the purge of the tenant)");
+                    .ShouldBe(229, $"{role} does not delete it, and the retention role has no direct DML either");
             }
         }
 

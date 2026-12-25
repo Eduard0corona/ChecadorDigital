@@ -6,23 +6,26 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The frozen transitional grant of <c>jornada_retention_role</c> (PA-107, resolution of the owner of 23-dic-2026 on #515; 06 §8): direct DML only on the
-/// tables of <see cref="PermissionScriptBuilder.TransitionalRetentionTables"/> that are still Suppressible. It reads <c>sys.database_permissions</c>
-/// directly and does not depend on the signed procedures or their verification, so it stays when the signing of 33g-1a is reverted (rollback, note §29).
+/// The frozen transitional grant of <c>jornada_retention_role</c> (PA-107, resolution of the owner of 23-dic-2026 on #515; 06 §8), retired in two cuts:
+/// nine tables in part 33g-1f-2a and the last three (<c>compl.AuditEntryNetwork</c>, <c>notif.Notification</c>, <c>notif.NotificationDelivery</c>) in part
+/// 33g-1f-2b (open questions 118 and 120, #525 and #527). <see cref="PermissionScriptBuilder.TransitionalRetentionTables"/> stays as an empty frozen set: the
+/// role has direct DML on no table. It reads <c>sys.database_permissions</c> directly and does not depend on the signed procedures or their verification,
+/// so it stays when the signing of 33g-1a is reverted (rollback, note §29).
 /// </summary>
 [Trait("TST", "TST-119")]
 public sealed class TransitionalRetentionGrantTests(SqlServerFixture sql)
 {
-    // The nine tables that left the transitional grant in part 33g-1f-2a, each with a column of it.
+    // The twelve tables of PA-107, each with a column of it: nine retired in part 33g-1f-2a and three in part 33g-1f-2b.
     private static readonly (string Table, string Column)[] Retired =
     [
         ("att.AttendanceNote", "Text"), ("notif.MissingPunchEscalationNotice", "Attempts"), ("notif.MissingPunchReconciliation", "Attempts"),
         ("org.KioskPairingCode", "UsedAtUtc"), ("req.RequestNote", "Text"), ("time.EmployeePunchState", "WorkState"), ("time.PunchLocation", "AccuracyM"),
-        ("time.PunchNetwork", "UserAgent"), ("time.PunchNote", "Text"),
+        ("time.PunchNetwork", "UserAgent"), ("time.PunchNote", "Text"), ("compl.AuditEntryNetwork", "UserAgent"), ("notif.Notification", "ReadAtUtc"),
+        ("notif.NotificationDelivery", "Attempts"),
     ];
 
     [Fact]
-    public async Task SEC_004_a_new_suppressible_table_gets_no_direct_dml_and_a_table_classified_out_of_suppressible_loses_it()
+    public async Task SEC_004_no_suppressible_table_gets_direct_dml_and_a_grant_given_back_by_hand_is_revoked_by_the_next_deployment()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true, withPunches: true, withNotifications: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -49,40 +52,53 @@ public sealed class TransitionalRetentionGrantTests(SqlServerFixture sql)
             return rows;
         }
 
-        PermissionScriptBuilder.TransitionalRetentionTables.ShouldNotContain("sample.SampleRecord");
-        (await RoleOn("notif.Notification")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "control: a listed Suppressible table keeps the transitional grant");
-        (await RoleOn("time.PunchNote")).ShouldBeEmpty("a Suppressible table that left the list (part 33g-1f-2a) has no direct DML");
+        PermissionScriptBuilder.TransitionalRetentionTables.ShouldBeEmpty("the frozen list is empty since part 33g-1f-2b");
+        foreach (var table in new[] { "notif.Notification", "notif.NotificationDelivery", "time.PunchNote" })
+        {
+            (await RoleOn(table)).ShouldBeEmpty($"{table}: a Suppressible table that left the list has no direct DML");
+        }
 
         await Migrate(Reclassified("sample.SampleRecord", TableClass.Suppressible)); // a new Suppressible table
         (await RoleOn("sample.SampleRecord")).ShouldBeEmpty("a table that is not in the frozen list never gets direct DML");
 
-        await Migrate(Reclassified("notif.Notification", TableClass.Mutable)); // listed, but no longer Suppressible
-        (await RoleOn("notif.Notification")).ShouldBeEmpty("a table classified out of Suppressible loses the transitional grant");
-
+        await Migrate(Reclassified("notif.Notification", TableClass.Mutable)); // reclassified out of Suppressible, and back
+        (await RoleOn("notif.Notification")).ShouldBeEmpty("a reclassified table gets nothing");
         await Migrate(TestDatabase.Classification);
-        (await RoleOn("notif.Notification")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "back in the classification of the product");
+        (await RoleOn("notif.Notification")).ShouldBeEmpty("back in the classification of the product, still nothing");
 
-        // A residual grant on any other table does not survive the next deployment.
+        // N-1 -> N: the database as the code of part 33g-1f-2a left it (the three permissions on the two tables of notif of this database), deployed by this
+        // code, loses them, and a second deployment is idempotent. A residual grant on any other table does not survive the next deployment either.
+        foreach (var table in new[] { "notif.Notification", "notif.NotificationDelivery" })
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"GRANT SELECT, UPDATE, DELETE ON {table} TO jornada_retention_role;");
+            (await RoleOn(table)).ShouldBe(["DELETE", "SELECT", "UPDATE"], $"{table}: the state N-1");
+        }
+
         await AppendOnlyTests.ExecuteAsync(connection, "GRANT DELETE ON sample.SampleRecord TO jornada_retention_role;");
-        (await RoleOn("sample.SampleRecord")).ShouldBe(["DELETE"]);
-        await Migrate(TestDatabase.Classification);
-        (await RoleOn("sample.SampleRecord")).ShouldBeEmpty("the next deployment revokes it");
+        foreach (var deployment in new[] { 1, 2 })
+        {
+            await Migrate(TestDatabase.Classification);
+            foreach (var table in new[] { "notif.Notification", "notif.NotificationDelivery", "sample.SampleRecord" })
+            {
+                (await RoleOn(table)).ShouldBeEmpty($"{table}: revoked by the deployment {deployment}");
+            }
+        }
     }
 
     /// <summary>
-    /// The retirement of part 33g-1f-2a (note of BLK-F1-033, §36): of the twelve tables of PA-107 only the three with a consumer of the direct DML keep the
-    /// grant, and a real login of the role, with nothing else, gets 229 on every other one, for reading, updating and deleting. The signed procedures, which
-    /// carry their permissions in their certificates, still run for that login; the suppression of the location and the network of a punch by an ARCO request
-    /// with that login is in <c>RetentionSuppressionTests</c> and <c>RetentionHoldCoverageTests</c>.
+    /// The retirement of parts 33g-1f-2a and 33g-1f-2b (note of BLK-F1-033, §36 and §37): none of the twelve tables of PA-107 keeps the grant, and a real
+    /// login of the role, with nothing else, gets 229 on every one, for reading, updating and deleting. The signed procedures, which carry their permissions
+    /// in their certificates, still run for that login; the suppression of the location and the network of a punch by an ARCO request with that login is in
+    /// <c>RetentionSuppressionTests</c> and <c>RetentionHoldCoverageTests</c>, and the boundary of the notifications in <c>NotificationRetentionTests</c>.
     /// </summary>
     [Fact]
     public async Task SEC_004_the_retired_transitional_grants_are_gone_for_a_real_login_of_the_role_and_its_signed_procedures_still_run()
     {
         await using var database = await TestDatabase.CreateAsync(
             sql, withRoles: true, withIdentity: true, withDataKeys: true, withLedger: true, withPunches: true, withAttendance: true, withRequests: true, withNotifications: true);
-        PermissionScriptBuilder.TransitionalRetentionTables.ShouldBe(["compl.AuditEntryNetwork", "notif.Notification", "notif.NotificationDelivery"], ignoreOrder: true);
+        PermissionScriptBuilder.TransitionalRetentionTables.ShouldBeEmpty();
 
-        // What the catalog says the role holds: EXECUTE procedure by procedure, and the transitional grant only on the three tables that keep it.
+        // What the catalog says the role holds: EXECUTE procedure by procedure, and nothing else.
         await using (var connection = await database.OpenAsync())
         {
             var rows = new List<string>();
@@ -99,12 +115,7 @@ public sealed class TransitionalRetentionGrantTests(SqlServerFixture sql)
                 }
             }
 
-            rows.ShouldBe(
-                [
-                    "compl.AuditEntryNetwork DELETE G", "compl.AuditEntryNetwork SELECT G", "compl.AuditEntryNetwork UPDATE G",
-                    "notif.Notification DELETE G", "notif.Notification SELECT G", "notif.Notification UPDATE G",
-                    "notif.NotificationDelivery DELETE G", "notif.NotificationDelivery SELECT G", "notif.NotificationDelivery UPDATE G",
-                ]);
+            rows.ShouldBeEmpty("no permission of the role but EXECUTE");
 
             // The verification of the migrator expects exactly that: a retired grant given back by hand is a finding that stops the deployment (06 §9.1).
             async Task<IReadOnlyList<string>> FindingsAsync() => await RetentionSignatureReader.FindAsync(
@@ -114,10 +125,18 @@ public sealed class TransitionalRetentionGrantTests(SqlServerFixture sql)
                 await TableCatalogReader.ReadAsync(connection, null, TestContext.Current.CancellationToken),
                 TestContext.Current.CancellationToken);
             (await FindingsAsync()).ShouldBeEmpty("control: the database as the migrator left it");
-            await AppendOnlyTests.ExecuteAsync(connection, "GRANT DELETE ON [time].PunchLocation TO jornada_retention_role;");
-            (await FindingsAsync()).ShouldContain(finding => finding.Contains("jornada_retention_role", StringComparison.Ordinal)
-                && finding.Contains("time.PunchLocation", StringComparison.Ordinal) && finding.Contains("DELETE", StringComparison.Ordinal));
-            await AppendOnlyTests.ExecuteAsync(connection, "REVOKE DELETE ON [time].PunchLocation FROM jornada_retention_role;");
+            foreach (var (table, permission) in new[] { ("[time].PunchLocation", "DELETE"), ("compl.AuditEntryNetwork", "DELETE"), ("notif.Notification", "SELECT"), ("notif.NotificationDelivery", "UPDATE") })
+            {
+                await AppendOnlyTests.ExecuteAsync(connection, $"GRANT {permission} ON {table} TO jornada_retention_role;");
+                var name = table.Replace("[", string.Empty, StringComparison.Ordinal).Replace("]", string.Empty, StringComparison.Ordinal);
+                (await FindingsAsync()).ShouldContain(
+                    finding => finding.Contains("jornada_retention_role", StringComparison.Ordinal) && finding.Contains(name, StringComparison.Ordinal)
+                        && finding.Contains(permission, StringComparison.Ordinal),
+                    $"{name} {permission}");
+                await AppendOnlyTests.ExecuteAsync(connection, $"REVOKE {permission} ON {table} FROM jornada_retention_role;");
+            }
+
+            (await FindingsAsync()).ShouldBeEmpty("revoked again");
         }
 
         await using var login = new SqlConnection(await RetentionReadsTests.LoginAsync(database));
@@ -134,13 +153,7 @@ public sealed class TransitionalRetentionGrantTests(SqlServerFixture sql)
             }
         }
 
-        // Control: the three tables that keep the grant (their consumers are in the note, §36), and a signed procedure, which needs no grant of the role on its
-        // tables (its certificate brings them).
-        foreach (var table in new[] { "compl.AuditEntryNetwork", "notif.Notification", "notif.NotificationDelivery" })
-        {
-            (await AppendOnlyTests.ExecuteAsync(login, $"DELETE FROM {table} WHERE 1 = 0;")).ShouldBe(0, table);
-        }
-
+        // Control: a signed procedure, which needs no grant of the role on its tables (its certificate brings them).
         await using var find = login.CreateCommand();
         find.CommandText = "EXEC retention.usp_FindEmployeeAccount @TenantId = @tenant, @EmployeeId = @employee;";
         find.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
