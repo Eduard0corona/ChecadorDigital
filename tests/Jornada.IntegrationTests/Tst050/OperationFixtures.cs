@@ -1227,9 +1227,10 @@ internal static class OperationFixtures
         },
 
         // The CSV imports of part 9f-2a (D57): the suite sends JSON, never a multipart, so an upload answers 415 to every role that may, before it reserves
-        // anything; the state of an import uploaded by somebody else, which the administrator of the whole tenant reads.
+        // anything; the state of an import uploaded by somebody else, and its errors (part 9f-2b-2), which the administrator of the whole tenant reads.
         ["Imports_Create"] = new() { Headers = static _ => Idempotent() },
         ["Imports_Get"] = new() { Seed = static (database, tenant) => ImportAsync(database, tenant) },
+        ["Imports_ListErrors"] = new() { Seed = static (database, tenant) => ImportAsync(database, tenant) },
 
         // API-Geofences (BLK-F1-010 part 10b-1): a new geofence with a name of its own on each call (one active name per work site); a PUT repeats the
         // seeded name and circle, so it writes no version, and a second deactivation answers the same geofence.

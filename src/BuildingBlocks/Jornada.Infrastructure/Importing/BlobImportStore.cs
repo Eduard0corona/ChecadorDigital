@@ -39,9 +39,10 @@ internal sealed class BlobImportStore(BlobContainerClient container, ITenantCont
         {
             download = (await blob.DownloadStreamingAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Value;
         }
-        catch (RequestFailedException exception) when (exception.Status == 404)
+        catch (RequestFailedException exception) when (exception.Status == 404 && exception.ErrorCode == BlobErrorCode.BlobNotFound.ToString())
         {
-            // BlobNotFound: no committed blob (uncommitted blocks are not a file).
+            // BlobNotFound: no committed blob (uncommitted blocks are not a file). Any other 404 (ContainerNotFound: a container missing or misconfigured)
+            // is not the file missing: it is rethrown, so the attempt falls and is retried instead of failing the import (review of #535, 5056803578).
             return null;
         }
 

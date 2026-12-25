@@ -966,6 +966,10 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.Property(static job => job.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static job => job.CommitMode).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static job => job.HaltReason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+
+            // 9f-2b-2 (resolution of the owner 8073872451): nullable and bounded, added by an expand compatible with N-1. No CHECK yet: the CHECK of the codes
+            // and of "Failed has a code" arrives once no producer of the earlier version remains.
+            entity.Property(static job => job.FailureCode).HasMaxLength(ImportFailureCodes.MaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static job => job.CommitRequestedAtUtc).HasColumnType("datetime2(3)");
             entity.Property(static job => job.HaltedAtUtc).HasColumnType("datetime2(3)");
             entity.Property(static job => job.LastProgressAtUtc).HasColumnType("datetime2(3)");

@@ -947,6 +947,12 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                     b.Property<int>("ErrorRows")
                         .HasColumnType("int");
 
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<int>("FileCleanupAttempts")
                         .HasColumnType("int");
 

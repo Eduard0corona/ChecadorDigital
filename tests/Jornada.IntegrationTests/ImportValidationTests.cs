@@ -2,7 +2,10 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Jornada.Application;
+using Jornada.Application.Auditing;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Importing;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -15,7 +18,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 
@@ -26,11 +29,13 @@ namespace Jornada.IntegrationTests;
 /// acotadas, Validación interrumpida; 07 §1.7 and §1.11; 05 §9.2; BLK-F1-009 part 9f-2b):
 /// <list type="bullet">
 ///   <item>an upload goes <c>Uploaded</c> → <c>Validating</c> → <c>Validated</c> with its rows, its keys and its counts, audited, and asks for the next;</item>
-///   <item>a file that cannot be read or is not the one uploaded fails with its reason, row 1 and the audit, and releases the turn;</item>
+///   <item>a file that cannot be read or is not the one uploaded fails with its code in the job (<c>FailureCode</c>) and the audit, without rows, and
+///   releases the turn (resolution of the owner 8073872451, part 9f-2b-2);</item>
 ///   <item>one import of the tenant at a time, across two instances, in the order of the turn, and a delivery repeated ends without effects;</item>
 ///   <item>a fallen attempt is taken back with its partial rows deleted, the stale attempt writes nothing, and past the limit the validation fails;</item>
 ///   <item>a failure that may heal gives the turn up at once, so the retry takes it back;</item>
-///   <item>another tenant neither sees nor waits.</item>
+///   <item>another tenant neither sees nor waits;</item>
+///   <item>no log carries a value of the file nor its path (TST-076).</item>
 /// </list>
 /// </summary>
 public sealed class ImportValidationTests(SqlServerFixture sql)
@@ -43,6 +48,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    [Trait("TST", "TST-076")]
     public async Task RF_ADM_007_an_upload_is_validated_in_its_turn_with_its_rows_keys_and_counts_audited_and_then_the_next_one_is_asked_for()
     {
         await using var world = await WorldAsync();
@@ -71,13 +77,24 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
 
         (await world.RunAsync(world.One, TestDatabase.TenantA, second)).ShouldBe("Validated");
 
+        // Validated with real errors by row (9f-2b-2): /errors shows the row with its column and no problem of the file; the job has no failure code.
+        var errors = await world.ErrorsAsync(TestDatabase.TenantA, first);
+        errors.FileProblem.ShouldBeNull();
+        var row = errors.Items.ShouldHaveSingleItem();
+        row.RowNumber.ShouldBe(3);
+        row.Errors.ShouldHaveSingleItem().Column.ShouldBe("rfc_razon_social");
+        var view = await world.ViewAsync(TestDatabase.TenantA, first);
+        (view.FailureCode, view.FailureMessage, view.TotalRows, view.ErrorRows).ShouldBe((null, null, 3, 1));
+
         // Delivered again: it ends without effects.
         (await world.RunAsync(world.Two, TestDatabase.TenantA, first)).ShouldBe("Validated");
         (await world.AuditAsync(TestDatabase.TenantA, first)).Count.ShouldBe(1);
+        world.Logs.ShouldNotLeak(world.Files, "Bruno", "Ríos", "Carla", "Soto", "Dario", "ZZZ990101AB1");
     }
 
     [Fact]
-    public async Task RF_ADM_007_a_file_missing_changed_or_unreadable_fails_with_its_reason_in_row_1_and_the_audit_and_releases_the_turn()
+    [Trait("TST", "TST-076")]
+    public async Task RF_ADM_007_a_file_missing_changed_or_unreadable_fails_with_its_code_in_the_job_and_the_audit_without_rows_and_releases_the_turn()
     {
         await using var world = await WorldAsync();
         var missing = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
@@ -90,17 +107,68 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         (await world.RunAsync(world.One, TestDatabase.TenantA, changed)).ShouldBe("Failed");
         (await world.RunAsync(world.One, TestDatabase.TenantA, unreadable)).ShouldBe("Failed");
 
+        // Resolution of the owner 8073872451 (part 9f-2b-2): the code in the job, fixed with the transition; no row stands for the file (row 1 is a real
+        // position); the audit proves the transition and its code; the counts claim nothing of a validation that did not end.
         foreach (var (job, code) in new[] { (missing, "ImportFileMissing"), (changed, "ImportFileChanged"), (unreadable, "ImportUnknownColumn") })
         {
-            var row = (await world.RowsAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem();
-            (row.Number, row.Status, row.HasKey).ShouldBe((1, "Error", false));
-            JsonDocument.Parse(row.Errors!).RootElement[0].GetProperty("code").GetString().ShouldBe(code);
+            (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBe(code);
+            (await world.RowsAsync(TestDatabase.TenantA, job)).ShouldBeEmpty("a file failure leaves no rows");
             JsonDocument.Parse((await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem().Scope).RootElement.GetProperty("reason").GetString()
                 .ShouldBe(code);
             (await world.JobAsync(TestDatabase.TenantA, job)).ShouldBe((0, 0, 0, (short)0, false));
+            var view = await world.ViewAsync(TestDatabase.TenantA, job);
+            (view.Status, view.FailureCode, view.FailureMessage).ShouldBe(("Failed", code, ImportFailureCodes.Message(code)));
+            var errors = await world.ErrorsAsync(TestDatabase.TenantA, job);
+            errors.Items.ShouldBeEmpty();
+            errors.FileProblem.ShouldBe(new ImportFileProblemView(code, ImportFailureCodes.Message(code)));
         }
 
         (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([changed, unreadable], ignoreOrder: true, "each failure released the turn to the next one");
+        world.Logs.ShouldNotLeak(world.Files, "Otro", "Archivo", "E-999", "columna_rara");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_failure_and_its_code_are_one_compare_and_set_with_the_audit_so_a_stale_attempt_a_duplicate_or_a_failing_audit_leave_no_trace()
+    {
+        // Resolution of the owner 8073872451: Failed fixes its code in the compare-and-set of the transition, with zero effects, the audit, the deletion of
+        // the partial rows and the request of the next turn, in one transaction.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var next = await world.UploadAsync(TestDatabase.TenantA, T0.AddMinutes(1), File("E-002,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,"));
+        var stale = await World.TakeAsync(world.One, TestDatabase.TenantA, job);
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, stale.AttemptId!.Value, 2)).IsSuccess.ShouldBeTrue();
+
+        // The audit fails: the transition, its code and the deletion of the rows go back with it, and no next is asked for.
+        world.FailAudit = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => World.FailAsync(world.One, TestDatabase.TenantA, job, stale.AttemptId.Value, "ImportFileMissing"));
+        world.FailAudit = false;
+        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Validating");
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+        (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static row => row.Number).ShouldBe([2]);
+        (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBeEmpty();
+
+        // A code outside the closed list is never written.
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => World.FailAsync(world.One, TestDatabase.TenantA, job, stale.AttemptId.Value, "El archivo ana.csv"));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+
+        // A retake: the stale attempt can no longer fail it (a compare-and-set on its attempt), nor leave its code.
+        world.Clock.Now = T0.AddMinutes(10);
+        var retaken = await World.TakeAsync(world.Two, TestDatabase.TenantA, job);
+        retaken.Outcome.ShouldBe(ImportTurnOutcome.Retaken);
+        (await World.FailAsync(world.One, TestDatabase.TenantA, job, stale.AttemptId.Value, "ImportFileChanged")).Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode);
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Validating");
+
+        // The attempt that holds it, with a partial row of its own, fails it once: its code, its rows deleted, one audit and the next asked for. A duplicate
+        // changes nothing.
+        (await World.WriteAsync(world.Two, TestDatabase.TenantA, job, retaken.AttemptId!.Value, 3)).IsSuccess.ShouldBeTrue();
+        (await World.FailAsync(world.Two, TestDatabase.TenantA, job, retaken.AttemptId.Value, "ImportFileMissing")).IsSuccess.ShouldBeTrue();
+        (await World.FailAsync(world.Two, TestDatabase.TenantA, job, retaken.AttemptId.Value, "ImportFileChanged")).Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode);
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBe("ImportFileMissing");
+        (await world.RowsAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem();
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([next]);
     }
 
     [Fact]
@@ -166,7 +234,8 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
         world.Files.FailReads = true;
         (await world.RunAsync(world.One, TestDatabase.TenantA, job)).ShouldBe("Validating");
-        await world.ScalarAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET LastProgressAtUtc = '{T0:yyyy-MM-ddTHH:mm:ss}' WHERE Id = '{job}'; SELECT @@ROWCOUNT;");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET LastProgressAtUtc = '{T0:yyyy-MM-ddTHH:mm:ss}' WHERE Id = '{job}'; SELECT @@ROWCOUNT;"))
+            .ShouldBe(1, "the progress put back as if the abandon never reached the database");
         world.Files.FailReads = false;
 
         world.Clock.Now = T0.AddMinutes(1);
@@ -258,7 +327,10 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
 
         (await World.TakeAsync(world.Two, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportTurnOutcome.RetriesExhausted);
         (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Failed");
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBe("RetriesExhausted", "fixed by the same compare-and-set (9f-2b-2)");
+        (await world.JobAsync(TestDatabase.TenantA, job)).ShouldBe((0, 0, 0, (short)3, false), "no counts of a validation that did not end");
         (await world.RowsAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.ErrorsAsync(TestDatabase.TenantA, job)).FileProblem!.Code.ShouldBe("RetriesExhausted");
         JsonDocument.Parse((await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem().Scope).RootElement.GetProperty("reason").GetString()
             .ShouldBe("RetriesExhausted");
         (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([next]);
@@ -266,6 +338,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
     }
 
     [Fact]
+    [Trait("TST", "TST-076")]
     public async Task RF_ADM_007_a_failure_that_may_heal_gives_the_turn_up_at_once_and_the_scheduled_run_takes_it_back_and_validates()
     {
         await using var world = await WorldAsync();
@@ -282,6 +355,84 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         world.Clock.Now = T0 + ImportValidationJob.RetakeDelays[0];
         (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
         (await world.JobAsync(TestDatabase.TenantA, job)).ShouldBe((1, 1, 0, (short)1, false));
+        world.Logs.Text().ShouldContain("IOException", Case.Sensitive, "the type of the exception is logged");
+        world.Logs.ShouldNotLeak(world.Files);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_an_abandon_that_fails_throws_so_hangfire_retries_and_the_retry_schedules_itself_for_the_deadline()
+    {
+        // MINOR 5056959675 of #535: the branch where the turn could not be given up. RunAsync throws (Hangfire retries it), nothing is scheduled, and the
+        // retry finds the attempt in progress and schedules itself for its deadline, never a retake before it.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        world.Files.FailReads = true;
+        world.FailAbandon = true;
+        await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.One, TestDatabase.TenantA, job));
+        world.Jobs.Scheduled.ShouldBeEmpty("a run that could not give its turn up schedules nothing: Hangfire retries it");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND Status = 'Validating' AND LastProgressAtUtc IS NOT NULL;"))
+            .ShouldBe(1, "the attempt still holds the turn within its deadline");
+
+        world.FailAbandon = false;
+        world.Files.FailReads = false;
+        world.Clock.Now = T0.AddMinutes(1);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validating", "the retry of Hangfire at 60 s meets it in progress");
+        world.Jobs.Scheduled.ShouldBe([(job, T0.AddMinutes(10) + ImportValidationJob.RetakeMargin)]);
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(0);
+        world.Clock.Now = world.Jobs.Scheduled[^1].At;
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated");
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_when_the_abandon_took_but_the_schedule_failed_the_retry_takes_it_back_at_once_with_one_more_retake()
+    {
+        // MINOR 5056958801 of #535, the other case: the turn was given up (LastProgressAtUtc null) and only the schedule failed. The retry of Hangfire does
+        // not wait for any deadline: it takes it back at once, with RetakeCount + 1.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        world.Files.FailReads = true;
+        world.Jobs.FailSchedule = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => world.RunAsync(world.One, TestDatabase.TenantA, job));
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND Status = 'Validating' AND LastProgressAtUtc IS NULL;"))
+            .ShouldBe(1, "the abandon took");
+
+        world.Jobs.FailSchedule = false;
+        world.Files.FailReads = false;
+        world.Clock.Now = T0.AddMinutes(1);
+        (await world.RunAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe("Validated", "the retry of Hangfire at 60 s takes it back at once");
+        (await world.RetakesAsync(TestDatabase.TenantA)).ShouldBe(1);
+        world.Jobs.Scheduled.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_take_waits_for_the_lock_of_the_tenant_and_without_it_in_time_takes_nothing()
+    {
+        // MINOR 5056835272 of #535: another transaction (an upload, a completion) holds imports:{TenantId}; the take waits for it and, past its 10 s,
+        // fails with ImportTurnLockNotGranted (the job is retried) without touching the job. With the lock free, it takes it.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        await using (var holder = await world.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = holder.BeginTransaction();
+            await using (var hold = holder.CreateCommand())
+            {
+                hold.Transaction = transaction;
+                hold.CommandText = "DECLARE @granted int; EXEC @granted = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @granted;";
+                hold.Parameters.AddWithValue("@resource", $"imports:{TestDatabase.TenantA.Value:D}");
+                ((int)(await hold.ExecuteScalarAsync(Token))!).ShouldBeGreaterThanOrEqualTo(0);
+            }
+
+            var take = await World.TakeResultAsync(world.One, TestDatabase.TenantA, job);
+            take.IsFailure.ShouldBeTrue("the take never decides without the lock of the tenant");
+            take.Error!.Code.ShouldBe(ImportValidationRules.LockNotGrantedCode);
+            await Should.ThrowAsync<ImportValidationNotFinishedException>(() => world.RunAsync(world.Two, TestDatabase.TenantA, job));
+            await transaction.RollbackAsync(Token);
+        }
+
+        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Uploaded", "nothing taken");
+        world.Jobs.Scheduled.ShouldBeEmpty();
+        (await World.TakeAsync(world.One, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportTurnOutcome.Taken);
     }
 
     [Fact]
@@ -346,6 +497,14 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
     private sealed class World(TestDatabase database) : IAsyncDisposable
     {
         public ManualTime Clock { get; } = new(T0);
+
+        public Logs Logs { get; } = new();
+
+        /// <summary>Whether the audit of the commands fails (to see a transition taken back with it).</summary>
+        public bool FailAudit { get; set; }
+
+        /// <summary>Whether giving the turn up fails (the dispatcher of the job throws on <see cref="AbandonImportValidationCommand"/>).</summary>
+        public bool FailAbandon { get; set; }
 
         public Files Files { get; } = new();
 
@@ -412,12 +571,12 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
                 await using var scope = instance.CreateAsyncScope();
                 var services = scope.ServiceProvider;
                 var validation = new ImportValidationJob(
-                    services.GetRequiredService<IDispatcher>(),
+                    new Abandons(services.GetRequiredService<IDispatcher>(), this),
                     services,
                     Jobs,
                     Clock,
                     services.GetRequiredService<IOptions<ImportTurnOptions>>(),
-                    NullLogger<ImportValidationJob>.Instance);
+                    services.GetRequiredService<ILogger<ImportValidationJob>>());
                 await validation.RunAsync(tenant, job, Token);
             }
 
@@ -426,6 +585,38 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
 
         public static Task<ImportValidationTurn> TakeAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
             SendAsync(instance, tenant, new TakeImportValidationTurnCommand(job)).ContinueWith(static task => task.Result.Value!, TaskScheduler.Default);
+
+        public static Task<Result<ImportValidationTurn>> TakeResultAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
+            SendAsync(instance, tenant, new TakeImportValidationTurnCommand(job));
+
+        public static Task<Result<bool>> FailAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, string code) =>
+            SendAsync(instance, tenant, new FailImportValidationCommand(job, attempt, code));
+
+        public Task<Microsoft.Data.SqlClient.SqlConnection> OpenAsync(TenantId tenant) => database.OpenAsync(tenant);
+
+        public async Task<string?> FailureCodeAsync(TenantId tenant, Guid job)
+        {
+            await using var connection = await database.OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT FailureCode FROM org.ImportJob WHERE Id = '{job}';";
+            return await command.ExecuteScalarAsync(Token) is string code ? code : null;
+        }
+
+        // GET /imports/{id} and GET /imports/{id}/errors as the administrator of the whole tenant reads them.
+        public Task<ImportView> ViewAsync(TenantId tenant, Guid job) =>
+            QueryAsync(tenant, new GetImportQuery(UserId.From(Guid.NewGuid()), EmployeeScope.WholeTenant, job));
+
+        public Task<ImportErrorPage> ErrorsAsync(TenantId tenant, Guid job) =>
+            QueryAsync(tenant, new ListImportErrorsQuery(UserId.From(Guid.NewGuid()), EmployeeScope.WholeTenant, job, Limit: null, Cursor: null));
+
+        private async Task<TResult> QueryAsync<TResult>(TenantId tenant, IQuery<TResult> query)
+        {
+            using var tenantScope = TenantScope.Begin(tenant);
+            await using var scope = One.CreateAsyncScope();
+            var result = await scope.ServiceProvider.GetRequiredService<IDispatcher>().Query(query, Token);
+            result.IsSuccess.ShouldBeTrue(result.Error?.Code);
+            return result.Value!;
+        }
 
         public static Task<Result<int>> WriteAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, int row) =>
             SendAsync(instance, tenant, new WriteImportRowsCommand(job, attempt, [new ImportRowDraft(row, "Valid", null, null)]));
@@ -542,7 +733,7 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
         private ServiceProvider Instance() => TestDatabase.BuildServices(database.ConnectionString, services =>
         {
             services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-            services.AddLogging();
+            services.AddLogging(logging => logging.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
             services.AddMetrics();
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<IImportValidationJobs>(Jobs);
@@ -552,13 +743,98 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
             services.AddAuditLogOfTheHost();
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddSingleton<IImportBlobStore>(Files);
+
+            // The audit of the host, failing on demand.
+            var audit = services.Last(static service => service.ServiceType == typeof(IAuditTrail));
+            services.Remove(audit);
+            services.AddScoped<IAuditTrail>(provider => new SwitchedAudit((IAuditTrail)ActivatorUtilities.CreateInstance(provider, audit.ImplementationType!), this));
         });
+    }
+
+    /// <summary>The audit of the host, or a failure while <see cref="World.FailAudit"/>.</summary>
+    private sealed class SwitchedAudit(IAuditTrail inner, World world) : IAuditTrail
+    {
+        public Task<long> RecordAsync(AuditRecord record, CancellationToken cancellationToken) =>
+            world.FailAudit ? throw new InvalidOperationException("The audit log is not available.") : inner.RecordAsync(record, cancellationToken);
+    }
+
+    /// <summary>The dispatcher of the job, whose abandon fails while <see cref="World.FailAbandon"/>.</summary>
+    private sealed class Abandons(IDispatcher inner, World world) : IDispatcher
+    {
+        public Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken) =>
+            world.FailAbandon && command is AbandonImportValidationCommand
+                ? throw new InvalidOperationException("SQL is not available.")
+                : inner.Send(command, cancellationToken);
+
+        public Task<Result<TResult>> Query<TResult>(IQuery<TResult> query, CancellationToken cancellationToken) => inner.Query(query, cancellationToken);
+    }
+
+    /// <summary>What the modules and the job log, with the values of its state and its exception, as text (TST-076).</summary>
+    private sealed class Logs : ILoggerProvider
+    {
+        private readonly List<string> _entries = [];
+
+        public string Text()
+        {
+            lock (_entries)
+            {
+                return string.Join('\n', _entries);
+            }
+        }
+
+        /// <summary>
+        /// No entry carries a name, a number, an RFC of the file or the path of its blob (TST-076: no personal data in logs), and something was logged at
+        /// all.
+        /// </summary>
+        public void ShouldNotLeak(Files files, params string[] values)
+        {
+            var text = Text();
+            text.ShouldNotBeEmpty();
+            foreach (var value in (string[])["Ana", "Zamora", .. values, .. files.Paths.Values])
+            {
+                text.ShouldNotContain(value, Case.Sensitive);
+            }
+
+            text.ShouldNotContain("ALF990101AB1", Case.Insensitive);
+            Regex.IsMatch(text, @"\bE-\d{3}\b").ShouldBeFalse("no employee number of the file");
+        }
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this);
+
+        public void Dispose()
+        {
+        }
+
+        private void Add(string entry)
+        {
+            lock (_entries)
+            {
+                _entries.Add(entry);
+            }
+        }
+
+        private sealed class Logger(Logs logs) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                var values = state is IEnumerable<KeyValuePair<string, object?>> pairs ? string.Join(';', pairs.Select(static pair => $"{pair.Key}={pair.Value}")) : string.Empty;
+                logs.Add($"{logLevel}|{eventId.Id}|{formatter(state, exception)}|{values}|{exception}");
+            }
+        }
     }
 
     /// <summary>The jobs of the imports, recorded instead of given to Hangfire: what each run scheduled and for when.</summary>
     private sealed class Jobs : IImportValidationJobs
     {
         private readonly List<(Guid Import, DateTimeOffset At)> _scheduled = [];
+
+        /// <summary>Whether scheduling fails (Hangfire's storage not answering).</summary>
+        public bool FailSchedule { get; set; }
 
         public IReadOnlyList<(Guid Import, DateTimeOffset At)> Scheduled
         {
@@ -577,6 +853,11 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
 
         public void Schedule(TenantId tenant, Guid importId, DateTimeOffset at)
         {
+            if (FailSchedule)
+            {
+                throw new InvalidOperationException("The storage of Hangfire is not available.");
+            }
+
             lock (_scheduled)
             {
                 _scheduled.Add((importId, at));

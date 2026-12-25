@@ -47,6 +47,12 @@ internal sealed class ImportJob : ITenantOwned, IAudited
 
     public string? HaltReason { get; set; }
 
+    /// <summary>
+    /// Why the job ended in <c>Failed</c>: a code of <see cref="Importing.ImportFailureCodes"/>, fixed by the compare-and-set of the transition (resolution of
+    /// the owner 8073872451; part 9f-2b-2). Null for any other status and for the legacy failures of 9f-2b-1. Never <see cref="HaltReason"/>.
+    /// </summary>
+    public string? FailureCode { get; set; }
+
     public DateTime? HaltedAtUtc { get; set; }
 
     public DateTime? LastProgressAtUtc { get; set; }

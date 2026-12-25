@@ -20,7 +20,7 @@ namespace Jornada.Modules.Organization.Importing;
 
 /// <summary>
 /// API-Admin-Organization, the CSV imports (07 §1.11, RF-ADM-007; D57, BLK-F1-009 part 9f-2a): upload the file in one streamed multipart request and
-/// read the state of the import. <c>Organization.Manage</c> (07: "HR, ADM"). The validation (9f-2b), the errors by row and the confirmation (9g) follow.
+/// read the state of the import and its errors by row (9f-2b-2). <c>Organization.Manage</c> (07: "HR, ADM"). The confirmation (9g) follows.
 /// </summary>
 internal static class ImportEndpoints
 {
@@ -73,12 +73,38 @@ internal static class ImportEndpoints
             .WithSummary("Estado y conteos de una importación")
             .WithDescription(
                 "Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y "
-                + "aplicadas), modo y motivo de detención de la confirmación. La ve quien la subió y quien alcanza toda la organización; nunca el nombre "
-                + "del archivo ni sus valores.")
+                + "aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son "
+                + "un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, "
+                + "ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; "
+                + "fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la "
+                + "organización; nunca el nombre del archivo ni sus valores.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
             .Produces<ImportView>()
             .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapGet("/imports/{importId:guid}/errors", ListErrorsAsync).WithName("Imports_ListErrors")
+            .WithSummary("Errores por fila y columna de una importación")
+            .WithDescription(
+                "Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la "
+                + "plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 "
+                + "por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o "
+                + "Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y "
+                + "message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve "
+                + "quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
+            .RequireRateLimiting(RateLimitPolicies.Read)
+            .Produces<ImportErrorPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return endpoints;
+    }
+
+    private static async Task<IResult> ListErrorsAsync(
+        Guid importId, int? limit, string? cursor, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new ListImportErrorsQuery(Person(user), scope, importId, limit, cursor), cancellationToken).ConfigureAwait(false))
+            .ToHttpResult();
     }
 
     private static async Task<IResult> GetAsync(
