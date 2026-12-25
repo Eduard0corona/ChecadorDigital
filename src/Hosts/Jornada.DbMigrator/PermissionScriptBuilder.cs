@@ -11,12 +11,12 @@ namespace Jornada.DbMigrator;
 /// </summary>
 /// <remarks>
 /// The retention role gets direct <c>SELECT</c>, <c>UPDATE</c> and <c>DELETE</c> only on the tables of <see cref="TransitionalRetentionTables"/> that are still
-/// Suppressible (resolution of the owner of 23-dic-2026 on #515, PA-107: frozen at the twelve tables of that day, three since part 33g-1f-2a; a new Suppressible table gets no direct DML,
-/// and a table classified out of Suppressible loses it, because every classified table first loses every grant of the role): the transitional difference of 06 §8, which the
-/// resolutions of the owner of 19 and 22-dic-2026 keep until the consumers that suppress with direct DML move to signed procedures (ADR-IMP-015, point 3; no real
-/// purge is enabled while it lasts), and which the verification of the migrator expects exactly (<see cref="RetentionSignatureReader"/>). Everywhere else, append-only
-/// tables included, it acts only through the procedures of the <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on
-/// 2026-11-29): each procedure is signed with a certificate whose user gets just what that procedure needs, and the role gets <c>EXECUTE</c>
+/// Suppressible (resolution of the owner of 23-dic-2026 on #515, PA-107: frozen at the twelve tables of that day, three since part 33g-1f-2a and none since
+/// part 33g-1f-2b; a new Suppressible table gets no direct DML, and a table classified out of Suppressible loses it, because every classified table first loses
+/// every grant of the role): the transitional difference of 06 §8, which the resolutions of the owner of 19 and 22-dic-2026 kept until the consumers that
+/// suppressed with direct DML moved to signed procedures (ADR-IMP-015, point 3; no real purge is enabled while it lasts), and which the verification of the
+/// migrator expects exactly (<see cref="RetentionSignatureReader"/>). Everywhere else, append-only tables included, it acts only through the procedures of the
+/// <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on 2026-11-29): each procedure is signed with a certificate whose user gets just what that procedure needs, and the role gets <c>EXECUTE</c>
 /// (<see cref="RetentionProceduresReader"/>). This builder grants the retention role nothing on an append-only table. Inside a signed procedure the trigger still
 /// decides: <c>IS_MEMBER</c> looks at the caller, the purge flag must be set, and an <c>UPDATE</c> never passes (06 §5.2).
 /// </remarks>
@@ -33,19 +33,21 @@ internal static class PermissionScriptBuilder
     /// of the role on it; none is ever added.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Part 33g-1f-2a (note of BLK-F1-033, §36) took out nine of the twelve: <c>time.PunchLocation</c> and <c>time.PunchNetwork</c>, which the handlers suppress
     /// only through their signed procedures (33g-1e, 33g-1e2), and <c>att.AttendanceNote</c>, <c>notif.MissingPunchEscalationNotice</c>,
     /// <c>notif.MissingPunchReconciliation</c>, <c>org.KioskPairingCode</c>, <c>req.RequestNote</c>, <c>time.EmployeePunchState</c> and <c>time.PunchNote</c>,
-    /// whose every path of retention fails closed or does not apply, so no code of the product uses the grant on them. What stays has a consumer of the direct
-    /// DML: the two tables of <c>notif</c> (the handler of the notifications deletes them with the context of the module) and <c>compl.AuditEntryNetwork</c>
-    /// (the purge of R-AUD deletes the network before its entry; open question 118).
+    /// whose every path of retention fails closed or does not apply, so no code of the product uses the grant on them.
+    /// </para>
+    /// <para>
+    /// Part 33g-1f-2b (note of BLK-F1-033, §37; delegated resolutions of the owner of 25-dic-2026 on #525 and #527, open questions 118 and 120) took out the
+    /// last three: <c>compl.AuditEntryNetwork</c>, whose only user of the grant was a helper of the tests (the purge of R-AUD will go by its own signed path,
+    /// network first, in the same transaction), and <c>notif.Notification</c> with <c>notif.NotificationDelivery</c>, whose handlers now call the signed
+    /// boundary <c>retention.usp_SuppressNotifications</c> before reading anything and fail closed. The list is empty and stays: it can never grow again, and
+    /// the verification of the migrator still derives from it, through <see cref="HasTransitionalGrant"/>, that the role holds no direct DML on any table.
+    /// </para>
     /// </remarks>
-    internal static readonly IReadOnlySet<string> TransitionalRetentionTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "compl.AuditEntryNetwork",
-        "notif.Notification",
-        "notif.NotificationDelivery",
-    };
+    internal static readonly IReadOnlySet<string> TransitionalRetentionTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether the retention role keeps the transitional direct DML on the table: listed and still Suppressible (PA-107).</summary>
     internal static bool HasTransitionalGrant(TableRule rule) =>
