@@ -2,6 +2,7 @@ using Jornada.Application;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.SharedKernel;
+using Microsoft.Extensions.Logging;
 using NodaTime;
 
 namespace Jornada.Modules.Requests.Tests.Approvals;
@@ -53,12 +54,42 @@ public sealed class TenantCalendarTests
         foreach (var zone in new[] { null, string.Empty, "UTC", "Etc/GMT+6", "America/Chicago", "america/mexico_city", "Mars/Olympus" })
         {
             TenantCalendar.Zone(zone).ShouldBeNull(zone);
-            await Should.ThrowAsync<InvalidOperationException>(() => new TenantCalendar(new Tenant(), new Zones(zone)).ZoneAsync(TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<InvalidOperationException>(() => new TenantCalendar(new Tenant(), new Zones(zone), new Capture()).ZoneAsync(TestContext.Current.CancellationToken));
         }
 
-        (await new TenantCalendar(new Tenant(), new Zones("America/Tijuana")).ZoneAsync(TestContext.Current.CancellationToken)).ShouldBe(Tijuana);
+        (await new TenantCalendar(new Tenant(), new Zones("America/Tijuana"), new Capture()).ZoneAsync(TestContext.Current.CancellationToken)).ShouldBe(Tijuana);
         await Should.ThrowAsync<InvalidOperationException>(
-            () => new TenantCalendar(new Tenant(null), new Zones("America/Tijuana")).ZoneAsync(TestContext.Current.CancellationToken), "without a tenant in scope");
+            () => new TenantCalendar(new Tenant(null), new Zones("America/Tijuana"), new Capture()).ZoneAsync(TestContext.Current.CancellationToken), "without a tenant in scope");
+    }
+
+    [Fact]
+    public async Task PA_F2_004_57_a_zone_that_is_absent_or_not_valid_gives_its_own_signal_without_the_zone_and_a_failure_reading_it_does_not()
+    {
+        foreach (var (zone, reason) in new[]
+        {
+            ((string?)null, TenantZoneProblem.Absent), (string.Empty, TenantZoneProblem.Absent), ("  ", TenantZoneProblem.Absent), ("Etc/GMT+6", TenantZoneProblem.Invalid),
+            ("America/Chicago", TenantZoneProblem.Invalid), ("Mars/Olympus", TenantZoneProblem.Invalid),
+        })
+        {
+            var tenant = new Tenant();
+            var log = new Capture();
+            await Should.ThrowAsync<InvalidOperationException>(() => new TenantCalendar(tenant, new Zones(zone), log).ZoneAsync(TestContext.Current.CancellationToken));
+            var entry = log.Entries.ShouldHaveSingleItem(zone);
+            (entry.Id, entry.Level, entry.Values["Reason"]).ShouldBe((1911, LogLevel.Error, (object?)reason), zone);
+            entry.Values.Keys.ShouldBe(["Reason", "{OriginalFormat}"], ignoreOrder: true, "only the bounded reason");
+            if (!string.IsNullOrWhiteSpace(zone))
+            {
+                entry.Message.ShouldNotContain(zone, Case.Insensitive, "never the zone that was read");
+            }
+
+            entry.Message.ShouldNotContain(tenant.TenantId!.Value.Value.ToString(), Case.Insensitive, "never the tenant");
+        }
+
+        // A valid zone logs nothing; a failure of the database reading it goes up as it is, without the signal of a zone that is not valid.
+        var quiet = new Capture();
+        await new TenantCalendar(new Tenant(), new Zones("America/Mexico_City"), quiet).ZoneAsync(TestContext.Current.CancellationToken);
+        await Should.ThrowAsync<TimeoutException>(() => new TenantCalendar(new Tenant(), new Failing(), quiet).ZoneAsync(TestContext.Current.CancellationToken));
+        quiet.Entries.ShouldBeEmpty();
     }
 
     private sealed class Tenant(TenantId? tenant) : ITenantContext
@@ -74,5 +105,29 @@ public sealed class TenantCalendarTests
     private sealed class Zones(string? zone) : ITenantTimeZones
     {
         public Task<string?> FindDefaultTimeZoneAsync(TenantId tenant, CancellationToken cancellationToken) => Task.FromResult(zone);
+    }
+
+    private sealed class Failing : ITenantTimeZones
+    {
+        public Task<string?> FindDefaultTimeZoneAsync(TenantId tenant, CancellationToken cancellationToken) => throw new TimeoutException("A transient failure.");
+    }
+
+    private sealed record LogEntry(int Id, LogLevel Level, string Message, IReadOnlyDictionary<string, object?> Values);
+
+    private sealed class Capture : ILogger<TenantCalendar>
+    {
+        public List<LogEntry> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            ArgumentNullException.ThrowIfNull(formatter);
+            var values = state is IEnumerable<KeyValuePair<string, object?>> pairs ? pairs.ToDictionary(static pair => pair.Key, static pair => pair.Value) : [];
+            Entries.Add(new(eventId.Id, logLevel, formatter(state, exception), values));
+        }
     }
 }
