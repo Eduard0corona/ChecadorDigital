@@ -113,7 +113,7 @@ internal static class ImportBusinessKey
 /// (<c>CreateEmployeeHandler</c>); whether an update of a worker already registered may name them is decided by the confirmation (9g), which validates
 /// every row again against the data in force.</para>
 /// <para><c>SUPUESTO</c>: the direct manager exists when their number has a relation in force in the same employer, or comes in another row of the file with
-/// the same RFC of the employer that ends valid (no errors of its own, its own manager found; a row that names itself is already an error of the reader); the confirmation checks it again before applying (9g).</para>
+/// the same RFC of the employer that ends valid (no errors of its own, its own manager found, not on a cycle of managers of the file; a row that names itself is already an error of the reader); the confirmation checks it again before applying (9g).</para>
 /// <para><c>SUPUESTO</c>: the permissions of the person who uploaded the file over each unit, the CURP already registered in the tenant and whether a row
 /// is a registration or an update are revalidated by the confirmation (9g, 07 §1.11: "revalidando hash, permisos y datos de negocio"); this part does
 /// not decide them.</para>
@@ -194,16 +194,31 @@ internal static class ImportRowResolver
             || entry.Errors.Exists(error => error.Column == EmployeeImportColumns.Manager.Name)
             || (keys.NumbersInForce.TryGetValue(employer.Id, out var numbers) && numbers.Contains(manager))
             || inFile.Contains((employer.Rfc.ToUpperInvariant(), manager));
-        for (var changed = true; changed;)
+        // A chain of managers inside the file that comes back to a row is a cycle: the confirmation would refuse it (ManagerTree.Cycle, as Managers
+        // does), so those rows drop out too, and the fixpoint runs again for the rows that hang from them (review of #535).
+        var inCycle = new HashSet<(string Rfc, string Number)>();
+        while (true)
         {
-            changed = false;
-            foreach (var entry in resolved)
+            for (var changed = true; changed;)
             {
-                if (entry.Errors.Count == 0 && entry.Employer is not null && entry.Row.Employment.EmployeeNumber is { } number && !ManagerFound(entry))
+                changed = false;
+                foreach (var entry in resolved)
                 {
-                    changed |= inFile.Remove((entry.Employer.Rfc.ToUpperInvariant(), number));
+                    if (entry.Errors.Count == 0 && entry.Employer is not null && entry.Row.Employment.EmployeeNumber is { } number && !ManagerFound(entry))
+                    {
+                        changed |= inFile.Remove((entry.Employer.Rfc.ToUpperInvariant(), number));
+                    }
                 }
             }
+
+            var cycles = Cycles(resolved.Select(static entry => (entry.Errors.Count, entry.Employer, entry.Row)), inFile);
+            if (cycles.Count == 0)
+            {
+                break;
+            }
+
+            inCycle.UnionWith(cycles);
+            inFile.ExceptWith(cycles);
         }
 
         var drafts = new List<ImportRowDraft>(file.Rows.Count);
@@ -211,7 +226,12 @@ internal static class ImportRowResolver
         {
             var (row, errors, employer) = entry;
             bool Has(ImportColumn column) => errors.Exists(error => error.Column == column.Name);
-            if (!ManagerFound(entry))
+            if (errors.Count == 0 && employer is not null && row.Employment.EmployeeNumber is { } own && inCycle.Contains((employer.Rfc.ToUpperInvariant(), own)))
+            {
+                errors.Add(new ImportCellError(
+                    EmployeeImportColumns.Manager.Name, "La cadena de jefes directos de las filas del archivo vuelve a este trabajador: cerraría un ciclo."));
+            }
+            else if (!ManagerFound(entry))
             {
                 errors.Add(new ImportCellError(
                     EmployeeImportColumns.Manager.Name, "No hay un trabajador vigente con ese número en la misma razón social, ni viene en otra fila válida del archivo."));
@@ -229,6 +249,51 @@ internal static class ImportRowResolver
         }
 
         return drafts;
+    }
+
+    // The rows of the file that lie on a cycle of managers among the rows still valid (each row has at most one manager, so a walk from each row ends
+    // outside the file, at a row already walked, or on a cycle).
+    private static HashSet<(string Rfc, string Number)> Cycles(
+        IEnumerable<(int Errors, ImportEmployerKey? Employer, EmployeeImportRow Row)> rows, HashSet<(string Rfc, string Number)> inFile)
+    {
+        var next = new Dictionary<(string Rfc, string Number), (string Rfc, string Number)>();
+        foreach (var (errors, employer, row) in rows)
+        {
+            if (errors == 0 && employer is not null && row.Employment.EmployeeNumber is { } number && row.ManagerEmployeeNumber is { } manager)
+            {
+                var rfc = employer.Rfc.ToUpperInvariant();
+                if (inFile.Contains((rfc, number)) && inFile.Contains((rfc, manager)))
+                {
+                    next.TryAdd((rfc, number), (rfc, manager));
+                }
+            }
+        }
+
+        var cycles = new HashSet<(string Rfc, string Number)>();
+        var done = new HashSet<(string Rfc, string Number)>();
+        foreach (var start in next.Keys)
+        {
+            var path = new List<(string Rfc, string Number)>();
+            var onPath = new HashSet<(string Rfc, string Number)>();
+            var node = start;
+            while (!done.Contains(node) && onPath.Add(node))
+            {
+                path.Add(node);
+                if (!next.TryGetValue(node, out node))
+                {
+                    break;
+                }
+            }
+
+            if (onPath.Contains(node) && !done.Contains(node))
+            {
+                cycles.UnionWith(path.Skip(path.IndexOf(node)));
+            }
+
+            done.UnionWith(path);
+        }
+
+        return cycles;
     }
 
     /// <summary>The errors of a row as <c>org.ImportJobRow.ErrorsJson</c> keeps them: the column (null for the whole row or file) and the message.</summary>

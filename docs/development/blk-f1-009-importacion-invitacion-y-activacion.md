@@ -983,7 +983,7 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
   - `CompleteImportValidationCommand`: `Validated` con sus conteos (total, válidas, con error), `AttemptId` a nulo, auditoría `ImportValidated` con los conteos y, en la misma transacción bajo el *applock*, la petición de la siguiente importación que espera.
   - `FailImportValidationCommand`: `Failed` con `AppliedRows = 0` en el compare-and-set, sus filas borradas, el problema como errores de la fila 1 (el encabezado: `[{"column": null, "code", "message"}]`), auditoría `ImportValidationFailed` con el código y la petición de la siguiente. El mismo archivo se puede volver a subir (07 §1.11).
 - **El intento interrumpido**: cualquier otra excepción (Storage, SQL, el *worker* que se detiene) da el turno al instante (`AbandonImportValidationCommand`: compare-and-set sobre el intento que deja `LastProgressAtUtc` en nulo) y se relanza. El reintento de Hangfire lo retoma sin esperar el plazo, con un `RetakeCount` más. Si el abandono no respondió, el reintento lo encuentra `InProgress` y se programa para su vencimiento.
-- **Registros y métricas**: la métrica `imports.validation` cuenta cada resultado por estado (`taken`, `retaken`, `not_its_turn`, `nothing_to_do`, `validated`, `failed`, `retries_exhausted`, `attempt_lost`, `abandoned`). Los registros (EventId 3912 a 3917) llevan resultados, conteos, códigos y el tipo de excepción; nunca un valor del archivo, su ruta ni una fila.
+- **Registros y métricas**: la métrica `imports.validation` cuenta cada resultado por estado (`taken`, `retaken`, `not_its_turn`, `nothing_to_do`, `in_progress`, `validated`, `failed`, `retries_exhausted`, `attempt_lost`, `abandoned`). `in_progress` es la señal de que una entrega encontró la validación en curso y se programó para su vencimiento (también con el EventId 3913): repetida en un mismo trabajo, indica un intento que cayó sin ceder el turno. Los registros (EventId 3912 a 3917) llevan resultados, conteos, códigos y el tipo de excepción; nunca un valor del archivo, su ruta ni una fila.
 - **MINOR 5055889464 de #533**: en `AbortImportUploadHandler`, un *applock* no concedido devolvía `false`, igual que un compare-and-set sin filas, y salía como `NotAdjudicated`, sin aviso y con la métrica de "nada pendiente". Ahora devuelve el fallo `ImportUploadRules.Lost()`, y `ImportUploadCleanup` lo cuenta como `AdjudicationUncertain`, con la métrica `adjudication_uncertain` y el aviso 3911, sin ninguna llamada destructiva.
 - **Infraestructura**: el *worker* recibe la configuración del contenedor `imports` (`readsImports: true` en `infra/modules/appservice.bicep`) y registra el almacén con `AddJornadaImportFiles`. Su rol en el contenedor ya era Contributor (`blobWriters` en `infra/main.bicep`); esta parte solo lee. `bicep` no está instalado en este equipo, así que el cambio no se pudo compilar.
 - **Sin migraciones**: el esquema de 9f-2a ya traía todas las columnas e índices (`AttemptId`, `LastProgressAtUtc`, `RetakeCount`, `IX_ImportJob_TenantId_Status_QueuedAtUtc` y el índice filtrado de las confirmaciones nunca tomadas).
@@ -1045,7 +1045,7 @@ Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque,
 - Unitarias:
   - `ImportUploadCleanupTests` (MINOR): una adjudicación fallida da `AdjudicationUncertain`, con la métrica y el aviso, y sin llamadas al almacén; una que responde `false` sigue en `NotAdjudicated` sin aviso.
   - `ImportTurnTests` (4): uno en curso detiene a los demás; el plazo vencido o cedido vuelve a esperar; el orden entre clases, con el `Id` para desempatar; y las confirmaciones nunca tomadas por `AdmissionSequence`.
-  - `ImportRowResolverTests` (5): cada clave y cada error en su columna, sin los valores; el jefe del archivo solo si su fila termina válida, también en cadena; O-3; el vector de `import-key/v1`; y el problema de archivo con su código.
+  - `ImportRowResolverTests` (6): cada clave y cada error en su columna, sin los valores; el jefe del archivo solo si su fila termina válida, también en cadena; un ciclo de jefes dentro del archivo (de dos y de tres filas) es error de sus filas y de las que cuelgan de ellas; O-3; el vector de `import-key/v1`; y el problema de archivo con su código.
 - `ExportGenerationTests`: los servidores de Hangfire con la cola `imports` en el suyo.
 
 ### Mutaciones (parte 9f-2b-1)
@@ -1062,7 +1062,8 @@ Una por regla nueva: copia con `cp`, la mutación, la prueba, la restauración y
 | Entrega repetida durante la validación | sin la comprobación de "en curso" del propio trabajo | `…_two_instances_never_hold_the_turn_…` |
 | Un intento caído sin ceder el turno se queda en `Validating` | el job no programa la retoma con `InProgress` | `…_an_attempt_that_fell_…`, `…_when_the_abandon_did_not_reach_…`, `…_a_delivery_repeated_while_the_attempt_lives_…` |
 | La versión exacta (`FileSha256`) | sin comparar el SHA-256 | `…_a_file_missing_changed_or_unreadable_…` |
-| Razón social inactiva | no se comprueba el estado | `ImportRowResolverTests` (1 de 5) |
+| Razón social inactiva | no se comprueba el estado | `ImportRowResolverTests` (1 de 6) |
+| Un ciclo de jefes del archivo queda `Valid` | sin la detección de ciclos | `…_a_cycle_of_managers_inside_the_file_…` |
 | La subida encola su validación | sin `outbox.Add` | `StructureEndpointsTests.RF_ADM_007_an_upload_streams_the_file_…` |
 | MINOR 5055889464 | `return false` | `ImportAdmissionTests.RF_ADM_007_an_abort_whose_lock_…` |
 

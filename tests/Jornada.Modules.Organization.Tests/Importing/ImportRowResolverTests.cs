@@ -89,6 +89,31 @@ public sealed class ImportRowResolverTests
     }
 
     [Fact]
+    public void RF_ADM_007_a_cycle_of_managers_inside_the_file_is_an_error_of_its_rows_and_of_the_rows_that_hang_from_them()
+    {
+        // Review of #535: the confirmation refuses a cycle (ManagerTree.Cycle), so the validation never leaves its rows valid; with two rows and three.
+        const string Cycle = "La cadena de jefes directos de las filas del archivo vuelve a este trabajador: cerraría un ciclo.";
+        const string NotFound = "No hay un trabajador vigente con ese número en la misma razón social, ni viene en otra fila válida del archivo.";
+        var rows = Resolve(
+            "E-010,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,E-011",
+            "E-011,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,E-010",
+            "E-020,ALF990101AB1,Carla,Soto,2026-01-01,mensual,CDMX-01,,E-021",
+            "E-021,ALF990101AB1,Dario,Paz,2026-01-01,mensual,CDMX-01,,E-022",
+            "E-022,ALF990101AB1,Elena,Ruiz,2026-01-01,mensual,CDMX-01,,E-020",
+            "E-030,ALF990101AB1,Fabio,Lara,2026-01-01,mensual,CDMX-01,,E-010",    // hangs from a cycle
+            "E-040,ALF990101AB1,Gina,Mora,2026-01-01,mensual,CDMX-01,,E-041",     // a chain of the file that ends in force
+            "E-041,ALF990101AB1,Hugo,Vela,2026-01-01,mensual,CDMX-01,,J-001");
+
+        rows.Select(static row => row.Status).ShouldBe(["Error", "Error", "Error", "Error", "Error", "Error", "Valid", "Valid"]);
+        foreach (var row in rows.Take(5))
+        {
+            Errors(row).ShouldBe([("jefe_numero_empleado", Cycle)]);
+        }
+
+        Errors(rows[5]).ShouldBe([("jefe_numero_empleado", NotFound)]);
+    }
+
+    [Fact]
     public void RF_ADM_007_an_employer_that_does_not_operate_at_the_work_site_today_is_an_error_of_the_work_site()
     {
         var keys = Keys with
