@@ -203,6 +203,37 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
             .ShouldBe(1);
     }
 
+    [Fact]
+    public async Task RF_ADM_007_an_abort_whose_lock_of_the_tenant_does_not_come_in_time_decides_nothing_and_fails_instead_of_answering_not_pending()
+    {
+        // MINOR 5055889464 of PR #533 (BLK-F1-009 part 9f-2b): a lock not granted is not "nothing pending" (a CAS with zero rows); the adjudication fails, so
+        // ImportUploadCleanup counts it as AdjudicationUncertain, with its metric and its warning, and the reservation stays streaming for 9f-2c.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var instance = Instance(database, new ManualTime(T0));
+        var streaming = (await ReserveAsync(instance, TestDatabase.TenantA, Limits(perHour: 10))).Reservation!.UploadId;
+
+        // Another transaction (a completion, a validation) holds the lock of the tenant past the 10 s of the adjudication.
+        await using var holder = await database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = holder.BeginTransaction();
+        await using (var hold = holder.CreateCommand())
+        {
+            hold.Transaction = transaction;
+            hold.CommandText = "DECLARE @granted int; EXEC @granted = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @granted;";
+            hold.Parameters.AddWithValue("@resource", $"imports:{TestDatabase.TenantA.Value:D}");
+            ((int)(await hold.ExecuteScalarAsync(Token))!).ShouldBeGreaterThanOrEqualTo(0);
+        }
+
+        var adjudication = await AdjudicateResultAsync(instance, TestDatabase.TenantA, streaming);
+        adjudication.IsFailure.ShouldBeTrue("a lock not granted decided nothing: never false, which reads as 'not this request's'");
+        adjudication.Error!.Reason.ShouldBe(ImportUploadRules.LostReason);
+        await transaction.RollbackAsync(Token);
+        (await ScalarAsync(database, TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportUpload WHERE Id = '{streaming}' AND Status = 'Streaming';"))
+            .ShouldBe(1, "nothing adjudicated");
+
+        // With the lock free, the same adjudication takes it.
+        (await AdjudicateAsync(instance, TestDatabase.TenantA, streaming)).ShouldBeTrue();
+    }
+
     private static async Task ExecuteAsync(TestDatabase database, TenantId tenant, string statement)
     {
         await using var connection = await database.OpenAsync(tenant);
@@ -260,14 +291,17 @@ public sealed class ImportAdmissionTests(SqlServerFixture sql)
         (await RecordDeletedAsync(instance, tenant, uploadId)).ShouldBeTrue();
     }
 
-    private static async Task<bool> AdjudicateAsync(ServiceProvider instance, TenantId tenant, Guid uploadId)
+    private static async Task<bool> AdjudicateAsync(ServiceProvider instance, TenantId tenant, Guid uploadId) =>
+        (await AdjudicateResultAsync(instance, tenant, uploadId)).Value;
+
+    private static async Task<Result<bool>> AdjudicateResultAsync(ServiceProvider instance, TenantId tenant, Guid uploadId)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = instance.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var handler = new AbortImportUploadHandler(services.GetRequiredService<OrganizationDbContext>(), services.GetRequiredService<ITenantContext>());
-        return (await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
-            token => handler.Handle(new AbortImportUploadCommand(uploadId), token), Token)).Value;
+        return await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+            token => handler.Handle(new AbortImportUploadCommand(uploadId), token), Token);
     }
 
     private static async Task<bool> RecordDeletedAsync(ServiceProvider instance, TenantId tenant, Guid uploadId, RecordingAudit? audit = null)

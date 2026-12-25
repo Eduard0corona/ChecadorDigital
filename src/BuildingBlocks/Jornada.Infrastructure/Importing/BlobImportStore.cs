@@ -30,6 +30,47 @@ internal sealed class BlobImportStore(BlobContainerClient container, ITenantCont
         new Upload(new BlockBlobExportUpload(container.GetBlockBlobClient(Checked(path)), ContentType, blockSize), blockSize);
 
     /// <inheritdoc />
+    public async Task<byte[]?> ReadAsync(string path, long maxBytes, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        var blob = container.GetBlockBlobClient(Checked(path));
+        BlobDownloadStreamingResult download;
+        try
+        {
+            download = (await blob.DownloadStreamingAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Value;
+        }
+        catch (RequestFailedException exception) when (exception.Status == 404)
+        {
+            // BlobNotFound: no committed blob (uncommitted blocks are not a file).
+            return null;
+        }
+
+        using (download)
+        {
+            if (download.Details.ContentLength > maxBytes)
+            {
+                throw new InvalidDataException("The file of the import is longer than the limit of an import.");
+            }
+
+            // Bounded by maxBytes + 1 whatever the declared length says, so a longer body is detected without reading it whole.
+            using var bytes = new MemoryStream((int)Math.Min(download.Details.ContentLength, maxBytes));
+            var buffer = new byte[81_920];
+            int read;
+            while ((read = await download.Content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (bytes.Length + read > maxBytes)
+                {
+                    throw new InvalidDataException("The file of the import is longer than the limit of an import.");
+                }
+
+                bytes.Write(buffer, 0, read);
+            }
+
+            return bytes.ToArray();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task DeleteAsync(string path, CancellationToken cancellationToken)
     {
         var blob = container.GetBlockBlobClient(Checked(path));

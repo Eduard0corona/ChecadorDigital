@@ -18,10 +18,13 @@ internal enum ImportCleanupOutcome
     /// <summary>Adjudicated; nothing ever reached Storage, and that is recorded (B).</summary>
     NothingWritten,
 
-    /// <summary>The reservation is not this request's: completed with its job, closed by another hand, or the lock did not come. Nothing touched.</summary>
+    /// <summary>The reservation is not this request's: completed with its job, or closed by another hand. Nothing touched.</summary>
     NotAdjudicated,
 
-    /// <summary>The adjudication did not answer (a timeout, the database, an outcome unknown): nothing destructive, the reference stays for 9f-2c.</summary>
+    /// <summary>
+    /// The adjudication did not answer or decided nothing (a timeout, the database, the lock of the tenant not granted in time, an outcome unknown): nothing
+    /// destructive, the reference stays for 9f-2c.
+    /// </summary>
     AdjudicationUncertain,
 
     /// <summary>The tenant has a legal hold in force: the cleanup is put off, with an alert (06 ENT-ImportJob, D28).</summary>

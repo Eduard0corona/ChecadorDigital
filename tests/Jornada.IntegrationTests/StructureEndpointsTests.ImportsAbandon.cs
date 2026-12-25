@@ -414,6 +414,8 @@ public sealed partial class StructureEndpointsTests
             return upload;
         }
 
+        public Task<byte[]?> ReadAsync(string path, long maxBytes, CancellationToken cancellationToken) => inner.ReadAsync(path, maxBytes, cancellationToken);
+
         public Task DeleteAsync(string path, CancellationToken cancellationToken)
         {
             script.Deleted();

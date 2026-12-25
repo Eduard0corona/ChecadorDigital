@@ -110,6 +110,9 @@ public static class WorkerHost
         // And the invitations by e-mail (D58, BLK-F1-009 part 9e): the job of the queue notifications that issues each code and sends it through the e-mail
         // of Notifications. Only with e-mail on does the worker issue codes, with the pepper of Activation:CodePepper (Key Vault, validated at start, fails
         // closed outside Development); with it off the worker needs no pepper and its job sends nothing.
+        // And the validation of the imports (05 §9.2, D57; BLK-F1-009 part 9f-2b): the job of the queue imports reads each CSV from the container imports
+        // (Imports:ContainerUri). Without it the job cannot read and is retried; Imports:Enabled stays off, so no upload reaches it.
+        builder.Services.AddJornadaImportFiles(builder.Configuration);
         builder.Services.AddOrganizationWorker();
         if (NotificationsModule.EmailEnabled(builder.Configuration))
         {
