@@ -706,19 +706,19 @@ Referencia a la selfie-evidencia cifrada en Blob (D11, D27, ADR-007).
 |---|---|---|---|---|---|
 | `TenantId` | uid | No | No | No | RLS |
 | `PunchId` | uid | No | No | No | 1:1 con `Punch` |
-| `CapturedAtUtc` | dt | No | No | No | Orden y purga |
+| `CapturedAtUtc` | dt | No | No | No | El `TrustedOccurredAtUtc` del marcaje (no la hora declarada ni la recepción): orden, plazo del *watchdog* (03 RN-143) y retención |
 | `DeclaredSha256` | b32 | No | No | No | Hash firmado en el sobre (= `Punch.SelfieSha256`), inmutable; identifica la foto (el `Content-Digest` solo verifica el transporte, 07) |
 | `StoredSha256` | b32 | Sí | No | No | SHA-256 del JPEG en claro que se guarda, antes de cifrarlo: igual a `DeclaredSha256` si no se quitó nada (`Stored`) y distinto si se quitaron metadatos sin recodificar (`Reencoded`, `EvidenceReencoded`; 05 §7.5). Se compara al descifrar |
 | `BlobPath` | vc(200) | Sí | No | **Sí** | `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin` |
 | `CekWrapped` | vb(512) | Sí | No | **Sí** | CEK del objeto envuelta con la DEK (**ENC**) |
 | `KeyVersion` | int | Sí | No | No | — |
 | `SizeBytes` | int | Sí | No | No | CK ≤ 2 MB |
-| `Status` | vc(16) | No | No | No | `AwaitingUpload`, `Stored`, `HashMismatch`, `Reencoded`, `Deleted` |
-| `UploadedAtUtc` | dt | Sí | No | No | — |
-| `RetainUntilUtc` | dt | No | No | No | `CapturedAtUtc` + R-SELFIE (90 días; 30–180, D27); se extiende si hay disputa, revisión abierta o legal hold. Si la foto exigida no llega en la ventana offline + 7 días, `EvidenceWatchdogJob` agrega `EvidenceNotReceived` (D35) |
+| `Status` | vc(16) | No | No | No | `AwaitingUpload`, `Stored`, `HashMismatch`, `Reencoded`, `Deleted`. Transiciones: `AwaitingUpload` → `Stored` \| `Reencoded` \| `HashMismatch` \| `Deleted`; `HashMismatch` → `Stored` \| `Reencoded` (solo por un flujo de recuperación autorizado antes del cierre de la retención) \| `Deleted`; `Stored` \| `Reencoded` → `Deleted`. `HashMismatch` no es terminal en el servidor; `Deleted` es irreversible aunque cambie la política (07 `Punches_UploadSelfie`) |
+| `UploadedAtUtc` | dt | Sí | No | No | Instante del servidor, durable, en que la foto quedó guardada; se compara con el plazo del *watchdog* para registrar una llegada tardía una sola vez, sin que pase por puntual (03 RN-143) |
+| `RetainUntilUtc` | dt | No | No | No | `CapturedAtUtc` + R-SELFIE (90 días; 30–180, D27); se extiende si hay disputa, revisión abierta o legal hold. Si la foto exigida sigue sin llegar (`AwaitingUpload` o `HashMismatch`) estrictamente después de `CapturedAtUtc` + la ventana offline de la política histórica del marcaje + 7 días, `EvidenceWatchdogJob` agrega `EvidenceNotReceived` una sola vez (D35, 03 RN-143) |
 | `DeletedAtUtc` | dt | Sí | No | No | Borrado físico del blob |
 
-Agrupado `(TenantId, CapturedAtUtc, PunchId)`; UQ `(TenantId, PunchId)`; IX filtrado `(TenantId, Status) WHERE Status = 'AwaitingUpload'` (reintentos). La imagen es **DP** (identificación); nunca se procesa con reconocimiento facial en el MVP (08 §4.2).
+Agrupado `(TenantId, CapturedAtUtc, PunchId)`; UQ `(TenantId, PunchId)`; IX filtrado `(TenantId, CapturedAtUtc) WHERE Status IN ('AwaitingUpload','HashMismatch')` (*watchdog* y reintentos: las dos son una foto exigida que no llegó, 03 RN-143). La imagen es **DP** (identificación); nunca se procesa con reconocimiento facial en el MVP (08 §4.2).
 
 #### ENT-PunchNote · `time.PunchNote` — SUP
 Texto libre del módulo `TimeTracking` separado de los hechos (05 §13.3): comentario al marcar, anotación del trabajador (D30), motivo y respuestas de correcciones, comentario de revisión. `Id` uid PK · `TenantId` · `EmployeeId` uid · `Kind` vc(24) (`PunchComment`, `PunchAnnotation`, `CorrectionReason`, `CorrectionResponse`, `ReviewComment`, `EmployerResolution`) · `SubjectId` uid (marcaje o corrección) · `Text` nvc(1000)? **DP** **SUP** · `Salt` b32? **SUP** · `Commitment` b32 (**COM**; se conserva) · `AuthorUserId` uid · `CreatedAtUtc` dt · `RetainUntilUtc` dt? · `SuppressedAtUtc` dt?. IX `(TenantId, SubjectId)`. Retención: R-LAB (los motivos de correcciones son parte de la trazabilidad, se suprimen con la disociación).
@@ -827,7 +827,7 @@ Lote de correcciones masivas (RF-COR-006, RN-167): crea una corrección individu
 | `DeviceRevokedAfterCapture` | Medium | Sync | `RevokedDevice` | Teléfono revocado después de capturar (SEC-018) |
 | `KioskRevokedAfterCapture` | Medium | Sync | — | Kiosco revocado después de capturar |
 | `NewDevice` | Medium (24 h) | Sync | — | — |
-| `EvidenceNotReceived` | Medium | Async (`EvidenceWatchdogJob`) | — | **D35:** la selfie exigida no llegó en la ventana offline + 7 días |
+| `EvidenceNotReceived` | Medium | Async (`EvidenceWatchdogJob`) | — | **D35:** la selfie exigida no llegó (`AwaitingUpload` o `HashMismatch`) estrictamente después de la captura confiable + la ventana offline histórica + 7 días (03 RN-143); idempotente por hecho, encadenada una sola vez; no por fotos opcionales ni por la alternativa de D27 |
 | `MockLocationDetected` | High | Sync | `MockLocation` | — |
 | `QrTokenReplayed` | High | Async | `QrReuse` | — |
 | `KioskPinMismatch` | High | Sync | — | El servidor no confirma el PIN del kiosco (05 §7.4) |
@@ -1777,7 +1777,7 @@ CREATE TABLE [time].PunchEvidence (
     CONSTRAINT CK_PunchEvidence_Stored CHECK (Status NOT IN ('Stored','Reencoded') OR (BlobPath IS NOT NULL AND CekWrapped IS NOT NULL))
 );
 CREATE UNIQUE CLUSTERED INDEX CIX_PunchEvidence ON [time].PunchEvidence (TenantId, CapturedAtUtc, PunchId);
-CREATE NONCLUSTERED INDEX IX_PunchEvidence_AwaitingUpload ON [time].PunchEvidence (TenantId, CapturedAtUtc) WHERE Status = 'AwaitingUpload';
+CREATE NONCLUSTERED INDEX IX_PunchEvidence_Pending ON [time].PunchEvidence (TenantId, CapturedAtUtc) WHERE Status IN ('AwaitingUpload','HashMismatch');
 
 CREATE TABLE [time].PunchCorrection (
     Id                      uniqueidentifier NOT NULL,
