@@ -15,8 +15,9 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The store of the selfies (BLK-F1-023 part 23b) against answers that Azurite never gives, from a simulated Blob service behind the real client of Storage
-/// (its pipeline over an <see cref="HttpMessageHandler"/> of the test, without retries): a container that is gone when the store asks again after a 412,
-/// refusals of any kind after a write or a deletion was sent, and a conflict with the object of another attempt. Nothing here needs Docker of its own.
+/// (its pipeline over an <see cref="HttpMessageHandler"/> of the test, without retries): an answer whose body is longer than the length it declares, a
+/// container that is gone when the store asks again after a 412, refusals of any kind after a write or a deletion was sent, and a conflict with the object
+/// of another attempt. Nothing here needs Docker of its own.
 /// </summary>
 public sealed class SelfieBlobStoreClientTests
 {
@@ -27,6 +28,35 @@ public sealed class SelfieBlobStoreClientTests
     private static readonly byte[] Ciphertext = [0x01, .. RandomNumberGenerator.GetBytes(96)];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_read_stops_at_the_largest_encrypted_selfie_while_it_streams_whatever_length_the_answer_declares()
+    {
+        using var scope = TenantScope.Begin(TestDatabase.TenantA);
+        var path = SelfieBlobPath.For(TestDatabase.TenantA, CapturedAt, Guid.NewGuid());
+
+        // The answer says 100 bytes and keeps sending: the read stops at the bound (and one buffer), never at the end of what the answer sends.
+        var lying = new CountingStream(SelfieBlobs.MaxCiphertextBytes + 4_000_000);
+        await Should.ThrowAsync<InvalidDataException>(() => Store(new FakeStorage(_ => Blob(lying, declaredLength: 100))).ReadAsync(path, Token));
+        lying.BytesRead.ShouldBeGreaterThan(SelfieBlobs.MaxCiphertextBytes);
+        lying.BytesRead.ShouldBeLessThanOrEqualTo(SelfieBlobs.MaxCiphertextBytes + (128 * 1024), "the bound and one buffer, not the 6 MB that the answer sends");
+
+        // Exactly the largest encrypted selfie is read whole, with the entity tag of the same answer, whatever it declared.
+        var largest = new CountingStream(SelfieBlobs.MaxCiphertextBytes);
+        var read = (await Store(new FakeStorage(_ => Blob(largest, declaredLength: 100))).ReadAsync(path, Token)).ShouldNotBeNull();
+        (read.Ciphertext.Length, read.ETag).ShouldBe((SelfieBlobs.MaxCiphertextBytes, OurETag));
+
+        // A declared length larger than any selfie is refused before a byte of the body is read.
+        var large = new CountingStream(SelfieBlobs.MaxCiphertextBytes + 1);
+        await Should.ThrowAsync<InvalidDataException>(() => Store(new FakeStorage(_ => Blob(large, declaredLength: SelfieBlobs.MaxCiphertextBytes + 1))).ReadAsync(path, Token));
+        large.BytesRead.ShouldBe(0);
+
+        // The comparison after a 409 reads with the same bound: an object that never ends is another one, and its entity tag is not given back.
+        var endless = new CountingStream(SelfieBlobs.MaxCiphertextBytes + 4_000_000);
+        var storage = new FakeStorage(request => request.Method == HttpMethod.Put ? Error(HttpStatusCode.Conflict, "BlobAlreadyExists") : Blob(endless, declaredLength: 100));
+        (await Store(storage).WriteOnceAsync(path, Ciphertext, CapturedAt, Token)).ShouldBe(new SelfieBlobWrite(SelfieBlobWriteOutcome.Conflict, null));
+        endless.BytesRead.ShouldBeLessThanOrEqualTo(SelfieBlobs.MaxCiphertextBytes + (128 * 1024));
+    }
 
     [Fact]
     public async Task Only_blob_not_found_is_not_found_and_a_missing_container_or_any_uncertain_answer_to_a_deletion_fails_closed()
@@ -180,5 +210,50 @@ public sealed class SelfieBlobStoreClientTests
             Requests.Add((request.Method, request.Headers.TryGetValues("If-Match", out var ifMatch) ? ifMatch.Single() : null));
             return Task.FromResult(answer(request));
         }
+    }
+
+    // A body of a given length, of which it counts what was read; it never seeks, as the body of an answer.
+    private sealed class CountingStream(long length) : Stream
+    {
+        public long BytesRead { get; private set; }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => BytesRead;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            var count = (int)Math.Min(buffer.Length, length - BytesRead);
+            buffer[..count].Fill(0x01);
+            BytesRead += count;
+            return count;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromResult(Read(buffer.AsSpan(offset, count)));
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromResult(Read(buffer.Span));
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

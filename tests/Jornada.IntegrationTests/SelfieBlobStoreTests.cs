@@ -23,8 +23,8 @@ namespace Jornada.IntegrationTests;
 /// is recognized by its bytes instead of making a second blob, and a conflict gives back no entity tag; it reads back only for its tenant, punch, path and
 /// key version and with the SHA-256 of its row; a deletion needs the verified entity tag of its object, is idempotent and takes only that object; and a path
 /// of another tenant, or not in the exact form of 06, is refused before any request (05 §4.5 (6), TST-052). Azurite proves none of what only the real
-/// account does (the roles and their data actions, the private network, the soft delete: D56, D61); what Azurite cannot answer (a container gone
-/// between two requests, a refusal after a send) is in <see cref="SelfieBlobStoreClientTests"/>. Each test has its own container.
+/// account does (the roles and their data actions, the private network, the soft delete: D56, D61); what Azurite cannot answer (a length that lies, a
+/// container gone between two requests) is in <see cref="SelfieBlobStoreClientTests"/>. Each test has its own container.
 /// </summary>
 public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
 {
