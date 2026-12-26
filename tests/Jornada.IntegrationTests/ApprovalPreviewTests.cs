@@ -97,6 +97,9 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         Level(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null, null), "the boss already decides level 1");
         ((Guid?)preview["levels"]![1]!["configured"]!["userId"]).ShouldBe(bossUser);
 
+        // Every preview so far was read only: no version, closing, audit entry nor outbox message.
+        (await EffectsAsync(identity.Database)).ShouldBe(before);
+
         // A specific user who decides no earlier level: the route of the employer names a member without an employee record, who keeps the level, with
         // their user and their name.
         await RouteAsync(identity.Database, "OvertimeRatification", employer,
