@@ -184,7 +184,10 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
     /// its connections with its own Application Name, so they sit in another pool, as do those of other logins): they are idle connections of pools of this
     /// database alone, which no other test uses. Clearing every pool instead would also empty the pools of the tests that run in parallel, among them those
     /// of TST-051, which check what a reused pooled connection carries. Without the kills, <c>ROLLBACK IMMEDIATE</c> took some 3 s per database; it stays
-    /// for a session that connects in between. Returns whether the database is gone.
+    /// for a session that connects in between. A session id is reused by SQL Server as soon as its session ends, and the pool just cleared closes its
+    /// connections while the list is read: each kill checks first that the id is still the session that was listed (same <c>login_time</c>) and still in
+    /// this database, or it would end the connection of a test running in parallel that got the id meanwhile (a "transport-level error" or a "kill
+    /// state" in a test that had nothing to do with this database). Returns whether the database is gone.
     /// </summary>
     public async Task<bool> DropDatabaseAsync(string connectionString)
     {
@@ -223,21 +226,27 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
                 command.CommandText = """
                     IF DB_ID(@name) IS NOT NULL
                     BEGIN
-                        DECLARE @session int, @kill nvarchar(30);
-                        DECLARE sessions CURSOR LOCAL FAST_FORWARD FOR
-                            SELECT session_id FROM sys.dm_exec_sessions WHERE database_id = DB_ID(@name) AND is_user_process = 1 AND session_id <> @@SPID;
+                        DECLARE @session int, @login datetime, @kill nvarchar(30);
+                        DECLARE sessions CURSOR LOCAL STATIC READ_ONLY FOR
+                            SELECT session_id, login_time FROM sys.dm_exec_sessions
+                            WHERE database_id = DB_ID(@name) AND is_user_process = 1 AND session_id <> @@SPID;
                         OPEN sessions;
-                        FETCH NEXT FROM sessions INTO @session;
+                        FETCH NEXT FROM sessions INTO @session, @login;
                         WHILE @@FETCH_STATUS = 0
                         BEGIN
-                            BEGIN TRY
-                                SET @kill = N'KILL ' + CAST(@session AS nvarchar(10)) + N';';
-                                EXEC (@kill);
-                            END TRY
-                            BEGIN CATCH
-                                -- It ended meanwhile: nothing to kill.
-                            END CATCH;
-                            FETCH NEXT FROM sessions INTO @session;
+                            -- Only the very session listed, still in this database: its id may belong by now to a connection of another test.
+                            IF EXISTS (SELECT 1 FROM sys.dm_exec_sessions
+                                       WHERE session_id = @session AND login_time = @login AND database_id = DB_ID(@name))
+                            BEGIN
+                                BEGIN TRY
+                                    SET @kill = N'KILL ' + CAST(@session AS nvarchar(10)) + N';';
+                                    EXEC (@kill);
+                                END TRY
+                                BEGIN CATCH
+                                    -- It ended meanwhile: nothing to kill.
+                                END CATCH;
+                            END;
+                            FETCH NEXT FROM sessions INTO @session, @login;
                         END;
                         CLOSE sessions;
                         DEALLOCATE sessions;
