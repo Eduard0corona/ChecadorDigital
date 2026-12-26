@@ -36,8 +36,8 @@ internal enum TimeEvidenceStatus
 }
 
 /// <summary>
-/// The condition of <see cref="TrustedTimeCalculator.HasUsableAnchor"/> that failed first (RN-007 (2), 06 ENT-Punch <c>TimeUncertaintyReason</c>), in the
-/// order RN-007 evaluates them.
+/// The condition of <see cref="TrustedTimeCalculator.HasUsableAnchor"/> that failed first (RN-007 (2), 06 ENT-Punch <c>TimeUncertaintyReason</c>): the six
+/// words of 06 in the order RN-007 evaluates them, then <see cref="AnchorDataMissing"/>, which is evaluated between them.
 /// </summary>
 internal enum AnchorFailure
 {
@@ -58,6 +58,33 @@ internal enum AnchorFailure
 
     /// <summary>The anchor is later than the receipt by the server.</summary>
     AnchorAfterReceipt,
+
+    /// <summary>
+    /// The capture has no <c>bootId</c> or no <c>monotonicNs</c> (07 <c>EnvelopeTime</c> lets it omit them; <c>LastSync</c> requires both), so the boot or
+    /// the counter cannot be compared with the anchor: it is neither a <see cref="Reboot"/> nor a <see cref="MonotonicRegression"/>. Each absence is checked
+    /// where its value is read: no <c>bootId</c> after <see cref="TokenInvalid"/> and before <see cref="Reboot"/>; no counter after <see cref="Reboot"/> and
+    /// before <see cref="MonotonicRegression"/> (recommended answer to question 3 of the note, pending its formalization by the owner).
+    /// <c>SUPUESTO:</c> it is not a word of 06 <c>TimeUncertaintyReason</c> yet, so 13d cannot persist it until the docs PR adds it; it is last so the six
+    /// words of 06 keep their order.
+    /// </summary>
+    AnchorDataMissing,
+}
+
+/// <summary>
+/// Which data of the anchor an offline capture lacked (07 <c>EnvelopeTime</c>: <c>bootId</c> and <c>monotonicNs</c> may be null): only their absence, never
+/// a value of the device. The detail of <see cref="AnchorFailure.AnchorDataMissing"/>.
+/// </summary>
+[Flags]
+internal enum AnchorDataFields
+{
+    /// <summary>Nothing lacked, or the reason is not <see cref="AnchorFailure.AnchorDataMissing"/>.</summary>
+    None = 0,
+
+    /// <summary>The capture has no <c>bootId</c>.</summary>
+    BootId = 1,
+
+    /// <summary>The capture has no <c>monotonicNs</c>.</summary>
+    MonotonicNs = 2,
 }
 
 /// <summary>
@@ -129,6 +156,9 @@ internal readonly record struct TrustedTimeBound(Instant? NotBefore, Instant Not
 /// <param name="Status">What it is worth as evidence.</param>
 /// <param name="Bound">The window to judge it.</param>
 /// <param name="AnchorFailure">The first condition of <see cref="TrustedTimeCalculator.HasUsableAnchor"/> that failed; null online or when it holds.</param>
+/// <param name="MissingAnchorData">
+/// With <c>AnchorDataMissing</c>, which of <c>bootId</c> and <c>monotonicNs</c> the capture lacked (both when both did); <c>None</c> with any other reason.
+/// </param>
 /// <param name="ClampedToReceipt">Whether the estimate passed the receipt and was cut to it (RN-007 (3)).</param>
 /// <param name="ClockSkew">
 /// RN-001 <c>ClockSkewSeconds</c>, exact: the clock of the device, floored to whole milliseconds, minus <paramref name="TrustedAt"/>; positive when the
@@ -148,6 +178,7 @@ internal sealed record TrustedTimeResult(
     TimeEvidenceStatus Status,
     TrustedTimeBound Bound,
     AnchorFailure? AnchorFailure,
+    AnchorDataFields MissingAnchorData,
     bool ClampedToReceipt,
     Duration ClockSkew,
     Duration SyncDelay,
@@ -176,7 +207,8 @@ internal sealed record TrustedTimeResult(
 
     /// <summary>
     /// 06 ENT-Punch <c>TimeUncertaintyReason</c>: the first failed condition, then <c>ClampedToReceipt</c> when the estimate was cut, separated by a comma;
-    /// <c>None</c> when neither applies. <c>SUPUESTO:</c> 06 says "lista separada por comas" without a space; this writes none.
+    /// <c>None</c> when neither applies. <c>SUPUESTO:</c> 06 says "lista separada por comas" without a space; this writes none. <c>AnchorDataMissing</c> is
+    /// not a word of 06 yet: 13d persists it only once the docs PR adds it.
     /// </summary>
     public string UncertaintyReason => (AnchorFailure, ClampedToReceipt) switch
     {
@@ -256,7 +288,8 @@ internal static class TrustedTimeCalculator
         var (unanchored, source) = input.LastClockOffsetMs is { } offsetMs
             ? (Minus(wallClock, Duration.FromMilliseconds(offsetMs)), TrustedTimeSource.DeviceClockCorrected)
             : (wallClock, TrustedTimeSource.Unverifiable);
-        return Finish(input, unanchored, source, TimeEvidenceStatus.UnanchoredEstimate, new(null, receivedAt), failure, clockSkewThreshold);
+        var time = Finish(input, unanchored, source, TimeEvidenceStatus.UnanchoredEstimate, new(null, receivedAt), failure, clockSkewThreshold);
+        return failure == AnchorFailure.AnchorDataMissing ? time with { MissingAnchorData = MissingOf(input) } : time;
     }
 
     /// <summary>
@@ -264,9 +297,10 @@ internal static class TrustedTimeCalculator
     /// Meaningful only for an offline capture: an online one takes the receipt before any anchor is read.
     /// </summary>
     /// <remarks>
-    /// <c>SUPUESTO:</c> 07 lets the envelope omit <c>monotonicNs</c> and <c>bootId</c> of the capture, and RN-007 does not say what then. A missing value
-    /// cannot satisfy its condition: a missing <c>bootId</c> is not the one of the anchor (<c>Reboot</c>) and a missing counter cannot be shown not to go back
-    /// (<c>MonotonicRegression</c>). The capture is kept as an unanchored estimate, as with any other failed condition; it is never rejected (D18).
+    /// 07 lets the envelope omit <c>bootId</c> and <c>monotonicNs</c> of the capture, and RN-007 does not say what then. A missing value cannot satisfy its
+    /// condition, and it does not show a reboot nor a regression either: <see cref="AnchorFailure.AnchorDataMissing"/>, checked right where the value is read,
+    /// so the token still wins and a reboot shown by a present <c>bootId</c> wins over a missing counter. The capture is kept as an unanchored estimate, as
+    /// with any other failed condition; it is never rejected (D18).
     /// </remarks>
     private static AnchorFailure? FirstFailedCondition(TrustedTimeInput input, Duration maxAnchorAge)
     {
@@ -280,12 +314,22 @@ internal static class TrustedTimeCalculator
             return AnchorFailure.TokenInvalid;
         }
 
+        if (input.BootId is null)
+        {
+            return AnchorFailure.AnchorDataMissing;
+        }
+
         if (!string.Equals(input.BootId, anchor.BootId, StringComparison.Ordinal))
         {
             return AnchorFailure.Reboot;
         }
 
-        if (input.MonotonicNs is not { } monotonic || monotonic < anchor.MonotonicNs)
+        if (input.MonotonicNs is not { } monotonic)
+        {
+            return AnchorFailure.AnchorDataMissing;
+        }
+
+        if (monotonic < anchor.MonotonicNs)
         {
             return AnchorFailure.MonotonicRegression;
         }
@@ -297,6 +341,10 @@ internal static class TrustedTimeCalculator
 
         return anchor.ServerInstant > input.ServerReceivedAt ? AnchorFailure.AnchorAfterReceipt : null;
     }
+
+    // Only which fields were absent, never a value of the device.
+    private static AnchorDataFields MissingOf(TrustedTimeInput input) =>
+        (input.BootId is null ? AnchorDataFields.BootId : AnchorDataFields.None) | (input.MonotonicNs is null ? AnchorDataFields.MonotonicNs : AnchorDataFields.None);
 
     /// <summary>
     /// The instant floored to whole milliseconds, toward the past also before 1970 (NodaTime truncates <see cref="Instant.ToUnixTimeMilliseconds"/> toward
@@ -349,7 +397,7 @@ internal static class TrustedTimeCalculator
             ? RiskSignals.ClockSkewExceeded(offline: true)
             : SkewExceeded(clockSkew, clockSkewThreshold) ? RiskSignals.ClockSkewExceeded(input.CapturedOffline) : null;
         RiskSignal[] signals = [.. new[] { failure is null ? null : RiskSignals.Of(RiskSignalCode.TimeUnverifiable), skew }.OfType<RiskSignal>()];
-        return new(trustedAt, source, status, bound, failure, clamped, clockSkew, syncDelay, signals);
+        return new(trustedAt, source, status, bound, failure, AnchorDataFields.None, clamped, clockSkew, syncDelay, signals);
     }
 
     // RN-008: |skew| > threshold on the exact durations, either way; equality gives no signal.

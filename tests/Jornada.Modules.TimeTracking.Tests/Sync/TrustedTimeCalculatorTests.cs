@@ -40,16 +40,17 @@ public sealed class TrustedTimeCalculatorTests
     private static readonly RiskSignal SkewOffline = new(RiskSignalCode.ClockSkewExceeded, Severity.Medium);
     private static readonly RiskSignal Unverifiable = new(RiskSignalCode.TimeUnverifiable, Severity.Medium);
 
-    public static TheoryData<string, bool, string, bool, string> TheDecisionTable()
+    public static TheoryData<string, string, string, bool, string> TheDecisionTable()
     {
-        // TST-056: timeToken {valid, no lastSync, null, invalid} × boot {same, other} × counter {within, past 14 days, behind} × anchor {≤, > receipt}.
-        // The expected reason is the first failed condition, read from the order of RN-007 (1).
-        var data = new TheoryData<string, bool, string, bool, string>();
+        // TST-056: timeToken {valid, no lastSync, null, invalid} × boot {same, other, absent} × counter {within, past 14 days, behind, absent} × anchor
+        // {≤, > receipt}. The expected reason is the first failed condition, read from the order of RN-007 (1), with the absences of question 3 where their
+        // value is read.
+        var data = new TheoryData<string, string, string, bool, string>();
         foreach (var token in new[] { "Valid", "NoLastSync", "Null", "Invalid" })
         {
-            foreach (var sameBoot in new[] { true, false })
+            foreach (var boot in new[] { "Same", "Other", "Absent" })
             {
-                foreach (var counter in new[] { "Within", "Expired", "Behind" })
+                foreach (var counter in new[] { "Within", "Expired", "Behind", "Absent" })
                 {
                     foreach (var anchorBeforeReceipt in new[] { true, false })
                     {
@@ -57,13 +58,15 @@ public sealed class TrustedTimeCalculatorTests
                         {
                             "NoLastSync" or "Null" => "TokenMissing",
                             "Invalid" => "TokenInvalid",
-                            _ when !sameBoot => "Reboot",
+                            _ when boot == "Absent" => "AnchorDataMissing",
+                            _ when boot == "Other" => "Reboot",
+                            _ when counter == "Absent" => "AnchorDataMissing",
                             _ when counter == "Behind" => "MonotonicRegression",
                             _ when counter == "Expired" => "AnchorExpired",
                             _ when !anchorBeforeReceipt => "AnchorAfterReceipt",
                             _ => "None",
                         };
-                        data.Add(token, sameBoot, counter, anchorBeforeReceipt, reason);
+                        data.Add(token, boot, counter, anchorBeforeReceipt, reason);
                     }
                 }
             }
@@ -78,7 +81,12 @@ public sealed class TrustedTimeCalculatorTests
         // The core and the CHECK of time.Punch name the same values (PunchVocabulary feeds the constraints).
         Enum.GetNames<TrustedTimeSource>().ShouldBe(PunchVocabulary.TrustedTimeSources);
         Enum.GetNames<TimeEvidenceStatus>().ShouldBe(PunchVocabulary.TimeEvidenceStatuses);
-        Enum.GetNames<AnchorFailure>().ShouldBe(["TokenMissing", "TokenInvalid", "Reboot", "MonotonicRegression", "AnchorExpired", "AnchorAfterReceipt"]);
+
+        // 06 TimeUncertaintyReason. AnchorDataMissing is the single known extra (recommended answer to question 3): 13d cannot persist it until the docs PR
+        // adds it to 06, and then this list and the CHECK take it.
+        string[] of06 = ["TokenMissing", "TokenInvalid", "Reboot", "MonotonicRegression", "AnchorExpired", "AnchorAfterReceipt"];
+        Enum.GetNames<AnchorFailure>().Except(["AnchorDataMissing"]).ShouldBe(of06);
+        Enum.GetNames<AnchorFailure>().Except(of06).ShouldBe(["AnchorDataMissing"]);
     }
 
     [Fact]
@@ -165,9 +173,9 @@ public sealed class TrustedTimeCalculatorTests
     [InlineData("NullToken", "TokenMissing")]
     [InlineData("InvalidToken", "TokenInvalid")]
     [InlineData("OtherBoot", "Reboot")]
-    [InlineData("NoBootId", "Reboot")]
+    [InlineData("NoBootId", "AnchorDataMissing")]
     [InlineData("CounterBack", "MonotonicRegression")]
-    [InlineData("NoCounter", "MonotonicRegression")]
+    [InlineData("NoCounter", "AnchorDataMissing")]
     [InlineData("AnchorPast14Days", "AnchorExpired")]
     [InlineData("AnchorAfterReceipt", "AnchorAfterReceipt")]
     public void Each_condition_failing_alone_leaves_an_unanchored_estimate_with_its_reason(string change, string reason)
@@ -215,13 +223,66 @@ public sealed class TrustedTimeCalculatorTests
         Compute(valid with { BootId = "57" }).AnchorFailure.ShouldBe(AnchorFailure.MonotonicRegression);
         Compute(valid with { BootId = "57", MonotonicNs = AnchorNs + Ns(Duration.FromDays(15)) }).AnchorFailure.ShouldBe(AnchorFailure.AnchorExpired);
         Compute(valid with { BootId = "57", MonotonicNs = AnchorNs }).AnchorFailure.ShouldBe(AnchorFailure.AnchorAfterReceipt);
+
+        // The absences of question 3, each where its value is read: the token wins over both; no bootId wins over a counter behind or absent; a reboot
+        // shown by a present bootId wins over a missing counter; a missing counter wins over the age and the receipt.
+        Compute(all with { BootId = null, MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.TokenInvalid);
+        Compute(all with { LastSync = null, BootId = null }).AnchorFailure.ShouldBe(AnchorFailure.TokenMissing);
+        Compute(valid with { BootId = null }).AnchorFailure.ShouldBe(AnchorFailure.AnchorDataMissing);
+        Compute(valid with { BootId = null, MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.AnchorDataMissing);
+        Compute(valid with { MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.Reboot);
+        Compute(valid with { BootId = "57", MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.AnchorDataMissing);
+    }
+
+    [Theory]
+    [InlineData("NoBootId", "AnchorDataMissing", "BootId")]
+    [InlineData("NoCounter", "AnchorDataMissing", "MonotonicNs")]
+    [InlineData("Neither", "AnchorDataMissing", "BootId, MonotonicNs")]
+    [InlineData("NeitherAndNoToken", "TokenMissing", "None")]
+    [InlineData("OtherBootAndNoCounter", "Reboot", "None")]
+    [InlineData("Both", "None", "None")]
+    public void Missing_anchor_data_names_only_which_fields_lacked_and_leaves_the_unanchored_outcome(string change, string reason, string fields)
+    {
+        // Recommended answer to question 3: neither a reboot nor a regression is claimed without the value to show it. Same outcome as any failed
+        // condition: unanchored, notBefore null, TimeUnverifiable, and DeviceClockCorrected only with a measured offset. No new signal code (D35).
+        var input = change switch
+        {
+            "NoBootId" => Cp30 with { BootId = null },
+            "NoCounter" => Cp30 with { MonotonicNs = null },
+            "Neither" => Cp30 with { BootId = null, MonotonicNs = null },
+            "NeitherAndNoToken" => Cp30 with { BootId = null, MonotonicNs = null, LastSync = null },
+            "OtherBootAndNoCounter" => Cp30 with { BootId = "58", MonotonicNs = null },
+            "Both" => Cp30,
+            _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
+        };
+
+        var missing = Enum.Parse<AnchorDataFields>(fields);
+        var time = Compute(input);
+        var corrected = Compute(input with { LastClockOffsetMs = 1_800_000 });
+        var clamped = Compute(input with { DeviceWallClock = (Received + Duration.FromHours(1)).WithOffset(Mexico) });
+
+        time.UncertaintyReason.ShouldBe(reason);
+        time.MissingAnchorData.ShouldBe(missing);
+        corrected.MissingAnchorData.ShouldBe(missing);
+        if (reason == "AnchorDataMissing")
+        {
+            time.Source.ShouldBe(TrustedTimeSource.Unverifiable);
+            time.Status.ShouldBe(TimeEvidenceStatus.UnanchoredEstimate);
+            time.Bound.NotBefore.ShouldBeNull();
+            time.Signals.ShouldBe([Unverifiable]);
+            corrected.Source.ShouldBe(TrustedTimeSource.DeviceClockCorrected);
+            corrected.TrustedAt.ShouldBe(Ten);
+            clamped.UncertaintyReason.ShouldBe("AnchorDataMissing,ClampedToReceipt");
+            clamped.MissingAnchorData.ShouldBe(missing);
+            clamped.Signals.ShouldBe([Unverifiable, SkewOffline]);
+        }
     }
 
     [Theory]
     [MemberData(nameof(TheDecisionTable))]
     public void Every_row_and_crossing_of_the_decision_table_gives_the_monotonic_estimate_only_with_a_usable_anchor(
         string token,
-        bool sameBoot,
+        string boot,
         string counter,
         bool anchorBeforeReceipt,
         string reason)
@@ -235,9 +296,15 @@ public sealed class TrustedTimeCalculatorTests
             {
                 "Within" => AnchorNs + Ns(Duration.FromHours(2)),
                 "Expired" => AnchorNs + Ns(Duration.FromDays(15)),
-                _ => AnchorNs - Ns(OneMs),
+                "Behind" => AnchorNs - Ns(OneMs),
+                _ => null,
             },
-            BootId: sameBoot ? "57" : "58",
+            BootId: boot switch
+            {
+                "Same" => "57",
+                "Other" => "58",
+                _ => null,
+            },
             LastSync: token == "NoLastSync"
                 ? null
                 : Anchor with
@@ -262,6 +329,7 @@ public sealed class TrustedTimeCalculatorTests
         time.Status.ShouldBe(usable ? TimeEvidenceStatus.AnchoredEstimate : TimeEvidenceStatus.UnanchoredEstimate);
         time.Bound.ShouldBe(new TrustedTimeBound(usable ? AnchorAt : null, receivedAt));
         time.Signals.Contains(Unverifiable).ShouldBe(!usable);
+        (time.MissingAnchorData != AnchorDataFields.None).ShouldBe(reason == "AnchorDataMissing");
     }
 
     [Theory]
@@ -655,6 +723,9 @@ public sealed class TrustedTimeCalculatorTests
             (time.Status == TimeEvidenceStatus.AnchoredEstimate).ShouldBe(usable, context);
             (time.AnchorFailure is not null).ShouldBe(offline && !usable, context);
             time.Signals.Contains(Unverifiable).ShouldBe(offline && !usable, context);
+            var absent = (input.BootId is null ? AnchorDataFields.BootId : AnchorDataFields.None)
+                | (input.MonotonicNs is null ? AnchorDataFields.MonotonicNs : AnchorDataFields.None);
+            time.MissingAnchorData.ShouldBe(time.AnchorFailure == AnchorFailure.AnchorDataMissing ? absent : AnchorDataFields.None, context);
             time.Signals.Select(static signal => signal.Code).ShouldBeUnique(context);
             TrustedTimeCalculator.ToWholeMilliseconds(time.TrustedAt).ShouldBe(time.TrustedAt, context);
             time.ClockSkew.ShouldBe(TrustedTimeCalculator.ToWholeMilliseconds(input.DeviceWallClock.ToInstant()) - time.TrustedAt, context);
