@@ -707,8 +707,8 @@ Referencia a la selfie-evidencia cifrada en Blob (D11, D27, ADR-007).
 | `TenantId` | uid | No | No | No | RLS |
 | `PunchId` | uid | No | No | No | 1:1 con `Punch` |
 | `CapturedAtUtc` | dt | No | No | No | Orden y purga |
-| `DeclaredSha256` | b32 | No | No | No | Hash firmado en el sobre (= `Punch.SelfieSha256`) |
-| `StoredSha256` | b32 | Sí | No | No | Hash de lo guardado (difiere si se recodificó: `EvidenceReencoded`) |
+| `DeclaredSha256` | b32 | No | No | No | Hash firmado en el sobre (= `Punch.SelfieSha256`), inmutable; identifica la foto (el `Content-Digest` solo verifica el transporte, 07) |
+| `StoredSha256` | b32 | Sí | No | No | SHA-256 del JPEG en claro que se guarda, antes de cifrarlo: igual a `DeclaredSha256` si no se quitó nada (`Stored`) y distinto si se quitaron metadatos sin recodificar (`Reencoded`, `EvidenceReencoded`; 05 §7.5). Se compara al descifrar |
 | `BlobPath` | vc(200) | Sí | No | **Sí** | `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin` |
 | `CekWrapped` | vb(512) | Sí | No | **Sí** | CEK del objeto envuelta con la DEK (**ENC**) |
 | `KeyVersion` | int | Sí | No | No | — |
@@ -803,7 +803,7 @@ Lote de correcciones masivas (RF-COR-006, RN-167): crea una corrección individu
 | `NearDuplicate` | Info | Sync | — | Mismo tipo dentro de la ventana anti-duplicado |
 | `OffTripDestination` | Info | Sync | — | Fuera del destino de un viaje aprobado |
 | `OutsideScheduleWork` | Info | Async | — | Trabajo fuera de la ventana laboral (RN-150) |
-| `EvidenceReencoded` | Info | Sync | — | Selfie con metadatos recodificada (05 §7.5) |
+| `EvidenceReencoded` | Info | Al recibir la selfie (`PUT`), encadenada como `PunchSignalAdded`; no `Sync`, porque la foto llega después de aceptado el marcaje | — | Se quitaron metadatos de la selfie sin recodificar los píxeles (05 §7.5); una sola vez por evidencia |
 | `ClockSkewExceeded` | Info en línea · Medium offline | Sync | `ClockTampering` | RN-007/008 |
 | `PunchDuringAbsence` | Info en vacaciones · High en incapacidad | Async (`Attendance`, ADR-020) | — | Agregada con `AddRiskSignalV1` |
 | `LowLocationAccuracy` | Low | Sync | `LowAccuracy` | Precisión peor que `max_accuracy_m` |

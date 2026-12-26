@@ -11,8 +11,8 @@
 
 ## Decisión
 
-1. **Captura** solo con la cámara de la app (sin galería). Detección de **presencia** de rostro en el dispositivo (ML Kit Face Detection en Android, Vision en iOS) sin plantillas ni comparación. Compresión a 640 px en JPEG (≤ 150 KB) con `expo-image-manipulator`, que recodifica y elimina EXIF. El `SHA-256` de los bytes finales va dentro del sobre firmado.
-2. **Servidor:** la imagen se sube **a través de la API** (`PUT /api/v1/punches/{clientPunchId}/selfie`, D33), nunca con SAS directa del cliente; límite de 2 MB, verificación del tipo real, sin metadatos (si los trae, se recodifica, se registra `storedSha256` y se emite la señal `EvidenceReencoded`). Cifrado de sobre con CEK por objeto y guardado en `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin` con la etiqueta `retainUntil`.
+1. **Captura** solo con la cámara de la app (sin galería). Detección de **presencia** de rostro en el dispositivo (ML Kit Face Detection en Android, Vision en iOS) sin plantillas ni comparación. Compresión a 640 px en JPEG (≤ 150 KB) con `expo-image-manipulator`, que recodifica y elimina EXIF; antes de firmar, la app normaliza la orientación y convierte a sRGB sin perfil incrustado. El `SHA-256` de los bytes finales va dentro del sobre firmado.
+2. **Servidor:** la imagen se sube **a través de la API** (`PUT /api/v1/punches/{clientPunchId}/selfie`, D33), nunca con SAS directa del cliente; límite de 2 MB, verificación del tipo real y de un perfil cerrado del JPEG (validación estructural; la decodificabilidad acotada es precondición antes de exponer la ruta), sin metadatos: si los trae, se quitan **sin recodificar**, se registra `storedSha256` y se emite la señal `EvidenceReencoded`, y si quitarlos cambiaría la imagen (orientación ≠ 1, perfil ICC, cabecera de color incoherente) la respuesta es 415 (05 §7.5; precisión técnica del 26-dic-2026 de BLK-F1-023, sin `D##`). Cifrado de sobre con CEK por objeto y guardado en `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin` con la etiqueta `retainUntil`.
 3. **Acceso** solo por la API: permiso de dato sensible, reautenticación reciente y bitácora `SensitiveDataAccessed`. La API descifra y transmite con `no-store`. No se emiten URLs SAS.
 4. **Retención** de 90 días por defecto (configurable entre 30 y 180, D27) aplicada por `RetentionJob`, que la extiende si la foto está ligada a una disputa, a una revisión abierta o a una retención por litigio (D28).
 4. bis **Evidencia que no llega:** si la foto exigida no se recibe dentro de la ventana offline + 7 días, el Worker agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06, D35).
@@ -42,7 +42,7 @@
 
 ## Estado
 
-**Aceptado** — 13-nov-2026 · v0.2 · actor: dueño del producto · decisión D11. Implementa D11; ajustado por D27 (90 días, alternativa sin justificar), D33 (subida por API) y D35 (`EvidenceNotReceived`).
+**Aceptado** — 13-nov-2026 · v0.2 · actor: dueño del producto · decisión D11. Implementa D11; ajustado por D27 (90 días, alternativa sin justificar), D33 (subida por API) y D35 (`EvidenceNotReceived`). Precisado el 26-dic-2026 en los puntos 1 y 2 (metadatos sin recodificar, perfil cerrado y 415) por la propuesta de BLK-F1-023, partes 23a y 23b, que confirma la fusión de su PR de documentación, sin `D##` y sin cambiar su estado ni el alcance aprobado de D11.
 
 ## Trazabilidad
 
