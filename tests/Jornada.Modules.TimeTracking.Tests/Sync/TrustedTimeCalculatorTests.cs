@@ -17,7 +17,7 @@ public sealed class TrustedTimeCalculatorTests
     private static readonly Instant AnchorAt = Instant.FromUtc(2027, 1, 15, 14, 0);
     private static readonly Instant Received = Instant.FromUtc(2027, 1, 15, 18, 0);
     private static readonly Instant Ten = Instant.FromUtc(2027, 1, 15, 16, 0);
-    private static readonly Duration MaxAge = Duration.FromDays(14);
+    private static readonly Duration MaxAge = TrustedTimeCalculator.PlatformMaxAnchorAge;
     private static readonly Duration Threshold = Duration.FromSeconds(300);
     private static readonly Duration OneMs = Duration.FromMilliseconds(1);
 
@@ -40,16 +40,17 @@ public sealed class TrustedTimeCalculatorTests
     private static readonly RiskSignal SkewOffline = new(RiskSignalCode.ClockSkewExceeded, Severity.Medium);
     private static readonly RiskSignal Unverifiable = new(RiskSignalCode.TimeUnverifiable, Severity.Medium);
 
-    public static TheoryData<string, bool, string, bool, string> TheDecisionTable()
+    public static TheoryData<string, string, string, bool, string> TheDecisionTable()
     {
-        // TST-056: timeToken {valid, no lastSync, null, invalid} × boot {same, other} × counter {within, past 14 days, behind} × anchor {≤, > receipt}.
-        // The expected reason is the first failed condition, read from the order of RN-007 (1).
-        var data = new TheoryData<string, bool, string, bool, string>();
+        // TST-056: timeToken {valid, no lastSync, null, invalid} × boot {same, other, absent} × counter {within, past 14 days, behind, absent} × anchor
+        // {≤, > receipt}. The expected reason is the first failed condition, read from the order of RN-007 (1), with the absences of question 3 where their
+        // value is read.
+        var data = new TheoryData<string, string, string, bool, string>();
         foreach (var token in new[] { "Valid", "NoLastSync", "Null", "Invalid" })
         {
-            foreach (var sameBoot in new[] { true, false })
+            foreach (var boot in new[] { "Same", "Other", "Absent" })
             {
-                foreach (var counter in new[] { "Within", "Expired", "Behind" })
+                foreach (var counter in new[] { "Within", "Expired", "Behind", "Absent" })
                 {
                     foreach (var anchorBeforeReceipt in new[] { true, false })
                     {
@@ -57,13 +58,15 @@ public sealed class TrustedTimeCalculatorTests
                         {
                             "NoLastSync" or "Null" => "TokenMissing",
                             "Invalid" => "TokenInvalid",
-                            _ when !sameBoot => "Reboot",
+                            _ when boot == "Absent" => "AnchorDataMissing",
+                            _ when boot == "Other" => "Reboot",
+                            _ when counter == "Absent" => "AnchorDataMissing",
                             _ when counter == "Behind" => "MonotonicRegression",
                             _ when counter == "Expired" => "AnchorExpired",
                             _ when !anchorBeforeReceipt => "AnchorAfterReceipt",
                             _ => "None",
                         };
-                        data.Add(token, sameBoot, counter, anchorBeforeReceipt, reason);
+                        data.Add(token, boot, counter, anchorBeforeReceipt, reason);
                     }
                 }
             }
@@ -78,7 +81,12 @@ public sealed class TrustedTimeCalculatorTests
         // The core and the CHECK of time.Punch name the same values (PunchVocabulary feeds the constraints).
         Enum.GetNames<TrustedTimeSource>().ShouldBe(PunchVocabulary.TrustedTimeSources);
         Enum.GetNames<TimeEvidenceStatus>().ShouldBe(PunchVocabulary.TimeEvidenceStatuses);
-        Enum.GetNames<AnchorFailure>().ShouldBe(["TokenMissing", "TokenInvalid", "Reboot", "MonotonicRegression", "AnchorExpired", "AnchorAfterReceipt"]);
+
+        // 06 TimeUncertaintyReason. AnchorDataMissing is the single known extra (recommended answer to question 3): 13d cannot persist it until the docs PR
+        // adds it to 06, and then this list and the CHECK take it.
+        string[] of06 = ["TokenMissing", "TokenInvalid", "Reboot", "MonotonicRegression", "AnchorExpired", "AnchorAfterReceipt"];
+        Enum.GetNames<AnchorFailure>().Except(["AnchorDataMissing"]).ShouldBe(of06);
+        Enum.GetNames<AnchorFailure>().Except(of06).ShouldBe(["AnchorDataMissing"]);
     }
 
     [Fact]
@@ -156,6 +164,8 @@ public sealed class TrustedTimeCalculatorTests
         time.ClockSkewSeconds.ShouldBe(-5_400);
         time.Signals.ShouldBe([new RiskSignal(RiskSignalCode.ClockSkewExceeded, Severity.Info)]);
         Compute(online with { DeviceWallClock = (Received + Duration.FromSeconds(300)).WithOffset(Mexico) }).Signals.ShouldBeEmpty();
+        Compute(online with { DeviceWallClock = (Received - Duration.FromMilliseconds(300_001)).WithOffset(Mexico) })
+            .Signals.ShouldBe([new RiskSignal(RiskSignalCode.ClockSkewExceeded, Severity.Info)]);
     }
 
     [Theory]
@@ -163,9 +173,9 @@ public sealed class TrustedTimeCalculatorTests
     [InlineData("NullToken", "TokenMissing")]
     [InlineData("InvalidToken", "TokenInvalid")]
     [InlineData("OtherBoot", "Reboot")]
-    [InlineData("NoBootId", "Reboot")]
+    [InlineData("NoBootId", "AnchorDataMissing")]
     [InlineData("CounterBack", "MonotonicRegression")]
-    [InlineData("NoCounter", "MonotonicRegression")]
+    [InlineData("NoCounter", "AnchorDataMissing")]
     [InlineData("AnchorPast14Days", "AnchorExpired")]
     [InlineData("AnchorAfterReceipt", "AnchorAfterReceipt")]
     public void Each_condition_failing_alone_leaves_an_unanchored_estimate_with_its_reason(string change, string reason)
@@ -213,13 +223,66 @@ public sealed class TrustedTimeCalculatorTests
         Compute(valid with { BootId = "57" }).AnchorFailure.ShouldBe(AnchorFailure.MonotonicRegression);
         Compute(valid with { BootId = "57", MonotonicNs = AnchorNs + Ns(Duration.FromDays(15)) }).AnchorFailure.ShouldBe(AnchorFailure.AnchorExpired);
         Compute(valid with { BootId = "57", MonotonicNs = AnchorNs }).AnchorFailure.ShouldBe(AnchorFailure.AnchorAfterReceipt);
+
+        // The absences of question 3, each where its value is read: the token wins over both; no bootId wins over a counter behind or absent; a reboot
+        // shown by a present bootId wins over a missing counter; a missing counter wins over the age and the receipt.
+        Compute(all with { BootId = null, MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.TokenInvalid);
+        Compute(all with { LastSync = null, BootId = null }).AnchorFailure.ShouldBe(AnchorFailure.TokenMissing);
+        Compute(valid with { BootId = null }).AnchorFailure.ShouldBe(AnchorFailure.AnchorDataMissing);
+        Compute(valid with { BootId = null, MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.AnchorDataMissing);
+        Compute(valid with { MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.Reboot);
+        Compute(valid with { BootId = "57", MonotonicNs = null }).AnchorFailure.ShouldBe(AnchorFailure.AnchorDataMissing);
+    }
+
+    [Theory]
+    [InlineData("NoBootId", "AnchorDataMissing", "BootId")]
+    [InlineData("NoCounter", "AnchorDataMissing", "MonotonicNs")]
+    [InlineData("Neither", "AnchorDataMissing", "BootId, MonotonicNs")]
+    [InlineData("NeitherAndNoToken", "TokenMissing", "None")]
+    [InlineData("OtherBootAndNoCounter", "Reboot", "None")]
+    [InlineData("Both", "None", "None")]
+    public void Missing_anchor_data_names_only_which_fields_lacked_and_leaves_the_unanchored_outcome(string change, string reason, string fields)
+    {
+        // Recommended answer to question 3: neither a reboot nor a regression is claimed without the value to show it. Same outcome as any failed
+        // condition: unanchored, notBefore null, TimeUnverifiable, and DeviceClockCorrected only with a measured offset. No new signal code (D35).
+        var input = change switch
+        {
+            "NoBootId" => Cp30 with { BootId = null },
+            "NoCounter" => Cp30 with { MonotonicNs = null },
+            "Neither" => Cp30 with { BootId = null, MonotonicNs = null },
+            "NeitherAndNoToken" => Cp30 with { BootId = null, MonotonicNs = null, LastSync = null },
+            "OtherBootAndNoCounter" => Cp30 with { BootId = "58", MonotonicNs = null },
+            "Both" => Cp30,
+            _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
+        };
+
+        var missing = Enum.Parse<AnchorDataFields>(fields);
+        var time = Compute(input);
+        var corrected = Compute(input with { LastClockOffsetMs = 1_800_000 });
+        var clamped = Compute(input with { DeviceWallClock = (Received + Duration.FromHours(1)).WithOffset(Mexico) });
+
+        time.UncertaintyReason.ShouldBe(reason);
+        time.MissingAnchorData.ShouldBe(missing);
+        corrected.MissingAnchorData.ShouldBe(missing);
+        if (reason == "AnchorDataMissing")
+        {
+            time.Source.ShouldBe(TrustedTimeSource.Unverifiable);
+            time.Status.ShouldBe(TimeEvidenceStatus.UnanchoredEstimate);
+            time.Bound.NotBefore.ShouldBeNull();
+            time.Signals.ShouldBe([Unverifiable]);
+            corrected.Source.ShouldBe(TrustedTimeSource.DeviceClockCorrected);
+            corrected.TrustedAt.ShouldBe(Ten);
+            clamped.UncertaintyReason.ShouldBe("AnchorDataMissing,ClampedToReceipt");
+            clamped.MissingAnchorData.ShouldBe(missing);
+            clamped.Signals.ShouldBe([Unverifiable, SkewOffline]);
+        }
     }
 
     [Theory]
     [MemberData(nameof(TheDecisionTable))]
     public void Every_row_and_crossing_of_the_decision_table_gives_the_monotonic_estimate_only_with_a_usable_anchor(
         string token,
-        bool sameBoot,
+        string boot,
         string counter,
         bool anchorBeforeReceipt,
         string reason)
@@ -233,9 +296,15 @@ public sealed class TrustedTimeCalculatorTests
             {
                 "Within" => AnchorNs + Ns(Duration.FromHours(2)),
                 "Expired" => AnchorNs + Ns(Duration.FromDays(15)),
-                _ => AnchorNs - Ns(OneMs),
+                "Behind" => AnchorNs - Ns(OneMs),
+                _ => null,
             },
-            BootId: sameBoot ? "57" : "58",
+            BootId: boot switch
+            {
+                "Same" => "57",
+                "Other" => "58",
+                _ => null,
+            },
             LastSync: token == "NoLastSync"
                 ? null
                 : Anchor with
@@ -260,6 +329,7 @@ public sealed class TrustedTimeCalculatorTests
         time.Status.ShouldBe(usable ? TimeEvidenceStatus.AnchoredEstimate : TimeEvidenceStatus.UnanchoredEstimate);
         time.Bound.ShouldBe(new TrustedTimeBound(usable ? AnchorAt : null, receivedAt));
         time.Signals.Contains(Unverifiable).ShouldBe(!usable);
+        (time.MissingAnchorData != AnchorDataFields.None).ShouldBe(reason == "AnchorDataMissing");
     }
 
     [Theory]
@@ -279,6 +349,35 @@ public sealed class TrustedTimeCalculatorTests
         {
             time.TrustedAt.ShouldBe(AnchorAt + elapsed);
         }
+    }
+
+    [Fact]
+    public void The_age_of_the_anchor_is_a_platform_constant_of_14_days_and_the_core_refuses_one_beyond_it()
+    {
+        // Recommended answer to question 2: 14 days of the platform (05 §6.6, 07 §4.8), injected so the evidence names it, never above it nor empty.
+        TrustedTimeCalculator.PlatformMaxAnchorAge.ShouldBe(Duration.FromDays(14));
+        foreach (var age in new[] { Duration.Zero, -Duration.Epsilon, -MaxAge, MaxAge + Duration.Epsilon, Duration.FromDays(15) })
+        {
+            Should.Throw<ArgumentOutOfRangeException>(() => TrustedTimeCalculator.Compute(Cp30, age, Threshold)).ParamName.ShouldBe("maxAnchorAge");
+            Should.Throw<ArgumentOutOfRangeException>(() => TrustedTimeCalculator.HasUsableAnchor(Cp30, age));
+        }
+
+        TrustedTimeCalculator.Compute(Cp30, Duration.Epsilon, Threshold).AnchorFailure.ShouldBe(AnchorFailure.AnchorExpired);
+        TrustedTimeCalculator.HasUsableAnchor(Cp30, MaxAge).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void A_shorter_age_is_still_the_one_the_caller_passes(long msPast7Days, bool usable)
+    {
+        var sevenDays = Duration.FromDays(7);
+        var input = Cp30 with { MonotonicNs = AnchorNs + Ns(sevenDays + Duration.FromMilliseconds(msPast7Days)), ServerReceivedAt = AnchorAt + Duration.FromDays(20) };
+
+        TrustedTimeCalculator.HasUsableAnchor(input, sevenDays).ShouldBe(usable);
+        TrustedTimeCalculator.Compute(input, sevenDays, Threshold).AnchorFailure.ShouldBe(usable ? null : AnchorFailure.AnchorExpired);
+        TrustedTimeCalculator.HasUsableAnchor(input, MaxAge).ShouldBeTrue();
     }
 
     [Fact]
@@ -332,13 +431,15 @@ public sealed class TrustedTimeCalculatorTests
     }
 
     [Theory]
-    [InlineData(-1, false)]
+    [InlineData(-1_000_000, false)]
     [InlineData(0, false)]
-    [InlineData(1, true)]
-    public void Only_an_estimate_after_the_receipt_is_cut_to_it(long msAfterReceipt, bool clamped)
+    [InlineData(999_999, false)]
+    [InlineData(1_000_000, true)]
+    public void Only_an_estimate_after_the_receipt_is_cut_to_it(long nsAfterReceipt, bool clamped)
     {
-        // The clock of the device equals the estimate, so only the cut can raise ClockSkewExceeded.
-        var estimate = Received + Duration.FromMilliseconds(msAfterReceipt);
+        // The clock of the device equals the estimate, so only the cut can raise ClockSkewExceeded. An estimate less than 1 ms after the receipt is the
+        // receipt once floored to whole milliseconds, so it is not cut.
+        var estimate = Received + Duration.FromNanoseconds(nsAfterReceipt);
         var input = Cp30 with
         {
             MonotonicNs = AnchorNs + Ns(estimate - AnchorAt),
@@ -348,9 +449,27 @@ public sealed class TrustedTimeCalculatorTests
         var time = Compute(input);
 
         time.ClampedToReceipt.ShouldBe(clamped);
-        time.TrustedAt.ShouldBe(clamped ? Received : estimate);
+        time.TrustedAt.ShouldBe(clamped ? Received : TrustedTimeCalculator.ToWholeMilliseconds(estimate));
         time.UncertaintyReason.ShouldBe(clamped ? "ClampedToReceipt" : "None");
         time.Signals.ShouldBe(clamped ? [SkewOffline] : []);
+    }
+
+    [Fact]
+    public void A_clamped_estimate_whose_skew_also_passes_the_threshold_counts_ClockSkewExceeded_once()
+    {
+        // The counter says an hour after the receipt and the clock of the device ten minutes after that: cut, and |skew| = 70 min > 300 s.
+        var input = Cp30 with
+        {
+            MonotonicNs = AnchorNs + Ns(Received - AnchorAt + Duration.FromHours(1)),
+            DeviceWallClock = (Received + Duration.FromMinutes(70)).WithOffset(Mexico),
+        };
+
+        var time = Compute(input);
+
+        time.ClampedToReceipt.ShouldBeTrue();
+        time.TrustedAt.ShouldBe(Received);
+        time.ClockSkew.ShouldBe(Duration.FromMinutes(70));
+        time.Signals.ShouldBe([SkewOffline]);
     }
 
     [Fact]
@@ -396,20 +515,76 @@ public sealed class TrustedTimeCalculatorTests
     [Theory]
     [InlineData(299_999, false)]
     [InlineData(300_000, false)]
-    [InlineData(300_001, false)]
-    [InlineData(300_999, false)]
+    [InlineData(300_001, true)]
+    [InlineData(300_999, true)]
     [InlineData(301_000, true)]
-    public void The_skew_passes_the_threshold_in_whole_seconds_either_way_and_is_medium_offline(long skewMs, bool exceeded)
+    public void The_skew_passes_the_threshold_on_the_exact_duration_either_way_and_is_medium_offline(long skewMs, bool exceeded)
     {
-        // RN-008 compares |ClockSkewSeconds|, the whole seconds of 06 truncated toward zero, as the online detector does: 300.999 s is 300 s.
+        // RN-008 with the recommended answer to question 1: |device clock − trusted time| > threshold on the exact duration at whole milliseconds; equality
+        // gives no signal. ClockSkewSeconds stays the informative int of 06, truncated toward zero: 300.999 s reads 300 and passes 300.
         var ahead = Compute(Cp30 with { DeviceWallClock = (Ten + Duration.FromMilliseconds(skewMs)).WithOffset(Mexico) });
         var behind = Compute(Cp30 with { DeviceWallClock = (Ten - Duration.FromMilliseconds(skewMs)).WithOffset(Mexico) });
 
         ahead.TrustedAt.ShouldBe(Ten);
         ahead.Signals.ShouldBe(exceeded ? [SkewOffline] : []);
         behind.Signals.ShouldBe(exceeded ? [SkewOffline] : []);
+        ahead.ClockSkew.ShouldBe(Duration.FromMilliseconds(skewMs));
+        behind.ClockSkew.ShouldBe(Duration.FromMilliseconds(-skewMs));
         ahead.ClockSkewSeconds.ShouldBe((int)(skewMs / 1_000));
         behind.ClockSkewSeconds.ShouldBe((int)(-skewMs / 1_000));
+    }
+
+    [Fact]
+    public void The_clock_of_the_device_is_floored_to_whole_milliseconds_toward_the_past_before_the_skew_is_compared()
+    {
+        // 300 s and half a millisecond ahead is 300.000 s at the persisted precision (no signal); as much behind is −300.001 s (signal), because flooring
+        // goes toward the past, not toward zero.
+        var halfMs = Duration.FromNanoseconds(500_000);
+        var ahead = Compute(Cp30 with { DeviceWallClock = (Ten + Duration.FromSeconds(300) + halfMs).WithOffset(Mexico) });
+        var behind = Compute(Cp30 with { DeviceWallClock = (Ten - Duration.FromSeconds(300) - halfMs).WithOffset(Mexico) });
+
+        ahead.ClockSkew.ShouldBe(Duration.FromSeconds(300));
+        ahead.Signals.ShouldBeEmpty();
+        behind.ClockSkew.ShouldBe(-Duration.FromMilliseconds(300_001));
+        behind.Signals.ShouldBe([SkewOffline]);
+        behind.ClockSkewSeconds.ShouldBe(-300);
+    }
+
+    [Fact]
+    public void The_estimate_is_floored_to_whole_milliseconds_toward_the_past_also_before_1970()
+    {
+        // Anchored: the counter adds 2 h and 0.9 ms, so the time is ten exactly. Before the epoch, 0.9995 s after 23:59:59 is 23:59:59.999, not midnight.
+        var anchored = Compute(Cp30 with { MonotonicNs = AnchorNs + Ns(Duration.FromHours(2)) + 900_000 });
+        var epoch = Instant.FromUnixTimeSeconds(0);
+        var beforeEpoch = new TrustedTimeInput(
+            CapturedOffline: true,
+            DeviceWallClock: epoch.WithOffset(Offset.Zero),
+            MonotonicNs: AnchorNs + 999_500_000,
+            BootId: "57",
+            LastSync: Anchor with { ServerInstant = epoch - Duration.FromSeconds(1) },
+            LastClockOffsetMs: null,
+            ServerReceivedAt: epoch + Duration.FromHours(1));
+        var unanchored = Compute(beforeEpoch with { LastSync = null, DeviceWallClock = (epoch - Duration.FromNanoseconds(500_000)).WithOffset(Mexico) });
+
+        anchored.TrustedAt.ShouldBe(Ten);
+        Compute(beforeEpoch).TrustedAt.ShouldBe(epoch - Duration.FromMilliseconds(1));
+        unanchored.TrustedAt.ShouldBe(epoch - Duration.FromMilliseconds(1));
+        unanchored.ClockSkew.ShouldBe(Duration.Zero);
+        unanchored.SyncDelay.ShouldBe(Duration.FromMilliseconds(3_600_001));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(500_000)]
+    [InlineData(999_999)]
+    public void A_receipt_finer_than_a_millisecond_is_a_mistake_of_the_caller(long ns)
+    {
+        // The core works at the persisted precision; 13e truncates the receipt once, on entry. Nothing of the device can make it throw.
+        var input = Cp30 with { ServerReceivedAt = Received + Duration.FromNanoseconds(ns) };
+
+        Should.Throw<ArgumentException>(() => Compute(input));
+        Should.Throw<ArgumentException>(() => TrustedTimeCalculator.HasUsableAnchor(input, MaxAge));
+        Should.Throw<ArgumentException>(() => Compute(input with { CapturedOffline = false }));
     }
 
     [Fact]
@@ -429,6 +604,40 @@ public sealed class TrustedTimeCalculatorTests
     }
 
     [Fact]
+    public void An_anchor_near_the_end_of_time_saturates_the_estimate_and_the_receipt_cuts_it()
+    {
+        // The counter ran two hours from an anchor an hour before the last instant of NodaTime: the sum would overflow. It saturates instead, and the
+        // saturated estimate is past every receipt, so it is cut and keeps the meaning of ClampedToReceipt, even with a receipt at the last millisecond.
+        var last = TrustedTimeCalculator.ToWholeMilliseconds(Instant.MaxValue);
+        var anchorAt = Instant.FromUtc(9999, 12, 31, 23, 0);
+        var input = Cp30 with
+        {
+            DeviceWallClock = last.WithOffset(Offset.Zero),
+            MonotonicNs = AnchorNs + Ns(Duration.FromHours(2)),
+            LastSync = Anchor with { ServerInstant = anchorAt },
+            ServerReceivedAt = Instant.FromUtc(9999, 12, 31, 23, 30),
+        };
+
+        var time = Compute(input);
+        var atTheLast = Compute(input with { ServerReceivedAt = last });
+        var justInside = Compute(input with { MonotonicNs = AnchorNs + Ns(last - anchorAt), ServerReceivedAt = last });
+
+        TrustedTimeCalculator.HasUsableAnchor(input, MaxAge).ShouldBeTrue();
+        time.TrustedAt.ShouldBe(input.ServerReceivedAt);
+        time.ClampedToReceipt.ShouldBeTrue();
+        time.Source.ShouldBe(TrustedTimeSource.MonotonicEstimate);
+        time.Bound.ShouldBe(new TrustedTimeBound(anchorAt, input.ServerReceivedAt));
+        time.UncertaintyReason.ShouldBe("ClampedToReceipt");
+        time.Signals.ShouldBe([SkewOffline]);
+        atTheLast.TrustedAt.ShouldBe(last);
+        atTheLast.ClampedToReceipt.ShouldBeTrue();
+        atTheLast.Signals.ShouldBe([SkewOffline]);
+        justInside.TrustedAt.ShouldBe(last);
+        justInside.ClampedToReceipt.ShouldBeFalse();
+        justInside.Signals.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void A_clock_of_the_device_at_an_end_of_time_never_throws_and_the_punch_is_kept()
     {
         // The clock of the device is not ours (D18): the correction past an end of Instant is cut to it, the delay and the skew saturate their int.
@@ -438,11 +647,15 @@ public sealed class TrustedTimeCalculatorTests
 
         last.TrustedAt.ShouldBe(Received);
         last.UncertaintyReason.ShouldBe("TokenMissing,ClampedToReceipt");
+        last.ClockSkew.ShouldBe(TrustedTimeCalculator.ToWholeMilliseconds(Instant.MaxValue) - Received);
         last.ClockSkewSeconds.ShouldBe(int.MaxValue);
         last.SyncDelaySeconds.ShouldBe(0);
+        last.Signals.ShouldBe([Unverifiable, SkewOffline]);
         first.TrustedAt.ShouldBe(Instant.MinValue);
+        first.SyncDelay.ShouldBe(Received - Instant.MinValue);
         first.SyncDelaySeconds.ShouldBe(int.MaxValue);
-        first.ClockSkewSeconds.ShouldBe(0);
+        first.ClockSkew.ShouldBe(Duration.Zero);
+        Compute(Cp30 with { CapturedOffline = false, DeviceWallClock = Instant.MinValue.WithOffset(Offset.Zero) }).ClockSkewSeconds.ShouldBe(-int.MaxValue);
         old.SyncDelaySeconds.ShouldBe(int.MaxValue);
         old.Source.ShouldBe(TrustedTimeSource.Unverifiable);
     }
@@ -471,8 +684,8 @@ public sealed class TrustedTimeCalculatorTests
             var other = Compute(input with { DeviceWallClock = RandomClock(random) });
 
             TrustedTimeCalculator.HasUsableAnchor(input, MaxAge).ShouldBeTrue();
-            (other.TrustedAt, other.Source, other.Status, other.Bound, other.UncertaintyReason, other.SyncDelaySeconds)
-                .ShouldBe((one.TrustedAt, one.Source, one.Status, one.Bound, one.UncertaintyReason, one.SyncDelaySeconds), $"round {round}");
+            (other.TrustedAt, other.Source, other.Status, other.Bound, other.UncertaintyReason, other.SyncDelay)
+                .ShouldBe((one.TrustedAt, one.Source, one.Status, one.Bound, one.UncertaintyReason, one.SyncDelay), $"round {round}");
         }
 
         // And the reverse: on another boot the clock of the device decides the estimate.
@@ -492,7 +705,7 @@ public sealed class TrustedTimeCalculatorTests
             var offline = random.Next(4) != 0;
             var input = new TrustedTimeInput(
                 offline,
-                RandomClock(random),
+                RandomClock(random).PlusNanoseconds(random.Next(1_000_000)),
                 random.Next(8) == 0 ? null : anchorNs + random.NextInt64(-86_400_000_000_000, 20 * 86_400_000_000_000),
                 random.Next(3) switch { 0 => "other", 1 => null, _ => "boot" },
                 random.Next(6) == 0 ? null : new LastSyncClaim(anchorAt, anchorNs, "boot", (TimeTokenVerdict)random.Next(3)),
@@ -510,8 +723,16 @@ public sealed class TrustedTimeCalculatorTests
             (time.Status == TimeEvidenceStatus.AnchoredEstimate).ShouldBe(usable, context);
             (time.AnchorFailure is not null).ShouldBe(offline && !usable, context);
             time.Signals.Contains(Unverifiable).ShouldBe(offline && !usable, context);
+            var absent = (input.BootId is null ? AnchorDataFields.BootId : AnchorDataFields.None)
+                | (input.MonotonicNs is null ? AnchorDataFields.MonotonicNs : AnchorDataFields.None);
+            time.MissingAnchorData.ShouldBe(time.AnchorFailure == AnchorFailure.AnchorDataMissing ? absent : AnchorDataFields.None, context);
             time.Signals.Select(static signal => signal.Code).ShouldBeUnique(context);
-            (time.SyncDelaySeconds >= 0).ShouldBeTrue(context);
+            TrustedTimeCalculator.ToWholeMilliseconds(time.TrustedAt).ShouldBe(time.TrustedAt, context);
+            time.ClockSkew.ShouldBe(TrustedTimeCalculator.ToWholeMilliseconds(input.DeviceWallClock.ToInstant()) - time.TrustedAt, context);
+            time.SyncDelay.ShouldBe(receivedAt - time.TrustedAt, context);
+            (time.SyncDelay >= Duration.Zero && time.SyncDelaySeconds >= 0).ShouldBeTrue(context);
+            var skewed = time.ClampedToReceipt || (time.ClockSkew < Duration.Zero ? -time.ClockSkew : time.ClockSkew) > Threshold;
+            time.Signals.Any(static signal => signal.Code == RiskSignalCode.ClockSkewExceeded).ShouldBe(skewed, context);
             if (time.ClampedToReceipt)
             {
                 time.TrustedAt.ShouldBe(receivedAt, context);
