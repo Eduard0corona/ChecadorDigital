@@ -20,7 +20,8 @@ internal enum EnvelopeSignatureVerdict
 
     /// <summary>
     /// The registered key is not a point of P-256: two coordinates of 32 bytes, each below p, on the curve. A fault of what the server holds, not of the
-    /// envelope; the caller decides what to answer (it is not a <c>SignatureInvalid</c> of the device).
+    /// envelope: never a <c>SignatureInvalid</c> of the device nor a <c>RejectedSubmission</c>; the recommended answer is <c>RetryLater</c> for the item and
+    /// an internal alert (13b, answer 16, pending the owner's formalization).
     /// </summary>
     MalformedKey,
 }
@@ -49,32 +50,16 @@ internal static class EnvelopeSignature
             return EnvelopeSignatureVerdict.MalformedSignature;
         }
 
-        ECDsa key;
-        try
+        // The key is on the curve and the signature is strict DER, so the provider has nothing left to refuse: a CryptographicException from here on is a
+        // fault of the server (provider, platform), not of the device, and it propagates instead of turning into a final verdict on the envelope (13b,
+        // recommended answer 16). Only a real mismatch is InvalidSignature.
+        using var key = ECDsa.Create(new ECParameters
         {
-            key = ECDsa.Create(new ECParameters
-            {
-                Curve = ECCurve.NamedCurves.nistP256,
-                Q = new ECPoint { X = publicKeyX.ToArray(), Y = publicKeyY.ToArray() },
-            });
-        }
-        catch (CryptographicException)
-        {
-            return EnvelopeSignatureVerdict.MalformedKey;
-        }
-
-        using (key)
-        {
-            try
-            {
-                return key.VerifyData(envelopeJcs, der, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)
-                    ? EnvelopeSignatureVerdict.Valid
-                    : EnvelopeSignatureVerdict.InvalidSignature;
-            }
-            catch (CryptographicException)
-            {
-                return EnvelopeSignatureVerdict.MalformedSignature;
-            }
-        }
+            Curve = ECCurve.NamedCurves.nistP256,
+            Q = new ECPoint { X = publicKeyX.ToArray(), Y = publicKeyY.ToArray() },
+        });
+        return key.VerifyData(envelopeJcs, der, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)
+            ? EnvelopeSignatureVerdict.Valid
+            : EnvelopeSignatureVerdict.InvalidSignature;
     }
 }
