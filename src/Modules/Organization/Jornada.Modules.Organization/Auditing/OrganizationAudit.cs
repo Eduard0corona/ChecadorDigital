@@ -137,6 +137,14 @@ internal static class OrganizationAudit
         /// <c>SUPUESTO:</c> 06 and 07 do not name the action of the admission.
         /// </summary>
         public const string ImportCommitRequested = nameof(ImportCommitRequested);
+
+        /// <summary>
+        /// The resumption of a confirmation halted in <c>Committing</c> (07 <c>POST /imports/{id}/commit</c>; 06 ENT-ImportJob, Detención en
+        /// <c>Committing</c>; BLK-F1-009 part 9g-2): the actor is who resumes, and the scope keeps the mode, the <c>AdmissionSequence</c> the job keeps, the
+        /// <c>HaltReason</c> the resumption cleared and the original requester (<c>requestedByUserId</c>), as 06 asks to record both; never the content of
+        /// the file, and never a change to the <see cref="ImportCommitRequested"/> of the admission. <c>SUPUESTO:</c> 06 names the action but not its payload.
+        /// </summary>
+        public const string ImportCommitResumed = nameof(ImportCommitResumed);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
