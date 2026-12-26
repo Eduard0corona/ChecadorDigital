@@ -14,6 +14,12 @@ internal static class UnusedHangfire
     public static IServiceCollection AddUnusedHangfire(this IServiceCollection services)
     {
         services.AddSingleton<IBackgroundJobClient>(new Client());
+        return services.AddUnusedRecurringJobs();
+    }
+
+    /// <summary>Only the recurring jobs, for a composition whose test records the jobs of the client itself.</summary>
+    public static IServiceCollection AddUnusedRecurringJobs(this IServiceCollection services)
+    {
         services.AddSingleton<IRecurringJobManager>(new RecurringJobs());
         return services;
     }
