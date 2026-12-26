@@ -17,7 +17,7 @@ public sealed class TrustedTimeCalculatorTests
     private static readonly Instant AnchorAt = Instant.FromUtc(2027, 1, 15, 14, 0);
     private static readonly Instant Received = Instant.FromUtc(2027, 1, 15, 18, 0);
     private static readonly Instant Ten = Instant.FromUtc(2027, 1, 15, 16, 0);
-    private static readonly Duration MaxAge = Duration.FromDays(14);
+    private static readonly Duration MaxAge = TrustedTimeCalculator.PlatformMaxAnchorAge;
     private static readonly Duration Threshold = Duration.FromSeconds(300);
     private static readonly Duration OneMs = Duration.FromMilliseconds(1);
 
@@ -281,6 +281,35 @@ public sealed class TrustedTimeCalculatorTests
         {
             time.TrustedAt.ShouldBe(AnchorAt + elapsed);
         }
+    }
+
+    [Fact]
+    public void The_age_of_the_anchor_is_a_platform_constant_of_14_days_and_the_core_refuses_one_beyond_it()
+    {
+        // Recommended answer to question 2: 14 days of the platform (05 §6.6, 07 §4.8), injected so the evidence names it, never above it nor empty.
+        TrustedTimeCalculator.PlatformMaxAnchorAge.ShouldBe(Duration.FromDays(14));
+        foreach (var age in new[] { Duration.Zero, -Duration.Epsilon, -MaxAge, MaxAge + Duration.Epsilon, Duration.FromDays(15) })
+        {
+            Should.Throw<ArgumentOutOfRangeException>(() => TrustedTimeCalculator.Compute(Cp30, age, Threshold)).ParamName.ShouldBe("maxAnchorAge");
+            Should.Throw<ArgumentOutOfRangeException>(() => TrustedTimeCalculator.HasUsableAnchor(Cp30, age));
+        }
+
+        TrustedTimeCalculator.Compute(Cp30, Duration.Epsilon, Threshold).AnchorFailure.ShouldBe(AnchorFailure.AnchorExpired);
+        TrustedTimeCalculator.HasUsableAnchor(Cp30, MaxAge).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void A_shorter_age_is_still_the_one_the_caller_passes(long msPast7Days, bool usable)
+    {
+        var sevenDays = Duration.FromDays(7);
+        var input = Cp30 with { MonotonicNs = AnchorNs + Ns(sevenDays + Duration.FromMilliseconds(msPast7Days)), ServerReceivedAt = AnchorAt + Duration.FromDays(20) };
+
+        TrustedTimeCalculator.HasUsableAnchor(input, sevenDays).ShouldBe(usable);
+        TrustedTimeCalculator.Compute(input, sevenDays, Threshold).AnchorFailure.ShouldBe(usable ? null : AnchorFailure.AnchorExpired);
+        TrustedTimeCalculator.HasUsableAnchor(input, MaxAge).ShouldBeTrue();
     }
 
     [Fact]

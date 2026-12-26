@@ -205,27 +205,36 @@ internal sealed record TrustedTimeResult(
 internal static class TrustedTimeCalculator
 {
     /// <summary>
+    /// <c>Verification.max_anchor_age</c>: 14 days (05 §6.6, 07 §4.8), a constant of the platform, not a policy of the tenant (recommended answer to
+    /// question 2 of the note, pending its formalization by the owner in 03 §12.3). The caller still passes the value, so the evidence can say which one it
+    /// used; the core refuses one above this or not positive. It is measured on the monotonic counter (RN-007), not on the receipt.
+    /// </summary>
+    public static readonly Duration PlatformMaxAnchorAge = Duration.FromDays(14);
+
+    /// <summary>
     /// RN-007 (1), the single predicate of a usable anchor (audit V3-02), reused as it is by 05 §6.5, 07 §4.7 and the tests: an offline capture whose
     /// <c>timeToken</c> verifies for this device and this <c>serverInstant</c>, on the same boot as the anchor, with a counter that did not go back nor run
     /// more than <paramref name="maxAnchorAge"/>, and with an anchor not later than the receipt.
     /// </summary>
     /// <param name="input">The capture.</param>
-    /// <param name="maxAnchorAge"><c>Verification.max_anchor_age</c> (RN-007; 14 days, 05 §6.6).</param>
+    /// <param name="maxAnchorAge"><c>Verification.max_anchor_age</c> (RN-007): <see cref="PlatformMaxAnchorAge"/>, or a shorter positive value.</param>
     /// <exception cref="ArgumentException">The receipt is not at whole milliseconds.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAnchorAge"/> is not positive or passes <see cref="PlatformMaxAnchorAge"/>.</exception>
     public static bool HasUsableAnchor(TrustedTimeInput input, Duration maxAnchorAge)
     {
-        Validate(input);
+        Validate(input, maxAnchorAge);
         return input.CapturedOffline && FirstFailedCondition(input, maxAnchorAge) is null;
     }
 
     /// <summary>RN-007 (2) and (3): the trusted time of a capture, its source, its status, its window, its uncertainty and its signals.</summary>
     /// <param name="input">The capture.</param>
-    /// <param name="maxAnchorAge"><c>Verification.max_anchor_age</c> (RN-007; 14 days, 05 §6.6).</param>
+    /// <param name="maxAnchorAge"><c>Verification.max_anchor_age</c> (RN-007): <see cref="PlatformMaxAnchorAge"/>, or a shorter positive value.</param>
     /// <param name="clockSkewThreshold"><c>P.Verification.clock_skew_threshold_seconds</c> (RN-008; 300 s by default).</param>
     /// <exception cref="ArgumentException">The receipt is not at whole milliseconds.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAnchorAge"/> is not positive or passes <see cref="PlatformMaxAnchorAge"/>.</exception>
     public static TrustedTimeResult Compute(TrustedTimeInput input, Duration maxAnchorAge, Duration clockSkewThreshold)
     {
-        Validate(input);
+        Validate(input, maxAnchorAge);
         var receivedAt = input.ServerReceivedAt;
         if (!input.CapturedOffline)
         {
@@ -295,10 +304,13 @@ internal static class TrustedTimeCalculator
     /// </summary>
     internal static Instant ToWholeMilliseconds(Instant instant) => Instant.FromUnixTimeMilliseconds(instant.ToUnixTimeMilliseconds());
 
-    // The receipt is the server's: one with a finer part than the persisted precision is a mistake of the caller, not of the device (13e truncates it once).
-    private static void Validate(TrustedTimeInput input)
+    // The receipt and the age are the server's: a receipt with a finer part than the persisted precision, or an age the platform does not allow, is a mistake
+    // of the caller, not of the device (13e truncates the receipt once).
+    private static void Validate(TrustedTimeInput input, Duration maxAnchorAge)
     {
         ArgumentNullException.ThrowIfNull(input);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxAnchorAge, Duration.Zero);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxAnchorAge, PlatformMaxAnchorAge);
         if (ToWholeMilliseconds(input.ServerReceivedAt) != input.ServerReceivedAt)
         {
             throw new ArgumentException("ServerReceivedAt must be at whole milliseconds, the precision it is persisted with (06 datetime2(3)).", nameof(input));

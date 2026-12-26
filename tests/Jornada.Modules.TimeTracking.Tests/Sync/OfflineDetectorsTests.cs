@@ -13,7 +13,7 @@ public sealed class OfflineDetectorsTests
     private const long Top = 9_007_199_254_740_991;
 
     private static readonly Instant AnchorAt = Instant.FromUtc(2027, 1, 15, 14, 0);
-    private static readonly Duration MaxAge = Duration.FromDays(14);
+    private static readonly Duration MaxAge = TrustedTimeCalculator.PlatformMaxAnchorAge;
     private static readonly Duration Threshold = Duration.FromSeconds(300);
     private static readonly Duration Window72 = Duration.FromHours(72);
     private static readonly RiskSignal Delay = new(RiskSignalCode.OfflineDelayExceeded, Severity.Medium);
