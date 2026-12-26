@@ -45,6 +45,126 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Dropping_a_database_leaves_the_connections_of_another_one_alone()
+    {
+        // B: another test's database, with an open transaction and idle connections in its pool, under another Application Name too.
+        var a = await sql.CreateDatabaseAsync();
+        var b = await sql.CreateDatabaseAsync();
+        try
+        {
+            await using var busy = new SqlConnection(b);
+            await busy.OpenAsync(Token);
+            await using (var create = busy.CreateCommand())
+            {
+                create.CommandText = "CREATE TABLE dbo.Probe (Id int NOT NULL);";
+                await create.ExecuteNonQueryAsync(Token);
+            }
+
+            await using var transaction = (SqlTransaction)await busy.BeginTransactionAsync(Token);
+            await using (var insert = busy.CreateCommand())
+            {
+                insert.Transaction = transaction;
+                insert.CommandText = "INSERT dbo.Probe (Id) VALUES (1);";
+                await insert.ExecuteNonQueryAsync(Token);
+            }
+
+            var otherPool = new SqlConnectionStringBuilder(b) { ApplicationName = "other-pool" }.ConnectionString;
+            var killsBefore = await KillsAsync(b);
+            await PoolAsync(b, 3);
+            await PoolAsync(otherPool, 3);
+
+            // A, dropped while it has open and pooled connections of its own, many times over in parallel with the work on B.
+            var rounds = Enumerable.Range(0, 5).Select(async _ =>
+            {
+                var victim = await sql.CreateDatabaseAsync();
+                await using var open = new SqlConnection(victim);
+                await open.OpenAsync(Token);
+                await PoolAsync(new SqlConnectionStringBuilder(victim) { ApplicationName = "victim-pool" }.ConnectionString, 2);
+                (await sql.DropDatabaseAsync(victim)).ShouldBeTrue();
+                (await ExistsAsync(victim)).ShouldBeFalse();
+            });
+            var work = Enumerable.Range(0, 20).Select(async _ =>
+            {
+                await using var pooled = new SqlConnection(otherPool);
+                await pooled.OpenAsync(Token);
+                await using var select = pooled.CreateCommand();
+                select.CommandText = "SELECT 1;";
+                (await select.ExecuteScalarAsync(Token)).ShouldBe(1);
+            });
+            await Task.WhenAll(rounds.Concat(work).Append(DropOnceAsync(a)));
+
+            // B's transaction and its connection survived: it still sees its own uncommitted row and commits it.
+            await using (var count = busy.CreateCommand())
+            {
+                count.Transaction = transaction;
+                count.CommandText = "SELECT COUNT(*) FROM dbo.Probe;";
+                (await count.ExecuteScalarAsync(Token)).ShouldBe(1);
+            }
+
+            await transaction.CommitAsync(Token);
+            (await ExistsAsync(b)).ShouldBeTrue();
+
+            // The property itself: no session was killed by its id. SQL Server logs every KILL ("Process ID N was killed by hostname …"), not the
+            // connections that ROLLBACK IMMEDIATE ends, so a drop that killed sessions again would show here even without an id being reused.
+            (await KillsAsync(b)).ShouldBe(killsBefore, "a drop must never kill a session by its id");
+            (await sql.DropDatabaseAsync(a)).ShouldBeTrue("dropping it again finds it gone");
+        }
+        finally
+        {
+            // Its own pools only, never every pool: the tests that run in parallel keep theirs.
+            using (var other = new SqlConnection(new SqlConnectionStringBuilder(b) { ApplicationName = "other-pool" }.ConnectionString))
+            {
+                SqlConnection.ClearPool(other);
+            }
+
+            await sql.DropDatabaseAsync(a);
+            await sql.DropDatabaseAsync(b);
+        }
+
+        async Task DropOnceAsync(string connectionString)
+        {
+            await using var open = new SqlConnection(connectionString);
+            await open.OpenAsync(Token);
+            (await sql.DropDatabaseAsync(connectionString)).ShouldBeTrue();
+            (await ExistsAsync(connectionString)).ShouldBeFalse();
+        }
+    }
+
+    /// <summary>How many kills of a session by its id the current errorlog of the server holds.</summary>
+    private static async Task<int> KillsAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master", ApplicationName = "errorlog" }.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "EXEC sys.sp_readerrorlog 0, 1, N'was killed by';";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var kills = 0;
+        while (await reader.ReadAsync(Token))
+        {
+            kills++;
+        }
+
+        return kills;
+    }
+
+    /// <summary>Opens <paramref name="count"/> connections at once and gives them back to their pool, where they stay idle.</summary>
+    private static async Task PoolAsync(string connectionString, int count)
+    {
+        var connections = new List<SqlConnection>();
+        for (var i = 0; i < count; i++)
+        {
+            var connection = new SqlConnection(connectionString);
+            await connection.OpenAsync(Token);
+            connections.Add(connection);
+        }
+
+        foreach (var connection in connections)
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task A_database_its_test_never_disposed_is_dropped_as_a_leftover_once_the_test_has_finished()
     {
         // Only the leftovers of this test, with no margin: those of the tests that run in parallel keep theirs.
