@@ -38,6 +38,12 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         await identity.AddMembershipAsync(bigBossUser, TestDatabase.TenantA.Value);
         var bigBoss = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, bigBossUser);
         await ExecuteAsync(identity.Database, $"INSERT INTO org.ManagerAssignment (Id, TenantId, EmployeeId, ManagerEmployeeId, ValidFrom) VALUES (NEWID(), @tenant, '{boss}', '{bigBoss}', '2026-01-01');");
+
+        // Each approver with a name of their own (MINOR 5057023497 of #536): a name taken from another level, or from the worker, turns this red.
+        await ExecuteAsync(identity.Database, $"UPDATE org.Employee SET DisplayName = N'Julia Jefa Directa' WHERE Id = '{boss}';");
+        await ExecuteAsync(identity.Database, $"UPDATE org.Employee SET DisplayName = N'Mario Jefe Del Jefe' WHERE Id = '{bigBoss}';");
+        var specialistUser = await identity.CreateUserAsync(displayName: "Nora Especialista");
+        await identity.AddMembershipAsync(specialistUser, TestDatabase.TenantA.Value);
         var employer = (Guid)(await RowAsync(identity.Database, "SELECT EmployerId FROM org.Employment WHERE EmployeeId = @id;", employee))["EmployerId"]!;
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
 
@@ -58,8 +64,8 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         ((string?)preview["date"], (string?)preview["timeZone"], (Guid?)preview["route"]!["id"], (string?)preview["route"]!["scopeType"])
             .ShouldBe(("2027-01-15", "America/Mexico_City", (Guid?)first, "Employer"), "the 15th in the tenant, not the 16th of UTC: the scheduled version is not in force yet");
         ((string?)preview["route"]!["validTo"], (bool)preview["route"]!["appliesAfterCutover"]!).ShouldBe(("2027-01-16", true));
-        Level(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, "Persona De Prueba"));
-        Level(preview, 1).ShouldBe(("HrOfScope", "HrOfScope", null, null), "HR of the scope is a pool");
+        Level(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null, "Julia Jefa Directa"));
+        Level(preview, 1).ShouldBe(("HrOfScope", "HrOfScope", null, null, null), "HR of the scope is a pool");
         preview["levels"]![1]!["configured"]!["when"]!.ToJsonString().ShouldBe("""{"days":{"gt":10}}""", "a conditional level, shown with its threshold");
 
         // A potential view, not a prediction (PA-F2-004-56 (a)): the conditional level is assumed to apply, and the answer says what it assumes.
@@ -83,15 +89,27 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
 
         // The manager of the manager, and a specific user who already decides an earlier level goes to HR (RN-201 (3)).
         preview = await PreviewAsync(admin, employee, "Overtime");
-        Level(preview, 1).ShouldBe(("ManagerOfManager", "ManagerOfManager", (Guid?)bigBoss, "Persona De Prueba"));
+        Level(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null, "Julia Jefa Directa"));
+        Level(preview, 1).ShouldBe(("ManagerOfManager", "ManagerOfManager", (Guid?)bigBoss, null, "Mario Jefe Del Jefe"), "the name of the manager of the manager, not the one of level 1");
         Assumed(preview).ShouldBe([false, true]);
         preview["levels"]![1]!["configured"]!["when"]!.ToJsonString().ShouldBe("""{"minutes":{"gt":120}}""", "the fact with its unit, the comparator and the value");
         preview = await PreviewAsync(admin, employee, "OvertimeRatification");
-        Level(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null), "the boss already decides level 1");
+        Level(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null, null), "the boss already decides level 1");
         ((Guid?)preview["levels"]![1]!["configured"]!["userId"]).ShouldBe(bossUser);
 
+        // A specific user who decides no earlier level: the route of the employer names a member without an employee record, who keeps the level, with
+        // their user and their name.
+        await RouteAsync(identity.Database, "OvertimeRatification", employer,
+            """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"SpecificUser","userId":"{user}","when":{"minutes":{"gt":60}}}]"""
+                .Replace("{user}", specialistUser.ToString("D"), StringComparison.Ordinal), 1, "2027-01-01", null);
+        before = await EffectsAsync(identity.Database);
+        preview = await PreviewAsync(admin, employee, "OvertimeRatification");
+        ((string?)preview["route"]!["scopeType"]).ShouldBe("Employer");
+        Level(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null, "Julia Jefa Directa"));
+        Level(preview, 1).ShouldBe(("SpecificUser", "SpecificUser", null, (Guid?)specialistUser, "Nora Especialista"), "the specific user, with their user and their own name");
+
         // The reference of PunchCorrection resolves with Correction.employee_request_approver, as 19h; a kind without a route has none.
-        Level(await PreviewAsync(admin, employee, "PunchCorrection"), 0).ShouldBe(("PolicyReference", "DirectManager", (Guid?)boss, "Persona De Prueba"));
+        Level(await PreviewAsync(admin, employee, "PunchCorrection"), 0).ShouldBe(("PolicyReference", "DirectManager", (Guid?)boss, null, "Julia Jefa Directa"));
         var none = await PreviewAsync(admin, employee, "Leave");
         (none["route"], none["levels"]!.AsArray().Count, none["escalation"]).ShouldBe((null, 0, null));
         ((bool?)none["potential"], none["assumptions"]!.AsArray().Count).ShouldBe((true, 0), "no version in force is not an error of configuration");
@@ -300,11 +318,11 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         return body;
     }
 
-    private static (string? Configured, string? Kind, Guid? Employee, string? Name) Level(JsonObject preview, int index)
+    private static (string? Configured, string? Kind, Guid? Employee, Guid? User, string? Name) Level(JsonObject preview, int index)
     {
         var level = preview["levels"]![index]!;
         var approver = level["approver"]!;
-        return ((string?)level["configured"]!["assignee"], (string?)approver["kind"], (Guid?)approver["employeeId"], (string?)approver["displayName"]);
+        return ((string?)level["configured"]!["assignee"], (string?)approver["kind"], (Guid?)approver["employeeId"], (Guid?)approver["userId"], (string?)approver["displayName"]);
     }
 
     private static JsonObject Draft(string kind, string validFrom) => new()

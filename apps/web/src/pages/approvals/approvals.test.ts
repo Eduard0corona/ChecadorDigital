@@ -39,6 +39,11 @@ describe('the urgency of a step', () => {
     expect(isDueSoon({ dueAt: at(24 * 60 * MINUTE + 1) }, NOW)).toBe(false);
     expect(isDueSoon({ dueAt: at(-7 * 24 * 60 * MINUTE) }, NOW)).toBe(true);
   });
+
+  it('reads a step without a due time (a notice, NoticeOnly) as "Sin vencimiento": never overdue nor due today', () => {
+    expect(urgencyOf(t, null, NOW)).toEqual({ text: 'Sin vencimiento', overdue: false });
+    expect(isDueSoon({ dueAt: null }, NOW)).toBe(false);
+  });
 });
 
 describe('the context of a step', () => {
