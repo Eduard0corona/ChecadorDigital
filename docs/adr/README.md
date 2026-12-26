@@ -4,8 +4,11 @@ Decisiones que surgen al construir y que no cambian el paquete normativo (por ej
 
 Formato: `ADR-IMP-###-titulo-kebab.md` con Contexto, Decisión, Alternativas, Consecuencias, Estado y Trazabilidad (IDs `BLK`, `RF`, `RN`, `ADR` normativos). Si una decisión contradice el paquete normativo, no va aquí: se propone como cambio a docs.
 
+Excepción: `ADR-021-resultado-del-spike-de-llaves-de-dispositivo.md` conserva el número que el paquete normativo reservó (05 §24) para el resultado de BLK-F0-002, porque el plan y los bloques siguientes lo citan con ese nombre. El resto de las decisiones de implementación usan `ADR-IMP-###`.
+
 | ADR | Decisión | Estado |
 |---|---|---|
+| [ADR-021](ADR-021-resultado-del-spike-de-llaves-de-dispositivo.md) | Resultado del spike de llaves de dispositivo (BLK-F0-002): firma ES256 en DER sobre el JCS del sobre, `sign(mensaje)`, enlace de la atestación con `envelopeSha256`, reloj monotónico, SQLCipher y regla *go/no-go* | Propuesto (veredicto pendiente de ejecución en dispositivos) |
 | [ADR-IMP-001](ADR-IMP-001-gateway-host-de-app-service.md) | Application Gateway llama a App Service con su host, y las apps leen el nombre público de `X-Original-Host` (solo si el salto anterior al *front-end* de App Service es de `snet-agw`) | Propuesto |
 | [ADR-IMP-002](ADR-IMP-002-referencias-del-modulo-integrity.md) | `Integrity` usa `Application` e `Infrastructure` como todo módulo y su proyecto interno referencia la librería `Jornada.Verifier` (excepción a la regla 1, ampliada a `Reporting` para el paquete probatorio en BLK-F1-030 parte 30d-1); `TimeTracking`, `Compliance` y `Attendance` llegan a él solo por el puerto `Ledger` | Propuesto |
 | [ADR-IMP-003](ADR-IMP-003-forma-canonica-de-la-bitacora.md) | La bitácora de auditoría se encadena con `jornada-audit/v1`: el mismo algoritmo que `jornada-ledger/v1`, una génesis por tenant y un sobre con exactamente las columnas de `compl.AuditEntry`, reconstruible desde la fila | Propuesto |

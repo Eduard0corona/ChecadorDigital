@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No permissions: Android Keystore, SystemClock and Settings.Global.BOOT_COUNT need none, and the manifest of the Play
+  Integrity AAR (1.6.0) declares none either. The package comes from `namespace` in build.gradle.
+-->
+<manifest />

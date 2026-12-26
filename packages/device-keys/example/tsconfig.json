@@ -1,0 +1,14 @@
+{
+  // Type-checks the Expo harness app: index.ts, App.tsx, app.config.ts and src/. The tests have their own tsconfig
+  // (test/tsconfig.json, with Node typings) so that Node globals cannot leak into code that runs on Hermes.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    // React Native has no DOM, but its runtime provides console, setTimeout and performance; the typings of those
+    // globals come from the DOM lib, exactly as in expo/tsconfig.base.json.
+    "lib": ["ES2022", "DOM"],
+    // Resolve the "react-native" export condition of packages (the Metro resolution), as expo/tsconfig.base.json does.
+    "customConditions": ["react-native"]
+  },
+  "include": ["index.ts", "App.tsx", "app.config.ts", "src"]
+}

@@ -1,0 +1,9 @@
+{
+  // Tests of the pure part of the harness (src/core) and the Vitest config. They run in Node, so this config adds the
+  // Node typings that the app config deliberately does not have.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": [".", "../src/core"]
+}

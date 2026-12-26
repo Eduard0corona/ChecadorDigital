@@ -104,6 +104,15 @@ blob-report/
 # configuración nativa (y lo que revisa la verificación de permisos de TST-077), así que esos dos directorios no se versionan.
 /apps/mobile/android/
 /apps/mobile/ios/
+# BLK-F0-002: el arnés de dispositivos (packages/device-keys/example) también genera sus proyectos nativos con
+# `expo prebuild` a partir de app.config.ts. Y la salida de Gradle del módulo nativo: la app del arnés compila el módulo
+# en su lugar (packages/device-keys/android) al autolinkearlo, así que `build/`, `.gradle/` y `.cxx/` aparecen dentro de
+# la carpeta versionada.
+/packages/device-keys/example/android/
+/packages/device-keys/example/ios/
+/packages/device-keys/android/build/
+/packages/device-keys/android/.gradle/
+/packages/device-keys/android/.cxx/
 
 # --- Python (herramientas de validación de docs y gates de tools/) ----------------------------------------------------
 __pycache__/

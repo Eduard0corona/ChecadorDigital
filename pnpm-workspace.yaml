@@ -5,6 +5,9 @@ packages:
   - packages/*
   # The E2E web tests (BLK-F0-006): typecheck and lint with the rest; they run only in the `e2e` job, never in `pnpm -r test`.
   - tests/e2e
+  # The BLK-F0-002 device harness is an Expo app that lives inside the package it exercises. It is a workspace member so
+  # that Metro and the autolinking of Expo see @jornada/device-keys through the workspace link (disposable spike code).
+  - packages/device-keys/example
 
 # Shared tool versions (the equivalent of Directory.Packages.props on the .NET side): package.json files use
 # "catalog:" instead of repeating the number, so a version changes in exactly one place.
@@ -48,7 +51,11 @@ packages:
 #   the archive by ranges), @protomaps/basemaps ^5.7.2 (BSD-3-Clause code, CC0 design: the layers of the style), terra-draw ~1.40.0 and
 #   terra-draw-maplibre-gl-adapter ~1.5.0 (MIT; drawing and editing circles and polygons, the choice that ADR-022 §1 leaves to this block).
 #   Their transitive dependencies are MIT, ISC, BSD-2/3-Clause or Apache-2.0 (listed in the PR).
+# - @noble/hashes ~2.4.0 (MIT, no dependencies, npm provenance; BLK-F0-002): SHA-256 that runs the same in Hermes and Node, the
+#   runtime dependency of packages/device-keys (justification in its README.md). Held at the 2.4 line vetted in the spike
+#   (2.4.0 is of 2026-08-27); 2.5.0 was 6 days old on 2026-12-12.
 catalog:
+  '@noble/hashes': ~2.4.0
   '@eslint/js': ^10.0.1
   '@fontsource-variable/inter': ^5.2.0
   '@radix-ui/react-slot': ^1.2.0
@@ -106,6 +113,12 @@ catalog:
 # (UX-001 "Escanear código impreso") with the scanner of the system, without a library of its own; the photo of evidence (D27) will use it too.
 # Its only dependency, barcode-detector (MIT), is the polyfill of its web variant, which the app does not build; it is held at 3.2.4
 # (published 2026-11-15, with zxing-wasm 3.1.7, MIT) by `overrides` below: 3.2.5 was 11 days old, and a new dependency comes in with releases at least two weeks old.
+# The device-keys module and its harness (BLK-F0-002; packages/device-keys and packages/device-keys/example) use this same catalog, and add,
+# with the ranges of bundledNativeModules.json of expo 58.1.0 (checked with `npm pack` on 2026-12-12; every resolved release is at least two
+# weeks old), all MIT: expo-modules-core (the Expo Modules API of the native module), expo-sqlite (the SQLCipher queue, 05 §6.3),
+# expo-dev-client (ADR-005 asks for a development build, not Expo Go), expo-file-system, expo-sharing and expo-clipboard (the harness
+# exports its results and vectors). Justification of each one: packages/device-keys/example/README.md. expo-device is NOT used (its
+# dependency ua-parser-js 0.7.x fails trustPolicy: no-downgrade; see docs/development/blk-f0-002-spike-llaves-de-dispositivo.md §5).
 catalogs:
   mobile:
     '@expo/vector-icons': ^15.0.2
@@ -115,13 +128,19 @@ catalogs:
     expo-auth-session: ~58.0.20
     expo-build-properties: ~58.0.12
     expo-camera: ~58.0.14
+    expo-clipboard: ~58.0.4
     expo-constants: ~58.0.16
     expo-crypto: ~58.0.9
+    expo-dev-client: ~58.0.22
+    expo-file-system: ~58.0.15
     expo-linking: ~58.0.17
     expo-localization: ~58.0.5
+    expo-modules-core: ~58.2.0
     expo-router: ~58.0.33
     expo-screen-capture: ~58.0.6
     expo-secure-store: ~58.0.3
+    expo-sharing: ~58.0.24
+    expo-sqlite: ~58.0.18
     expo-status-bar: ~58.0.5
     expo-web-browser: ~58.1.0
     jest: ^30.5.2

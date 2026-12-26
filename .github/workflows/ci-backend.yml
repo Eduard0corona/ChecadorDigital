@@ -141,3 +141,11 @@ jobs:
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/platform-anchor-v1
+
+      # BLK-F0-002 (ADR-021 §3 y §12): un segundo implementador, Python solo con la biblioteca estándar, recalcula el JCS restringido de cada
+      # sobre de los vectores dorados de firma del sobre de marcaje (tests/vectors/envelope-v1) y su SHA-256, y deben coincidir con los que
+      # escribió C#; también rechaza los negativos fuera del dominio. Las firmas (ES256 en DER) las verifican .NET en el paso "Pruebas"
+      # (Jornada.DeviceKeys.Interop.Tests) y TypeScript en CI Frontend (@jornada/device-keys). Falla cerrado: sin archivos o con un formato
+      # inesperado sale con 1. -I aísla al intérprete del directorio de trabajo.
+      - name: JCS de los vectores de firma del sobre de marcaje (Python)
+        run: python3 -I tests/vectors/envelope-v1/check_jcs_with_python.py tests/vectors/envelope-v1

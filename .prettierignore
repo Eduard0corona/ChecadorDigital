@@ -24,3 +24,10 @@
 **/.turbo
 # The Orval output (BLK-F0-010): generated from openapi/v1.json and checked by CI, not formatted.
 /packages/api-client/src/generated
+# Native projects of packages/device-keys (BLK-F0-002), by EXACT path (an `ios/` or `android/` folder elsewhere may hold
+# TypeScript to format): its Kotlin/Swift sources and Gradle/Xcode files, and what `expo prebuild` generates in its example
+# app. Their formats are not Prettier's, and generated JSON/plist must not be touched.
+/packages/device-keys/android
+/packages/device-keys/ios
+/packages/device-keys/example/android
+/packages/device-keys/example/ios
