@@ -393,7 +393,15 @@ internal static class PersonalDataInventory
             "sched.WorkWeekDistribution");
         Add(NoTitularDataReason.Employer, "org.Employer", "plat.PublicVerificationRecord");
         Add(NoTitularDataReason.Integrity, "compl.TenantDataKey", "integ.AuditChainHead", "integ.DailyAnchor", "integ.DailyMerkleRoot");
-        Add(NoTitularDataReason.Bookkeeping, "compl.LegalHoldCategory", "compl.RetentionRun", "org.ImportAdmissionCounter", "org.ImportReceipt");
+        Add(
+            NoTitularDataReason.Bookkeeping,
+            "compl.LegalHoldCategory",
+            "compl.RetentionRun",
+            "org.ImportAdmissionCounter",
+            "org.ImportReceipt",
+
+            // BLK-F2-004 part 4h-2b-3a: the state of the provisioning of a tenant (its id and two instants).
+            "plat.TenantProvisioning");
         Add(
             NoTitularDataReason.Catalog,
             "plat.AnonymizerNetwork",

@@ -86,9 +86,10 @@ internal sealed class SeedApprovalRoutesFanOut(ITenantDirectory tenants, IBackgr
 /// <c>maintenance</c>. Every instance registers it again, which Hangfire treats as the same job.
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO</c> (part 4h-2b-2): every hour, so a tenant created after a run has its routes within the hour while the seed at the creation of a tenant
-/// (06 §9.3, an integration event of Platform) is still to come; a run per tenant is one read of the kinds it already has. The routes start on the date of
-/// creation of the tenant all the same, so the hour of the seed never changes which version applies to a subject.
+/// <c>SUPUESTO</c> (part 4h-2b-2): every hour; a run per tenant is one read of the kinds it already has. The routes start on the date of creation of the
+/// tenant all the same, so the hour of the seed never changes which version applies to a subject. Since part 4h-2b-3a the seed at the creation of a tenant
+/// is <see cref="TenantCreatedConsumer"/> (06 §9.3), and this job stays, unchanged, as the reconciliation of the tenants that exist, of a seed that failed
+/// and of a tenant that operates again.
 /// </remarks>
 /// <param name="jobs">The recurring jobs of Hangfire.</param>
 /// <param name="logger">The logger.</param>

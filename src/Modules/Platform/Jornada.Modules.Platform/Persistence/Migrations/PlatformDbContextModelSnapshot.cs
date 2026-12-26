@@ -484,6 +484,29 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Platform.Persistence.TenantProvisioningRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("RequestedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_TenantProvisioning");
+
+                    b.HasIndex("Id")
+                        .HasDatabaseName("IX_TenantProvisioning_Pending")
+                        .HasFilter("[CompletedAtUtc] IS NULL");
+
+                    b.ToTable("TenantProvisioning", "plat");
+                });
+
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.TenantRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -623,6 +646,16 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                         .HasForeignKey("ParameterSetId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Platform.Persistence.TenantProvisioningRecord", b =>
+                {
+                    b.HasOne("Jornada.Modules.Platform.Persistence.TenantRecord", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.Platform.Persistence.TenantProvisioningRecord", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_TenantProvisioning_Tenant");
                 });
 #pragma warning restore 612, 618
         }
