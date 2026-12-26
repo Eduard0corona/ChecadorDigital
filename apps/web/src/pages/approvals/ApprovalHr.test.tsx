@@ -1,4 +1,8 @@
-import type { ApprovalStepDetail, CorrectionDetail } from '@jornada/api-client';
+import {
+  getBffGetSessionQueryKey,
+  type ApprovalStepDetail,
+  type CorrectionDetail,
+} from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -187,11 +191,23 @@ function renderHr(
   api: {
     steps?: ApprovalStepDetail[];
     correction?: (attempt: number) => Reply | undefined;
-    people?: (attempt: number) => Reply | undefined;
+    people?: (attempt: number, site: string | null) => Reply | Promise<Reply> | undefined;
     reassign?: (attempt: number) => Reply | typeof LOST | undefined;
+    /** The size of a page of the inbox and of the people of a site (all in one page by default). */
+    pageSize?: number;
+    /** Holds every page of the inbox after the first until it settles. */
+    laterPages?: Promise<void>;
   } = {},
 ) {
   const sent: Sent[] = [];
+  let current = session;
+  // One page of a list from its cursor (the index of its first item).
+  const pageOf = <T,>(all: readonly T[], cursor: string | null) => {
+    const size = api.pageSize ?? Math.max(all.length, 1);
+    const from = cursor === null ? 0 : Number(cursor);
+    const next = from + size;
+    return { items: all.slice(from, next), nextCursor: next < all.length ? String(next) : null };
+  };
   const store = new Map((api.steps ?? [lupita]).map((step) => [step.stepId, step]));
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
@@ -213,14 +229,18 @@ function renderHr(
 
     const route = `${method} ${parsed.pathname}`;
     if (route === 'GET /api/v1/bff/session') {
-      return reply({ status: 200, body: session });
+      return reply({ status: 200, body: current });
     }
 
     if (route === 'GET /api/v1/approvals/inbox') {
       const items = [...store.values()]
         .filter((step) => step.status === 'Pending')
         .map(({ status: _status, openedAt: _openedAt, resolution: _resolution, ...item }) => item);
-      return reply({ status: 200, body: { items, nextCursor: null } });
+      const cursor = parsed.searchParams.get('cursor');
+      const page = reply({ status: 200, body: pageOf(items, cursor) });
+      return cursor === null || api.laterPages === undefined
+        ? page
+        : api.laterPages.then(() => page);
     }
 
     if (route === `GET ${CORRECTION}`) {
@@ -245,16 +265,23 @@ function renderHr(
     }
 
     if (route === 'GET /api/v1/employees') {
-      const answer = api.people?.(count('/api/v1/employees'));
+      const site = parsed.searchParams.get('workSiteId');
+      const answer = api.people?.(count('/api/v1/employees'), site);
+      if (answer instanceof Promise) {
+        return answer.then(reply);
+      }
+
       if (answer !== undefined) {
         return reply(answer);
       }
 
-      const site = parsed.searchParams.get('workSiteId');
       const ids = site === 'ws-norte' ? ['emp-s1', 'emp-s2'] : site === 'ws-sur' ? ['emp-s3'] : [];
       return reply({
         status: 200,
-        body: { items: ids.map((id) => ({ id, displayName: id })), nextCursor: null },
+        body: pageOf(
+          ids.map((id) => ({ id, displayName: id })),
+          parsed.searchParams.get('cursor'),
+        ),
       });
     }
 
@@ -321,8 +348,14 @@ function renderHr(
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, store, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  /** Another session from now on (permissions taken away, another person or tenant), read again as the shell would. */
+  const changeSession = async (next: ReturnType<typeof tenantSession>) => {
+    current = next;
+    await queryClient.invalidateQueries({ queryKey: getBffGetSessionQueryKey() });
+  };
+  return { sent, store, router, changeSession };
 }
 
 const requests = (sent: Sent[], method: string, path: string) =>
@@ -640,7 +673,7 @@ describe('UX-051, the filter of scope of HR', () => {
     const user = userEvent.setup();
     const { sent } = renderHr(hr, '/aprobaciones', { steps: [lupita, beto, carla] });
     await screen.findByRole('heading', { level: 3, name: LUPITA });
-    const select = screen.getByRole('combobox', { name: 'Centro de trabajo' });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
     await waitFor(() => {
       expect(
         within(select)
@@ -667,33 +700,249 @@ describe('UX-051, the filter of scope of HR', () => {
     expect(cardNames()).toHaveLength(3);
   });
 
-  it('says it could not read the people of a site, shows the whole scope, and reads them again', async () => {
+  it('keeps the filter when the people of a site cannot be read, with no step, until they are read again or the whole scope is chosen', async () => {
+    const user = userEvent.setup();
+    let down = true;
+    renderHr(hr, '/aprobaciones', {
+      steps: [lupita, beto, carla],
+      people: (_attempt, site) =>
+        down && site === 'ws-norte' ? problem(503, 'Unavailable') : undefined,
+    });
+    await screen.findByRole('heading', { level: 3, name: LUPITA });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+    // A site chosen and read, then another whose people cannot be read: the filter is not widened to the whole scope by itself.
+    await user.selectOptions(select, 'Sur');
+    await waitFor(() => {
+      expect(cardNames()).toEqual(['Carla Soto · Corrección de registro']);
+    });
+    await user.selectOptions(select, 'Norte');
+    // A 503 is asked for twice more by the query client before it is given up (`createQueryClient`).
+    const alert = await screen.findByRole('alert', {}, { timeout: 6000 });
+    expect(alert).toHaveTextContent(
+      'No pudimos leer las personas de ese centro, así que no mostramos solicitudes con este filtro.',
+    );
+    expect(cardNames()).toEqual([]);
+    expect(select).toHaveValue('ws-norte');
+    expect(screen.getByRole('button', { name: 'Todas contando' })).toBeInTheDocument();
+    expect(screen.queryByText('No hay solicitudes con estos filtros')).not.toBeInTheDocument();
+
+    down = false;
+    await user.click(within(alert).getByRole('button', { name: 'Leer otra vez' }));
+    await waitFor(() => {
+      expect(cardNames()).toEqual([LUPITA, 'Beto Ruiz · Corrección de registro']);
+    });
+    expect(screen.getByRole('button', { name: 'Todas 2' })).toBeInTheDocument();
+  });
+
+  it('shows the whole scope when it is chosen after the people of a site could not be read', async () => {
     const user = userEvent.setup();
     renderHr(hr, '/aprobaciones', {
       steps: [lupita, carla],
-      people: (attempt) => (attempt === 1 ? problem(403, 'Forbidden') : undefined),
+      people: () => problem(403, 'Forbidden'),
     });
     await screen.findByRole('heading', { level: 3, name: LUPITA });
-    const select = screen.getByRole('combobox', { name: 'Centro de trabajo' });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
     await waitFor(() => {
       expect(within(select).getAllByRole('option')).toHaveLength(3);
     });
     await user.selectOptions(select, 'Sur');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(
-      'No pudimos leer las personas de ese centro, así que mostramos todo tu alcance.',
-    );
+    expect(cardNames()).toEqual([]);
+    await user.click(within(alert).getByRole('button', { name: 'Ver todo mi alcance' }));
+    expect(select).toHaveValue('');
     expect(cardNames()).toHaveLength(2);
-    await user.click(within(alert).getByRole('button', { name: 'Leer otra vez' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('gives no counter as a total and says no list is empty while pages of the inbox or of the site are still read', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const laterPages = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Two steps a page: Carla, the only one of Sur, is on the second page of the inbox, which waits.
+    const { sent } = renderHr(hr, '/aprobaciones', {
+      steps: [lupita, beto, carla],
+      pageSize: 2,
+      laterPages,
+    });
+    await screen.findByRole('heading', { level: 3, name: LUPITA });
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent(
+      'Todavía leemos más solicitudes; los números pueden cambiar.',
+    );
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(select, 'Sur');
+    await waitFor(() => {
+      expect(requests(sent, 'GET', '/api/v1/employees')).toHaveLength(1);
+    });
+    expect(cardNames()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Todas contando' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Vencen hoy contando' })).toBeInTheDocument();
+    expect(screen.queryByText('No hay solicitudes con estos filtros')).not.toBeInTheDocument();
+
+    release();
     await waitFor(() => {
       expect(cardNames()).toEqual(['Carla Soto · Corrección de registro']);
+    });
+    expect(screen.getByRole('button', { name: 'Todas 1' })).toBeInTheDocument();
+    expect(
+      screen.queryByText('Todavía leemos más solicitudes; los números pueden cambiar.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('reads every page of the people of a site before filtering by it', async () => {
+    const user = userEvent.setup();
+    // One person a page: Norte has two, so its set is whole only after the second page.
+    const { sent } = renderHr(hr, '/aprobaciones', {
+      steps: [lupita, beto, carla],
+      pageSize: 1,
+    });
+    await waitFor(() => {
+      expect(cardNames()).toHaveLength(3);
+    });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(select, 'Norte');
+    await waitFor(() => {
+      expect(cardNames()).toEqual([LUPITA, 'Beto Ruiz · Corrección de registro']);
+    });
+    expect(
+      requests(sent, 'GET', '/api/v1/employees').map((each) => each.query.get('cursor')),
+    ).toEqual([null, '1']);
+  });
+
+  it('follows a change of the work site of a person when the people of the site are read again', async () => {
+    const user = userEvent.setup();
+    let moved = false;
+    renderHr(hr, '/aprobaciones', {
+      steps: [lupita, beto, carla],
+      // Lupita is moved from Norte to Sur.
+      people: (_attempt, site) =>
+        moved && site === 'ws-sur'
+          ? {
+              status: 200,
+              body: {
+                items: ['emp-s1', 'emp-s3'].map((id) => ({ id, displayName: id })),
+                nextCursor: null,
+              },
+            }
+          : undefined,
+    });
+    await screen.findByRole('heading', { level: 3, name: LUPITA });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(select, 'Sur');
+    await waitFor(() => {
+      expect(cardNames()).toEqual(['Carla Soto · Corrección de registro']);
+    });
+
+    moved = true;
+    await user.selectOptions(select, 'Norte');
+    await user.selectOptions(select, 'Sur');
+    await waitFor(() => {
+      expect(cardNames()).toEqual([LUPITA, 'Carla Soto · Corrección de registro']);
+    });
+  });
+
+  it('forgets the site chosen when the permissions of the filter are taken away', async () => {
+    const user = userEvent.setup();
+    const { changeSession } = renderHr(hr, '/aprobaciones', { steps: [lupita, beto, carla] });
+    await screen.findByRole('heading', { level: 3, name: LUPITA });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(select, 'Sur');
+    await waitFor(() => {
+      expect(cardNames()).toEqual(['Carla Soto · Corrección de registro']);
+    });
+
+    // Organization.Manage taken away: the inbox the API gives, whole, and no filter.
+    await changeSession({
+      ...hr,
+      permissionsOverOthers: hr.permissionsOverOthers.filter(
+        (permission) => permission !== 'Organization.Manage',
+      ),
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('combobox', { name: 'Centro actual del trabajador' }),
+      ).not.toBeInTheDocument();
+    });
+    expect(cardNames()).toHaveLength(3);
+
+    // Given back: the filter starts again from the whole scope, not from the site chosen before.
+    await changeSession(hr);
+    const again = await screen.findByRole('combobox', { name: 'Centro actual del trabajador' });
+    expect(again).toHaveValue('');
+    expect(cardNames()).toHaveLength(3);
+  });
+
+  it('forgets the site chosen, and the people read, for another tenant or person', async () => {
+    const user = userEvent.setup();
+    let otherTenant = false;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { changeSession } = renderHr(hr, '/aprobaciones', {
+      steps: [lupita, beto, carla],
+      // In the other tenant only Lupita is of Sur, and its answer waits.
+      people: (_attempt, site) =>
+        otherTenant && site === 'ws-sur'
+          ? held.then(() => ({
+              status: 200,
+              body: { items: [{ id: 'emp-s1', displayName: 'emp-s1' }], nextCursor: null },
+            }))
+          : undefined,
+    });
+    await screen.findByRole('heading', { level: 3, name: LUPITA });
+    const select = screen.getByRole('combobox', { name: 'Centro actual del trabajador' });
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(select, 'Sur');
+    await waitFor(() => {
+      expect(cardNames()).toEqual(['Carla Soto · Corrección de registro']);
+    });
+
+    otherTenant = true;
+    await changeSession({ ...hr, tenantId: 'tenant-otro' });
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Centro actual del trabajador' })).toHaveValue(
+        '',
+      );
+    });
+    expect(cardNames()).toHaveLength(3);
+    // Sur again, for the other tenant: its people are read anew, and what the first tenant read is never shown meanwhile.
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Centro actual del trabajador' }),
+      'Sur',
+    );
+    expect(cardNames()).toEqual([]);
+    expect(screen.getByText('Leyendo las personas del centro…')).toBeInTheDocument();
+    release();
+    await waitFor(() => {
+      expect(cardNames()).toEqual([LUPITA]);
     });
   });
 
   it('is not there for a manager, who reads no work sites', async () => {
     const { sent } = renderHr(manager, '/aprobaciones', { steps: [lupita, carla] });
     await screen.findByRole('heading', { level: 3, name: LUPITA });
-    expect(screen.queryByRole('combobox', { name: 'Centro de trabajo' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'Centro actual del trabajador' }),
+    ).not.toBeInTheDocument();
     expect(requests(sent, 'GET', '/api/v1/work-sites')).toHaveLength(0);
     expect(requests(sent, 'GET', '/api/v1/employees')).toHaveLength(0);
   });

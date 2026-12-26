@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { kindText, proposedText, punchValueText, reasonText } from '../corrections/corrections';
-import { useHoldsOverOthers } from '../../app/session';
+import { useHoldsOverOthers, useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { useWorkSiteOptions } from '../reviews/punchReviews';
 import { LoadingRows } from '../schedules/SchedulesPage';
@@ -58,9 +58,12 @@ import { REASSIGN_PERMISSION } from './reassign';
  * opens again with it, still unsent, when its step is still in the inbox (SUPUESTO 113).
  *
  * Part 4f-3b-2, for HR (UX-051 "RH: filtro de alcance y acción Reasignar"): whoever holds Approval.Reassign, Organization.View and Organization.Manage
- * over others filters the steps by the work site their worker is assigned to today ("Todo mi alcance" by default, SUPUESTO 183), and whoever holds
- * Approval.Reassign finds "Reasignar" on each card, which opens the page of the step with its form (SUPUESTO 184). Both are of presentation: the API
- * decides what each person sees and reassigns.
+ * over others filters the steps by the current work site of their worker ("Centro actual del trabajador", "Todo mi alcance" by default, SUPUESTO 183
+ * and PA-F2-004-61), and whoever holds Approval.Reassign finds "Reasignar" on each card, which opens the page of the step with its form (SUPUESTO 184).
+ * Both are of presentation: the API decides what each person sees and reassigns. The filter is never widened by itself: while the people of the site
+ * or the pages of the inbox are read, no step is shown as of that site, no counter is given as a total and no list is said to be empty; if the people
+ * cannot be read the filter stays, with no step, until the person reads them again or chooses "Todo mi alcance". A change of permissions, of person
+ * or of tenant forgets the site chosen.
  */
 export function ApprovalsPage() {
   const { t } = useTranslation();
@@ -76,9 +79,20 @@ export function ApprovalsPage() {
   const viewsSites = useHoldsOverOthers(SCOPE_FILTER_PERMISSIONS[1]);
   const findsPeople = useHoldsOverOthers(SCOPE_FILTER_PERMISSIONS[2]);
   const filtersScope = reassigns && viewsSites && findsPeople;
+  const session = useSession();
+  const owner = `${session.tenantId}/${session.userId}`;
   const [site, setSite] = useState('');
+  // The site chosen belongs to the person and the permissions it was chosen with: losing them, or another person or tenant, forgets it (adjusted
+  // while rendering, like the kept rejection below).
+  const [siteOwner, setSiteOwner] = useState(owner);
+  if (siteOwner !== owner) {
+    setSiteOwner(owner);
+    setSite('');
+  } else if (site !== '' && !filtersScope) {
+    setSite('');
+  }
   const sites = useWorkSiteOptions(filtersScope);
-  const sitePeople = useSitePeople(filtersScope ? site : '');
+  const sitePeople = useSitePeople(filtersScope ? site : '', owner);
   const siteId = useId();
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
   const [rejecting, setRejecting] = useState<ApprovalInboxItem | null>(null);
@@ -110,15 +124,16 @@ export function ApprovalsPage() {
   }, []);
 
   const visible = items.filter((item) => !left.has(item.stepId));
-  // While the people of the site are read, or if they cannot be, no step is shown as if it were of that site: the list waits, or says so.
-  const scoped =
-    site === '' || !filtersScope
-      ? visible
-      : sitePeople.ids === null
-        ? sitePeople.failed
-          ? visible
-          : []
-        : visible.filter((item) => sitePeople.ids?.has(item.employee.id) === true);
+  // While the people of the site are read, or if they cannot be, no step is shown as if it were of that site: the list waits, or says so, and the
+  // filter is not widened to the whole scope by itself (PA-F2-004-61).
+  const bySite = site !== '' && filtersScope;
+  const scoped = !bySite
+    ? visible
+    : visible.filter((item) => sitePeople.ids?.has(item.employee.id) === true);
+  // Whether what is shown is all there is: every page of the inbox, and every person of the site. Until then no counter is a total and no list is
+  // empty.
+  const inboxRead = query.isSuccess && !query.hasNextPage;
+  const complete = inboxRead && (!bySite || sitePeople.ids !== null);
   const ofType = (filter: TypeFilter | 'all') => (item: ApprovalInboxItem) =>
     filter === 'all' || typeOf(item) === filter;
   const due = (item: ApprovalInboxItem) => !dueSoon || isDueSoon(item, now);
@@ -268,7 +283,7 @@ export function ApprovalsPage() {
                 {filter === 'all'
                   ? t(($) => $.page.approvals.filters.all)
                   : t(($) => $.page.approvals.filters[filter])}{' '}
-                <span className="tabular-nums">{countOf(filter)}</span>
+                <Count complete={complete} value={countOf(filter)} />
               </Button>
             ))}
           </div>
@@ -281,7 +296,7 @@ export function ApprovalsPage() {
             variant={dueSoon ? 'default' : 'outline'}
           >
             {t(($) => $.page.approvals.filters.dueSoon)}{' '}
-            <span className="tabular-nums">{dueCount}</span>
+            <Count complete={complete} value={dueCount} />
           </Button>
           <p className="w-full text-note text-muted-foreground">
             {t(($) => $.page.approvals.filters.dueSoonHelp)}
@@ -317,18 +332,18 @@ export function ApprovalsPage() {
               )}
             </FormField>
           )}
-          {filtersScope && sitePeople.reading && (
+          {bySite && sitePeople.reading && (
             <p className="w-full text-note" role="status">
               {t(($) => $.page.approvals.filters.siteReading)}
             </p>
           )}
-          {filtersScope && sitePeople.failed && (
+          {bySite && sitePeople.failed && (
             <div
               className="flex w-full max-w-prose flex-col gap-2 rounded-card border border-destructive p-4"
               role="alert"
             >
               <p>{t(($) => $.page.approvals.filters.siteFailed)}</p>
-              <div>
+              <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => void sitePeople.query.refetch()}
                   type="button"
@@ -336,8 +351,22 @@ export function ApprovalsPage() {
                 >
                   {t(($) => $.page.approvals.filters.siteRetry)}
                 </Button>
+                <Button
+                  onClick={() => {
+                    setSite('');
+                  }}
+                  type="button"
+                  variant="outline"
+                >
+                  {t(($) => $.page.approvals.filters.siteWhole)}
+                </Button>
               </div>
             </div>
+          )}
+          {query.isSuccess && query.hasNextPage && (
+            <p className="w-full text-note" role="status">
+              {t(($) => $.page.approvals.filters.partial)}
+            </p>
           )}
         </div>
       )}
@@ -362,7 +391,7 @@ export function ApprovalsPage() {
           title={t(($) => $.page.approvals.empty.title)}
         />
       )}
-      {visible.length > 0 && shown.length === 0 && !sitePeople.reading && (
+      {visible.length > 0 && shown.length === 0 && complete && (
         <EmptyState
           body={t(($) => $.page.approvals.filtered.body)}
           icon={ListFilter}
@@ -587,5 +616,17 @@ export function StepDatum({
         </ul>
       )}
     </>
+  );
+}
+
+/** A counter of a filter: the number of the steps read once everything is read, and a mark of "still counting" until then (PA-F2-004-61). */
+function Count({ complete, value }: { readonly complete: boolean; readonly value: number }) {
+  const { t } = useTranslation();
+  return complete ? (
+    <span className="tabular-nums">{value}</span>
+  ) : (
+    <span aria-label={t(($) => $.page.approvals.filters.counting)} className="tabular-nums">
+      …
+    </span>
   );
 }

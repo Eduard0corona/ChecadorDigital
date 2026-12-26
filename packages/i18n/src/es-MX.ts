@@ -648,15 +648,19 @@ export const esMX = {
         dueSoon: 'Vencen hoy',
         dueSoonHelp:
           '«Vencen hoy»: las que escalan en las próximas 24 horas y las que ya vencieron.',
-        // The filter of scope of HR (part 4f-3b-2): by the work site the person is assigned to today.
-        site: 'Centro de trabajo',
+        // The filter of scope of HR (part 4f-3b-2, PA-F2-004-61): by the work site the worker is assigned to today, never widened by itself.
+        site: 'Centro actual del trabajador',
         allSites: 'Todo mi alcance',
-        siteHelp: 'Por el centro al que está adscrita hoy cada persona.',
+        siteHelp:
+          'Por el centro al que está adscrita hoy cada persona, no el del día de la solicitud. No cambia quién decide.',
         sitesFailed: 'No pudimos cargar los centros. Puedes ver todo tu alcance.',
         siteReading: 'Leyendo las personas del centro…',
         siteFailed:
-          'No pudimos leer las personas de ese centro, así que mostramos todo tu alcance.',
+          'No pudimos leer las personas de ese centro, así que no mostramos solicitudes con este filtro.',
         siteRetry: 'Leer otra vez',
+        siteWhole: 'Ver todo mi alcance',
+        partial: 'Todavía leemos más solicitudes; los números pueden cambiar.',
+        counting: 'contando',
       },
       types: {
         PunchCorrection: 'Corrección de registro',
