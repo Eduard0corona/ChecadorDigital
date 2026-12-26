@@ -8,7 +8,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
-/// <summary>Registration of the envelope encryption of the sensitive columns (ADR-004, 06 §6). Lives in the DI namespace so the hosts find it without extra usings.</summary>
+/// <summary>Registration of the envelope encryption of the sensitive columns and of the blobs (ADR-004, 06 §6). Lives in the DI namespace so the hosts find it without extra usings.</summary>
 public static class EncryptionServiceCollectionExtensions
 {
     /// <summary>The URI of the Key Vault that keeps the KEK of every tenant (<c>Encryption__KeyVaultUri</c> in App Service, from Bicep).</summary>
@@ -24,7 +24,7 @@ public static class EncryptionServiceCollectionExtensions
     public const string ManagedIdentityClientIdKey = "AZURE_CLIENT_ID";
 
     /// <summary>
-    /// Registers <see cref="IFieldEncryptor"/> with its key ring. The KEK of each tenant lives in the Key Vault of <see cref="KeyVaultUriKey"/>, reached with the
+    /// Registers <see cref="IFieldEncryptor"/> and <see cref="IObjectEncryptor"/> (the CEK of each blob) with their key ring. The KEK of each tenant lives in the Key Vault of <see cref="KeyVaultUriKey"/>, reached with the
     /// managed identity of the host; without that setting, only Development uses local KEKs (<see cref="LocalRootKeyKey"/>), and any other environment fails
     /// here, at start-up, instead of encrypting with a key that is not in the vault. The data keys are kept by the Compliance module
     /// (<see cref="ITenantDataKeyStore"/>, <c>compl.TenantDataKey</c>), which the host registers with the modules.
@@ -44,6 +44,7 @@ public static class EncryptionServiceCollectionExtensions
         services.TryAddSingleton(KeyEncryptionKeys(configuration, environment));
         services.TryAddSingleton<IKeyRing, KeyRing>();
         services.TryAddSingleton<IFieldEncryptor, FieldEncryptor>();
+        services.TryAddSingleton<IObjectEncryptor, ObjectEncryptor>(); // the blobs (BLK-F1-023 part 23b); nothing resolves it until part 23c
         return services;
     }
 
