@@ -45,8 +45,19 @@ internal static class SyncDetectors
     /// <param name="trustedAt">The trusted time: the receipt by the server.</param>
     /// <param name="threshold"><c>P.Verification.clock_skew_threshold_seconds</c> (300 by default).</param>
     public static RiskSignal? ClockSkewExceeded(OffsetDateTime? deviceWallClock, Instant trustedAt, Duration threshold) =>
+        ClockSkewExceeded(deviceWallClock, trustedAt, threshold, offline: false);
+
+    /// <summary>
+    /// <c>ClockSkewExceeded</c> (RN-008) for a capture online or offline: the same comparison, on the whole seconds of <see cref="ClockSkewSeconds"/>, with
+    /// <c>Medium</c> offline, where the trusted time is an estimate (BLK-F1-013, <c>Domain.Time.TrustedTimeCalculator</c>).
+    /// </summary>
+    /// <param name="deviceWallClock">The clock of the device, kept with its offset (NRM-004); null when the request has none.</param>
+    /// <param name="trustedAt">The trusted time (RN-007).</param>
+    /// <param name="threshold"><c>P.Verification.clock_skew_threshold_seconds</c> (300 by default).</param>
+    /// <param name="offline">Whether the capture was made without a connection.</param>
+    public static RiskSignal? ClockSkewExceeded(OffsetDateTime? deviceWallClock, Instant trustedAt, Duration threshold, bool offline) =>
         SkewSeconds(deviceWallClock, trustedAt) is { } skew && Math.Abs(skew) > threshold.TotalSeconds
-            ? RiskSignals.ClockSkewExceeded(offline: false)
+            ? RiskSignals.ClockSkewExceeded(offline)
             : null;
 
     /// <summary>

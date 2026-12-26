@@ -1,0 +1,298 @@
+using System.Diagnostics;
+using NodaTime;
+
+namespace Jornada.Modules.TimeTracking.Domain.Time;
+
+/// <summary>Where the trusted time of a punch comes from (06 ENT-Punch <c>TrustedTimeSource</c>, RN-007), in the order of 06.</summary>
+internal enum TrustedTimeSource
+{
+    /// <summary>Online: the receipt by the server, the only instant the server observes.</summary>
+    ServerReceipt,
+
+    /// <summary>Offline with a usable anchor: the instant the server sealed for the device plus its monotonic counter since then.</summary>
+    MonotonicEstimate,
+
+    /// <summary>Offline without a usable anchor: the clock of the device minus the offset the server last measured for it (<c>LastClockOffsetMs</c>).</summary>
+    DeviceClockCorrected,
+
+    /// <summary>Offline without a usable anchor nor a measured offset: the clock of the device as it came.</summary>
+    Unverifiable,
+}
+
+/// <summary>
+/// What the trusted time is worth as evidence (06 ENT-Punch <c>TimeEvidenceStatus</c>, RN-007), in the order of 06. Only <c>ServerObserved</c> is a time the
+/// server observed; the other two are estimates, shown as "estimada" and never presented as certified.
+/// </summary>
+internal enum TimeEvidenceStatus
+{
+    /// <summary>Online: the receipt observed by the server.</summary>
+    ServerObserved,
+
+    /// <summary>Offline with <see cref="TrustedTimeCalculator.HasUsableAnchor"/>: computable from an authenticated anchor, still an estimate.</summary>
+    AnchoredEstimate,
+
+    /// <summary>Offline without <see cref="TrustedTimeCalculator.HasUsableAnchor"/>: nothing bounds it from below.</summary>
+    UnanchoredEstimate,
+}
+
+/// <summary>
+/// The condition of <see cref="TrustedTimeCalculator.HasUsableAnchor"/> that failed first (RN-007 (2), 06 ENT-Punch <c>TimeUncertaintyReason</c>), in the
+/// order RN-007 evaluates them.
+/// </summary>
+internal enum AnchorFailure
+{
+    /// <summary>The envelope has no <c>lastSync</c>, or its <c>timeToken</c> is null.</summary>
+    TokenMissing,
+
+    /// <summary>The <c>timeToken</c> does not verify: forged, of another device, or over another <c>serverInstant</c>.</summary>
+    TokenInvalid,
+
+    /// <summary>The <c>bootId</c> of the capture is not the one of the anchor.</summary>
+    Reboot,
+
+    /// <summary>The monotonic counter of the capture is below the one of the anchor.</summary>
+    MonotonicRegression,
+
+    /// <summary>The counter ran more than <c>Verification.max_anchor_age</c> since the anchor.</summary>
+    AnchorExpired,
+
+    /// <summary>The anchor is later than the receipt by the server.</summary>
+    AnchorAfterReceipt,
+}
+
+/// <summary>
+/// The verdict on the <c>timeToken</c> of <c>lastSync</c> (07 §4.7: <c>base64url(HMAC-SHA256(K_time, deviceId ‖ serverInstant))</c>). The caller checks the
+/// seal with the key of the platform (a later part of BLK-F1-013) and passes only the verdict; this core holds no key.
+/// </summary>
+internal enum TimeTokenVerdict
+{
+    /// <summary>The <c>timeToken</c> is null.</summary>
+    Missing,
+
+    /// <summary>The seal does not verify for this <c>deviceId</c> and this <c>serverInstant</c>.</summary>
+    Invalid,
+
+    /// <summary>The seal verifies for this <c>deviceId</c> and this <c>serverInstant</c>.</summary>
+    Valid,
+}
+
+/// <summary>The <c>lastSync</c> block of the envelope (05 §6.2, 07 <c>LastSync</c>), as the device claims it, with the verdict on its seal.</summary>
+/// <param name="ServerInstant">The instant of the server the device copied from <c>GET /time</c>.</param>
+/// <param name="MonotonicNs">The monotonic counter of the device at that instant (07: up to 20 digits, beyond a <see cref="ulong"/>).</param>
+/// <param name="BootId">The boot of the device at that instant.</param>
+/// <param name="Token">The verdict on its <c>timeToken</c>.</param>
+internal sealed record LastSyncClaim(Instant ServerInstant, Int128 MonotonicNs, string BootId, TimeTokenVerdict Token);
+
+/// <summary>What RN-007 reads to compute the trusted time of a capture. It never carries <c>ClaimedTimeJcs</c>, kept before and apart (D50).</summary>
+/// <param name="CapturedOffline">Whether the capture was made without a connection (RN-001).</param>
+/// <param name="DeviceWallClock">The clock of the device with its offset (07 <c>EnvelopeTime.deviceWallClock</c>, required), kept as it came (NRM-004).</param>
+/// <param name="MonotonicNs">The monotonic counter of the device at the capture; null when the envelope has none.</param>
+/// <param name="BootId">The boot of the device at the capture; null when the envelope has none.</param>
+/// <param name="LastSync">The anchor the device claims; null when the envelope has none.</param>
+/// <param name="LastClockOffsetMs">
+/// 06 ENT-EmployeeDevice <c>LastClockOffsetMs</c>: the clock of the device minus the server, measured by the server in an authenticated <c>GET /time</c> or an
+/// online batch and never taken from an offline envelope; null when it was never measured.
+/// </param>
+/// <param name="ServerReceivedAt">The receipt by the server (<c>ServerReceivedAt</c>), taken once per batch.</param>
+internal sealed record TrustedTimeInput(
+    bool CapturedOffline,
+    OffsetDateTime DeviceWallClock,
+    Int128? MonotonicNs,
+    string? BootId,
+    LastSyncClaim? LastSync,
+    int? LastClockOffsetMs,
+    Instant ServerReceivedAt);
+
+/// <summary>
+/// The window to judge the plausibility of an estimate (RN-007 <c>timeBound</c>), never a claim that the event happened inside it. <c>NotAfter</c> is always
+/// the receipt, the only thing the server observes; <c>NotBefore</c> is the receipt online, the anchor the server sealed only with
+/// <see cref="TrustedTimeCalculator.HasUsableAnchor"/>, and null otherwise.
+/// </summary>
+/// <remarks>
+/// A later part of BLK-F1-013 tells by it a capture the server proves was outside the binding of the device (a bound it observed or sealed, such as
+/// <c>NotAfter</c> before <c>BoundAtUtc</c>) from one whose estimate alone falls before it (question 10 of BLK-F1-011): the bounds are the server's, the
+/// trusted time of an offline capture is not.
+/// </remarks>
+/// <param name="NotBefore">The lower bound, or null when nothing the server sealed bounds the capture from below.</param>
+/// <param name="NotAfter">The receipt.</param>
+internal readonly record struct TrustedTimeBound(Instant? NotBefore, Instant NotAfter);
+
+/// <summary>The trusted time of a capture (RN-007) and what RN-001 and RN-008 derive from it.</summary>
+/// <param name="TrustedAt">The official time (<c>TrustedTimestamp</c>), at most the receipt.</param>
+/// <param name="Source">Where it comes from.</param>
+/// <param name="Status">What it is worth as evidence.</param>
+/// <param name="Bound">The window to judge it.</param>
+/// <param name="AnchorFailure">The first condition of <see cref="TrustedTimeCalculator.HasUsableAnchor"/> that failed; null online or when it holds.</param>
+/// <param name="ClampedToReceipt">Whether the estimate passed the receipt and was cut to it (RN-007 (3)).</param>
+/// <param name="ClockSkewSeconds">RN-001: the clock of the device minus <paramref name="TrustedAt"/>, in whole seconds (06 int, saturated).</param>
+/// <param name="SyncDelaySeconds">RN-001: the receipt minus <paramref name="TrustedAt"/>, in whole seconds (06 int, saturated); 0 online.</param>
+/// <param name="Signals">
+/// The signals of the time (RN-007, RN-008), each code once: <c>TimeUnverifiable</c> offline without a usable anchor; <c>ClockSkewExceeded</c> when the
+/// estimate was clamped or the skew passes the threshold (<c>Medium</c> offline, <c>Info</c> online).
+/// </param>
+internal sealed record TrustedTimeResult(
+    Instant TrustedAt,
+    TrustedTimeSource Source,
+    TimeEvidenceStatus Status,
+    TrustedTimeBound Bound,
+    AnchorFailure? AnchorFailure,
+    bool ClampedToReceipt,
+    int ClockSkewSeconds,
+    int SyncDelaySeconds,
+    IReadOnlyList<RiskSignal> Signals)
+{
+    /// <summary>06 <c>TimeUncertaintyReason</c> when nothing applies.</summary>
+    public const string NoUncertainty = "None";
+
+    /// <summary>The marker RN-007 (3) adds when the estimate was cut to the receipt.</summary>
+    public const string Clamped = "ClampedToReceipt";
+
+    /// <summary>07 <c>isEstimated</c>: true unless the server observed the time itself.</summary>
+    public bool IsEstimated => Status != TimeEvidenceStatus.ServerObserved;
+
+    /// <summary>
+    /// 06 ENT-Punch <c>TimeUncertaintyReason</c>: the first failed condition, then <c>ClampedToReceipt</c> when the estimate was cut, separated by a comma;
+    /// <c>None</c> when neither applies. <c>SUPUESTO:</c> 06 says "lista separada por comas" without a space; this writes none.
+    /// </summary>
+    public string UncertaintyReason => (AnchorFailure, ClampedToReceipt) switch
+    {
+        (null, false) => NoUncertainty,
+        (null, true) => Clamped,
+        ({ } failure, false) => failure.ToString(),
+        ({ } failure, true) => $"{failure},{Clamped}",
+    };
+}
+
+/// <summary>
+/// RN-007, implemented from its pseudocode and its decision table (the source of truth for TST-056 and TST-096): the official time of a capture and its
+/// evidence. Pure: the verdict on the <c>timeToken</c>, the offset measured by the server, the receipt and every value of the policies come as arguments.
+/// It never reads nor changes what the device claimed (D50): <c>ClaimedTimeJcs</c> is kept before, and the clock of the device stays as it came (NRM-004).
+/// </summary>
+internal static class TrustedTimeCalculator
+{
+    /// <summary>
+    /// RN-007 (1), the single predicate of a usable anchor (audit V3-02), reused as it is by 05 §6.5, 07 §4.7 and the tests: an offline capture whose
+    /// <c>timeToken</c> verifies for this device and this <c>serverInstant</c>, on the same boot as the anchor, with a counter that did not go back nor run
+    /// more than <paramref name="maxAnchorAge"/>, and with an anchor not later than the receipt.
+    /// </summary>
+    /// <param name="input">The capture.</param>
+    /// <param name="maxAnchorAge"><c>Verification.max_anchor_age</c> (RN-007; 14 days, 05 §6.6).</param>
+    public static bool HasUsableAnchor(TrustedTimeInput input, Duration maxAnchorAge) =>
+        input.CapturedOffline && FirstFailedCondition(input, maxAnchorAge) is null;
+
+    /// <summary>RN-007 (2) and (3): the trusted time of a capture, its source, its status, its window, its uncertainty and its signals.</summary>
+    /// <param name="input">The capture.</param>
+    /// <param name="maxAnchorAge"><c>Verification.max_anchor_age</c> (RN-007; 14 days, 05 §6.6).</param>
+    /// <param name="clockSkewThreshold"><c>P.Verification.clock_skew_threshold_seconds</c> (RN-008; 300 s by default).</param>
+    public static TrustedTimeResult Compute(TrustedTimeInput input, Duration maxAnchorAge, Duration clockSkewThreshold)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var receivedAt = input.ServerReceivedAt;
+        if (!input.CapturedOffline)
+        {
+            var observed = new TrustedTimeBound(receivedAt, receivedAt);
+            return Finish(input, receivedAt, TrustedTimeSource.ServerReceipt, TimeEvidenceStatus.ServerObserved, observed, null, clockSkewThreshold);
+        }
+
+        // The predicate held, so the anchor and the counter are there; the pattern only names them.
+        if (HasUsableAnchor(input, maxAnchorAge) && input is { LastSync: { } anchor, MonotonicNs: { } monotonic })
+        {
+            var estimate = anchor.ServerInstant + Duration.FromNanoseconds(monotonic - anchor.MonotonicNs);
+            var anchored = new TrustedTimeBound(anchor.ServerInstant, receivedAt);
+            return Finish(input, estimate, TrustedTimeSource.MonotonicEstimate, TimeEvidenceStatus.AnchoredEstimate, anchored, null, clockSkewThreshold);
+        }
+
+        var failure = FirstFailedCondition(input, maxAnchorAge)
+            ?? throw new UnreachableException("An offline capture without a usable anchor fails a condition.");
+        var wallClock = input.DeviceWallClock.ToInstant();
+        var (unanchored, source) = input.LastClockOffsetMs is { } offsetMs
+            ? (Minus(wallClock, Duration.FromMilliseconds(offsetMs)), TrustedTimeSource.DeviceClockCorrected)
+            : (wallClock, TrustedTimeSource.Unverifiable);
+        return Finish(input, unanchored, source, TimeEvidenceStatus.UnanchoredEstimate, new(null, receivedAt), failure, clockSkewThreshold);
+    }
+
+    /// <summary>
+    /// The conditions of <see cref="HasUsableAnchor"/> after <c>CapturedOffline</c>, in the order of RN-007: the first that fails, or null when all hold.
+    /// Meaningful only for an offline capture: an online one takes the receipt before any anchor is read.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> 07 lets the envelope omit <c>monotonicNs</c> and <c>bootId</c> of the capture, and RN-007 does not say what then. A missing value
+    /// cannot satisfy its condition: a missing <c>bootId</c> is not the one of the anchor (<c>Reboot</c>) and a missing counter cannot be shown not to go back
+    /// (<c>MonotonicRegression</c>). The capture is kept as an unanchored estimate, as with any other failed condition; it is never rejected (D18).
+    /// </remarks>
+    private static AnchorFailure? FirstFailedCondition(TrustedTimeInput input, Duration maxAnchorAge)
+    {
+        if (input.LastSync is not { } anchor || anchor.Token == TimeTokenVerdict.Missing)
+        {
+            return AnchorFailure.TokenMissing;
+        }
+
+        if (anchor.Token != TimeTokenVerdict.Valid)
+        {
+            return AnchorFailure.TokenInvalid;
+        }
+
+        if (!string.Equals(input.BootId, anchor.BootId, StringComparison.Ordinal))
+        {
+            return AnchorFailure.Reboot;
+        }
+
+        if (input.MonotonicNs is not { } monotonic || monotonic < anchor.MonotonicNs)
+        {
+            return AnchorFailure.MonotonicRegression;
+        }
+
+        if (monotonic - anchor.MonotonicNs > maxAnchorAge.ToInt128Nanoseconds())
+        {
+            return AnchorFailure.AnchorExpired;
+        }
+
+        return anchor.ServerInstant > input.ServerReceivedAt ? AnchorFailure.AnchorAfterReceipt : null;
+    }
+
+    /// <summary>
+    /// RN-007 (3), RN-001 and RN-008: cuts the estimate to the receipt, then derives the skew, the delay and the signals from the trusted time. The cut
+    /// adds <c>ClampedToReceipt</c> and <c>ClockSkewExceeded</c> and never touches what the device claimed.
+    /// </summary>
+    private static TrustedTimeResult Finish(
+        TrustedTimeInput input,
+        Instant estimate,
+        TrustedTimeSource source,
+        TimeEvidenceStatus status,
+        TrustedTimeBound bound,
+        AnchorFailure? failure,
+        Duration clockSkewThreshold)
+    {
+        var receivedAt = input.ServerReceivedAt;
+        var clamped = estimate > receivedAt;
+        var trustedAt = clamped ? receivedAt : estimate;
+
+        // Only an offline estimate can pass the receipt (online, the trusted time is the receipt), so the cut is an offline ClockSkewExceeded (RN-008).
+        var skew = clamped
+            ? RiskSignals.ClockSkewExceeded(offline: true)
+            : SyncDetectors.ClockSkewExceeded(input.DeviceWallClock, trustedAt, clockSkewThreshold, input.CapturedOffline);
+        RiskSignal[] signals = [.. new[] { failure is null ? null : RiskSignals.Of(RiskSignalCode.TimeUnverifiable), skew }.OfType<RiskSignal>()];
+
+        // The clock of the device is required in the envelope, so the skew always has a value.
+        var skewSeconds = SyncDetectors.ClockSkewSeconds(input.DeviceWallClock, trustedAt).GetValueOrDefault();
+        return new(trustedAt, source, status, bound, failure, clamped, skewSeconds, WholeSeconds(receivedAt - trustedAt), signals);
+    }
+
+    /// <summary>
+    /// <paramref name="instant"/> minus <paramref name="duration"/>, kept inside the range of <see cref="Instant"/>. The clock of the device is not ours: one
+    /// set at an end of the range does not throw and lose the punch (D18): past an end it stays at that end, and past the last instant RN-007 (3) then cuts
+    /// it to the receipt.
+    /// </summary>
+    private static Instant Minus(Instant instant, Duration duration)
+    {
+        if (duration < Duration.Zero && Instant.MaxValue - instant < -duration)
+        {
+            return Instant.MaxValue;
+        }
+
+        return duration > Duration.Zero && instant - Instant.MinValue < duration ? Instant.MinValue : instant - duration;
+    }
+
+    // A delay is never negative once the estimate is cut to the receipt; a clock of the device decades behind saturates instead of wrapping into an int.
+    private static int WholeSeconds(Duration duration) => (int)Int128.Min(duration.ToInt128Nanoseconds() / 1_000_000_000, int.MaxValue);
+}
