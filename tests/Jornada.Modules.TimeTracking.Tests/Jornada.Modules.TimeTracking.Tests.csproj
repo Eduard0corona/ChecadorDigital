@@ -25,4 +25,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Vectores dorados del sobre v1 (BLK-F0-002, copiados sin cambios; BLK-F1-013 parte 13b): JCS, envelopeSha256 y firmas ES256 en DER. -->
+    <None Include="..\vectors\envelope-v1\synthetic.json" Link="vectors\envelope-v1\synthetic.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
