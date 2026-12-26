@@ -108,6 +108,13 @@ public sealed class SeedApprovalRoutesJobTests(SqlServerFixture sql)
             var details = monitoring.JobDetails(seed);
             details.Job.Queue.ShouldBe(JornadaQueues.Maintenance, "Hangfire 1.8 keeps the queue in the job");
             details.Job.Args[0].ShouldBe(TestDatabase.TenantA);
+
+            // The fan-out enqueued every job before it succeeded: in the whole storage (enqueued in any queue, processing, scheduled, succeeded or
+            // failed) there is exactly one job of the seed, and it is the one of A. Without this, a job of B left in the queue when the server stops
+            // would also leave B without routes.
+            var jobs = SeedJobsInStorage(monitoring);
+            jobs.ShouldHaveSingleItem("only the tenant in operation is enqueued").Key.ShouldBe(seed);
+            jobs.Single().Value.ShouldBe(TestDatabase.TenantA);
         }
 
         (await RoutesAsync(database, TestDatabase.TenantA)).Count.ShouldBe(12);
@@ -262,6 +269,22 @@ public sealed class SeedApprovalRoutesJobTests(SqlServerFixture sql)
         }
 
         throw new TimeoutException($"No job of {type.Name} ran.");
+    }
+
+    // Every job of SeedApprovalRoutesJob that Hangfire keeps, in any state but deleted, with its argument of tenant (distinct by id: a job can move between
+    // states while it is read).
+    private static Dictionary<string, object?> SeedJobsInStorage(IMonitoringApi monitoring)
+    {
+        var enqueued = monitoring.Queues().SelectMany(queue => monitoring.EnqueuedJobs(queue.Name, 0, 1000).Select(static job => (job.Key, job.Value.Job))
+            .Concat(monitoring.FetchedJobs(queue.Name, 0, 1000).Select(static job => (job.Key, job.Value.Job))));
+        return enqueued
+            .Concat(monitoring.ProcessingJobs(0, 1000).Select(static job => (job.Key, job.Value.Job)))
+            .Concat(monitoring.ScheduledJobs(0, 1000).Select(static job => (job.Key, job.Value.Job)))
+            .Concat(monitoring.SucceededJobs(0, 1000).Select(static job => (job.Key, job.Value.Job)))
+            .Concat(monitoring.FailedJobs(0, 1000).Select(static job => (job.Key, job.Value.Job)))
+            .Where(static job => job.Job?.Type == typeof(SeedApprovalRoutesJob))
+            .DistinctBy(static job => job.Key)
+            .ToDictionary(static job => job.Key, static object? (job) => job.Job!.Args[0]);
     }
 
     private static async Task<string> WaitForFinalStateAsync(IMonitoringApi monitoring, string jobId)
