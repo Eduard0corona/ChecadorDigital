@@ -73,8 +73,8 @@ public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         put.ContentMd5.ShouldBe(Convert.ToBase64String(MD5.HashData(selfie.Ciphertext)));
 #pragma warning restore CA5351
 
-        (await world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, SHA256.HashData(Photo), Token)).ShouldBe(Photo);
-        (await world.Evidence.ReadAsync(punch, SelfieBlobPath.For(TestDatabase.TenantA, CapturedAt, Guid.NewGuid()), selfie.CekWrapped, SHA256.HashData(Photo), Token))
+        (await world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, selfie.KeyVersion, SHA256.HashData(Photo), Token)).ShouldBe(Photo);
+        (await world.Evidence.ReadAsync(punch, SelfieBlobPath.For(TestDatabase.TenantA, CapturedAt, Guid.NewGuid()), selfie.CekWrapped, selfie.KeyVersion, SHA256.HashData(Photo), Token))
             .ShouldBeNull("no blob at that path");
     }
 
@@ -106,8 +106,8 @@ public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         conflict.ShouldBe(new SelfieBlobWrite(SelfieBlobWriteOutcome.Conflict, again.ETag));
         (await world.Container.GetBlobClient(path["selfies/".Length..]).DownloadContentAsync(Token)).Value.Content.ToArray().ShouldBe(selfie.Ciphertext);
         (await BlobsAsync(world.Container)).ShouldHaveSingleItem();
-        (await world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, SHA256.HashData(Photo), Token)).ShouldBe(Photo);
-        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, path, other.CekWrapped, SHA256.HashData(Photo), Token)))
+        (await world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, selfie.KeyVersion, SHA256.HashData(Photo), Token)).ShouldBe(Photo);
+        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, path, other.CekWrapped, other.KeyVersion, SHA256.HashData(Photo), Token)))
             .Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic, "the CEK of the attempt that lost never opens the blob that won");
     }
 
@@ -168,7 +168,7 @@ public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         using (TenantScope.Begin(TestDatabase.TenantB))
         {
             // Tenant B with the row of tenant A in hand: nothing reaches Storage, through the evidence or through the store itself.
-            await Should.ThrowAsync<ArgumentException>(() => world.Evidence.ReadAsync(punch, pathOfA, selfieOfA.CekWrapped, SHA256.HashData(Photo), Token));
+            await Should.ThrowAsync<ArgumentException>(() => world.Evidence.ReadAsync(punch, pathOfA, selfieOfA.CekWrapped, selfieOfA.KeyVersion, SHA256.HashData(Photo), Token));
             await Should.ThrowAsync<ArgumentException>(() => world.Evidence.DeleteAsync(pathOfA, null, Token));
             await Should.ThrowAsync<ArgumentException>(() => world.Evidence.WriteAsync(selfieOfA, RetainUntil, Token));
             await Should.ThrowAsync<ArgumentException>(() => world.Evidence.SealAsync(punch, pathOfA, Photo, Token));
@@ -187,7 +187,7 @@ public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
                 $"{a}/2027/01/05/x/{objectId:D}.bin", $"{a}/2027/01/32/{objectId:D}.bin", $"{a}/2027/01/05/{objectId:D}.jpg", $"{a}/2027/01/05/{objectId:D}",
             })
             {
-                await Should.ThrowAsync<ArgumentException>(() => world.Evidence.ReadAsync(punch, path, selfieOfA.CekWrapped, SHA256.HashData(Photo), Token), path);
+                await Should.ThrowAsync<ArgumentException>(() => world.Evidence.ReadAsync(punch, path, selfieOfA.CekWrapped, selfieOfA.KeyVersion, SHA256.HashData(Photo), Token), path);
                 await Should.ThrowAsync<ArgumentException>(() => world.Evidence.DeleteAsync(path, null, Token), path);
                 await Should.ThrowAsync<ArgumentException>(() => world.Evidence.SealAsync(punch, path, Photo, Token), path);
             }
@@ -213,7 +213,7 @@ public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         }
 
         requests.Snapshot().Count.ShouldBe(before, "no request for any refused path");
-        await Should.ThrowAsync<InvalidOperationException>(() => world.Evidence.ReadAsync(punch, pathOfA, selfieOfA.CekWrapped, SHA256.HashData(Photo), Token));
+        await Should.ThrowAsync<InvalidOperationException>(() => world.Evidence.ReadAsync(punch, pathOfA, selfieOfA.CekWrapped, selfieOfA.KeyVersion, SHA256.HashData(Photo), Token));
     }
 
     [Fact]
@@ -229,15 +229,17 @@ public sealed class SelfieBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         var other = await world.Evidence.SealAsync(otherPunch, otherPath, largest, Token);
         await world.Evidence.WriteAsync(selfie, RetainUntil, Token);
         await world.Evidence.WriteAsync(other, RetainUntil, Token);
-        (await world.Evidence.ReadAsync(otherPunch, otherPath, other.CekWrapped, SHA256.HashData(largest), Token)).ShouldBe(largest, "the largest selfie, 2 MB");
+        (await world.Evidence.ReadAsync(otherPunch, otherPath, other.CekWrapped, other.KeyVersion, SHA256.HashData(largest), Token)).ShouldBe(largest, "the largest selfie, 2 MB");
 
-        // The row of one punch pointed at the blob of another, with or without its CEK; the blob copied to another path; the wrong StoredSha256.
-        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, otherPath, other.CekWrapped, SHA256.HashData(largest), Token))).Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, otherPath, selfie.CekWrapped, SHA256.HashData(Photo), Token))).Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+        // The row of one punch pointed at the blob of another, with or without its CEK; the blob copied to another path; the wrong StoredSha256; a KeyVersion
+        // that is not the one its CekWrapped names.
+        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, otherPath, other.CekWrapped, other.KeyVersion, SHA256.HashData(largest), Token))).Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, otherPath, selfie.CekWrapped, selfie.KeyVersion, SHA256.HashData(Photo), Token))).Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic);
         var moved = SelfieBlobPath.For(TestDatabase.TenantA, CapturedAt, Guid.NewGuid());
         await world.Container.GetBlobClient(moved["selfies/".Length..]).UploadAsync(BinaryData.FromBytes(selfie.Ciphertext), Token);
-        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, moved, selfie.CekWrapped, SHA256.HashData(Photo), Token))).Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, SHA256.HashData(largest), Token))).Failure.ShouldBe(ObjectDecryptionFailure.HashMismatch);
+        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, moved, selfie.CekWrapped, selfie.KeyVersion, SHA256.HashData(Photo), Token))).Failure.ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, selfie.KeyVersion, SHA256.HashData(largest), Token))).Failure.ShouldBe(ObjectDecryptionFailure.HashMismatch);
+        (await Should.ThrowAsync<ObjectDecryptionException>(() => world.Evidence.ReadAsync(punch, path, selfie.CekWrapped, selfie.KeyVersion + 1, SHA256.HashData(Photo), Token))).Failure.ShouldBe(ObjectDecryptionFailure.KeyVersionMismatch);
 
         // A blob that is not one of ours, larger than any encrypted selfie: refused before it fills the memory of the API.
         var oversized = SelfieBlobPath.For(TestDatabase.TenantA, CapturedAt, Guid.NewGuid());

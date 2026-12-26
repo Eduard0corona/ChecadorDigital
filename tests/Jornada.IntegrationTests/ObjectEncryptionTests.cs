@@ -48,7 +48,7 @@ public sealed class ObjectEncryptionTests
         sealedObject.KeyVersion.ShouldBe(1);
         sealedObject.KeyVersion.ShouldBe(EncryptedValues.KeyVersionOf(sealedObject.CekWrapped), "KeyVersion is the version the sealed CEK names, as for PunchLocation");
 
-        (await keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, SHA256.HashData(Photo), Cancellation)).ShouldBe(Photo);
+        (await keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, sealedObject.KeyVersion, SHA256.HashData(Photo), Cancellation)).ShouldBe(Photo);
 
         var again = await keys.Encryptor.EncryptAsync(Column, punch, Path, Photo, Cancellation);
         again.Ciphertext.ShouldNotBe(sealedObject.Ciphertext, "a new CEK and nonce for every object");
@@ -71,30 +71,37 @@ public sealed class ObjectEncryptionTests
         {
             var changed = (byte[])sealedObject.Ciphertext.Clone();
             changed[index] ^= 0x01;
-            var failure = await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, changed, sealedObject.CekWrapped, hash, Cancellation));
+            var failure = await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, changed, sealedObject.CekWrapped, sealedObject.KeyVersion, hash, Cancellation));
             failure.ShouldBe(index == 0 ? ObjectDecryptionFailure.Malformed : ObjectDecryptionFailure.NotAuthentic, $"byte {index} of the object");
         }
 
-        // Every byte of the sealed CEK: a version or a key that no value uses, a key the tenant lacks (2026 → 1770, 2027; version 1 → 257), the rest.
+        // Every byte of the sealed CEK: a version or a key that no value uses, a key the tenant lacks (2026 → 1770, 2027), a version the row does not keep
+        // (1 → 257), the rest.
         for (var index = 0; index < sealedObject.CekWrapped.Length; index++)
         {
             var changed = (byte[])sealedObject.CekWrapped.Clone();
             changed[index] ^= 0x01;
-            var failure = await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, changed, hash, Cancellation));
+            var failure = await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, changed, sealedObject.KeyVersion, hash, Cancellation));
             failure.ShouldBe(index switch
             {
                 0 or 4 => ObjectDecryptionFailure.Malformed,
-                1 or 2 or 3 => ObjectDecryptionFailure.UnknownKey,
+                1 or 2 => ObjectDecryptionFailure.UnknownKey,
+                3 => ObjectDecryptionFailure.KeyVersionMismatch,
                 _ => ObjectDecryptionFailure.NotAuthentic,
             }, $"byte {index} of the sealed CEK");
         }
 
+        // The version changed in the header and in the row alike: a key the tenant lacks.
+        var otherVersion = (byte[])sealedObject.CekWrapped.Clone();
+        otherVersion[3] ^= 0x01;
+        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, otherVersion, 257, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.UnknownKey);
+
         // Shorter or longer.
-        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext.AsMemory(0, 29), sealedObject.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
-        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext.AsMemory(0, sealedObject.Ciphertext.Length - 1), sealedObject.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped.AsMemory(0, 64), hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
-        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped.Append((byte)0).ToArray(), hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
-        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, Array.Empty<byte>(), sealedObject.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
+        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext.AsMemory(0, 29), sealedObject.CekWrapped, sealedObject.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
+        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext.AsMemory(0, sealedObject.Ciphertext.Length - 1), sealedObject.CekWrapped, sealedObject.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped.AsMemory(0, 64), sealedObject.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
+        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped.Append((byte)0).ToArray(), sealedObject.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
+        (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, Array.Empty<byte>(), sealedObject.CekWrapped, sealedObject.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.Malformed);
     }
 
     [Fact]
@@ -111,22 +118,22 @@ public sealed class ObjectEncryptionTests
             other = await keys.Encryptor.EncryptAsync(Column, otherPunch, OtherPath, Photo, Cancellation);
 
             // The blob copied to another path; the CEK to another row or column; the blob and the CEK of one punch read for another.
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, OtherPath, mine.Ciphertext, mine.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, otherPunch, Path, mine.Ciphertext, mine.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(new EncryptedColumn("compl", "Attachment", "CekWrapped"), punch, Path, mine.Ciphertext, mine.CekWrapped, hash, Cancellation)))
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, OtherPath, mine.Ciphertext, mine.CekWrapped, mine.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, otherPunch, Path, mine.Ciphertext, mine.CekWrapped, mine.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(new EncryptedColumn("compl", "Attachment", "CekWrapped"), punch, Path, mine.Ciphertext, mine.CekWrapped, mine.KeyVersion, hash, Cancellation)))
                 .ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, other.Ciphertext, other.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, other.Ciphertext, mine.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
-            (await keys.Encryptor.DecryptAsync(Column, otherPunch, OtherPath, other.Ciphertext, other.CekWrapped, hash, Cancellation)).ShouldBe(Photo);
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, other.Ciphertext, other.CekWrapped, other.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, other.Ciphertext, mine.CekWrapped, mine.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+            (await keys.Encryptor.DecryptAsync(Column, otherPunch, OtherPath, other.Ciphertext, other.CekWrapped, other.KeyVersion, hash, Cancellation)).ShouldBe(Photo);
         }
 
         using (TenantScope.Begin(TestDatabase.TenantB))
         {
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, mine.Ciphertext, mine.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.UnknownKey, "tenant B has no key yet");
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, mine.Ciphertext, mine.CekWrapped, mine.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.UnknownKey, "tenant B has no key yet");
 
             // Tenant B with its own key 2026/1: the CEK of tenant A, which names 2026/1 too, does not unseal with it.
             await keys.Encryptor.EncryptAsync(Column, punch, Path, Photo, Cancellation);
-            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, mine.Ciphertext, mine.CekWrapped, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, mine.Ciphertext, mine.CekWrapped, mine.KeyVersion, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.NotAuthentic);
         }
     }
 
@@ -140,9 +147,9 @@ public sealed class ObjectEncryptionTests
         var wrongHash = SHA256.HashData(Photo);
         wrongHash[31] ^= 0x01;
 
-        var refused = await Should.ThrowAsync<ObjectDecryptionException>(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, wrongHash, Cancellation));
+        var refused = await Should.ThrowAsync<ObjectDecryptionException>(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, sealedObject.KeyVersion, wrongHash, Cancellation));
         refused.Failure.ShouldBe(ObjectDecryptionFailure.HashMismatch);
-        await Should.ThrowAsync<ArgumentException>(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, new byte[31], Cancellation));
+        await Should.ThrowAsync<ArgumentException>(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, sealedObject.KeyVersion, new byte[31], Cancellation));
 
         // No path, tenant, key or byte of the photo in any message.
         var messages = new List<string> { refused.Message };
@@ -178,7 +185,42 @@ public sealed class ObjectEncryptionTests
         (of2026.KeyVersion, of2027.KeyVersion, rotated.KeyVersion).ShouldBe((1, 1, 2));
         foreach (var sealedObject in new[] { of2026, of2027, rotated })
         {
-            (await keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, hash, Cancellation)).ShouldBe(Photo);
+            (await keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, sealedObject.KeyVersion, hash, Cancellation)).ShouldBe(Photo);
+        }
+    }
+
+    [Fact]
+    public async Task The_key_version_of_the_row_must_be_the_one_its_sealed_cek_names_before_any_key_is_looked_up()
+    {
+        var keys = new Keys(Instant.FromUtc(2027, 1, 2, 0, 0));
+        var punch = Guid.CreateVersion7();
+        var hash = SHA256.HashData(Photo);
+        EncryptedObject first, rotated;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            first = await keys.Encryptor.EncryptAsync(Column, punch, Path, Photo, Cancellation);
+            var wrapped = await keys.Kek.WrapAsync(TestDatabase.TenantA, RandomNumberGenerator.GetBytes(32), Cancellation);
+            (await keys.Store.TryAddAsync(TestDatabase.TenantA, new TenantDataKeyRecord(2027, 2, wrapped.Key, wrapped.KekVersion, KeyRing.Algorithm), Cancellation)).ShouldBeTrue();
+            keys.Clock.Now += KeyRing.CacheLifetime + Duration.FromMinutes(1);
+            rotated = await keys.Encryptor.EncryptAsync(Column, punch, Path, Photo, Cancellation);
+            (first.KeyVersion, rotated.KeyVersion).ShouldBe((1, 2));
+
+            // Both keys exist: only the version that the header names, kept by the row, opens the CEK; any other row value is refused, never tried.
+            foreach (var (sealedObject, wrong) in new[] { (first, 2), (first, 0), (first, -1), (first, 65_537), (rotated, 1), (rotated, 3) })
+            {
+                (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, sealedObject.Ciphertext, sealedObject.CekWrapped, wrong, hash, Cancellation)))
+                    .ShouldBe(ObjectDecryptionFailure.KeyVersionMismatch, $"row {wrong}, header {sealedObject.KeyVersion}");
+            }
+
+            (await keys.Encryptor.DecryptAsync(Column, punch, Path, first.Ciphertext, first.CekWrapped, 1, hash, Cancellation)).ShouldBe(Photo);
+            (await keys.Encryptor.DecryptAsync(Column, punch, Path, rotated.Ciphertext, rotated.CekWrapped, 2, hash, Cancellation)).ShouldBe(Photo);
+        }
+
+        // In a tenant without keys the disagreement is reported first: the key ring is not asked on the word of a row that does not agree with itself.
+        using (TenantScope.Begin(TestDatabase.TenantB))
+        {
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, first.Ciphertext, first.CekWrapped, 2, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.KeyVersionMismatch);
+            (await FailureAsync(() => keys.Encryptor.DecryptAsync(Column, punch, Path, first.Ciphertext, first.CekWrapped, 1, hash, Cancellation))).ShouldBe(ObjectDecryptionFailure.UnknownKey);
         }
     }
 
@@ -192,7 +234,7 @@ public sealed class ObjectEncryptionTests
         {
             var sealedLarge = await keys.Encryptor.EncryptAsync(Column, punch, Path, large, Cancellation);
             sealedLarge.Ciphertext.Length.ShouldBe(2_097_152 + 29);
-            (await keys.Encryptor.DecryptAsync(Column, punch, Path, sealedLarge.Ciphertext, sealedLarge.CekWrapped, SHA256.HashData(large), Cancellation)).ShouldBe(large);
+            (await keys.Encryptor.DecryptAsync(Column, punch, Path, sealedLarge.Ciphertext, sealedLarge.CekWrapped, sealedLarge.KeyVersion, SHA256.HashData(large), Cancellation)).ShouldBe(large);
 
             await Should.ThrowAsync<ArgumentException>(() => keys.Encryptor.EncryptAsync(Column, punch, Path, ReadOnlyMemory<byte>.Empty, Cancellation));
             await Should.ThrowAsync<ArgumentException>(() => keys.Encryptor.EncryptAsync(Column, punch, " ", Photo, Cancellation));
@@ -200,7 +242,7 @@ public sealed class ObjectEncryptionTests
         }
 
         await Should.ThrowAsync<InvalidOperationException>(() => keys.Encryptor.EncryptAsync(Column, punch, Path, Photo, Cancellation));
-        await Should.ThrowAsync<InvalidOperationException>(() => keys.Encryptor.DecryptAsync(Column, punch, Path, new byte[64], new byte[65], new byte[32], Cancellation));
+        await Should.ThrowAsync<InvalidOperationException>(() => keys.Encryptor.DecryptAsync(Column, punch, Path, new byte[64], new byte[65], 1, new byte[32], Cancellation));
     }
 
     private static async Task<ObjectDecryptionFailure> FailureAsync(Func<Task<byte[]>> decrypt) =>

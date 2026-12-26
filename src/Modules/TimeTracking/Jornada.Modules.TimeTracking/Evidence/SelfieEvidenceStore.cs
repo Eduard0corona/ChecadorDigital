@@ -16,7 +16,8 @@ namespace Jornada.Modules.TimeTracking.Evidence;
 /// </summary>
 /// <remarks>
 /// Sealing and writing are two steps so that a write whose outcome is unknown is retried with the same bytes, which the store recognizes
-/// (<see cref="SelfieBlobWriteOutcome.AlreadyStored"/>): a second sealing would give other bytes, and the first blob would stay without its CEK.
+/// (<see cref="SelfieBlobWriteOutcome.AlreadyStored"/>): a second sealing would give other bytes, and the first blob would stay without its CEK. The sealed
+/// CEK and its <c>KeyVersion</c> live only in the row, never in the blob or its tags; 23c persists them, with the path and the hash, before the write.
 /// </remarks>
 internal sealed class SelfieEvidenceStore(ISelfieBlobStore blobs, IObjectEncryptor encryptor, ITenantContext tenantContext)
 {
@@ -59,22 +60,25 @@ internal sealed class SelfieEvidenceStore(ISelfieBlobStore blobs, IObjectEncrypt
     }
 
     /// <summary>
-    /// The photo of an evidence in the clear, or null when its blob is not there; an <see cref="ObjectDecryptionException"/> when it does not decrypt for this
-    /// tenant, punch and path or its SHA-256 is not <paramref name="storedSha256"/> (another attempt's object, changed bytes, a blob moved).
+    /// The photo of an evidence in the clear, or null when its blob is not there; an <see cref="ObjectDecryptionException"/> when its row does not agree with
+    /// itself (<paramref name="keyVersion"/> against <paramref name="cekWrapped"/>) or the blob does not decrypt for this tenant, punch and path or its
+    /// SHA-256 is not <paramref name="storedSha256"/> (another attempt's object, changed bytes, a blob moved).
     /// </summary>
     /// <param name="punchId">The punch of the evidence.</param>
     /// <param name="path">Its <c>BlobPath</c>.</param>
     /// <param name="cekWrapped">Its <c>CekWrapped</c>.</param>
+    /// <param name="keyVersion">Its <c>KeyVersion</c>.</param>
     /// <param name="storedSha256">Its <c>StoredSha256</c>.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <exception cref="ArgumentException">The path is not a selfie path of the tenant of the scope.</exception>
-    public async Task<byte[]?> ReadAsync(Guid punchId, string path, ReadOnlyMemory<byte> cekWrapped, ReadOnlyMemory<byte> storedSha256, CancellationToken cancellationToken)
+    public async Task<byte[]?> ReadAsync(
+        Guid punchId, string path, ReadOnlyMemory<byte> cekWrapped, int keyVersion, ReadOnlyMemory<byte> storedSha256, CancellationToken cancellationToken)
     {
         Check(path);
         var ciphertext = await blobs.ReadAsync(path, cancellationToken).ConfigureAwait(false);
         return ciphertext is null
             ? null
-            : await encryptor.DecryptAsync(CekColumn, punchId, path, ciphertext, cekWrapped, storedSha256, cancellationToken).ConfigureAwait(false);
+            : await encryptor.DecryptAsync(CekColumn, punchId, path, ciphertext, cekWrapped, keyVersion, storedSha256, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes the blob of an evidence (its retention, D27), only the one of <paramref name="eTag"/> when given; a blob already gone is not an error.</summary>

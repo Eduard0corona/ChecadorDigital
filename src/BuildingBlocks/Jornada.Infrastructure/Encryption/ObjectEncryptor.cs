@@ -88,6 +88,7 @@ internal sealed class ObjectEncryptor(IKeyRing keyRing, ITenantContext tenantCon
         string blobPath,
         ReadOnlyMemory<byte> ciphertext,
         ReadOnlyMemory<byte> cekWrapped,
+        int keyVersion,
         ReadOnlyMemory<byte> expectedSha256,
         CancellationToken cancellationToken)
     {
@@ -112,6 +113,13 @@ internal sealed class ObjectEncryptor(IKeyRing keyRing, ITenantContext tenantCon
         catch (CryptographicException exception)
         {
             throw new ObjectDecryptionException(ObjectDecryptionFailure.Malformed, exception);
+        }
+
+        // The row keeps the version beside the sealed CEK (06 KeyVersion; its year is only in the header): when they disagree, one of the two is not what was
+        // written, and nothing is unsealed, nor is the key ring asked, on the word of either.
+        if (version != keyVersion)
+        {
+            throw new ObjectDecryptionException(ObjectDecryptionFailure.KeyVersionMismatch);
         }
 
         DataKey key;
