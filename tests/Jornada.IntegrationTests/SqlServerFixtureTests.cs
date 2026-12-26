@@ -69,6 +69,7 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
             }
 
             var otherPool = new SqlConnectionStringBuilder(b) { ApplicationName = "other-pool" }.ConnectionString;
+            var killsBefore = await KillsAsync(b);
             await PoolAsync(b, 3);
             await PoolAsync(otherPool, 3);
 
@@ -102,6 +103,10 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
 
             await transaction.CommitAsync(Token);
             (await ExistsAsync(b)).ShouldBeTrue();
+
+            // The property itself: no session was killed by its id. SQL Server logs every KILL ("Process ID N was killed by hostname …"), not the
+            // connections that ROLLBACK IMMEDIATE ends, so a drop that killed sessions again would show here even without an id being reused.
+            (await KillsAsync(b)).ShouldBe(killsBefore, "a drop must never kill a session by its id");
             (await sql.DropDatabaseAsync(a)).ShouldBeTrue("dropping it again finds it gone");
         }
         finally
@@ -123,6 +128,23 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
             (await sql.DropDatabaseAsync(connectionString)).ShouldBeTrue();
             (await ExistsAsync(connectionString)).ShouldBeFalse();
         }
+    }
+
+    /// <summary>How many kills of a session by its id the current errorlog of the server holds.</summary>
+    private static async Task<int> KillsAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master", ApplicationName = "errorlog" }.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "EXEC sys.sp_readerrorlog 0, 1, N'was killed by';";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var kills = 0;
+        while (await reader.ReadAsync(Token))
+        {
+            kills++;
+        }
+
+        return kills;
     }
 
     /// <summary>Opens <paramref name="count"/> connections at once and gives them back to their pool, where they stay idle.</summary>
