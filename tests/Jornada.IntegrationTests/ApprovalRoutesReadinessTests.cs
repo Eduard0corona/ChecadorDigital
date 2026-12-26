@@ -100,6 +100,16 @@ public sealed class ApprovalRoutesReadinessTests(SqlServerFixture sql)
         quiet.Collector.GetSnapshot().ShouldNotContain(static record => record.Id.Id == 1916);
         (await CoverageAsync(database, TestDatabase.TenantB, CreatedOn)).Ready.ShouldBeTrue();
         (await GapsAsync(database, TestDatabase.TenantB)).ShouldBeEmpty();
+
+        // A series with a second version (the seeded version 1 closed and a version 2 from the 16th, as a PUT leaves it) is no gap: what counts is the
+        // first version of the series, never the last one, and another run reports nothing.
+        await CloseAsync(database.ConnectionString, TestDatabase.TenantB, "Justification", "2027-01-16");
+        await RouteAsync(database.ConnectionString, TestDatabase.TenantB, "Justification", null, "2027-01-16", version: 2);
+        (await GapsAsync(database, TestDatabase.TenantB)).ShouldBeEmpty("the version 1 of the series starts on the date of creation");
+        (await CoverageAsync(database, TestDatabase.TenantB, new LocalDate(2027, 1, 16))).Ready.ShouldBeTrue();
+        var versioned = new FakeLogger<SeedApprovalRoutesJob>();
+        (await SeedAsync(database, TestDatabase.TenantB, versioned)).ShouldBe(0);
+        versioned.Collector.GetSnapshot().ShouldNotContain(static record => record.Id.Id == 1916);
     }
 
     [Fact]
@@ -215,7 +225,7 @@ public sealed class ApprovalRoutesReadinessTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<Guid> RouteAsync(string connectionString, TenantId tenant, string kind, Guid? employer, string from)
+    private static async Task<Guid> RouteAsync(string connectionString, TenantId tenant, string kind, Guid? employer, string from, int version = 1)
     {
         var id = Guid.CreateVersion7();
         var route = RouteDefaults.All.Single(route => route.Kind.ToString() == kind);
@@ -231,7 +241,7 @@ public sealed class ApprovalRoutesReadinessTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO req.ApprovalRoute (Id, TenantId, SubjectKind, ScopeType, ScopeId, LevelsJson, EscalationJson, Version, ValidFrom)
-            VALUES (@id, @tenant, @kind, @scope, @scopeId, @levels, @escalation, 1, @from);
+            VALUES (@id, @tenant, @kind, @scope, @scopeId, @levels, @escalation, @version, @from);
             """;
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
@@ -241,8 +251,29 @@ public sealed class ApprovalRoutesReadinessTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@levels", RouteJson.WriteLevels(route.Levels));
         command.Parameters.AddWithValue("@escalation", RouteJson.WriteEscalation(route.Escalation));
         command.Parameters.AddWithValue("@from", DateOnly.Parse(from, System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("@version", version);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
         return id;
+    }
+
+    // Closes the open version of a series of the tenant on the given day, as the writer does before its next version.
+    private static async Task CloseAsync(string connectionString, TenantId tenant, string kind, string on)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(Token);
+        await using (var context = connection.CreateCommand())
+        {
+            context.CommandText = "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;";
+            context.Parameters.AddWithValue("@tenant", tenant.Value);
+            await context.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE req.ApprovalRoute SET ValidTo = @on WHERE TenantId = @tenant AND SubjectKind = @kind AND ScopeType = N'Tenant' AND ValidTo IS NULL;";
+        command.Parameters.AddWithValue("@on", DateOnly.Parse(on, System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@kind", kind);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
     private static async Task<List<(Guid Id, int Version, DateOnly ValidFrom, DateOnly? ValidTo)>> VacationRowsAsync(TestDatabase database, TenantId tenant)
