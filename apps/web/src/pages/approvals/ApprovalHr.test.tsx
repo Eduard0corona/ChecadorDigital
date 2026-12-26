@@ -520,6 +520,21 @@ describe('A-4, "Reasignar" from the page of a step', () => {
       'href',
       '/aprobaciones/s9',
     );
+
+    // Following it shows the new step on its own: no outcome, kept check or open form of s1, and its title takes focus.
+    await user.click(screen.getByRole('link', { name: 'Ver la solicitud reasignada' }));
+    expect(await screen.findByRole('button', { name: REASSIGN_LUPITA })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('status', { name: 'Resultado de la reasignación' }),
+    ).toHaveTextContent('');
+    expect(screen.queryByText(/^Reasignada: /)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Ver la solicitud reasignada' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pasaste tú esta solicitud a otra persona/)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
   });
 
   it('sends it again with the same key after an answer that was lost, and with a new key after a final answer', async () => {

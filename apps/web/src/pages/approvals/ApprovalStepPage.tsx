@@ -66,8 +66,14 @@ import {
  * the new one. The card of the inbox opens this page with the form of "Reasignar" already open.
  */
 export function ApprovalStepPage() {
-  const { t } = useTranslation();
   const { stepId = '' } = useParams();
+  // One instance per step: following "Ver la solicitud reasignada" (or any link to another step) must not carry the
+  // outcome, the kept rejection check or the open forms of the step it came from, and the new step's title takes focus.
+  return <ApprovalStepView key={stepId} stepId={stepId} />;
+}
+
+function ApprovalStepView({ stepId }: { readonly stepId: string }) {
+  const { t } = useTranslation();
   const headingId = useId();
   const view = useApprovalsGet(encodeURIComponent(stepId));
   // A read that failed hides what was read before: a step resolved meanwhile must not look pending (SUPUESTO 129).
