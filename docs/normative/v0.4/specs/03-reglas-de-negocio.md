@@ -33,8 +33,9 @@
 #### RN-001 · Representación temporal del marcaje
 `MVP-N` · Traza: NRM-004, NRM-005; RF-MAR-001, RF-MAR-007; Z1, Z8
 - **Definición:** cada `Punch` guarda: `TrustedTimestamp` (instante oficial UTC, RN-007), `DeviceWallClock` + `DeviceUtcOffsetMinutes`, `ServerReceivedAt` (UTC), `CapturedOffline` (bool), `CaptureTimeZone` (IANA: por coordenadas → zona; si no hay, la del centro del kiosco; si no, la del dispositivo), `ClockSkewSeconds = DeviceWallClockUtc − TrustedTimestamp`, `SyncDelaySeconds = ServerReceivedAt − TrustedTimestamp`. La `ReferenceTimeZone` se guarda en el `WorkdayRecord` (RN-002/003). Las horas locales **se derivan**; nunca son fuente de verdad.
+- **Precisión de los instantes:** todo se calcula a la precisión con que se guardan los instantes (06 `datetime2(3)` y `datetimeoffset(3)`, 07 `Instant`): milisegundos enteros. `ServerReceivedAt` se toma una vez, a milisegundos enteros; la estimación de RN-007 y `DeviceWallClockUtc` se truncan a milisegundos enteros **hacia el pasado** (también antes de 1970) antes de comparar nada, y el `DeviceWallClock` que se guarda es ese valor truncado de forma explícita, sin depender del redondeo de SQL Server (el valor completo queda en `ClaimedTimeJcs`, D50). `ClockSkewSeconds` y `SyncDelaySeconds` son enteros **informativos**: la duración exacta truncada hacia cero a segundos enteros y saturada en ±`int.MaxValue`; `SyncDelaySeconds` nunca es negativo. Las señales de RN-008 se evalúan sobre las duraciones exactas (`ClockSkew`, `SyncDelay`), y quien recalcule una señal usa los instantes guardados, no estos enteros (un desfase de 300.5 s guarda `ClockSkewSeconds` = 300 y aun así pasa un umbral de 300).
 - **Salidas:** exportación ISO 8601 con desplazamiento + nombre IANA (Z8).
-- **Bordes:** zona desconocida (sin GPS ni dispositivo) → `CaptureTimeZone = ReferenceTimeZone` con marca `TzInferred`.
+- **Bordes:** zona desconocida (sin GPS ni dispositivo) → `CaptureTimeZone = ReferenceTimeZone` con marca `TzInferred`. La zona «del dispositivo» es la `captureTz` del sobre solo si la TZDB vigente la resuelve; su texto nunca se guarda como zona efectiva. Una `captureTz` que no resuelve no rechaza un marcaje autenticado: cuenta como ausente y aplica este borde.
 - **Ejemplo:** marcaje en Tijuana el 15-ene-2027 a las 22:03:11 locales → `TrustedTimestamp = 2027-01-16T06:03:11Z`; exportación `2027-01-15T22:03:11-08:00 [America/Tijuana]`.
 
 #### RN-002 · Zona de referencia del día (la que "manda")
@@ -97,10 +98,12 @@
   // 1. Predicado ÚNICO de ancla utilizable (auditoría V3-02). Se reutiliza tal cual en 05 §6.5, 07 §4.7 y TST-056/096
   HasUsableAnchor :=
          CapturedOffline
-     and ValidTimeToken(deviceId, lastSync.serverInstant, lastSync.timeToken)  // HMAC del servidor, este dispositivo
+     and ValidTimeToken(deviceId, lastSync.serverInstant, lastSync.timeToken)  // HMAC del servidor, este dispositivo (05 §6.5)
+     and bootId existe                                                          // dato de la captura (07 lo admite nulo)
      and bootId == lastSync.bootId                                              // mismo arranque
+     and monotonicNs existe                                                     // dato de la captura (07 lo admite nulo)
      and monotonicNs >= lastSync.monotonicNs                                    // contador no regresivo
-     and (monotonicNs − lastSync.monotonicNs) <= Verification.max_anchor_age   // ancla no vencida (14 días)
+     and (monotonicNs − lastSync.monotonicNs) <= Verification.max_anchor_age   // ancla no vencida: delta monotónico ≤ 14 días
      and lastSync.serverInstant <= ServerReceivedAt
 
   // 2. Cálculo
@@ -119,29 +122,41 @@
           TrustedTimestamp = DeviceWallClockUtc;                                    Source = Unverifiable
       Status = UnanchoredEstimate
       timeBound = { notBefore: null, notAfter: ServerReceivedAt }
-      señal TimeUnverifiable; TimeUncertaintyReason = primera condición de (1) que falló:
-          TokenMissing | TokenInvalid | Reboot | MonotonicRegression | AnchorExpired | AnchorAfterReceipt
+      señal TimeUnverifiable; TimeUncertaintyReason = primera condición de (1) que falló, en este orden:
+          TokenMissing (sin lastSync o sin timeToken) | TokenInvalid
+          | AnchorDataMissing (captura sin bootId) | Reboot
+          | AnchorDataMissing (captura sin monotonicNs) | MonotonicRegression
+          | AnchorExpired | AnchorAfterReceipt
 
-  // 3. Acotación (no toca ClaimedTimeJcs)
+  // 3. Acotación (no toca ClaimedTimeJcs); instantes a milisegundos enteros (RN-001)
   if TrustedTimestamp > ServerReceivedAt:
-      TrustedTimestamp = ServerReceivedAt; señal ClockSkewExceeded; TimeUncertaintyReason += ClampedToReceipt
+      TrustedTimestamp = ServerReceivedAt; señal ClockSkewExceeded (Medium); TimeUncertaintyReason += ClampedToReceipt
   ```
   **Tabla de decisión** (fuente de verdad para TST-056 y TST-096; cualquier combinación no listada cae en la última fila aplicable):
 
-  | Captura | `timeToken` | Arranque | Contador | Antigüedad del ancla | `TimeEvidenceStatus` | Fuente | `timeBound.notBefore` | `TimeUncertaintyReason` |
-  |---|---|---|---|---|---|---|---|---|
-  | En línea | — | — | — | — | `ServerObserved` | `ServerReceipt` | = recepción | `None` |
-  | Offline | Válido | Igual | ≥ ancla | ≤ 14 días | `AnchoredEstimate` | `MonotonicEstimate` | ancla | `None` |
-  | Offline | Válido | Igual | ≥ ancla | > 14 días | `UnanchoredEstimate` | `DeviceClockCorrected`/`Unverifiable` | `null` | `AnchorExpired` |
-  | Offline | Válido | Igual | < ancla | — | `UnanchoredEstimate` | ídem | `null` | `MonotonicRegression` |
-  | Offline | Válido | Distinto | — | — | `UnanchoredEstimate` | ídem | `null` | `Reboot` |
-  | Offline | Ausente | — | — | — | `UnanchoredEstimate` | ídem | `null` | `TokenMissing` |
-  | Offline | Inválido, de otro dispositivo o con `serverInstant` alterado | — | — | — | `UnanchoredEstimate` | ídem | `null` | `TokenInvalid` |
+  | Captura | `timeToken` | Arranque | Contador | Antigüedad del ancla | Ancla frente a la recepción | `TimeEvidenceStatus` | Fuente | `timeBound.notBefore` | `TimeUncertaintyReason` |
+  |---|---|---|---|---|---|---|---|---|---|
+  | En línea | — | — | — | — | — | `ServerObserved` | `ServerReceipt` | = recepción | `None` |
+  | Offline | Válido | Igual | ≥ ancla | ≤ 14 días | ≤ recepción | `AnchoredEstimate` | `MonotonicEstimate` | ancla | `None` |
+  | Offline | Válido | Igual | ≥ ancla | ≤ 14 días | > recepción | `UnanchoredEstimate` | `DeviceClockCorrected`/`Unverifiable` | `null` | `AnchorAfterReceipt` |
+  | Offline | Válido | Igual | ≥ ancla | > 14 días | — | `UnanchoredEstimate` | ídem | `null` | `AnchorExpired` |
+  | Offline | Válido | Igual | < ancla | — | — | `UnanchoredEstimate` | ídem | `null` | `MonotonicRegression` |
+  | Offline | Válido | Igual | Ausente en la captura | — | — | `UnanchoredEstimate` | ídem | `null` | `AnchorDataMissing` |
+  | Offline | Válido | Distinto (con o sin contador) | — | — | — | `UnanchoredEstimate` | ídem | `null` | `Reboot` |
+  | Offline | Válido | Ausente en la captura | — | — | — | `UnanchoredEstimate` | ídem | `null` | `AnchorDataMissing` |
+  | Offline | Ausente (o sin `lastSync`) | — | — | — | — | `UnanchoredEstimate` | ídem | `null` | `TokenMissing` |
+  | Offline | Inválido, de otro dispositivo o con `serverInstant` alterado | — | — | — | — | `UnanchoredEstimate` | ídem | `null` | `TokenInvalid` |
+
+  Notas de la tabla:
+  - **Fuente sin ancla:** `DeviceClockCorrected` solo si existe un `LastClockOffsetMs` medido; si no, `Unverifiable`.
+  - **`AnchorDataMissing`:** sin el dato no se afirma `Reboot` ni `MonotonicRegression`. El detalle técnico dice cuál faltó (`bootId` o `monotonicNs`), sin valores del dispositivo, y no hay código de señal nuevo (D35): la señal sigue siendo `TimeUnverifiable`. Nunca rechaza el marcaje (D18).
+  - **Antigüedad del ancla:** se mide con el delta monotónico `monotonicNs − lastSync.monotonicNs`, no con `ServerReceivedAt − lastSync.serverInstant`; un ancla posterior a la recepción es otra falla (`AnchorAfterReceipt`). `Verification.max_anchor_age` = 14 días es una **constante de plataforma versionada**, no una política del tenant: se inyecta al cálculo y su versión queda en la evidencia del marcaje para reproducirlo con la regla de su fecha. Cambiarla, o volverla parametrizable, requiere ADR y prueba de compatibilidad.
+  - **Acotación:** si la hora resultante se acota (paso 3), `TimeUncertaintyReason` agrega `ClampedToReceipt` (`AnchorExpired,ClampedToReceipt`; una estimación con ancla acotada lleva `ClampedToReceipt` sola), la fuente, el estado y la ventana no cambian, y `ClockSkewExceeded` (`Medium`) cuenta **una sola vez** aunque el desfase también pase el umbral de RN-008.
 
   `AnchoredEstimate` es una estimación **técnicamente computable** con un ancla autenticada; **ninguna** estimación equivale a una hora probada ante la autoridad.
   Aplica igual a kioscos offline. La hora del dispositivo **siempre** se conserva (NRM-004). El orden de procesamiento es por `TrustedTimestamp`.
 - **Alcance probatorio (auditorías A-05 y V2-04):** para marcajes capturados sin conexión, `TrustedTimestamp` es una **estimación**: no es un tiempo certificado ni una prueba independiente de cuándo ocurrió el marcaje. La firma acredita que el sobre lo emitió la llave del dispositivo, y el `timeToken`, que el ancla `lastSync.serverInstant` la emitió el servidor; **ninguno** prueba que el contador monotónico, el `bootId` o la hora del dispositivo declarados sean fieles, ni que el evento no se haya fabricado durante la desconexión. **Lo único que el servidor observa es la recepción (`ServerReceivedAt`).** Reglas:
-  - **Ventana de evaluación `timeBound`:** `notAfter = ServerReceivedAt` (observado). `notBefore = lastSync.serverInstant` **solo si `HasUsableAnchor`** es verdadero; en cualquier otro caso (token ausente o inválido, reinicio, contador regresivo, ancla vencida) `notBefore = null`. En línea, `notBefore = notAfter = ServerReceivedAt` (auditoría V3-04). La ventana sirve para **evaluar la plausibilidad** de la estimación (si el evento realmente se capturó después de la sincronización y las señales del dispositivo son fieles, la estimación debería caer dentro), **no** para afirmar que el evento ocurrió dentro de ella.
+  - **Ventana de evaluación `timeBound`:** `notAfter = ServerReceivedAt` (observado). `notBefore = lastSync.serverInstant` **solo si `HasUsableAnchor`** es verdadero; en cualquier otro caso (token ausente o inválido, `bootId` o contador ausente en la captura, reinicio, contador regresivo, ancla vencida, ancla posterior a la recepción) `notBefore = null`. En línea, `notBefore = notAfter = ServerReceivedAt` (auditoría V3-04). La ventana sirve para **evaluar la plausibilidad** de la estimación (si el evento realmente se capturó después de la sincronización y las señales del dispositivo son fieles, la estimación debería caer dentro), **no** para afirmar que el evento ocurrió dentro de ella.
   - **`TimeEvidenceStatus`:** `ServerObserved` (en línea: hora de recepción observada por el servidor); `AnchoredEstimate` (offline con `HasUsableAnchor`); `UnanchoredEstimate` (offline sin `HasUsableAnchor`; `notBefore = null`).
   - **Valor reclamado intacto (D50, auditoría V3-03):** el bloque `time` del sobre se guarda **en su forma canónica JCS (RFC 8785), que es la forma que cubre la firma** (07 §4.3), en `ClaimedTimeJcs` (bytes UTF-8) con su `ClaimedTimeJcsSha256`. Se conserva su **valor semántico canónico**, no los bytes originales del cuerpo HTTP: dos envíos con distinto espacio, orden de claves o escapes producen el mismo JCS y el mismo hash. `TrustedTimestamp` es un valor derivado aparte; la acotación nunca modifica lo reclamado.
   - **Presentación:** toda hora con estado distinto de `ServerObserved` se etiqueta "estimada" en pantallas, reportes y exportaciones. Se exportan el estado, la ventana (con `notBefore` vacío si es desconocido), el valor reclamado, la razón de incertidumbre, el veredicto de atestación y la clasificación de riesgo (04 REP-028). Ningún texto del producto, del contrato ni del paquete para la autoridad presenta una hora estimada, o su ventana, como hecho certificado.
@@ -149,9 +164,11 @@
 
 #### RN-008 · Desfase de reloj y ventana offline
 `MVP-N` · Traza: NRM-004; RF-MAR-006 CA2; F07, F09 de 08
-- **Definición:** `ClockSkewExceeded` si `|ClockSkewSeconds| > P.Verification.clock_skew_threshold_seconds` (severidad `Medium` si offline; `Info` si en línea, porque la hora oficial ya es la del servidor). `OfflineDelayExceeded` si `SyncDelaySeconds > P.Verification.offline_max_window_hours × 3600` → `Medium` (marcaje `UnderReview`). Ningún marcaje se descarta por estas señales (D25).
+- **Definición:** `ClockSkewExceeded` si `|ClockSkew| > P.Verification.clock_skew_threshold_seconds` (severidad `Medium` si offline; `Info` si en línea, porque la hora oficial ya es la del servidor). `OfflineDelayExceeded` si `SyncDelay > P.Verification.offline_max_window_hours × 3600 s` → `Medium` (marcaje `UnderReview`). Ningún marcaje se descarta por estas señales (D25).
+- **Comparación exacta:** `ClockSkew = DeviceWallClockUtc − TrustedTimestamp` y `SyncDelay = ServerReceivedAt − TrustedTimestamp` son las duraciones exactas entre los instantes a milisegundos enteros de RN-001 (sin punto flotante), y se comparan con `>` estricto: la igualdad no da señal (300.000 s no la da; 300.001 s sí). Las columnas `ClockSkewSeconds` y `SyncDelaySeconds` son enteros informativos (RN-001) y no deciden la señal; quien recalcule una señal usa los instantes guardados. Si la hora se acotó a la recepción (RN-007, paso 3), ya se agregó `ClockSkewExceeded` (`Medium`) y esta regla no agrega otro: cada código cuenta una vez por marcaje.
+- **Transición del camino en línea:** el detector en línea ya fusionado (BLK-F1-006) compara segundos enteros hasta que BLK-F1-013 (13e) lleve `RecordPunch` al cálculo exacto; en línea la señal es `Info` y la hora oficial es la recepción. Las señales ya emitidas no se reescriben ni se recalculan con la regla nueva.
 - **Parámetros:** `clock_skew_threshold_seconds` (300), `offline_max_window_hours` (72 por defecto; configurable por empresa hasta un máximo de 168 = 7 días, D25).
-- **Ejemplo:** marcaje capturado hace 80 h → se acepta `UnderReview` con `OfflineDelayExceeded`.
+- **Ejemplo:** marcaje capturado hace 80 h → se acepta `UnderReview` con `OfflineDelayExceeded`. Con ventana de 72 h, una demora de exactamente 72 h no da señal y una de 72 h + 1 ms sí.
 
 ---
 
@@ -1145,6 +1162,8 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Travel.trip_travel_outside_schedule` / `standby_response_minutes` | `count` / 30 | RN-148 |
 | `Travel.trip_day_without_punch` | `absence_candidate` | RN-130 |
 | `PayPeriod.close_with_pending` | `export_as_pending` | RN-225 |
+
+`Verification.max_anchor_age` (14 días, RN-007) **no** es una política de empresa y por eso no está en esta tabla: es una constante de plataforma versionada que se inyecta al cálculo y queda registrada en la evidencia del marcaje; ningún tenant la edita, y cambiarla requiere ADR (05 §6.6, 07 §4.8).
 
 ---
 

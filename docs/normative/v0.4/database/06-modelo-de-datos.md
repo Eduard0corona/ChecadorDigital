@@ -522,7 +522,7 @@ Solicitud de derechos ARCO (PRV-018..021; LFPDPPP arts. 22–31). `Id` uid PK ·
 Ejecución diaria de `RetentionJob` por tenant y su bitácora (PRV-023..026, RF-ADM-018 CA2). `RetentionRun`: `Id` uid PK · `TenantId` · `RunDate` date · `StartedAtUtc` · `CompletedAtUtc` dt? · `Status` vc(16) · `SummaryJson` json. UQ `(TenantId, RunDate)`. `PurgeLogEntry` (AO): `Id` bigint IDENTITY · `TenantId` · `RetentionRunId` uid · `DataCategory` vc(32) · `Store` vc(8) (`Sql`, `Blob`) · `Action` vc(16) (`Truncated`, `Deleted`, `Dissociated`, `Blocked`, `HeldSkipped`) · `SubjectRef` uid? (seudónimo: `EmployeeId` o `PunchId`) · `ItemCount` int · `RecordedAtUtc`. Sin datos personales. R-AUD.
 
 #### ENT-AuditEntry · `compl.AuditEntry` — AO, cadena propia por tenant
-Bitácora de auditoría (RF-ADM-017, SEC-045, RNF-023). `Id` bigint IDENTITY (agrupado con `OPTIMIZE_FOR_SEQUENTIAL_KEY`; 05 §13.2) · `TenantId` · `Seq` bigint (cadena por tenant) · `OccurredAtUtc` dt · `ActorUserId` uid? · `ActorKind` vc(16) · `ActorRole` vc(32)? · `SupportGrantId` uid? · `Action` vc(64) (`PolicyChanged`, `GeofenceChanged`, `RoleGranted`, `EmployeeUpdated`, `ExportRequested`, `ExportDownloaded`, `SensitiveDataAccessed`, `LegalHoldPlaced`, `PunchEditAttempted`…) · `EntityType` vc(64) · `EntityId` vc(64) · `ScopeJson` json? · `ChangesJson` json? (**sin valores personales en claro**: los campos DP se registran como `{"field":"Email","changed":true,"digest":"<HMAC tenant>"}`) · `Reason` nvc(400)? (texto de catálogo; motivos libres van a `ArcoRequest`/notas) · `IpCommitment` b32? · `PrevHash` b32 · `EntryHash` b32. UQ `(TenantId, Seq)`; IX `(TenantId, OccurredAtUtc)` (consulta 30 días ≤ 5 s, RNF-023); IX `(TenantId, EntityType, EntityId)`. R-AUD (5 años; luego borrado por `retention.usp_PurgeAuditOlderThan`, que conserva la cabeza anclada).
+Bitácora de auditoría (RF-ADM-017, SEC-045, RNF-023). `Id` bigint IDENTITY (agrupado con `OPTIMIZE_FOR_SEQUENTIAL_KEY`; 05 §13.2) · `TenantId` · `Seq` bigint (cadena por tenant) · `OccurredAtUtc` dt · `ActorUserId` uid? · `ActorKind` vc(16) · `ActorRole` vc(32)? · `SupportGrantId` uid? · `Action` vc(64) (`PolicyChanged`, `GeofenceChanged`, `RoleGranted`, `EmployeeUpdated`, `ExportRequested`, `ExportDownloaded`, `SensitiveDataAccessed`, `LegalHoldPlaced`, `PunchEditAttempted`, `DeviceSequenceRepeated`…; esta última, repetición comprobada de `deviceSeq` con otro `clientPunchId`, atómica con el marcaje y su señal, solo con referencias técnicas al dispositivo y al marcaje, 05 §6.2) · `EntityType` vc(64) · `EntityId` vc(64) · `ScopeJson` json? · `ChangesJson` json? (**sin valores personales en claro**: los campos DP se registran como `{"field":"Email","changed":true,"digest":"<HMAC tenant>"}`) · `Reason` nvc(400)? (texto de catálogo; motivos libres van a `ArcoRequest`/notas) · `IpCommitment` b32? · `PrevHash` b32 · `EntryHash` b32. UQ `(TenantId, Seq)`; IX `(TenantId, OccurredAtUtc)` (consulta 30 días ≤ 5 s, RNF-023); IX `(TenantId, EntityType, EntityId)`. R-AUD (5 años; luego borrado por `retention.usp_PurgeAuditOlderThan`, que conserva la cabeza anclada).
 
 #### ENT-AuditEntryNetwork · `compl.AuditEntryNetwork`
 IP y *user-agent* de la acción auditada, separados para poder borrarlos al año (08 D13). PK `(TenantId, AuditEntryId)` · `IpAddress` vb(16) **DP** **SUP** · `IpSalt` b32 **SUP** · `UserAgent` nvc(256) **SUP** · `RetainUntilUtc` dt. R-IP.
@@ -591,7 +591,7 @@ Celular vinculado con su llave pública (RF-VER-013, SEC-022, 05 §6.1). Mutable
 | `BoundAtUtc` | dt | No | No | No | Vinculación |
 | `RevokedAtUtc` | dt | Sí | No | No | Revocación; marcajes capturados antes → aceptados con `DeviceRevokedAfterCapture` |
 | `RevokedReason` | vc(32) | Sí | No | No | `Replaced`, `Lost`, `AdminRevoked`, `Termination` |
-| `LastDeviceSeq` | bigint | Sí | No | No | Último `deviceSeq` visto (detecta `SequenceGap`) |
+| `LastDeviceSeq` | bigint | Sí | No | No | Mayor `deviceSeq` observado en envíos atribuibles y autenticados del dispositivo (dominio 0..2^53−1); nunca baja cuando llega uno tardío, un `deviceSeq` nulo no lo cambia y un envío no atribuible no lo toca; se lee y actualiza en la transacción del marcaje (detecta `SequenceGap`, 05 §6.2) |
 | `LastClockOffsetMs` | int | Sí | No | No | Último desfase reloj del dispositivo − servidor **medido por el servidor** en un `GET /time` autenticado o en un lote en línea (nunca tomado de un sobre offline); rama `DeviceClockCorrected` de RN-007 |
 | `LastSyncAtUtc` | dt | Sí | No | No | Última sincronización exitosa del dispositivo (auditoría V3-05) |
 | `PendingQueueCount` | int | Sí | No | No | Capturas pendientes que reportó el dispositivo en su último contacto; si el dispositivo se revoca o se pierde con pendientes > 0, RH ve "capturas no recuperables" (05 §19.2) |
@@ -623,16 +623,16 @@ Marcaje / checada (glosario `Punch`; RN-001, RN-007, RN-142..144, RF-MAR-001..01
 | `TrustedOccurredAtUtc` | dt | No | No | No | **Hora oficial** (`TrustedTimestamp`, RN-007) |
 | `TrustedTimeSource` | vc(24) | No | No | No | `ServerReceipt`, `MonotonicEstimate`, `DeviceClockCorrected`, `Unverifiable` |
 | `ReceivedAtUtc` | dt | No | No | No | Recepción en servidor (`ServerReceivedAt`) |
-| `DeviceWallClock` | dto | Sí | No | No | Hora del dispositivo con su desplazamiento (siempre se conserva, NRM-004) |
-| `ClockSkewSeconds` | int | Sí | No | No | `DeviceWallClockUtc − TrustedTimestamp` (RN-001) |
-| `SyncDelaySeconds` | int | No | No | No | `ReceivedAt − TrustedTimestamp` |
+| `DeviceWallClock` | dto | Sí | No | No | Hora del dispositivo con su desplazamiento (siempre se conserva, NRM-004), truncada de forma explícita a milisegundos enteros hacia el pasado, sin depender del redondeo de SQL Server (RN-001); el valor completo queda en `ClaimedTimeJcs` |
+| `ClockSkewSeconds` | int | Sí | No | No | `DeviceWallClockUtc − TrustedTimestamp` (RN-001). Informativo: la duración exacta truncada hacia cero a segundos enteros y saturada en ±`int.MaxValue`; la señal de RN-008 se evalúa con los instantes, no con este entero |
+| `SyncDelaySeconds` | int | No | No | No | `ReceivedAt − TrustedTimestamp`. Informativo, como `ClockSkewSeconds`; nunca negativo (RN-001, RN-008) |
 | `LastSyncServerInstantUtc` | dt | Sí | No | No | Ancla `lastSync.serverInstant` declarada en el sobre (offline) |
 | `LastSyncTokenVerified` | bit | Sí | No | No | 1 si el `timeToken` del ancla verificó (07 §4.7); nulo en línea |
 | `TimeBoundWidthSeconds` | int | Sí | No | No | Amplitud de la ventana `ReceivedAt − LastSyncServerInstant`; **nulo si no hay ancla verificada** (auditorías A-05 y V2-04; RN-007) |
 | `TimeEvidenceStatus` | vc(24) | No | No | No | `ServerObserved`, `AnchoredEstimate`, `UnanchoredEstimate` (RN-007). Solo `ServerObserved` es hora observada; el resto se presenta como "estimada" |
 | `ClaimedTimeJcs` | varbinary(2000) | Sí | No | No | Bloque `time` del sobre en **JCS** (RFC 8785, UTF-8), la forma que cubre la firma; se guarda antes de cualquier cálculo y nunca se modifica. Conserva el valor semántico canónico, no los bytes originales del cuerpo HTTP (D50); nulo en línea |
 | `ClaimedTimeJcsSha256` | b32 | Sí | No | No | SHA-256 de `ClaimedTimeJcs`; lo recalcula `jornada-verify` |
-| `TimeUncertaintyReason` | vc(64) | Sí | No | No | Primera condición fallida de `HasUsableAnchor` (RN-007): `TokenMissing`, `TokenInvalid`, `Reboot`, `MonotonicRegression`, `AnchorExpired`, `AnchorAfterReceipt`; más `ClampedToReceipt` si se acotó (lista separada por comas); `None` si no aplica |
+| `TimeUncertaintyReason` | vc(64) | Sí | No | No | Primera condición fallida de `HasUsableAnchor` (RN-007): `TokenMissing`, `TokenInvalid`, `AnchorDataMissing`, `Reboot`, `MonotonicRegression`, `AnchorExpired`, `AnchorAfterReceipt`; más `ClampedToReceipt` si se acotó (lista separada por comas **sin espacios**, p. ej. `TokenMissing,ClampedToReceipt`; con ancla y acotada, `ClampedToReceipt` sola); `None` si no aplica, **también en línea**. Un `UnanchoredEstimate` nunca lleva `None`. La API v1 serializa `null` en línea (07 §4.7); lectores y `jornada-verify` tratan `null` y `None` como equivalentes **solo en línea**, y los nulos históricos se conservan |
 | `DeviceAttestationVerdict` | vc(24) | Sí | No | No | Último veredicto de atestación del dispositivo al momento de procesar (`Verified`, `Basic`, `Failed`, `Unavailable`) |
 | `CaptureTimeZone` | vc(64) | No | No | No | IANA del lugar de captura |
 | `IsCaptureTimeZoneInferred` | bit | No | No | No | `TzInferred` (RN-001) |
@@ -785,7 +785,7 @@ Lote de correcciones masivas (RF-COR-006, RN-167): crea una corrección individu
 | `LowLocationAccuracy` | Low | Sync | `LowAccuracy` | Precisión peor que `max_accuracy_m` |
 | `ApproximateLocationOnly` | Low | Sync | — | Permiso de ubicación aproximada |
 | `SelfieQualityLow` | Low | Sync | — | Sin rostro tras 2 intentos |
-| `SequenceGap` | Low | Sync | — | Hueco de `deviceSeq` |
+| `SequenceGap` | Low | Sync | — | Una señal por hecho de `deviceSeq`, con detalle tipado del caso: hueco hacia adelante, llegada tardía o fuera de orden (`Behind`) o repetición comprobada con otro `clientPunchId` (que además deja `DeviceSequenceRepeated` en `AuditEntry`). No es fraude ni cambia la hora confiable o el orden; un `Duplicate` (RN-023) o un `deviceSeq` nulo no la generan (05 §6.2) |
 | `ForeignSite` | Low si el centro está permitido · Medium si no | Sync | — | RN-151 |
 | `KioskBurstPunches` | Low | Async | — | Ráfaga en un kiosco |
 | `NewDeviceLogin` | Low | Sync | — | — |

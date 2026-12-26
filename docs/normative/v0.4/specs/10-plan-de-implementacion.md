@@ -416,6 +416,13 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Implementa:** RF-MAR-006 (CA2), 007 (CA1); RN-007, 008, 023, 024, 144, 180; NRM-004; SEC-011…014; D18, D25; ADR-005; 05 §6.4–§6.6; `ENT-RejectedSubmission`, `ENT-EmployeeDevice`; API-Sync.
 - **Depende de:** BLK-F1-006, BLK-F1-010, BLK-F1-011.
 - **Terminado cuando:** TST-030 (CP-30), TST-031 (b), TST-054, TST-055, TST-056, TST-057, TST-060; TST-025 y TST-028 (parte de sincronización).
+- **Riesgos y notas (precondiciones antes de exponer el *endpoint*; pendientes de formalizar, no son reglas todavía):**
+  - **Lectura tolerante de los miembros temporales auxiliares** (`lastSync` incompleto o mal formado, `bootId` y `monotonicNs` de la captura, `timeToken`, fecha del ancla) con un veredicto de evidencia separado. El perfil JCS, la identidad y la autenticidad siguen estrictos, y el JCS y los hashes del árbol recibido no se tocan. Mientras 03, 06 y 07 (con el esquema de 07 §7) no lo formalicen, el lector estricto los rechaza como `MalformedEnvelope`, que no cumple D18; por eso 13c y 13e no exponen esa ruta.
+  - **Perfil temporal persistible de `deviceWallClock`:** el perfil de emisión está en 07 §7 (`OffsetDateTime`). Faltan la tolerancia acotada de recepción (hasta 9 decimales y ±18:00), la ruta de revisión para valores que `datetimeoffset` de SQL Server no representa (sin error de SQL ni cambio de lo reclamado; esa ruta no se define aquí) y la comprobación de `ClaimedTimeJcs` ≤ 2,000 bytes antes de aceptar; todo antes de 13d. Sin una ruta segura, esa gramática no se habilita.
+  - **`breakType` incoherente con `type` en una cola ya firmada:** la app valida antes de firmar; la regla del servidor está pendiente y 13c y 13d no exponen esa ruta. No se debilita `CK_Punch_BreakType` ni se infiere un tipo de pausa.
+  - **`captureTz` sin contexto fiable:** RN-001 ya cubre la `captureTz` que no resuelve; queda abierto el caso sin ningún contexto fiable para la zona, que no debe guardar una zona inventada.
+  - **`comment` de más de 280 puntos de código** (07 §1.2): la app valida antes de firmar. El vector dorado v095 (comentario de 401 caracteres) sigue siendo criptográficamente válido, pero es un **negativo de contrato** y se conserva inmutable como regresión.
+  - **Transición y artefactos:** el detector en línea de BLK-F1-006 compara segundos enteros hasta 13e (RN-008); `openapi/v1.json` se alinea con 07 §7 (patrón de `signature`, descripciones del `timeToken`) cuando 13e exponga el *endpoint*; operación valida en Key Vault la rotación de `time-token-v{n}` antes de 13e; ADR-021, todavía sin fusionar, debe citar la ruta única de vectores `tests/vectors/envelope-v1/` y la firma DER de 8 a 72 bytes.
 
 #### BLK-F1-014 · Cola offline cifrada: cliente · `L` · móvil
 - **Objetivo:** cero marcajes perdidos en el dispositivo (P-A1).
@@ -1028,19 +1035,22 @@ de QR (BLK-F1-024), los detectores asíncronos (BLK-F1-018). No los implementes.
 - Hora confiable (RN-007) como función pura `TrustedTimeCalculator.Compute(input) → TrustedTimeResult`,
   implementada **literalmente desde el pseudocódigo y la tabla de decisión de RN-007** (no desde este resumen):
   - guardar primero `ClaimedTimeJcs` = JCS del bloque `time` y su SHA-256 (D50); nunca se modifica;
-  - predicado único `HasUsableAnchor` = `timeToken` válido para este `deviceId` y `serverInstant` **y** mismo
-    `bootId` **y** monotónico no regresivo **y** ancla ≤ 14 días **y** `serverInstant ≤ ServerReceivedAt`;
+  - predicado único `HasUsableAnchor` = `timeToken` válido para este `deviceId` y `serverInstant` **y** `bootId`
+    presente y mismo **y** monotónico presente y no regresivo **y** delta monotónico ≤ 14 días **y**
+    `serverInstant ≤ ServerReceivedAt` (sin `bootId` o sin monotónico → `AnchorDataMissing`, en el orden de RN-007);
   - verdadero → `lastSync.serverInstant + (monotonicNs − lastSync.monotonicNs)`, `MonotonicEstimate`,
     `AnchoredEstimate`, `timeBound.notBefore` = ancla;
   - falso → `deviceWallClock − EmployeeDevice.LastClockOffsetMs` (medido por el servidor en `GET /time`
     autenticado; sin ese dato, `Unverifiable`), `UnanchoredEstimate`, `notBefore = null`, `TimeUnverifiable`
     con la primera condición fallida en `TimeUncertaintyReason`;
-  - acotar a ≤ ServerReceivedAt; si se acota → `ClockSkewExceeded` y `ClampedToReceipt`;
-  - |ClockSkewSeconds| > `P.Verification.clock_skew_threshold_seconds` (300) → `ClockSkewExceeded` (Medium offline).
+  - acotar a ≤ ServerReceivedAt; si se acota → `ClockSkewExceeded` (una sola vez) y `ClampedToReceipt`;
+  - |ClockSkew| exacto, a ms enteros, > `P.Verification.clock_skew_threshold_seconds` (300) → `ClockSkewExceeded`
+    (Medium offline); la igualdad no da señal y `ClockSkewSeconds` es solo informativo (RN-001, RN-008).
 - Ventana offline (D25, RN-008): SyncDelay > `P.Verification.offline_max_window_hours` (72; máx. 168)
   → `OfflineDelayExceeded`; con `keyStorage = Software` la ventana es 24 h (`WeakKeyStorage`).
-- `deviceSeq`: hueco respecto del último visto para el dispositivo → `SequenceGap` (Low); repetido con
-  otro `clientPunchId` → `SequenceGap` y evento de seguridad.
+- `deviceSeq` (05 §6.2): una `SequenceGap` (Low) por hecho con detalle tipado (hueco, `Behind`, repetición)
+  contra el mayor observado (`LastDeviceSeq`, nunca baja); repetido con otro `clientPunchId` → además
+  `DeviceSequenceRepeated` en la auditoría; `Duplicate` y `deviceSeq` nulo no dan señal.
 - Dispositivo revocado DESPUÉS de la hora confiable de captura → aceptar con `DeviceRevokedAfterCapture`;
   revocado ANTES → `AttemptRecorded` (`DeviceRevokedBeforeCapture`, `PunchAttempt` encadenado, 07 §4.4).
 - Reutilizar la tubería de BLK-F1-006 (contexto, evaluadores, detectores síncronos, decisión RN-144,

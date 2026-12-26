@@ -301,7 +301,7 @@ Rutas relativas a `/api/v1` salvo indicación. Columna **Idem.**: `K` = `Idempot
 | GET | `/app-versions/{platform}` | Versión mínima, recomendada y bandera *kill switch* | Anónimo | — | RNF-028, 05 §15.3 |
 | GET | `/health/live`, `/health/ready` (fuera de `/api/v1`) | Salud para App Service y sintéticos; sin datos | Anónimo (solo red interna para `ready`) | — | 05 §16 |
 
-`GET /time` → `200 {"serverInstant":"2027-01-15T13:00:04.210Z","maxClockSkewSeconds":300,"offlineMaxWindowHours":72,"timeToken":"q0Zr…"}`; `Cache-Control: no-store`. `timeToken` = `base64url(HMAC-SHA256(K_time, deviceId ‖ serverInstant))` con una llave de plataforma en Key Vault (`time-token-v{n}`, rotación con traslape): autentica que ese instante lo emitió el servidor para ese dispositivo (§4.7).
+`GET /time` → `200 {"serverInstant":"2027-01-15T13:00:04.210Z","maxClockSkewSeconds":300,"offlineMaxWindowHours":72,"timeToken":"q0Zr…"}`; `Cache-Control: no-store`. `timeToken` = `base64url(HMAC-SHA256(K_time, UTF-8("jornada-time-token/v1|" + deviceId + "|" + serverInstant)))`, con `deviceId` como UUID en minúsculas con guiones, `serverInstant` en el texto `Instant` de §7 y el resultado de 32 bytes en base64url sin relleno (exactamente 43 caracteres, sin versión de llave dentro); la llave de plataforma vive en Key Vault (`time-token-v{n}`): autentica que ese instante lo emitió el servidor para ese dispositivo (§4.7). El servidor prueba cada llave vigente con comparación de tiempo constante. Al rotar, la llave nueva emite y la anterior solo verifica durante al menos 21 días (ajustable por operación); una llave comprometida se retira de inmediato de la verificación, con alerta. El formato queda congelado desde el primer token emitido; un cambio crea `jornada-time-token/v2` con vectores nuevos (05 §6.5).
 
 ### API-Session — sesión, tenant y activación
 
@@ -977,18 +977,18 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 
 - **Disparadores:** tras cada marcaje, al volver a primer plano, al recuperar red, cada 60 s con la app abierta y pendientes; tareas en segundo plano solo como oportunidad (RF-MAR-007).
 - **Backoff** exponencial con *jitter* completo de 1 s a 5 min; respeta `Retry-After`; un solo envío en curso por dispositivo.
-- **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada; huecos de `deviceSeq` → `SequenceGap` (`Low`).
+- **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada. `deviceSeq` (05 §6.2): una señal `SequenceGap` (`Low`) por hecho, con detalle tipado (hueco hacia adelante, llegada tardía o fuera de orden `Behind`, o repetición comprobada con otro `clientPunchId`, que además deja `DeviceSequenceRepeated` en la auditoría); `EmployeeDevice.LastDeviceSeq` es el mayor observado en envíos atribuibles y nunca baja; un `Duplicate` se resuelve antes y no da señal; un `deviceSeq` nulo u omitido no se revisa ni da señal. Ninguna de estas señales cambia la hora confiable ni el orden de la jornada.
 - **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días; si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
 - **Dispositivo revocado o reemplazado:** si el trabajador inicia sesión de nuevo en el mismo teléfono, la cola se envía y los marcajes capturados antes de la revocación se aceptan con `DeviceRevokedAfterCapture` (SEC-018). Un **kiosco revocado** puede pedir tokens con alcance restringido `kiosk:drain` durante 7 días, que solo permiten `/sync/punches` con capturas anteriores a la revocación (RF-ADM-016: "su cola pendiente se sincroniza aunque haya sido desactivado después"); **no** si el motivo de la revocación es `Compromised` (05 §7.4), porque un kiosco robado podría fabricar capturas con fecha anterior.
 
 ### 4.7 Relojes y hora confiable
 
 - **Sincronización del reloj:** el cliente guarda el monotónico antes (`m0`) y después (`m1`) de `GET /time` o de cualquier lote, y fija `lastSync = {serverInstant, monotonicNs: (m0 + m1) / 2, bootId, timeToken}` (corrige RTT/2).
-- **`lastSync` autenticado (revisión ola 3):** `serverInstant` viaja dentro del sobre firmado, pero lo firma el **dispositivo**; sin `timeToken`, una app manipulada podría inventar un `serverInstant` pasado y fechar hacia atrás un marcaje offline con un monotónico coherente. Por eso el servidor solo usa `MonotonicEstimate` si `timeToken` verifica para ese `deviceId` y `serverInstant`; si falta o no verifica → `DeviceClockCorrected` con `TimeUnverifiable` (el marcaje se acepta en revisión, D18). Los vectores de prueba del sobre incluyen ambos casos (TST-056).
-- **Cálculo en servidor** (RN-007, 05 §6.5; auditoría V3-02): en línea → `ReceivedAt` (`ServerObserved`, `timeBound` = recepción en ambos extremos). Offline → se evalúa el **predicado único `HasUsableAnchor`** de RN-007 (`timeToken` válido para este `deviceId` y `serverInstant` **y** mismo `bootId` **y** monotónico no regresivo **y** ancla ≤ 14 días **y** `serverInstant ≤ receivedAt`). Verdadero → `lastSync.serverInstant + (monotonicNs − lastSync.monotonicNs)` (`MonotonicEstimate`, `AnchoredEstimate`, `notBefore` = ancla). Falso → `deviceWallClock − EmployeeDevice.LastClockOffsetMs` medido por el servidor en el último `GET /time` autenticado (`DeviceClockCorrected`; sin ese dato, `Unverifiable`), `UnanchoredEstimate`, `notBefore = null`, `TimeUnverifiable` con la primera condición fallida. Siempre `min(estimada, ReceivedAt)` y, si se acota, `ClockSkewExceeded`. La tabla de decisión de RN-007 es la fuente de verdad.
-- **Desfase:** `|deviceWallClock − hora confiable| > Verification.clock_skew_threshold_seconds` (300) → `ClockSkewExceeded` (`Medium` offline, `Info` en línea, RN-008).
+- **`lastSync` autenticado (revisión ola 3):** `serverInstant` viaja dentro del sobre firmado, pero lo firma el **dispositivo**; sin `timeToken`, una app manipulada podría inventar un `serverInstant` pasado y fechar hacia atrás un marcaje offline con un monotónico coherente. Por eso el servidor solo usa `MonotonicEstimate` si `timeToken` verifica para ese `deviceId` y `serverInstant`; si falta o no verifica no hay ancla utilizable → `DeviceClockCorrected` solo con un `LastClockOffsetMs` medido (si no, `Unverifiable`), con `TimeUnverifiable` (el marcaje se acepta en revisión, D18). Un token que ya no verifica porque su llave salió del traslape da el mismo resultado, nunca un rechazo por llegar tarde (D25). Los vectores de prueba del sobre incluyen ambos casos (TST-056).
+- **Cálculo en servidor** (RN-007, 05 §6.5; auditoría V3-02): en línea → `ReceivedAt` (`ServerObserved`, `timeBound` = recepción en ambos extremos). Offline → se evalúa el **predicado único `HasUsableAnchor`** de RN-007 (`timeToken` válido para este `deviceId` y `serverInstant` **y** `bootId` presente y igual **y** `monotonicNs` presente y no regresivo **y** delta monotónico ≤ 14 días **y** `serverInstant ≤ receivedAt`). Verdadero → `lastSync.serverInstant + (monotonicNs − lastSync.monotonicNs)` (`MonotonicEstimate`, `AnchoredEstimate`, `notBefore` = ancla). Falso → `deviceWallClock − EmployeeDevice.LastClockOffsetMs` medido por el servidor en el último `GET /time` autenticado (`DeviceClockCorrected`; sin ese dato, `Unverifiable`), `UnanchoredEstimate`, `notBefore = null`, `TimeUnverifiable` con la primera condición fallida, en este orden: `TokenMissing`, `TokenInvalid`, `AnchorDataMissing` (sin `bootId` en la captura), `Reboot`, `AnchorDataMissing` (sin `monotonicNs` en la captura), `MonotonicRegression`, `AnchorExpired`, `AnchorAfterReceipt`. Siempre `min(estimada, ReceivedAt)` y, si se acota, `ClampedToReceipt` y un solo `ClockSkewExceeded` (`Medium`). Los instantes se comparan a milisegundos enteros (RN-001). La tabla de decisión de RN-007 es la fuente de verdad.
+- **Desfase:** `|deviceWallClock − hora confiable| > Verification.clock_skew_threshold_seconds` (300) → `ClockSkewExceeded` (`Medium` offline, `Info` en línea, RN-008). La duración es exacta, a milisegundos enteros, y la comparación es `>` estricto: la igualdad no da señal.
 - Se guardan y exportan **todas** las horas: confiable y su fuente, del dispositivo con su desplazamiento, y de recepción.
-- **Alcance probatorio (auditorías A-05 y V2-04):** la hora de un marcaje offline es una estimación, no tiempo certificado ni prueba independiente de ocurrencia (RN-007, 05 §6.5). `PunchSummary`, `PunchSubmissionResult` y `GET /punches/{id}` incluyen `occurredAtSource`, `timeEvidenceStatus` (`ServerObserved`, `AnchoredEstimate`, `UnanchoredEstimate`), `isEstimated` (true si el estado no es `ServerObserved`), `timeBound: {notBefore: Instant | null, notAfter: Instant}` (`notBefore` = ancla solo si `HasUsableAnchor`; si no, `null`; en línea, ambos = recepción) y `timeUncertaintyReason`. El detalle para RH y auditor (`GET /punches/{id}?include=claimedTime`) agrega `claimedTime`: el bloque `time` en JCS (la forma que cubre la firma) y su `claimedTimeJcsSha256` (D50). Las apps muestran "hora estimada" cuando `isEstimated = true`; ninguna respuesta presenta la ventana como hecho certificado.
+- **Alcance probatorio (auditorías A-05 y V2-04):** la hora de un marcaje offline es una estimación, no tiempo certificado ni prueba independiente de ocurrencia (RN-007, 05 §6.5). `PunchSummary`, `PunchSubmissionResult` y `GET /punches/{id}` incluyen `occurredAtSource`, `timeEvidenceStatus` (`ServerObserved`, `AnchoredEstimate`, `UnanchoredEstimate`), `isEstimated` (true si el estado no es `ServerObserved`), `timeBound: {notBefore: Instant | null, notAfter: Instant}` (`notBefore` = ancla solo si `HasUsableAnchor`; si no, `null`; en línea, ambos = recepción) y `timeUncertaintyReason` (vocabulario y lista sin espacios de 06 `TimeUncertaintyReason`; en v1 un marcaje en línea lo devuelve `null` aunque la base guarde `None`, y lectores y `jornada-verify` tratan ambos como equivalentes solo en línea; fuera de línea se devuelve tal como se guarda, así que un `AnchoredEstimate` sin acotar trae `None` y un `UnanchoredEstimate` siempre trae su motivo). El detalle para RH y auditor (`GET /punches/{id}?include=claimedTime`) agrega `claimedTime`: el bloque `time` en JCS (la forma que cubre la firma) y su `claimedTimeJcsSha256` (D50). Las apps muestran "hora estimada" cuando `isEstimated = true`; ninguna respuesta presenta la ventana como hecho certificado.
 
 ### 4.8 Límites (D25)
 
@@ -999,7 +999,7 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 | Capacidad mínima de la cola | 1,000 marcajes o 14 días (RNF-007) | La app advierte al 80 % y bloquea el cierre de sesión con pendientes |
 | Lote | ≤ 50 elementos, ≤ 512 KB | `413` |
 | Frecuencia | 30 lotes/min por dispositivo | `429` + `Retry-After` |
-| Antigüedad de `lastSync` útil | 14 días | `TimeUnverifiable` |
+| Antigüedad de `lastSync` útil (`Verification.max_anchor_age`; delta monotónico, RN-007) | 14 días; **constante de plataforma versionada**, no política del tenant (se registra en la evidencia; cambiarla requiere ADR) | `AnchorExpired` + `TimeUnverifiable` (nunca se descarta) |
 
 ### 4.9 Avisos offline
 
@@ -1471,7 +1471,11 @@ components:
     OffsetDateTime:
       type: string
       format: date-time
-      description: Hora de pared con desplazamiento, p. ej. 2027-01-15T09:02:30.000-06:00.
+      description: >-
+        Hora de pared con desplazamiento, p. ej. 2027-01-15T09:02:30.000-06:00. Perfil de emisión de apps y web
+        (más estricto que RFC 3339): fecha real con año 0002 a 9998, separador T mayúscula, exactamente tres
+        decimales y desplazamiento numérico ±HH:mm hasta ±14:00. La lectura tolerante en recepción y la ruta
+        para valores que SQL datetimeoffset no representa están pendientes (10 BLK-F1-013).
     IanaTimeZone:
       type: string
       maxLength: 64
@@ -1524,7 +1528,11 @@ components:
         timeToken:
           type: [string, 'null']
           maxLength: 128
-          description: base64url(HMAC-SHA256(K_time, deviceId | serverInstant)); null para la web (sin dispositivo vinculado).
+          description: >-
+            jornada-time-token/v1: base64url sin relleno (43 caracteres) de HMAC-SHA256(K_time,
+            UTF-8("jornada-time-token/v1|" + deviceId + "|" + serverInstant)), con deviceId en minúsculas con
+            guiones y serverInstant en el texto Instant; sin versión de llave (API-System, 05 §6.5). null para la
+            web (sin dispositivo vinculado).
     PunchSubmission:
       type: object
       required: [envelope, signature]
@@ -1591,8 +1599,10 @@ components:
           maxLength: 128
           description: >-
             Sello del servidor recibido en GET /time (o en la respuesta de un marcaje o lote) que autentica
-            serverInstant para ese dispositivo. Sin él, o si no verifica, la hora se calcula como
-            DeviceClockCorrected con la señal TimeUnverifiable (nunca se rechaza).
+            serverInstant para ese dispositivo (formato jornada-time-token/v1, ServerTime.timeToken). Sin él,
+            o si no verifica, no hay ancla utilizable: la hora se calcula como DeviceClockCorrected solo si hay
+            un LastClockOffsetMs medido por el servidor y, si no, como Unverifiable, con la señal
+            TimeUnverifiable (RN-007; nunca se rechaza).
     EnvelopeEvidence:
       type: object
       additionalProperties: false
@@ -1680,7 +1690,13 @@ components:
         timeEvidenceStatus: { $ref: '#/components/schemas/TimeEvidenceStatus' }
         isEstimated: { type: boolean }
         timeBound: { $ref: '#/components/schemas/TimeBound' }
-        timeUncertaintyReason: { type: [string, 'null'] }
+        timeUncertaintyReason:
+          type: [string, 'null']
+          description: >-
+            Motivos de 06 TimeUncertaintyReason separados por coma sin espacios (p. ej.
+            TokenMissing,ClampedToReceipt). En v1, null para un marcaje en línea sin motivo (equivale a None
+            solo en línea); fuera de línea, el valor guardado: None en un AnchoredEstimate sin acotar y el
+            motivo en todo UnanchoredEstimate (RN-007, §4.7).
         local: { $ref: '#/components/schemas/LocalTimes' }
         status: { $ref: '#/components/schemas/PunchStatus' }
         statusReasonCategory:
