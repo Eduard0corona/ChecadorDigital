@@ -38,7 +38,7 @@ namespace Jornada.IntegrationTests;
 ///   <item>no log carries a value of the file nor its path (TST-076).</item>
 /// </list>
 /// </summary>
-public sealed class ImportValidationTests(SqlServerFixture sql)
+public sealed partial class ImportValidationTests(SqlServerFixture sql)
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 25, 18, 0, 0, TimeSpan.Zero);
     private static readonly Guid Alfa = Guid.Parse("0199d000-0000-7000-8000-0000000000a1");
@@ -585,6 +585,29 @@ public sealed class ImportValidationTests(SqlServerFixture sql)
 
         public static Task<ImportValidationTurn> TakeAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
             SendAsync(instance, tenant, new TakeImportValidationTurnCommand(job)).ContinueWith(static task => task.Result.Value!, TaskScheduler.Default);
+
+        public static Task<Result<ImportMaintenanceRun>> MaintainAsync(ServiceProvider instance, TenantId tenant) =>
+            SendAsync(instance, tenant, new MaintainImportsCommand());
+
+        // ImportMaintenanceJob as the worker runs it, inside its tenant (TenantJobFilter).
+        public static async Task RunMaintenanceAsync(ServiceProvider instance, TenantId tenant)
+        {
+            using (TenantScope.Begin(tenant))
+            {
+                await using var scope = instance.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                await new ImportMaintenanceJob(services.GetRequiredService<IDispatcher>(), services.GetRequiredService<ILogger<ImportMaintenanceJob>>())
+                    .RunAsync(tenant, Token);
+            }
+        }
+
+        public async Task ExecuteAsync(TenantId tenant, string statement)
+        {
+            await using var connection = await database.OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = statement;
+            await command.ExecuteNonQueryAsync(Token);
+        }
 
         public static Task<Result<ImportValidationTurn>> TakeResultAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
             SendAsync(instance, tenant, new TakeImportValidationTurnCommand(job));

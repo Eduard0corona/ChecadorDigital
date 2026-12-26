@@ -146,7 +146,8 @@ internal static class ImportValidationRules
     /// Asks, through the outbox of the transaction of the caller (under the lock of the tenant), for the validation of the import whose turn it is now, if
     /// there is one and none is in progress. A confirmation that waits is left to its own job (9g).
     /// </summary>
-    public static async Task ReleaseAsync(
+    /// <returns>The import whose validation was asked for, if any.</returns>
+    public static async Task<Guid?> ReleaseAsync(
         OrganizationDbContext context, IOutbox outbox, DateTime nowUtc, TimeSpan phaseTimeout, CancellationToken cancellationToken)
     {
         var next = ImportTurn.Next(await ImportTurn.ReadAsync(context, cancellationToken).ConfigureAwait(false), nowUtc, phaseTimeout);
@@ -156,7 +157,10 @@ internal static class ImportValidationRules
         if (next is { IsValidation: true })
         {
             outbox.Add(new ImportValidationRequestedV1(next.Id));
+            return next.Id;
         }
+
+        return null;
     }
 }
 
