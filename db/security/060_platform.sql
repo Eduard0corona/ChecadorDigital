@@ -156,6 +156,18 @@ BEGIN
     GRANT SELECT ON plat.TenantName TO jornada_identity_role;
 END;
 
+-- plat.TenantProvisioning (06 §9.3; BLK-F2-004 parte 4h-2b-3a, resolución del dueño de PA-F2-004-58): el estado durable del aprovisionamiento de cada
+-- tenant, sin datos personales.
+--   jornada_app_role: SELECT e INSERT, lo que pide el alta asistida (la fila pendiente nace en la transacción de plat.Tenant); el worker lo hereda para
+--   leer las pendientes.
+--   jornada_worker_role: además UPDATE solo de CompletedAtUtc, lo que pide el paso de aprovisionamiento (ProvisionTenantJob) para marcarlo hecho en la
+--   transacción que escribe TenantCreatedV1 en el outbox. Sin DELETE: una fila nunca se borra, como su tenant.
+IF OBJECT_ID(N'plat.TenantProvisioning', N'U') IS NOT NULL
+BEGIN
+    GRANT SELECT, INSERT ON plat.TenantProvisioning TO jornada_app_role;
+    GRANT UPDATE (CompletedAtUtc) ON plat.TenantProvisioning TO jornada_worker_role;
+END;
+
 -- plat.AnonymizerNetwork (05 §7.6, F12; BLK-F1-007 parte 7d): la base local de las redes de proveedores de nube, hosting, VPN y relevos, sin tenant ni
 -- datos personales (es la tabla pública de ruteo de Internet).
 --   jornada_app_role: SELECT, lo que lee el marcaje web (IAnonymizerNetworks) para la señal AnonymizerIp y PunchNetwork.IsAnonymizer.

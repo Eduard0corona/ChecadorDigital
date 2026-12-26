@@ -23,8 +23,9 @@ namespace Jornada.IntegrationTests;
 /// of a punch, so its early cancellation does not apply during its retention of security, whatever the resolution says. The signed boundary,
 /// <c>retention.usp_SuppressAuditEntryNetworks</c>, called by a real login of <c>jornada_retention_role</c>, refuses every call (52002) after checking its
 /// parameters, the context and the lock, even for an answered request whose authorized resolution orders <c>Network/Suppress</c>; its certificate holds no
-/// <c>DELETE</c>, and a residual one would not help. Through the pipeline, a generic <c>Network/Suppress</c> erases the free network of the punches and
-/// keeps every network of the audit log, with the evidence separated by store and grounds without personal data; the entries and their chain never change.
+/// <c>DELETE</c>, and a residual one would not help; since part 33g-1f-2b (open question 118) the role has no direct DML on the table either. Through the
+/// pipeline, a generic <c>Network/Suppress</c> erases the free network of the punches and keeps every network of the audit log, with the evidence
+/// separated by store and grounds without personal data; the entries and their chain never change.
 /// </summary>
 /// <remarks>
 /// Not here, because they need what this part does not have (owner's tests (1), (2) and (4)): the verifiable historical attribution of the actor
@@ -177,9 +178,9 @@ public sealed class RetentionAuditNetworkSuppressionTests(SqlServerFixture sql)
                 scope => new RetentionWritesTests.ReachedAudit(ActivatorUtilities.CreateInstance<AuditTrail>(scope), audited, static () => false)));
         });
 
-        // The role still has, until the coordinated withdrawal of part 33g-1f-2, the transitional direct DML on the table (PA-107): what keeps the network
-        // of the log through the pipeline is the handler, and the boundary for any caller of the procedure.
-        (await RoleOnAsync(database, "compl.AuditEntryNetwork")).ShouldBe(["DELETE", "SELECT", "UPDATE"], "the transitional grant, documented in §35");
+        // Since part 33g-1f-2b (open question 118, #525) the role has no direct DML on the table: the transitional grant of §35 is retired. What keeps the
+        // network of the log through the pipeline is the handler, and the boundary for any caller of the procedure; the permission is a third barrier.
+        (await RoleOnAsync(database, "compl.AuditEntryNetwork")).ShouldBeEmpty("the transitional grant is retired (§37)");
 
         // The dry run and the real one of Ana: her free web punch is erased, her disputed one kept; each store answers apart.
         foreach (var dryRun in new[] { true, false })

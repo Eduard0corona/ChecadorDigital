@@ -100,7 +100,11 @@ jobs:
       - name: Disco libre (antes de las pruebas)
         run: df -h
 
+      # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server antes de quitar el contenedor, para diagnosticar las caídas
+      # del contenedor ("session is in the kill state", "RESTORE DATABASE is terminating abnormally", "Connection was terminated").
       - name: Pruebas
+        env:
+          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-errorlog
         run: dotnet test --solution Jornada.slnx -c Release --no-build
 
       - name: Disco libre (después de las pruebas)
@@ -108,6 +112,23 @@ jobs:
         run: |
           df -h
           docker system df || true
+
+      # Si fallan: la memoria del runner y si el kernel mató algún proceso por falta de memoria (OOM), y el log de errores de SQL Server como
+      # artefacto. Solo bases sintéticas de las pruebas, sin datos personales ni secretos.
+      - name: Memoria y OOM del runner (si fallan)
+        if: failure()
+        run: |
+          free -m
+          sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' || echo "Sin OOM en dmesg."
+
+      - name: Log de errores de SQL Server (si fallan)
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: sql-errorlog
+          path: ${{ runner.temp }}/sql-errorlog/
+          if-no-files-found: warn
+          retention-days: 7
 
       # Contrato OpenAPI (05 §14.1, §18.4): el Build regenera openapi/v1.json (Jornada.Api, GenerateDocumentsOnBuild). El archivo
       # versionado debe ser exactamente el generado: falla si cambió (hay que commitearlo con el cambio de API) o si nunca se

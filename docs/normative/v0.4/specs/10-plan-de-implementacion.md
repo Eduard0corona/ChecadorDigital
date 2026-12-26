@@ -862,7 +862,7 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026; regenerad
 | BLK-F2-002 | ENT-Kiosk, ENT-KioskCredential | API-Kiosks, API-Punches, API-Sync |
 | BLK-F2-003 | ENT-ShiftOverride, ENT-ShiftRotation, ENT-WorkScheduleVersion, ENT-WorkWeekDistribution | API-Admin-Policies |
 | BLK-F2-004 | ENT-ApprovalDelegation, ENT-ApprovalRoute, ENT-ApprovalRouteSnapshot, ENT-ApprovalStep, ENT-MedicalLeave, ENT-PunchCorrection, ENT-Request, ENT-RequestEvent | API-Admin-Organization, API-Admin-Policies, API-Approvals, API-Requests, API-Team |
-| BLK-F2-005 | ENT-EarlyDepartureNotice, ENT-EarlyDepartureRequest, ENT-HourlyLeaveRequest, ENT-Incident, ENT-Justification, ENT-LateArrivalNotice, ENT-LateArrivalPermissionRequest, ENT-Request | API-Admin-Policies, API-Notices, API-Reports, API-Requests, API-Team |
+| BLK-F2-005 | ENT-EarlyDepartureNotice, ENT-EarlyDepartureRequest, ENT-HourlyLeaveRequest, ENT-Incident, ENT-Justification, ENT-LateArrivalNotice, ENT-LateArrivalPermissionRequest, ENT-Request | API-Admin-Policies, API-Notices, API-Requests |
 | BLK-F2-006 | ENT-BusinessTrip, ENT-TeleworkLocation, ENT-WorkModeException | API-Admin-Policies |
 | BLK-F2-007 | ENT-Notification, ENT-NotificationPreference | API-Notifications |
 | BLK-F2-008 | ENT-CollectiveVacation, ENT-VacationBalance, ENT-VacationEntitlementPeriod, ENT-VacationLedgerEntry, ENT-VacationStatement | API-Admin-Organization, API-Vacations |

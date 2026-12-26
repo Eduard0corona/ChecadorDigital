@@ -60,8 +60,8 @@ public sealed class RetentionReadsTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync();
         var inventory = RetentionInventory.Embedded;
         inventory.Procedures.Count.ShouldBe(
-            17,
-            "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c, the three of the audit log of 33g-1d, the three suppressions of time of 33g-1e and that of the network of the audit log of 33g-1f-1");
+            18,
+            "the account of 33g-1a, the five reads of 33g-1b, the four writes of 33g-1c, the three of the audit log of 33g-1d, the three suppressions of time of 33g-1e, that of the network of the audit log of 33g-1f-1 and the boundary of the notifications of 33g-1f-2b");
 
         var role = await PermissionsAsync(connection, "jornada_retention_role");
         foreach (var procedure in inventory.Procedures.Values)

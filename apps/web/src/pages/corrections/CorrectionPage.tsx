@@ -209,7 +209,7 @@ export type Evidence = 'known' | 'checking' | 'unknown';
  * The evidence of the time recorded from the read of its punch: `known` only once the punch is read (or there is none); `checking` while the read loads or
  * is retried (`isLoading`: pending and fetching); `unknown` when it failed or is not allowed (the query is disabled without Punch.View).
  */
-function evidenceOf(
+export function evidenceOf(
   punchId: string | null,
   punch: { isSuccess: boolean; isLoading: boolean },
 ): Evidence {

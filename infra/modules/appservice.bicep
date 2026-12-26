@@ -73,6 +73,9 @@ param basemapsContainerUri string
 @description('El URI del contenedor exports de la cuenta de Storage (05 §11.4): el Worker escribe ahí los archivos de cada exportación, bajo {tenantId}/{exportId}/ y con nombre UUID (BLK-F1-029 parte 29g-2), y la Api los lee para su descarga (parte 29i-2).')
 param exportsContainerUri string
 
+@description('El URI del contenedor imports de la cuenta de Storage (05 §13.5, D57): la Api escribe ahí en streaming el CSV de cada importación, bajo {tenantId}/ y con nombre UUID (BLK-F1-009 parte 9f-2a).')
+param importsContainerUri string
+
 @description('El URI del contenedor anchors de la cuenta WORM stjornadaanchor<env> (05 §5.6, ADR-003): el Worker escribe ahí una sola vez el anclaje diario de cada tenant (Contributor, BLK-F1-015) y la Api lo lee para las pruebas de /integrity (Reader). La cuenta se despliega aparte (infra/anchor/main.bicep); este valor solo la nombra.')
 param anchorsContainerUri string
 
@@ -123,6 +126,9 @@ var apps = [
     writesExports: false
     // Descarga en stream los archivos de las exportaciones desde exports (Reader, BLK-F1-029 parte 29i-2): sin el contenedor no arranca.
     readsExports: true
+    // Escribe en streaming el CSV de cada importación en imports (Contributor, D57, BLK-F1-009 parte 9f-2a).
+    writesImports: true
+    readsImports: false
     writesAnchors: false
     // Lee los anclajes diarios de la cuenta WORM para las pruebas de /integrity (Reader, 05 §5.6, BLK-F1-015).
     readsAnchors: true
@@ -140,6 +146,8 @@ var apps = [
     loadsBasemaps: false
     writesExports: false
     readsExports: false
+    writesImports: false
+    readsImports: false
     writesAnchors: false
     readsAnchors: false
     signsManifests: false
@@ -162,6 +170,10 @@ var apps = [
     // Genera las exportaciones de la cola exports y escribe sus archivos en exports (Contributor, 05 §11.4, BLK-F1-029 parte 29g-2).
     writesExports: true
     readsExports: false
+    writesImports: false
+    // ImportValidationJob lee el CSV de cada importación de imports para validarlo (D57, BLK-F1-009 parte 9f-2b). Su rol en el
+    // contenedor ya es Contributor (blobWriters, main.bicep), que 9f-2c usará para borrar; esta parte solo lee.
+    readsImports: true
     // Escribe una sola vez el anclaje diario de cada tenant en la cuenta WORM (Contributor, 05 §5.6, BLK-F1-015).
     writesAnchors: true
     readsAnchors: false
@@ -235,6 +247,11 @@ var exportsSettings = {
   Exports__ContainerUri: exportsContainerUri
 }
 
+// Los archivos CSV de las importaciones (05 §13.5, D57): sin este valor la Api responde 503 a POST /imports antes de leer nada.
+var importsSettings = {
+  Imports__ContainerUri: importsContainerUri
+}
+
 // Los anclajes diarios en la cuenta WORM (05 §5.6): el Worker los escribe y la Api los lee; Identity no los toca.
 var anchorsSettings = {
   Anchors__ContainerUri: anchorsContainerUri
@@ -258,7 +275,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {}, app.writesAnchors || app.readsAnchors ? anchorsSettings : {}, app.signsManifests || app.publishesSigningKeys ? exportSigningSettings : {})
+  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {}, app.writesImports || app.readsImports ? importsSettings : {}, app.writesAnchors || app.readsAnchors ? anchorsSettings : {}, app.signsManifests || app.publishesSigningKeys ? exportSigningSettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.

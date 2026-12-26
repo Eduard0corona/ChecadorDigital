@@ -241,7 +241,7 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
         {
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleRecord;"))).Number
-                .ShouldBe(229, "Suppressible: only the retention role deletes");
+                .ShouldBe(229, "Suppressible: the application does not delete");
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'x';"))).Number.ShouldBe(229);
         }
     }

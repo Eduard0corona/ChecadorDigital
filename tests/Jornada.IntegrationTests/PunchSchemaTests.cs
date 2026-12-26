@@ -57,7 +57,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].EmployeePunchState SET EmployeeId = NEWID();"))).Number
                 .ShouldBe(230, "the worker of a state never changes");
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].EmployeePunchState;"))).Number
-                .ShouldBe(229, "only the retention role deletes a state");
+                .ShouldBe(229, "the application does not delete a state, and the retention role has no direct DML either");
 
             // Projection (06 §5.1): rebuildable from the punches, so the application has full DML on it.
             (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].PunchView SET CurrentStatus = 'UnderReview', StatusReasonCode = 'ReviewReopened';"))
@@ -244,7 +244,8 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
     public async Task SEC_005_the_network_of_a_punch_is_one_per_punch_with_an_address_of_4_or_16_bytes_and_only_the_retention_deletes_it()
     {
         // 06 ENT-PunchNetwork (BLK-F1-007 part 7c-1; MINOR of #169): one row per punch, the address in 4 or 16 bytes, retained after its capture, and
-        // Suppressible (06 §5.1): the application only inserts, and only the retention role deletes it (R-IP).
+        // Suppressible (06 §5.1): the application only inserts, and the retention role deletes it only through its signed procedure (R-IP; BLK-F1-033 part
+        // 33g-1e), with no direct DML.
         await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         Task<Guid> PunchAsync() => TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());

@@ -17,7 +17,8 @@ export interface ApprovalReassignmentView {
   /** @nullable */
   userId: string | null;
   status: string;
-  dueAt: string;
+  /** @nullable */
+  dueAt: string | null;
   reassignedAt: string;
   etag: string;
 }
