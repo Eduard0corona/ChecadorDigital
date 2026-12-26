@@ -49,7 +49,15 @@ public sealed partial class StructureEndpointsTests
         job.CommitRequestedAtUtc.ShouldBe(now);
         job.QueuedAtUtc.ShouldBe(now);
         job.AttemptId.ShouldBeNull();
-        job.CommitRequestedByUserId.ShouldNotBeNull();
+        // Who asked for it is the author of the request (06 Admisión), the same person the audit records, never who uploaded the file.
+        var requested = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Single(entry => entry.Action == "ImportCommitRequested" && entry.EntityType == "ImportJob" && entry.EntityId == first.ToString("D"));
+        requested.ActorKind.ShouldBe("User");
+        job.CommitRequestedByUserId.ShouldBe(requested.ActorUserId.ShouldNotBeNull());
+        (await ImportScalarAsync(identity.Database, $"""
+            SELECT CONCAT(IIF(UpdatedByUserId = CommitRequestedByUserId, 'same', 'other'), ':', IIF(CreatedByUserId = CommitRequestedByUserId, 'uploader', 'not-uploader'))
+            FROM org.ImportJob WHERE Id = '{first}';
+            """)).ShouldBe("same:not-uploader", "UpdatedByUserId is the requester too, and the seeded uploader is someone else");
         (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L);
         (await ImportScalarAsync(identity.Database, $"""
             SELECT JSON_VALUE(ScopeJson, '$.mode') + ':' + JSON_VALUE(ScopeJson, '$.admissionSequence') FROM compl.AuditEntry
