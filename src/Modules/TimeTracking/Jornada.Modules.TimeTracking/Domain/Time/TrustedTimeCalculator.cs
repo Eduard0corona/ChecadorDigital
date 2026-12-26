@@ -236,7 +236,7 @@ internal static class TrustedTimeCalculator
         // The predicate held, so the anchor and the counter are there; the pattern only names them.
         if (HasUsableAnchor(input, maxAnchorAge) && input is { LastSync: { } anchor, MonotonicNs: { } monotonic })
         {
-            var estimate = anchor.ServerInstant + Duration.FromNanoseconds(monotonic - anchor.MonotonicNs);
+            var estimate = Plus(anchor.ServerInstant, monotonic - anchor.MonotonicNs);
             var anchored = new TrustedTimeBound(anchor.ServerInstant, receivedAt);
             return Finish(input, estimate, TrustedTimeSource.MonotonicEstimate, TimeEvidenceStatus.AnchoredEstimate, anchored, null, clockSkewThreshold);
         }
@@ -321,7 +321,9 @@ internal static class TrustedTimeCalculator
     {
         var receivedAt = input.ServerReceivedAt;
         var atWholeMilliseconds = ToWholeMilliseconds(estimate);
-        var clamped = atWholeMilliseconds > receivedAt;
+
+        // Instant.MaxValue is not at whole milliseconds, so it is no receipt: an estimate saturated there is past every receipt and always cut.
+        var clamped = estimate == Instant.MaxValue || atWholeMilliseconds > receivedAt;
         var trustedAt = clamped ? receivedAt : atWholeMilliseconds;
 
         // Any two instants of NodaTime are closer than the range of a Duration, so neither difference overflows. The clock of the device is required in the
@@ -340,6 +342,14 @@ internal static class TrustedTimeCalculator
 
     // RN-008: |skew| > threshold on the exact durations, either way; equality gives no signal.
     private static bool SkewExceeded(Duration clockSkew, Duration threshold) => (clockSkew < Duration.Zero ? -clockSkew : clockSkew) > threshold;
+
+    /// <summary>
+    /// The anchor plus the counter since then, in nanoseconds and without floating point, saturated at <see cref="Instant.MaxValue"/> instead of overflowing:
+    /// an anchor within <c>max_anchor_age</c> of the last instant does not throw and lose the punch (D18), and the saturated estimate is cut to the receipt
+    /// (RN-007 (3)), so <c>ClampedToReceipt</c> keeps its meaning.
+    /// </summary>
+    private static Instant Plus(Instant anchor, Int128 elapsedNs) =>
+        elapsedNs > (Instant.MaxValue - anchor).ToInt128Nanoseconds() ? Instant.MaxValue : anchor + Duration.FromNanoseconds(elapsedNs);
 
     /// <summary>
     /// <paramref name="instant"/> minus <paramref name="duration"/>, kept inside the range of <see cref="Instant"/>. The clock of the device is not ours: one

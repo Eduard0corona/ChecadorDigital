@@ -507,6 +507,40 @@ public sealed class TrustedTimeCalculatorTests
     }
 
     [Fact]
+    public void An_anchor_near_the_end_of_time_saturates_the_estimate_and_the_receipt_cuts_it()
+    {
+        // The counter ran two hours from an anchor an hour before the last instant of NodaTime: the sum would overflow. It saturates instead, and the
+        // saturated estimate is past every receipt, so it is cut and keeps the meaning of ClampedToReceipt, even with a receipt at the last millisecond.
+        var last = TrustedTimeCalculator.ToWholeMilliseconds(Instant.MaxValue);
+        var anchorAt = Instant.FromUtc(9999, 12, 31, 23, 0);
+        var input = Cp30 with
+        {
+            DeviceWallClock = last.WithOffset(Offset.Zero),
+            MonotonicNs = AnchorNs + Ns(Duration.FromHours(2)),
+            LastSync = Anchor with { ServerInstant = anchorAt },
+            ServerReceivedAt = Instant.FromUtc(9999, 12, 31, 23, 30),
+        };
+
+        var time = Compute(input);
+        var atTheLast = Compute(input with { ServerReceivedAt = last });
+        var justInside = Compute(input with { MonotonicNs = AnchorNs + Ns(last - anchorAt), ServerReceivedAt = last });
+
+        TrustedTimeCalculator.HasUsableAnchor(input, MaxAge).ShouldBeTrue();
+        time.TrustedAt.ShouldBe(input.ServerReceivedAt);
+        time.ClampedToReceipt.ShouldBeTrue();
+        time.Source.ShouldBe(TrustedTimeSource.MonotonicEstimate);
+        time.Bound.ShouldBe(new TrustedTimeBound(anchorAt, input.ServerReceivedAt));
+        time.UncertaintyReason.ShouldBe("ClampedToReceipt");
+        time.Signals.ShouldBe([SkewOffline]);
+        atTheLast.TrustedAt.ShouldBe(last);
+        atTheLast.ClampedToReceipt.ShouldBeTrue();
+        atTheLast.Signals.ShouldBe([SkewOffline]);
+        justInside.TrustedAt.ShouldBe(last);
+        justInside.ClampedToReceipt.ShouldBeFalse();
+        justInside.Signals.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void A_clock_of_the_device_at_an_end_of_time_never_throws_and_the_punch_is_kept()
     {
         // The clock of the device is not ours (D18): the correction past an end of Instant is cut to it, the delay and the skew saturate their int.
