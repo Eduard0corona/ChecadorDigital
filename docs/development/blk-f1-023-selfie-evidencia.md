@@ -266,7 +266,7 @@ Una por vez sobre el árbol de trabajo (restaurado después de cada una), compil
 
 ### Decisiones y `SUPUESTO:` (23b)
 
-La numeración sigue a la de §1: hasta la 14 en la versión de 23a de esta rama y hasta la 19 en la actualizada (decisiones 15 a 19). Las de 23b empiezan en 20 para no chocar al fusionar; lo mismo con las contradicciones (desde la 8) y con los cambios a docs (desde el 7).
+La numeración sigue a la de §1, que llega a la decisión 19 con la revisión de 23a: las de 23b empiezan en 20; las contradicciones, en la 8; las preguntas, en la 10, y los cambios a docs, en el 7.
 
 20. `SUPUESTO:` **formato del objeto `0x01 ‖ nonce(12) ‖ texto cifrado ‖ etiqueta(16)`.** La versión va primero para que un lector sepa leer el resto antes de nada, y también dentro del AAD, así que un objeto con la versión cambiada nunca descifra. El nonce es aleatorio de 96 bits (el tamaño que recomienda NIST SP 800-38D para GCM), y como la CEK es nueva en cada objeto, ningún nonce se repite con la misma llave. Después van el texto cifrado y la etiqueta, en el orden de los valores de 06 §6 y de la salida de un AEAD (RFC 5116 §2.1). No lleva cabecera de llave, a diferencia de un valor de 06 §6: la llave del objeto es su CEK, y la cabecera de `CekWrapped` ya nombra la DEK (año y versión). Un formato futuro usa `0x02`, y `0x01` sigue descifrando.
 21. `SUPUESTO:` **dónde se ata el marcaje.** El AAD del objeto es `jornada-object/v1|{tenantId}|{blobPath}`, sin el `PunchId`. El marcaje se ata con la CEK, sellada como un valor de 06 §6 con `rowId` = `PunchId`, la llave de la fila. Por eso:
