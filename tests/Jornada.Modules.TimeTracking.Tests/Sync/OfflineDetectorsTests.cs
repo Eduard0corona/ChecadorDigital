@@ -20,18 +20,28 @@ public sealed class OfflineDetectorsTests
     private static readonly RiskSignal Gap = new(RiskSignalCode.SequenceGap, Severity.Low);
 
     [Theory]
-    [InlineData(-1_000, false)]
-    [InlineData(-1, false)]
-    [InlineData(0, false)]
-    [InlineData(1, false)]
-    [InlineData(999, false)]
-    [InlineData(1_000, true)]
-    public void The_delay_passes_the_window_in_whole_seconds(long msPastWindow, bool exceeded)
+    [InlineData(24, -1, false)]
+    [InlineData(24, 0, false)]
+    [InlineData(24, 1, true)]
+    [InlineData(72, -1_000, false)]
+    [InlineData(72, -1, false)]
+    [InlineData(72, 0, false)]
+    [InlineData(72, 1, true)]
+    [InlineData(72, 999, true)]
+    [InlineData(72, 1_000, true)]
+    [InlineData(168, -1, false)]
+    [InlineData(168, 0, false)]
+    [InlineData(168, 1, true)]
+    public void The_delay_passes_the_window_on_the_exact_duration(int windowHours, long msPastWindow, bool exceeded)
     {
-        // RN-008: SyncDelaySeconds > offline_max_window_hours × 3600, on the whole seconds of RN-001 (06 int), as the skew.
-        var time = Received(Window72 + Duration.FromMilliseconds(msPastWindow));
+        // RN-008 with the recommended answer to question 1: receipt − trusted time > window on the exact duration at whole milliseconds; a delay equal to
+        // the window gives no signal. The 24 h of a software key, the 72 h by default and the 168 h at most (D25). SyncDelaySeconds stays truncated.
+        var window = Duration.FromHours(windowHours);
+        var time = Received(window + Duration.FromMilliseconds(msPastWindow));
 
-        OfflineDetectors.OfflineDelayExceeded(time.SyncDelaySeconds, Window72).ShouldBe(exceeded ? Delay : null);
+        time.SyncDelay.ShouldBe(window + Duration.FromMilliseconds(msPastWindow));
+        time.SyncDelaySeconds.ShouldBe((int)((window.ToInt64Nanoseconds() / 1_000_000 + msPastWindow) / 1_000));
+        OfflineDetectors.OfflineDelayExceeded(time.SyncDelay, window).ShouldBe(exceeded ? Delay : null);
     }
 
     [Fact]
@@ -50,10 +60,16 @@ public sealed class OfflineDetectorsTests
     }
 
     [Fact]
-    public void A_delay_saturated_by_a_clock_decades_behind_still_passes_the_window()
+    public void A_delay_from_a_clock_at_the_start_of_time_still_passes_the_window()
     {
-        OfflineDetectors.OfflineDelayExceeded(int.MaxValue, Duration.FromHours(168)).ShouldBe(Delay);
-        OfflineDetectors.OfflineDelayExceeded(0, Duration.FromHours(1)).ShouldBeNull();
+        // An unanchored capture whose clock says the first instant: the delay is exact (its int saturates), and it passes even the longest window.
+        var input = new TrustedTimeInput(true, Instant.MinValue.WithOffset(Offset.Zero), null, null, null, null, AnchorAt);
+        var time = TrustedTimeCalculator.Compute(input, MaxAge, Threshold);
+
+        time.SyncDelay.ShouldBe(AnchorAt - Instant.MinValue);
+        time.SyncDelaySeconds.ShouldBe(int.MaxValue);
+        OfflineDetectors.OfflineDelayExceeded(time.SyncDelay, Duration.FromHours(168)).ShouldBe(Delay);
+        OfflineDetectors.OfflineDelayExceeded(Duration.Zero, Duration.FromHours(1)).ShouldBeNull();
     }
 
     [Fact]
@@ -134,7 +150,7 @@ public sealed class OfflineDetectorsTests
 
     private static PunchStatus Status(TrustedTimeResult time, Duration window)
     {
-        RiskSignal[] signals = [.. time.Signals, .. new[] { OfflineDetectors.OfflineDelayExceeded(time.SyncDelaySeconds, window) }.OfType<RiskSignal>()];
+        RiskSignal[] signals = [.. time.Signals, .. new[] { OfflineDetectors.OfflineDelayExceeded(time.SyncDelay, window) }.OfType<RiskSignal>()];
         var thresholds = new ReviewThresholds(Severity.Medium, 50, JustificationOnHigh: false);
         var decision = InitialStatus.Decide(null, true, VerificationOutcome.Pass, false, signals, thresholds);
         return decision.ShouldBeOfType<PunchDecision.Record>().Status;

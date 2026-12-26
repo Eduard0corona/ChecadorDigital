@@ -47,16 +47,19 @@ internal readonly record struct DeviceSeqCheck(DeviceSeqVerdict Verdict, long Mi
 internal static class OfflineDetectors
 {
     /// <summary>
-    /// <c>OfflineDelayExceeded</c> (RN-008, D25): <c>SyncDelaySeconds &gt; window</c>. <c>Medium</c>, so the punch is recorded "en revisión" (RN-144), never
-    /// discarded.
+    /// <c>OfflineDelayExceeded</c> (RN-008, D25): the delay is longer than the window, on the exact durations at whole milliseconds; a delay equal to the
+    /// window gives no signal. <c>Medium</c>, so the punch is recorded "en revisión" (RN-144), never discarded.
     /// </summary>
-    /// <param name="syncDelaySeconds">RN-001 <c>SyncDelaySeconds</c> in whole seconds, as <c>TrustedTimeResult.SyncDelaySeconds</c> gives it.</param>
+    /// <param name="syncDelay">
+    /// RN-001 <c>SyncDelaySeconds</c>, exact, as <c>TrustedTimeResult.SyncDelay</c> gives it (not the truncated <c>SyncDelaySeconds</c>: 72 h and 1 ms
+    /// pass a window of 72 h).
+    /// </param>
     /// <param name="window">
     /// The offline window of the device: <c>P.Verification.offline_max_window_hours</c> (72 h by default, 1 to 168) for a hardware key, or the one of a
     /// software key (24 h, <c>WeakKeyStorage</c>), as BLK-F1-011 computes it.
     /// </param>
-    public static RiskSignal? OfflineDelayExceeded(int syncDelaySeconds, Duration window) =>
-        syncDelaySeconds > window.TotalSeconds ? RiskSignals.Of(RiskSignalCode.OfflineDelayExceeded) : null;
+    public static RiskSignal? OfflineDelayExceeded(Duration syncDelay, Duration window) =>
+        syncDelay > window ? RiskSignals.Of(RiskSignalCode.OfflineDelayExceeded) : null;
 
     /// <summary>The <c>deviceSeq</c> of an envelope against the last one seen for the device.</summary>
     /// <param name="lastSeen">06 ENT-EmployeeDevice <c>LastDeviceSeq</c>; null when the server saw none.</param>
