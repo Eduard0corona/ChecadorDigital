@@ -130,6 +130,13 @@ internal static class OrganizationAudit
         /// not name the action of this transition.
         /// </summary>
         public const string ImportExpired = nameof(ImportExpired);
+
+        /// <summary>
+        /// The admission of the confirmation of an import (07 <c>POST /imports/{id}/commit</c>; 06 ENT-ImportJob, Admisión; BLK-F1-009 part 9g-1): the job
+        /// moved from <c>Validated</c> to <c>Committing</c>, with the mode and the <c>AdmissionSequence</c> it received; never the content of the file.
+        /// <c>SUPUESTO:</c> 06 and 07 do not name the action of the admission.
+        /// </summary>
+        public const string ImportCommitRequested = nameof(ImportCommitRequested);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>

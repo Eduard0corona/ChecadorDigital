@@ -144,7 +144,7 @@ internal static class ImportValidationRules
 
     /// <summary>
     /// Asks, through the outbox of the transaction of the caller (under the lock of the tenant), for the validation of the import whose turn it is now, if
-    /// there is one and none is in progress. A confirmation that waits is left to its own job (9g).
+    /// there is one and none is in progress. A confirmation that waits is left to its own job (9g-3).
     /// </summary>
     /// <returns>The import whose validation was asked for, if any.</returns>
     public static async Task<Guid?> ReleaseAsync(
@@ -152,8 +152,9 @@ internal static class ImportValidationRules
     {
         var next = ImportTurn.Next(await ImportTurn.ReadAsync(context, cancellationToken).ConfigureAwait(false), nowUtc, phaseTimeout);
 
-        // SUPUESTO: ImportCommitJob arrives with 9g, and until then no job reaches Committing (there is no POST /imports/{id}/commit), so a confirmation
-        // chosen here is left for it.
+        // SUPUESTO: the admission of the confirmation exists since 9g-1 (POST /imports/{id}/commit), but its consumer, ImportCommitJob, arrives with 9g-3;
+        // until then a confirmation chosen here is left for it and an admitted commit waits in Committing (only reachable where Imports:Enabled is on,
+        // i.e. the tests).
         if (next is { IsValidation: true })
         {
             outbox.Add(new ImportValidationRequestedV1(next.Id));
