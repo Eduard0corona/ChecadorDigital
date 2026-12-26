@@ -40,10 +40,26 @@ public sealed class SelfieRetentionTests
         var until = SelfieRetention.RetainUntil(Capture, 90);
         var later = until + Duration.FromDays(10);
 
-        SelfieRetention.Extend(until, []).ShouldBe(until);
-        SelfieRetention.Extend(until, [until - Duration.FromDays(60)]).ShouldBe(until);
-        SelfieRetention.Extend(until, [later, until + Duration.FromDays(3), until - Duration.FromDays(1)]).ShouldBe(later);
-        SelfieRetention.Extend(until, [until + Duration.Epsilon]).ShouldBe(until + Duration.Epsilon);
+        SelfieRetention.Extend(until, []).ShouldBe(SelfieKeptUntil.At(until));
+        SelfieRetention.Extend(until, [until - Duration.FromDays(60)]).ShouldBe(SelfieKeptUntil.At(until));
+        SelfieRetention.Extend(until, [later, until + Duration.FromDays(3), until - Duration.FromDays(1)]).ShouldBe(SelfieKeptUntil.At(later));
+        SelfieRetention.Extend(until, [until + Duration.Epsilon]).Until.ShouldBe(until + Duration.Epsilon);
+        SelfieRetention.Extend(until, [later]).IsWithoutEnd.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_open_hold_without_an_end_date_keeps_the_photo_without_end_and_no_end_is_invented_for_it()
+    {
+        var until = SelfieRetention.RetainUntil(Capture, 90);
+
+        var kept = SelfieRetention.Extend(until, [until + Duration.FromDays(10), null, until - Duration.FromDays(1)]);
+
+        kept.ShouldBe(SelfieKeptUntil.WithoutEnd);
+        kept.IsWithoutEnd.ShouldBeTrue();
+        kept.Until.ShouldBeNull();
+        SelfieRetention.Extend(until, [null]).ShouldBe(SelfieKeptUntil.WithoutEnd);
+        SelfieRetention.IsKept(kept, until + Duration.FromDays(36_500)).ShouldBeTrue();
+        default(SelfieKeptUntil).ShouldBe(SelfieKeptUntil.WithoutEnd);
     }
 
     [Fact]
@@ -53,5 +69,7 @@ public sealed class SelfieRetentionTests
 
         SelfieRetention.IsKept(until, until - Duration.Epsilon).ShouldBeTrue();
         SelfieRetention.IsKept(until, until).ShouldBeFalse();
+        SelfieRetention.IsKept(SelfieKeptUntil.At(until), until - Duration.Epsilon).ShouldBeTrue();
+        SelfieRetention.IsKept(SelfieKeptUntil.At(until), until).ShouldBeFalse();
     }
 }

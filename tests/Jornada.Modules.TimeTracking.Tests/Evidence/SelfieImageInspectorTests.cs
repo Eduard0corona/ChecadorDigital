@@ -62,6 +62,15 @@ public sealed class SelfieImageInspectorTests
         Inspect(Concat(Soi, Frame(0xC3))).ShouldBe(new SelfieInspection(SelfieVerdict.UnsupportedMediaType, JpegDefect.UnsupportedMarker));
     }
 
+    [Fact]
+    public void A_signed_photo_that_cannot_be_stored_without_changing_how_it_is_shown_is_an_unsupported_media_type_not_a_hash_mismatch()
+    {
+        Inspect(Rotated6).ShouldBe(new SelfieInspection(SelfieVerdict.UnsupportedMediaType, JpegDefect.OrientationNotNormalized));
+        Inspect(Rotated8).ShouldBe(new SelfieInspection(SelfieVerdict.UnsupportedMediaType, JpegDefect.OrientationNotNormalized));
+        Inspect(DisplayP3).ShouldBe(new SelfieInspection(SelfieVerdict.UnsupportedMediaType, JpegDefect.ColourProfileEmbedded));
+        Inspect(Concat(Soi, Dqt(), Dht(), Frame(), Scan(), Eoi)).ShouldBe(new SelfieInspection(SelfieVerdict.UnsupportedMediaType, JpegDefect.InvalidScan));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(31)]
