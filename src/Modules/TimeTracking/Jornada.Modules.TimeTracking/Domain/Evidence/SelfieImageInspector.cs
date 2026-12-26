@@ -8,11 +8,12 @@ namespace Jornada.Modules.TimeTracking.Domain.Evidence;
 /// </summary>
 internal enum SelfieVerdict
 {
-    /// <summary>The bytes are the signed photo and a JPEG (204 once stored).</summary>
+    /// <summary>The bytes are the signed photo and their structure is within the profile <see cref="JpegStructure"/> walks (204 once stored); that the
+    /// entropy-coded data decodes is not checked here (block note, precondition of 23c).</summary>
     Accepted,
 
     /// <summary>400 <c>ValidationFailed</c>: an empty body, or a <c>Content-Digest</c> missing, malformed or not of the bytes received (the transfer broke; the
-    /// device retries). <c>SUPUESTO:</c> the operation of 07 lists no 400 (block note, PREGUNTA ABIERTA).</summary>
+    /// device retries); no evidence changes. <c>SUPUESTO:</c> the operation of 07 lists no 400 (recommendation applied, pending formalization; block note).</summary>
     ValidationFailed,
 
     /// <summary>413 <c>PayloadTooLarge</c>: more than <see cref="SelfieImageInspector.MaxBytes"/> bytes (05 §14, 06 <c>CK SizeBytes</c>).</summary>
@@ -21,7 +22,8 @@ internal enum SelfieVerdict
     /// <summary>422 <c>SelfieHashMismatch</c>: the bytes arrived whole but they are not the photo whose SHA-256 the device signed in the envelope.</summary>
     SelfieHashMismatch,
 
-    /// <summary>415 <c>UnsupportedMediaType</c>: the signed bytes are not a JPEG the server accepts (<see cref="JpegStructure"/>).</summary>
+    /// <summary>415 <c>UnsupportedMediaType</c>: the signed bytes are not a JPEG of the profile the server accepts, or one it cannot store without changing how
+    /// it is shown (<see cref="JpegStructure"/>). Never a <see cref="SelfieHashMismatch"/>.</summary>
     UnsupportedMediaType,
 }
 

@@ -9,7 +9,7 @@ namespace Jornada.Modules.TimeTracking.Tests.Evidence;
 public sealed class SelfieMetadataStripperTests
 {
     [Fact]
-    public void A_photo_with_gps_exif_icc_and_a_comment_is_stored_as_the_same_photo_saved_without_them()
+    public void A_photo_with_gps_exif_xmp_and_a_comment_is_stored_as_the_bytes_the_encoder_wrote_without_them()
     {
         var stripped = SelfieMetadataStripper.Strip(WithMetadata);
 
@@ -17,7 +17,7 @@ public sealed class SelfieMetadataStripperTests
         Sha256(stripped.Bytes).ShouldBe(WithoutMetadataSha256);
         stripped.Status.ShouldBe(EvidenceStatus.Reencoded);
         stripped.Signal.ShouldBe(new RiskSignal(RiskSignalCode.EvidenceReencoded, Severity.Info));
-        stripped.Removed.ShouldBe([new RemovedPart(0xE1, 176), new RemovedPart(0xE2, 146), new RemovedPart(0xFE, 20)]);
+        stripped.Removed.ShouldBe([new RemovedPart(0xE1, 188), new RemovedPart(0xE1, 147), new RemovedPart(0xFE, 20)]);
         JpegStructure.Walk(stripped.Bytes).Defect.ShouldBeNull();
         JpegStructure.Walk(stripped.Bytes).HasMetadata.ShouldBeFalse();
     }
@@ -49,20 +49,27 @@ public sealed class SelfieMetadataStripperTests
     [Fact]
     public void Trailing_bytes_metadata_between_scans_and_kept_headers_are_handled_in_place()
     {
-        var clean = Concat(Soi, Jfif(), Adobe(), Dqt(), Frame(0xC2), Dht(), Scan(), Entropy, Dht(), Scan(), [0x01], Eoi);
+        var clean = Concat(Soi, Jfif(), Adobe(1), Dqt(), Frame(0xC2, 3), Dht(), Scan(3, se: 0), Entropy, Dht(), Scan(ss: 1), [0x01], Eoi);
         var dirty = Concat(
-            Soi, Jfif(), Segment(0xE1, Ascii("Exif\0\0")), Adobe(), Dqt(), Frame(0xC2), Dht(), Scan(), Entropy, Segment(0xFE, 1), Dht(), Scan(), [0x01], Eoi, [9, 9]);
+            Soi, Jfif(), Exif(), Adobe(1), Dqt(), Frame(0xC2, 3), Dht(), Scan(3, se: 0), Entropy, Segment(0xFE, 1), Dht(), Scan(ss: 1), [0x01], Eoi, [9, 9]);
 
         var stripped = SelfieMetadataStripper.Strip(dirty);
 
         stripped.Bytes.ShouldBe(clean);
-        stripped.Removed.ShouldBe([new RemovedPart(0xE1, 10), new RemovedPart(0xFE, 5), new RemovedPart(null, 2)]);
+        stripped.Removed.ShouldBe([new RemovedPart(0xE1, 36), new RemovedPart(0xFE, 5), new RemovedPart(null, 2)]);
+        stripped.Signal.ShouldBe(new RiskSignal(RiskSignalCode.EvidenceReencoded, Severity.Info));
     }
 
     [Fact]
-    public void Only_a_jpeg_accepted_by_the_inspector_is_stripped()
+    public void Only_a_jpeg_accepted_by_the_inspector_is_stripped_and_a_cut_or_fake_eoi_is_never_repaired_by_removing_what_follows()
     {
+        var whole = With();
+
         Should.Throw<ArgumentException>(() => SelfieMetadataStripper.Strip(Ascii("GIF89a")));
         Should.Throw<ArgumentException>(() => SelfieMetadataStripper.Strip(Concat(Soi, Jfif())));
+        Should.Throw<ArgumentException>(() => SelfieMetadataStripper.Strip(Concat(whole[..^2], [1, 2, 3])));
+        Should.Throw<ArgumentException>(() => SelfieMetadataStripper.Strip(Concat(Soi, Dqt(), Dht(), Frame(), Scan(), Eoi, Entropy, Eoi)));
+        Should.Throw<ArgumentException>(() => SelfieMetadataStripper.Strip(Rotated6));
+        Should.Throw<ArgumentException>(() => SelfieMetadataStripper.Strip(DisplayP3));
     }
 }

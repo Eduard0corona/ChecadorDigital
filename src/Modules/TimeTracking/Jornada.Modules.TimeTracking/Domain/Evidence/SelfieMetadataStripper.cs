@@ -6,7 +6,7 @@ namespace Jornada.Modules.TimeTracking.Domain.Evidence;
 internal readonly record struct RemovedPart(byte? Marker, int Length);
 
 /// <summary>The image the server stores.</summary>
-/// <param name="Bytes">The image without metadata; the same bytes as received when there was none.</param>
+/// <param name="Bytes">The bytes received without the metadata pieces; the same bytes as received when there was none.</param>
 /// <param name="StoredSha256">Its SHA-256 (06 <c>PunchEvidence.StoredSha256</c>); equal to the declared one when nothing was removed.</param>
 /// <param name="Status"><see cref="EvidenceStatus.Stored"/>, or <see cref="EvidenceStatus.Reencoded"/> when something was removed.</param>
 /// <param name="Removed">What was removed, in order.</param>
@@ -14,14 +14,15 @@ internal readonly record struct RemovedPart(byte? Marker, int Length);
 internal sealed record StrippedSelfie(byte[] Bytes, byte[] StoredSha256, EvidenceStatus Status, IReadOnlyList<RemovedPart> Removed, RiskSignal? Signal);
 
 /// <summary>
-/// Removes the metadata of an accepted selfie (SEC-043 "eliminación de EXIF", 05 §7.5) without decoding a pixel: the image stored is the image received minus
-/// the pieces <see cref="JpegStructure"/> marks as metadata, byte for byte. Applying it to its own result removes nothing (idempotent).
+/// Removes the metadata of an accepted selfie (SEC-043 "eliminación de EXIF", 05 §7.5) without decoding: what is stored is the bytes received minus the
+/// pieces <see cref="JpegStructure"/> marks as metadata, byte for byte (frame, tables and entropy-coded data untouched; nothing is said of the information
+/// those may carry). Applying it to its own result removes nothing (idempotent), so <c>EvidenceReencoded</c> comes once.
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO:</c> 10 BLK-F1-023 and 05 §7.5 say "recodificación si trae EXIF". This part removes the metadata losslessly instead of decoding and encoding the
-/// pixels again: no image library (no new dependency, and no decoder of untrusted pixels on the server), and the photo the device signed stays the same photo.
-/// The status keeps the name of 06 (<c>Reencoded</c>) and the signal is the same <c>EvidenceReencoded</c>. What changes if the owner wants a re-encoding of the
-/// pixels is in the block note (PREGUNTA ABIERTA).
+/// <c>SUPUESTO:</c> 10 BLK-F1-023 and 05 §7.5 say "recodificación si trae EXIF". This part removes metadata segments instead of decoding and encoding the
+/// pixels again (recommendation applied, pending formalization of that deviation before 23c; block note): no image library, no new dependency, and the
+/// entropy-coded data the device signed is stored as it came. The status keeps the name of 06 (<c>Reencoded</c>) and the signal is the same
+/// <c>EvidenceReencoded</c>; <c>DeclaredSha256</c> stays the signed hash and <c>StoredSha256</c> is the hash of these bytes.
 /// </remarks>
 internal static class SelfieMetadataStripper
 {
