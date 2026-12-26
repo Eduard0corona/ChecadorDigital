@@ -1288,3 +1288,84 @@ Van en un PR de documentación aparte (resolución 8093441960):
 - Revertir el PR. Sin migraciones ni estado nuevo: el calendario `import-maintenance` queda registrado en Hangfire hasta que se quite (`RemoveIfExists`) o hasta que su tipo desaparezca y Hangfire lo marque como inválido; no hace nada sin el código.
 - Los trabajos ya vencidos se quedan en `Expired` con su auditoría (append-only) y con sus filas, que R-OPS (9f-2c-2) limpiará bajo las retenciones; revertir no las borra ni las reactiva. Con el interruptor apagado no hay subidas reales, así que en los ambientes desplegados no hay ninguno.
 
+
+## 19. La admisión de la confirmación (parte 9g-1)
+
+Primera parte de 9g: solo la **admisión** de `POST /imports/{id}/commit` (07 §3 API-Admin-Organization; 06 ENT-ImportJob, Transiciones y Admisión). La importación pasa de `Validated` a `Committing` en la petición; **no se aplica ninguna fila, no se encola nada y no hay consumidor**: `ImportCommitJob` llega en 9g-3. `Imports:Enabled` sigue apagado, así que en los ambientes desplegados la ruta responde 503.
+
+### Qué se construyó
+
+- **`POST /imports/{importId}/commit`** (`Imports_Commit`, `Importing/ImportEndpoints.cs`): `Organization.Manage` (HR, ADM), el mismo `Contract` (RF-ADM-007, SEC-027, SEC-029) y `Idempotency-Key` con el *middleware* normal, que guarda y repite la respuesta. Cuerpo `{ "mode": "ValidOnly" | "AllOrNothing" }` (`ImportVocabulary.CommitModes`); otro valor, o sin él, 400 `ValidationFailed` en `mode`. Con `Imports:Enabled` apagado, 503 con `Retry-After: 60` antes de todo (como `POST /imports`). Responde 202 con `Location` y `ImportView` en `Committing`.
+- **`CommitImportCommand`** (`Importing/ImportCommits.cs`), en la transacción del despachador:
+  1. `DpaGuard`: sin el contrato de encargo vigente, 409 `DpaNotAccepted` (PRV-001).
+  2. El *applock* `imports:{TenantId}` (`ImportUploadRules.LockAsync`) antes de leer nada; después, `now = ImportClock.Now(timeProvider)`.
+  3. El trabajo: si no existe, es de otro tenant (RLS) o `!ImportUploadRules.MayRead` (ni lo subió ni alcanza todo el tenant), 404 `NotFound` con el mensaje de `GET /imports/{id}`.
+  4. El **contador de admisión** del tenant (`org.ImportAdmissionCounter`), leído bajo el candado: se inserta con 1 o se incrementa en uno. Nunca un `MAX` sobre `ImportJob`, cuyas filas se purgan.
+  5. El **compare-and-set** `WHERE Id = @id AND Status = 'Validated' AND CreatedAtUtc > now − ValidityTerm` (el lado complementario del vencimiento, condición 1 de 8093441960), que fija `Status = Committing`, `CommitMode`, `CommitRequestedByUserId`, `CommitRequestedAtUtc = now`, `AdmissionSequence`, `QueuedAtUtc = now`, `AttemptId = null` y `UpdatedAtUtc`/`UpdatedByUserId`. Si no afecta una fila, 409 `InvalidStateTransition` (no está `Validated`, ya se confirma o terminó, o pasaron las 24 h aunque el mantenimiento no haya corrido).
+  6. La auditoría `ImportCommitRequested` (entidad `ImportJob`, `{ mode, admissionSequence }`, sin datos personales ni del archivo).
+- **Reversión del incremento**: el `TransactionBehavior` del despachador confirma solo un resultado exitoso y revierte uno fallido o una excepción (`IUnitOfWork`). Por eso el 409 del compare-and-set revierte también el incremento del contador: ningún trabajo recibe ni pierde una posición, y los rechazos no dejan huecos (06). Las pruebas lo verifican contra SQL.
+- El `SUPUESTO` de `ImportValidationRules.ReleaseAsync` ahora dice que la admisión existe (9g-1), pero el consumidor llega en 9g-3: hasta entonces una confirmación admitida espera en `Committing` con `AttemptId` nulo (solo alcanzable con `Imports:Enabled` encendido, es decir, en las pruebas).
+- TST-050: `Imports_Commit` con su *fixture* (una importación `Validated` recién subida por otra persona, la misma clave para los mismos ids, así que la segunda credencial recibe la repetición) y en la lista de operaciones con ids. `openapi/v1.json` y `packages/api-client/src/generated` regenerados. Sin migraciones: el esquema de 9f-2a ya tenía las columnas y el contador.
+
+### Supuestos y preguntas abiertas (parte 9g-1)
+
+- **PA-1, resuelta por el dueño (8102966656):** el éxito es **202 Accepted** con `Location` al `GET /imports/{id}` e `ImportView` en `Committing`, también para la reanudación de 9g-2. Admite el trabajo; no acredita filas aplicadas ni garantiza que termine.
+- **PA-3, resuelta por el dueño (8102966656):** la acción es **`ImportCommitRequested`** con `{ mode, admissionSequence }`. Registra la admisión aceptada, no la solicitud HTTP ni las filas aplicadas. El actor es el usuario autenticado real (`ActorKind = User`) y coincide con `CommitRequestedByUserId` y `UpdatedByUserId`, no con quien subió el archivo. Hay una sola entrada por *compare-and-set* exitoso, en la misma transacción que el contador y el trabajo, sin CSV, filas, hashes ni datos personales. La reanudación de 9g-2 tendrá su propio `ImportCommitResumed`, sin otra posición ni cambios a la entrada original.
+- **Respuesta perdida tras el commit (8102966656).** El comando marca la clave `Committed` en su propia transacción (`IdempotencyCommitParticipant`). Si la respuesta no llega a guardarse, la misma clave recibe **409 `Conflict` sin `Retry-After`**, con un detalle que remite al recurso (`AppliedWithoutResponse` del *middleware*). No hay otra admisión, otra posición ni otra auditoría, y nunca se responde un 202 por encontrar el trabajo en `Committing`. Otra clave recibe el 409 `InvalidStateTransition`. Para repetir el 202 en ese intervalo haría falta guardar la respuesta durable junto con el comando; es un cambio transversal del *middleware* que no entra en esta parte.
+- `SUPUESTO:` todavía no se encola nada (`ImportCommitJob` es de 9g-3). 06 encola en la misma transacción cuando exista.
+- `SUPUESTO:` la admisión exige el contrato de encargo vigente (`DpaGuard`) como la subida: los datos de los trabajadores entran al tenant con la confirmación. 06 y 07 no lo dicen para el `commit`.
+- `SUPUESTO:` un candado del tenant que no llega a tiempo responde **503 con `Retry-After: 1`**, no el 409 `UploadLeaseLost` de la subida. El *middleware* de las claves guarda toda respuesta menor a 500 con su `Idempotency-Key` (07 §1.4): un 409 se repetiría a cada reintento con la misma clave. Un 5xx libera la clave para ese reintento, y el candado que no llegó no decidió ni escribió nada. La subida no tiene ese problema porque administra su clave ella misma. 07 no tiene código para este caso.
+- Un cuerpo ausente o un JSON mal formado lo rechaza el *binding* de ASP.NET (400) antes del endpoint, también con las importaciones apagadas. Un cuerpo JSON válido con cualquier `mode` recibe el 503 antes de validarse.
+
+### Trazabilidad (parte 9g-1)
+
+- RF-ADM-007 (CA2), **sin acreditarlo**: faltan la confirmación (9g-3), 9f-2c-2 y la página (9h). No entra en `tools/gates/implemented-rf.txt`, y ninguna prueba nueva lleva el prefijo `RF_ADM_007_CA`.
+- `StructureEndpointsTests.ImportsCommit.cs` (6 pruebas, con un reloj detenido en la API y los *tokens* validados con el reloj real):
+  - `…_a_commit_of_a_validated_import_is_admitted_with_the_next_position_of_the_counter_of_its_tenant`: 202 con `Location`, `Committing` y el modo; el actor de la auditoría (`User`) y `CommitRequestedByUserId` son el id conocido del usuario de la sesión, `UpdatedByUserId` es el mismo y quien subió el archivo es otro; en SQL `AdmissionSequence = 1`, `CommitRequestedAtUtc = QueuedAtUtc = now`, `AttemptId` nulo, contador en 1, un `ImportCommitRequested` con `ValidOnly:1` y nada en el *outbox*; la siguiente recibe 2; tras borrar los trabajos (purga), la siguiente recibe 3; 404 a un alcance menor que no la subió, a otro tenant y a un id inexistente, sin cambios; el contador de cada tenant es suyo.
+  - `…_concurrent_commits_of_one_tenant_take_distinct_positions_under_its_lock`: 2 y después 6 peticiones a la vez (`Task.WhenAll`), todas 202, con posiciones distintas y sin huecos, y una sola `ImportCommitRequested` por admisión (8 entradas, 8 posiciones).
+  - `…_a_lost_response_after_the_commit_never_admits_again_nor_answers_success_to_another_request`:
+    - el *replay* con la misma clave después de que el trabajo avanza repite el 202 original (`Committing`), no el estado actual;
+    - otra clave sobre el mismo trabajo da 409;
+    - otro usuario con la misma clave da 422;
+    - la clave `Committed` sin respuesta (el corte entre el commit y el guardado) da 409 `Conflict` sin `Retry-After` ni *replay*, otra clave da `InvalidStateTransition` y el trabajo queda igual;
+    - contador en 2 y una auditoría por trabajo.
+  - `…_a_commit_of_an_import_not_validated_or_past_its_24_hours_is_a_409_that_changes_nothing_and_rolls_the_counter_back`: 409 `InvalidStateTransition` para `Committing` (ya admitida), `Uploaded`, `Validating`, `Committed`, `Failed`, `Expired`, `Validated` subida hace exactamente 24 h y hace 3 días. Después de cada 409: la fila igual (con su `RowVersion`), el contador en su valor anterior y ninguna auditoría nueva. Con un milisegundo dentro del plazo (la precisión de `CreatedAtUtc`) se admite con la posición siguiente.
+  - `…_the_same_key_repeats_the_admission_without_another_position_and_a_mode_outside_the_list_is_a_400`: `Partial`, `validonly` y `{}` dan 400 en `mode` sin escribir nada; la misma clave con el mismo cuerpo repite byte por byte con `Idempotent-Replayed: true`, sin otra posición ni otra auditoría; con otro cuerpo, 422 `IdempotencyKeyReused`.
+  - `…_a_commit_is_refused_while_imports_are_off_and_without_the_agreement_and_then_changes_nothing`: sin contrato, 409 `DpaNotAccepted`; apagado, 503 con `Retry-After: 60` (también con un `mode` inválido) y la clave queda libre; ni contador, ni cambio, ni auditoría.
+- TST-050 (`Tst050Tests`): la nueva operación en las suites de permisos (SEC-029) y de aislamiento (SEC-003).
+
+### Mutaciones (parte 9g-1)
+
+Cada mutación se aplicó sobre `ImportCommits.cs`, se corrió la prueba indicada y se restauró el archivo desde su copia.
+
+| Mutación | Resultado |
+|---|---|
+| `CreatedAtUtc >= now − 24 h` en vez de `>` | roja: `…_not_validated_or_past_its_24_hours_…` (la de exactamente 24 h se admite) |
+| Sin el *applock* | roja: `…_concurrent_commits_…` (un 500 por la clave duplicada del contador) |
+| La posición con `MAX(AdmissionSequence)` sobre `ImportJob` | roja: `…_is_admitted_with_the_next_position_…` (tras la purga recibe 1, no 3) |
+| Sin `Status = 'Validated'` en el compare-and-set | roja: `…_not_validated_or_past_its_24_hours_…` (un `Committing` se admite otra vez) |
+
+### Sin acreditar (parte 9g-1)
+
+- RF-ADM-007 y la compuerta de encendido de §15. `Imports:Enabled` sigue apagado.
+- **9g-2 y 9g-3**: aplicar las filas (`ImportCommitJob`, su toma del turno por `AdmissionSequence`, la reanudación, la detención, `ImportReceipt`) y la comprobación de cero efectos de la condición 2 de 8093441960 antes de `Failed`.
+
+### Cambios a docs propuestos (parte 9g-1)
+
+Van en un PR de documentación aparte, como pide 8102966656:
+
+- 07 (fila de `POST /imports/{id}/commit`): el código de éxito (202 con `Location` e `ImportView`, PA-1 resuelta), el 503 de la función apagada y el del candado que no llega, y `DpaNotAccepted`.
+- 06 ENT-ImportJob y el catálogo de auditoría de 07: `ImportCommitRequested` con `{ mode, admissionSequence }` (PA-3 resuelta) y la revalidación de autorización, modo, archivo y hash, evidencias y política al ejecutar o reanudar.
+
+### Comandos (parte 9g-1)
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias.
+- `dotnet test tests/Jornada.ArchitectureTests -c Release`: 241/241.
+- `dotnet test tests/Jornada.Modules.Organization.Tests -c Release`: 785/785.
+- `dotnet test tests/Jornada.IntegrationTests -c Release -- --filter-class "*Import*" --filter-class "*StructureEndpointsTests" --filter-class "*Tst050Tests" --filter-class "*ApiOperationTests"`: 225/225 (incluye las 5 nuevas, `Tst050Tests` y las clases `*Import*`).
+- `pnpm --filter @jornada/api-client generate`, `typecheck` y `lint`; `pnpm run format:check`: sin cambios ni hallazgos.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos tocados: sin cambios.
+
+### Rollback (parte 9g-1)
+
+- Revertir el PR. Sin migraciones. Con el interruptor apagado ninguna importación real llegó a `Committing`. Donde estuviera encendido (las pruebas), una admitida se quedaría en `Committing` sin consumidor y no vencería (06: `Committing` no vence). El contador y la auditoría `ImportCommitRequested` se quedan: el contador solo ordena, y la auditoría es append-only.

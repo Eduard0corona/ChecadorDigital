@@ -1249,6 +1249,15 @@ internal static class OperationFixtures
         ["Imports_Get"] = new() { Seed = static (database, tenant) => ImportAsync(database, tenant) },
         ["Imports_ListErrors"] = new() { Seed = static (database, tenant) => ImportAsync(database, tenant) },
 
+        // The admission of the confirmation (part 9g-1), with imports on in this suite: a validated import just uploaded by somebody else. It is
+        // admitted once, so it repeats the same key for the same ids and the second credential gets the first answer again (07 §1.4).
+        ["Imports_Commit"] = new()
+        {
+            Seed = static (database, tenant) => ImportAsync(database, tenant, "Validated"),
+            Body = static (_, _) => new { mode = "ValidOnly" },
+            Headers = static ids => SameKey("Imports_Commit", ids),
+        },
+
         // API-Geofences (BLK-F1-010 part 10b-1): a new geofence with a name of its own on each call (one active name per work site); a PUT repeats the
         // seeded name and circle, so it writes no version, and a second deactivation answers the same geofence.
         ["Geofences_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
@@ -2662,7 +2671,7 @@ internal static class OperationFixtures
 
     /// <summary>An export of payroll in the queue of the tenant, requested by <paramref name="requester"/> (as the owner, through RLS).</summary>
     /// <summary>An import of <paramref name="tenant"/> in <c>Uploaded</c>, uploaded by somebody else, with its file under the prefix of the tenant.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> ImportAsync(TestDatabase database, TenantId tenant)
+    private static async Task<IReadOnlyDictionary<string, string>> ImportAsync(TestDatabase database, TenantId tenant, string status = "Uploaded")
     {
         var id = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
@@ -2670,10 +2679,11 @@ internal static class OperationFixtures
         command.CommandText = """
             INSERT INTO org.ImportJob (Id, TenantId, Kind, FileSha256, BlobPath, [Status], TotalRows, ValidRows, ErrorRows, AppliedRows, QueuedAtUtc,
                                        RetakeCount, FileCleanupAttempts, CreatedByUserId)
-            VALUES (@id, @tenant, 'Employees', CRYPT_GEN_RANDOM(32), LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), NEWID())), 'Uploaded',
+            VALUES (@id, @tenant, 'Employees', CRYPT_GEN_RANDOM(32), LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), NEWID())), @status,
                     0, 0, 0, 0, SYSUTCDATETIME(), 0, 0, NEWID());
             """;
         command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@status", status);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["importId"] = id.ToString() };
