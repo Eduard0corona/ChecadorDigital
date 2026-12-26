@@ -38,6 +38,7 @@
 
 - Generado por `Microsoft.AspNetCore.OpenApi` en build a `openapi/v1.json` (versionado en el repo, 05 §14.1). Cada endpoint declara `operationId` estable (`Punches_Create`, `Sync_SubmitPunches`), `tags` = grupo `API-*`, respuestas con `TypedResults` y extensión `x-permission` (permiso de `PermissionMatrix`) y `x-rate-limit-policy`.
 - `oasdiff breaking` contra `main` bloquea cambios incompatibles en `v1` (RNF-029). El fragmento normativo de marcaje y sincronización está en §7.
+- **Longitud de texto:** en todo el contrato, `maxLength` y `minLength` cuentan **puntos de código Unicode** (JSON Schema 2020-12 Validation §6.3.1), no unidades UTF-16 ni grafemas visibles, y el texto no se normaliza (NFC ni otra forma) antes de firmar. Web, app, servidor y generadores cuentan igual. Los límites de almacenamiento (`nvarchar` de SQL Server cuenta unidades UTF-16; 280 puntos de código suplementarios caben en `nvarchar(1000)`) y los de bytes UTF-8 o JCS (p. ej. `ClaimedTimeJcs` ≤ 2,000 bytes, 06) se validan aparte.
 
 ### 1.3 Errores: Problem Details (RFC 9457)
 
@@ -924,12 +925,12 @@ Push y correo llevan solo texto genérico + `notificationId` + `deepLink` (D22, 
 |---|---|
 | Qué se firma | `JCS(envelope)`: el objeto `envelope` completo tal como se envía (RFC 8785 restringido de 05 §5.3: claves ASCII, sin números de punto flotante —coordenadas como string, precisión en metros enteros—, enteros en ±(2⁵³−1), `monotonicNs` como string) |
 | Algoritmo | **ECDSA P-256 con SHA-256** (`ES256`), llave no exportable de `@jornada/device-keys` (StrongBox/TEE/Secure Enclave) |
-| Codificación | Firma DER (ASN.1, como la producen Android Keystore y Secure Enclave) en **base64url sin relleno** |
+| Codificación | Firma DER estricta (ASN.1 `SEQUENCE` de dos `INTEGER`, como la producen Android Keystore y Secure Enclave; 8 a 72 bytes para P-256) en **base64url sin relleno**, de 11 a 96 caracteres. No es el formato JOSE `r‖s` (P1363); cambiarlo requiere ADR y una versión nueva del sobre |
 | Llave pública | La registrada en `POST /devices` (app) o `POST /kiosks/pair` (kiosco); el servidor la busca por `deviceId` |
 | Verificación | El servidor reconstruye `JCS(envelope)` desde el JSON recibido, verifica la firma, calcula `envelopeSha256 = SHA-256(JCS(envelope))` (entra al ledger, 06 §5.3) y comprueba: dispositivo del mismo tenant; `EmployeeDevice.EmployeeId = envelope.employeeId = empleado del token` (app); cliente OIDC `kiosk:{deviceId}` (kiosco); `selfieSha256` coincide luego con la imagen subida |
 | Web | Sin firma (`signature = null`); la autenticidad la da la sesión BFF; el canal `Web` no admite sincronización |
 
-Vectores de prueba de la firma y del JCS del sobre se publican junto con los del ledger (`tests/Jornada.Verifier.Tests/vectors/envelope-v1/`), y la app los ejecuta en CI (`packages/device-keys`).
+Vectores de prueba de la firma y del JCS del sobre: una sola ruta, `tests/vectors/envelope-v1/` (la misma que cita 11 §3.3), y la app los ejecuta en CI (`packages/device-keys`).
 
 ### 4.4 Resultado por elemento
 
@@ -965,6 +966,8 @@ Vectores de prueba de la firma y del JCS del sobre se publican junto con los del
 | `RetryLater` | Transitorio de ese elemento | Reintenta con *backoff*; conserva el orden |
 
 Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guardó: la transacción del lote se revierte), `429` (cuota `punch-sync`), `413 SyncBatchTooLarge`, `401` (token vencido: refrescar y reintentar).
+
+**Falla del servidor al verificar la firma.** Una llave pública registrada que no es un punto P-256 válido (`MalformedKey`), o una falla inesperada del proveedor criptográfico después de las validaciones estrictas de la firma DER y de la curva, es una falla **del servidor**, no del trabajador ni del dispositivo: el elemento recibe `RetryLater` (o todo el lote `503` + `Retry-After` con reversión de la transacción si la falla es de una dependencia global de autenticidad). No hay acuse final, el `clientPunchId` no se consume, no se escribe `RejectedSubmission` y **nunca** se reporta como `SignatureInvalid`; se emite una alerta interna mínima con referencias opacas, sin el sobre ni datos personales. Una firma realmente incorrecta sigue siendo `Rejected` (`SignatureInvalid`).
 
 ### 4.5 Procesamiento en el servidor
 
@@ -1540,9 +1543,11 @@ components:
       properties:
         envelope: { $ref: '#/components/schemas/PunchEnvelope' }
         signature:
-          description: ECDSA P-256 SHA-256 sobre JCS(envelope), DER en base64url sin relleno; null solo en web.
+          description: >-
+            ECDSA P-256 SHA-256 sobre JCS(envelope), DER estricto (8 a 72 bytes; no JOSE r||s) en base64url sin
+            relleno (11 a 96 caracteres); null solo en web (§4.3).
           type: [string, 'null']
-          pattern: '^[A-Za-z0-9_-]{80,104}$'
+          pattern: '^[A-Za-z0-9_-]{11,96}$'
     PunchEnvelope:
       type: object
       description: Sobre firmado versión 1 (05 §6.2). Sin números de punto flotante.

@@ -322,7 +322,7 @@ Reglas: (1) los valores esperados se copian **literalmente** de 03 §15; si 03 c
 | Conjunto | Ubicación | Uso |
 |---|---|---|
 | Vectores de `jornada-ledger/v1` (entrada, `prevHash`, `entryHash`; árboles Merkle con *audit paths*; documentos de anclaje) | `tests/Jornada.Verifier.Tests/vectors/v1/` | TST-044; verificador Python; CLI |
-| Firmas reales de dispositivos del spike (por plataforma y formato) | `tests/golden/device-signatures/` (ADR-021, resultado del spike) | Verificación de sobres (BLK-F1-013) |
+| Firmas y JCS del sobre v1, incluidas las firmas reales de dispositivos del spike (por plataforma) | `tests/vectors/envelope-v1/`, ruta única (07 §4.3; ADR-021, resultado del spike) | Verificación de sobres (BLK-F1-013); CI de `packages/device-keys` |
 | Payloads de sincronización por versión de app | `tests/contract/sync/v1/app-<versión>.json`, uno nuevo por release móvil | TST-060 (RNF-028) |
 | Paquetes de exportación pequeños con veredicto esperado (íntegro, CSV alterado, firma inválida, anclaje faltante) | `tests/golden/exports/` | TST-045, regresión de la CLI |
 | Instrumento STPS ficticio (CP-37) y plantilla "STPS-prueba" | `tests/fixtures/regulatory/` | TST-037, TST-080 |
