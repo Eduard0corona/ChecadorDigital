@@ -35,6 +35,11 @@ import type {
   AgreementView,
   AgreementsAcceptanceProgressParams,
   AgreementsListParams,
+  ApprovalRouteDraft,
+  ApprovalRoutePage,
+  ApprovalRouteVersionDraft,
+  ApprovalRouteView,
+  ApprovalRoutesListParams,
   AuditEntriesListParams,
   AuditEntryPage,
   CreateAgreementDraft,
@@ -933,7 +938,278 @@ export function useAgreementVersionsGet<TData = Awaited<ReturnType<typeof agreem
 
 
 
-export const getAuditEntriesListUrl = (params?: AuditEntriesListParams,) => {
+export const getApprovalRoutesListUrl = (params?: ApprovalRoutesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/approval-routes?${stringifiedParams}` : `/api/v1/approval-routes`
+}
+
+/**
+ * Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia [validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un grupo de políticas de la organización: 404.
+ * @summary Rutas de aprobación por tipo de solicitud y alcance, con sus versiones
+ */
+export const approvalRoutesList = async (params?: ApprovalRoutesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalRoutePage> => {
+
+  return apiFetch<ApprovalRoutePage>(getApprovalRoutesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getApprovalRoutesListQueryKey = (params?: ApprovalRoutesListParams,) => {
+    return [
+    `/api/v1/approval-routes`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getApprovalRoutesListQueryOptions = <TData = Awaited<ReturnType<typeof approvalRoutesList>>, TError = ErrorType<ProblemDetails>>(params?: ApprovalRoutesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalRoutesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getApprovalRoutesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof approvalRoutesList>>> = ({ signal }) => approvalRoutesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof approvalRoutesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ApprovalRoutesListQueryResult = NonNullable<Awaited<ReturnType<typeof approvalRoutesList>>>
+export type ApprovalRoutesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia [validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un grupo de políticas de la organización: 404.
+ * @summary Rutas de aprobación por tipo de solicitud y alcance, con sus versiones
+ */
+export function useApprovalRoutesList<TData = Awaited<ReturnType<typeof approvalRoutesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  ApprovalRoutesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalRoutesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalRoutesList>>,
+          TError,
+          Awaited<ReturnType<typeof approvalRoutesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia [validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un grupo de políticas de la organización: 404.
+ * @summary Rutas de aprobación por tipo de solicitud y alcance, con sus versiones
+ */
+export function useApprovalRoutesList<TData = Awaited<ReturnType<typeof approvalRoutesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ApprovalRoutesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalRoutesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof approvalRoutesList>>,
+          TError,
+          Awaited<ReturnType<typeof approvalRoutesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia [validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un grupo de políticas de la organización: 404.
+ * @summary Rutas de aprobación por tipo de solicitud y alcance, con sus versiones
+ */
+export function useApprovalRoutesList<TData = Awaited<ReturnType<typeof approvalRoutesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ApprovalRoutesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalRoutesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Todas las versiones de las rutas de la organización, por tipo, alcance (Employer, PolicyGroup, Tenant), primer día e id, con su vigencia [validFrom, validTo); con date, solo las vigentes ese día. Cada una con sus niveles y su escalamiento en la forma de 06 ENT-ApprovalRoute, appliesAfterCutover y su nota si activa un nivel opcional, y su etag para la versión siguiente. Un scopeId que no es una razón social o un grupo de políticas de la organización: 404.
+ * @summary Rutas de aprobación por tipo de solicitud y alcance, con sus versiones
+ */
+export function useApprovalRoutesList<TData = Awaited<ReturnType<typeof approvalRoutesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ApprovalRoutesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approvalRoutesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getApprovalRoutesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getApprovalRoutesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/approval-routes`
+}
+
+/**
+ * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en la zona de la organización), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). La versión 1 de alcance Tenant de un tipo la siembra el aprovisionamiento desde la fecha de alta de la organización: antes de sembrarla, una versión 1 de alcance Tenant que empezaría después de esa fecha da 409 ApprovalRoutesNotProvisioned (dejaría días sin ruta que la siembra no repara); vuelve a intentarlo cuando las rutas estén listas, con PUT sobre la sembrada. Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
+ * @summary Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)
+ */
+export const approvalRoutesCreate = async (approvalRouteDraft: ApprovalRouteDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalRouteView> => {
+
+  return apiFetch<ApprovalRouteView>(getApprovalRoutesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalRouteDraft)
+  }
+);}
+
+
+
+
+
+export const getApprovalRoutesCreateMutationKey = () => ['approvalRoutesCreate'] as const;
+
+export const getApprovalRoutesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalRoutesCreate>>, TError,ApprovalRoutesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalRoutesCreate>>, TError,ApprovalRoutesCreateMutationVariables, TContext> => {
+
+const mutationKey = getApprovalRoutesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalRoutesCreate>>, ApprovalRoutesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  approvalRoutesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalRoutesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof approvalRoutesCreate>>>
+    export type ApprovalRoutesCreateMutationBody = BodyType<ApprovalRouteDraft>
+    export type ApprovalRoutesCreateMutationError = ErrorType<ProblemDetails>
+    export type ApprovalRoutesCreateMutationVariables = {data: BodyType<ApprovalRouteDraft>}
+
+    /**
+ * subjectKind, scopeType (Tenant, Employer o PolicyGroup) y su scopeId, validFrom (mañana o después en la zona de la organización), levels y escalation con la forma de 06 ENT-ApprovalRoute. Se validan en el servidor: los niveles obligatorios de su tipo, en orden y sin umbral; como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). La versión 1 de alcance Tenant de un tipo la siembra el aprovisionamiento desde la fecha de alta de la organización: antes de sembrarla, una versión 1 de alcance Tenant que empezaría después de esa fecha da 409 ApprovalRoutesNotProvisioned (dejaría días sin ruta que la siembra no repara); vuelve a intentarlo cuando las rutas estén listas, con PUT sobre la sembrada. Un nivel opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.
+ * @summary Crear la ruta de un tipo de solicitud en un alcance que no tiene ninguna (versión 1)
+ */
+export const useApprovalRoutesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalRoutesCreate>>, TError,ApprovalRoutesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalRoutesCreate>>,
+        TError,
+        ApprovalRoutesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalRoutesCreateMutationOptions(options), queryClient);
+    }
+    export const getApprovalRoutesCreateVersionUrl = (routeId: string,) => {
+
+
+
+
+  return `/api/v1/approval-routes/${routeId}`
+}
+
+/**
+ * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en la zona de la organización, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
+ * @summary Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)
+ */
+export const approvalRoutesCreateVersion = async (routeId: string,
+    approvalRouteVersionDraft: ApprovalRouteVersionDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalRouteView> => {
+
+  return apiFetch<ApprovalRouteView>(getApprovalRoutesCreateVersionUrl(routeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalRouteVersionDraft)
+  }
+);}
+
+
+
+
+
+export const getApprovalRoutesCreateVersionMutationKey = () => ['approvalRoutesCreateVersion'] as const;
+
+export const getApprovalRoutesCreateVersionMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalRoutesCreateVersion>>, TError,ApprovalRoutesCreateVersionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalRoutesCreateVersion>>, TError,ApprovalRoutesCreateVersionMutationVariables, TContext> => {
+
+const mutationKey = getApprovalRoutesCreateVersionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalRoutesCreateVersion>>, ApprovalRoutesCreateVersionMutationVariables> = (props) => {
+          const {routeId,data} = props ?? {};
+
+          return  approvalRoutesCreateVersion(routeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalRoutesCreateVersionMutationResult = NonNullable<Awaited<ReturnType<typeof approvalRoutesCreateVersion>>>
+    export type ApprovalRoutesCreateVersionMutationBody = BodyType<ApprovalRouteVersionDraft>
+    export type ApprovalRoutesCreateVersionMutationError = ErrorType<ProblemDetails>
+    export type ApprovalRoutesCreateVersionMutationVariables = {routeId: string;data: BodyType<ApprovalRouteVersionDraft>}
+
+    /**
+ * routeId es la última versión de la ruta; la nueva conserva su tipo y alcance, empieza en validFrom (mañana o después en la zona de la organización, y después del primer día de la que reemplaza: 409 EffectiveDateConflict) y cierra la anterior ese día. Se valida como el alta. Pide If-Match con el etag de la última versión (428 sin él, 412 si cambió); una versión que ya tiene una posterior da 409 InvalidStateTransition. Repetir exactamente la última versión no cambia nada y la devuelve.
+ * @summary Crear la versión siguiente de una ruta desde un día (versiona; nunca reescribe una versión)
+ */
+export const useApprovalRoutesCreateVersion = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalRoutesCreateVersion>>, TError,ApprovalRoutesCreateVersionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalRoutesCreateVersion>>,
+        TError,
+        ApprovalRoutesCreateVersionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalRoutesCreateVersionMutationOptions(options), queryClient);
+    }
+    export const getAuditEntriesListUrl = (params?: AuditEntriesListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

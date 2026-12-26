@@ -125,13 +125,18 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
             .ConfigureAwait(false);
     }
 
-    // An expired key is free (07 §1.4); a key in progress whose lease ended belongs to a request that died before its command committed.
-    private static bool Replaceable(IdempotencyRecord record, DateTime now) =>
-        record.ExpiresAtUtc <= now || (record.Status == IdempotencyRecord.InProgress && record.CreatedAtUtc + InProgressLease <= now);
+    // An expired key is free (07 §1.4); a key in progress whose lease ended belongs to a request that died before its command committed. The lease is
+    // LeaseUntilUtc when the request set one (POST /imports, 06 ENT-IdempotencyRecord), and otherwise CreatedAtUtc plus InProgressLease.
+    internal static bool Replaceable(IdempotencyRecord record, DateTime now) =>
+        record.ExpiresAtUtc <= now || (record.Status == IdempotencyRecord.InProgress && LeaseEnd(record) <= now);
+
+    /// <summary>The end of the lease of a key in progress.</summary>
+    internal static DateTime LeaseEnd(IdempotencyRecord record) => record.LeaseUntilUtc ?? record.CreatedAtUtc + InProgressLease;
 
     private static IdempotencyBegin Found(IdempotencyRecord record, byte[] requestHash, Guid? subject)
     {
-        if (record.UserId != subject || !record.RequestHash.AsSpan().SequenceEqual(requestHash))
+        // A reservation of POST /imports still reading its file has no hash yet: no other request is the same one.
+        if (record.UserId != subject || record.RequestHash is not { } stored || !stored.AsSpan().SequenceEqual(requestHash))
         {
             return new IdempotencyBegin(IdempotencyOutcome.Mismatch);
         }
@@ -152,7 +157,7 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
         return new IdempotencyBegin(IdempotencyOutcome.Replay, new StoredResponse(record.Status, headers, Decompress(record.ResponseBody)));
     }
 
-    private static byte[] Compress(byte[] body)
+    internal static byte[] Compress(byte[] body)
     {
         using var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
@@ -163,7 +168,7 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
         return output.ToArray();
     }
 
-    private static byte[] Decompress(byte[]? body)
+    internal static byte[] Decompress(byte[]? body)
     {
         if (body is null || body.Length == 0)
         {

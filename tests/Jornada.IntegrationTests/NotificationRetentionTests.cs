@@ -1,15 +1,21 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Jornada.Application;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Compliance.Domain.Arco;
+using Jornada.Modules.Compliance.Persistence;
+using Jornada.Modules.Compliance.Retention;
 using Jornada.Modules.Notifications;
 using Jornada.Modules.Notifications.Templates;
 using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
 using Shouldly;
 
@@ -17,221 +23,401 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The handlers of the category <c>Notifications</c> (D56; 06 §8: <c>notif.Notification</c> and <c>notif.NotificationDelivery</c>, 90 days, DELETE; 08 §4.10;
-/// BLK-F1-021 part 21e-1) as the pipeline of Compliance calls them: in the scope of the tenant of the operation, inside the transaction of its unit of work,
-/// under the row-level security of <c>notif</c>, in the order of the names of the stores; what a legal hold covers is reported and left untouched (D28); a
-/// dry run only counts; a notification goes with its deliveries; each outcome with the SHA-256 of its items. No job of retention is scheduled yet. One case
-/// runs them as the login of <c>jornada_retention_role</c> with the real recipients of Organization (part 21e-2, MINOR 4912065772 of PR #409, PA-021-19).
+/// BLK-F1-021 part 21e-1) and the signed boundary of their suppression, <c>retention.usp_SuppressNotifications</c> (BLK-F1-033 part 33g-1f-2b; ADR-IMP-015;
+/// delegated resolution of the owner of 25-dic-2026 on #527, open question 120). The boundary, called by a real login of <c>jornada_retention_role</c>,
+/// checks the parameters, the context, the lock and the authorization of the operation, and then refuses both branches with a 52002 of their own: the ARCO
+/// request until the recipient has a verifiable historical attribution (open question 116; identity and 33h/TST-098), the run until BLK-F2-001. Its
+/// certificate cannot delete, update or read <c>notif</c>, and the role has no direct DML on either table any more. The handlers ask it before any row or
+/// account is read, dry run included, so nothing is erased, counted or credited; the access still delivers, with the identity of the application.
 /// </summary>
+/// <remarks>
+/// Not here, because they need what this part does not have: the historical attribution of the recipient (33h/TST-098), the policy of the run
+/// (BLK-F2-001), and the legal holds evaluated inside the procedure under its lock (open questions 111 and 114), which are the conditions to enable it.
+/// </remarks>
+[Trait("TST", "TST-119")]
 public sealed class NotificationRetentionTests(SqlServerFixture sql)
 {
     private const string Notifications = "notif.Notification";
     private const string Deliveries = "notif.NotificationDelivery";
+    private const string Procedure = "retention.usp_SuppressNotifications";
+    private const string AppUser = "test_app_ntf";
+    private const string RetentionUser = "test_retention_ntf";
+
+    // What tells the branches of 52002 apart: each answer carries its own and none of the others.
+    private const string Lock = "con el candado de los legal holds del tenant";
+    private const string RequestUnknown = "la solicitud no existe en esta organización o no tiene su resolución autorizada";
+    private const string RequestNotOrdered = "no ordena una sola vez la supresión de Notifications";
+    private const string RequestNotAnswered = "la solicitud no está respondida";
+    private const string RequestDeferred = "atribución histórica verificable del destinatario";
+    private const string RunGone = "la corrida no existe en esta organización o ya terminó";
+    private const string RunDeferred = "BLK-F2-001";
+
+    private static readonly string[] Branches = [Lock, RequestUnknown, RequestNotOrdered, RequestNotAnswered, RequestDeferred, RunGone, RunDeferred];
 
     private static readonly Instant Now = Instant.FromUtc(2027, 3, 1, 18, 0);
     private static readonly Instant Cutoff = Now - Duration.FromDays(90);
+    private static readonly DateTime CutoffUtc = Cutoff.ToDateTimeUtc();
+    private static readonly UserId Hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000004f9"));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task D28_the_term_deletes_the_notifications_older_than_the_cutoff_with_their_deliveries_skipping_those_of_a_person_on_hold()
+    public async Task TST_119_e_the_signed_boundary_refuses_both_branches_with_their_own_52002_after_authorizing_them_and_its_certificate_cannot_touch_notif()
     {
-        await using var database = await DatabaseAsync(new Accounts());
-        var free = Guid.CreateVersion7();
-        var held = Guid.CreateVersion7();
-        var oldFree = await AddAsync(database, TestDatabase.TenantA, free, Cutoff - Duration.FromDays(1));
-        var oldFree2 = await AddAsync(database, TestDatabase.TenantA, free, Cutoff - Duration.FromMilliseconds(1));
-        var oldHeld = await AddAsync(database, TestDatabase.TenantA, held, Cutoff - Duration.FromDays(3));
-        var recent = await AddAsync(database, TestDatabase.TenantA, free, Cutoff);
-        var otherTenant = await AddAsync(database, TestDatabase.TenantB, free, Cutoff - Duration.FromDays(10));
-        var holds = new Holds(held);
-
-        // The dry run counts what would be done, and touches nothing. A delivery goes with its notification, which reports it.
-        var dry = await ExpireAsync(database, Notifications, dryRun: true, holds);
-        Outcomes(dry).ShouldBe([(PersonalDataAction.Deleted, 2), (PersonalDataAction.HeldSkipped, 1)]);
-        (await ExpireAsync(database, Deliveries, dryRun: true, holds)).Outcomes.ShouldBeEmpty();
-        (await IdsAsync(database, TestDatabase.TenantA)).Count.ShouldBe(4);
-        holds.Asked.ShouldBe(
-            [PersonalDataSubject.Of(UserId.From(free)), PersonalDataSubject.Of(UserId.From(held))],
-            ignoreOrder: true,
-            "once per recipient, by the handler that erases, with no days of their own");
-
-        // In the order of the pipeline (the names of the stores: notif.Notification first): the same counts and digests as the dry run.
-        var deleted = await ExpireAsync(database, Notifications, dryRun: false, holds);
-        deleted.Outcomes.ShouldBe(dry.Outcomes);
-        deleted.Outcomes[0].ShouldBe(PersonalDataOutcome.Of(PersonalDataAction.Deleted, null, [oldFree, oldFree2]), "a run is about no one in particular");
-        deleted.Outcomes[0].ItemsSha256.ToArray().ShouldBe(Digest($"{oldFree:D}", $"{oldFree2:D}"));
-        deleted.Outcomes[1].ItemsSha256.ToArray().ShouldBe(Digest($"{oldHeld:D}"));
-        (await ExpireAsync(database, Deliveries, dryRun: false, holds)).Outcomes.ShouldBeEmpty();
-
-        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBe([oldHeld, recent], ignoreOrder: true);
-        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(4, "those of the held one and of the recent one");
-        (await IdsAsync(database, TestDatabase.TenantB)).ShouldBe([otherTenant], "row-level security: a run of A never reaches B");
-        (await DeliveryCountAsync(database, TestDatabase.TenantB)).ShouldBe(2);
-
-        // Idempotent: a second run finds only what is held.
-        Outcomes(await ExpireAsync(database, Notifications, dryRun: false, holds)).ShouldBe([(PersonalDataAction.HeldSkipped, 1)]);
-    }
-
-    [Fact]
-    public async Task The_deletion_is_in_the_transaction_of_the_unit_of_work_so_a_rollback_of_the_pipeline_keeps_every_row()
-    {
-        await using var database = await DatabaseAsync(new Accounts());
-        var old = await AddAsync(database, TestDatabase.TenantA, Guid.CreateVersion7(), Cutoff - Duration.FromDays(1));
-
-        // The pipeline rolls the operation back when a handler breaks its contract or its purge log cannot be written (D28): nothing deleted survives it.
-        using (TenantScope.Begin(TestDatabase.TenantA))
+        await using var database = await DatabaseAsync();
+        var world = await WorldAsync(database);
+        var before = await SnapshotAsync(database);
+        var (location, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 11, "Cancellation", ("Location", "Suppress"));
+        var (deliver, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 12, "Access", ("Notifications", "Deliver"));
+        var (closed, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, world.Ana, 13, "Cancellation", ("Notifications", "Suppress"));
+        await CloseAsync(database, closed);
+        var run = await RunAsync(database, "Running");
+        var completed = await RunAsync(database, "Completed");
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
         {
-            await using var scope = database.Services.CreateAsyncScope();
-            var handler = Handlers(scope)[Notifications];
-            var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
-                async _ =>
-                {
-                    Outcomes(await handler.ExpireAsync(Retention(new RetentionSelection.RecordedBefore(Cutoff), dryRun: false, new Holds()), Token))
-                        .ShouldBe([(PersonalDataAction.Deleted, 1)]);
-                    return Error.Conflict("PurgeLogNotWritten", "The pipeline could not write the purge log.");
-                },
-                Token);
-            result.IsSuccess.ShouldBeFalse();
+            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, AppUser, "jornada_app_role");
         }
 
-        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBe([old]);
-        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(2);
+        // Only the role executes it: the identity of the API gets 229 before the procedure runs.
+        (await RawAsync(database, Request(world.AnaRequest), user: AppUser)).Error.ShouldBe(229);
+
+        (await RawAsync(database, [("@TenantId", null), ("@ArcoRequestId", world.AnaRequest)])).Error.ShouldBe(52001, "no tenant");
+        (await RawAsync(database, [("@TenantId", TestDatabase.TenantA.Value)])).Error.ShouldBe(52001, "neither a run nor a request");
+        (await RawAsync(database, [.. Request(world.AnaRequest), ("@RecordedBefore", CutoffUtc)])).Error.ShouldBe(52001, "a request with a cutoff");
+        (await RawAsync(database, [.. Request(world.AnaRequest), ("@RetentionRunId", run)])).Error.ShouldBe(52001, "a run and a request");
+        (await RawAsync(database, Request(world.AnaRequest), context: false)).Error.ShouldBe(52000, "no context");
+        (await RawAsync(database, Request(world.AnaRequest), contextTenant: TestDatabase.TenantB)).Error.ShouldBe(52000, "the context of B");
+        ShouldBeOnly(await RawAsync(database, Request(world.AnaRequest), locked: false), Lock, "without the lock");
+        ShouldBeOnly(await RawAsync(database, Request(world.AnaRequest), transaction: false), Lock, "outside a transaction");
+
+        // An operation the contract does not authorize is refused as such, not as deferred.
+        foreach (var (request, expected, why) in new[]
+        {
+            (Guid.CreateVersion7(), RequestUnknown, "unknown"), (world.BRequest, RequestUnknown, "of tenant B"), (location, RequestNotOrdered, "only Location"),
+            (deliver, RequestNotOrdered, "an access"), (closed, RequestNotAnswered, "effected, no longer answered"),
+        })
+        {
+            foreach (var ids in new[] { null, $"[\"{world.AnaFirst}\"]" })
+            {
+                ShouldBeOnly(await RawAsync(database, Request(request, ids)), expected, $"{why}, ids {ids ?? "none"}");
+            }
+        }
+
+        // Open question 120: Ana's request is answered and its authorized resolution orders Notifications/Suppress once; the listing and the erasing call
+        // are refused all the same until the historical attribution, with no personal datum or id in the message.
+        foreach (var ids in new[] { null, $"[\"{world.AnaFirst}\",\"{world.AnaSecond}\"]" })
+        {
+            var answer = await RawAsync(database, Request(world.AnaRequest, ids));
+            ShouldBeOnly(answer, RequestDeferred, $"an authorized Notifications/Suppress, ids {ids ?? "none"}");
+            foreach (var personal in new object[] { world.Ana, world.AnaUser, world.AnaRequest, world.AnaFirst })
+            {
+                answer.Message.ShouldNotContain(Convert.ToString(personal, CultureInfo.InvariantCulture)!, Case.Insensitive);
+            }
+        }
+
+        // A run in progress is refused by the deferral (by age or by people, listing or erasing); one that ended or does not exist, by the check of its state.
+        foreach (var (cutoff, ids) in new (DateTime?, string?)[]
+        {
+            (CutoffUtc, null), (null, null), (CutoffUtc, $"[\"{world.Old}\"]"), (new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc), null),
+        })
+        {
+            ShouldBeOnly(await RawAsync(database, Run(run, cutoff, ids)), RunDeferred, $"a run in progress, cutoff {cutoff?.ToString("O", CultureInfo.InvariantCulture) ?? "none"}");
+        }
+
+        ShouldBeOnly(await RawAsync(database, Run(completed, CutoffUtc)), RunGone, "a run that ended");
+        ShouldBeOnly(await RawAsync(database, Run(Guid.CreateVersion7(), CutoffUtc)), RunGone, "a run that does not exist");
+
+        // The user of the certificate reads the state of the run and of the request and the resolution, nothing of notif, identity, the log or the holds.
+        var signer = await SignerAsync(database);
+        (await PermissionsOfAsync(database, signer)).ShouldBe(
+            [
+                "compl.ArcoRequest|SELECT|Id", "compl.ArcoRequest|SELECT|Status", "compl.ArcoRequest|SELECT|TenantId",
+                "compl.ArcoResolution|SELECT|ArcoRequestId", "compl.ArcoResolution|SELECT|CanonicalJson", "compl.ArcoResolution|SELECT|TenantId",
+                "compl.RetentionRun|SELECT|Id", "compl.RetentionRun|SELECT|Status", "compl.RetentionRun|SELECT|TenantId",
+            ],
+            ignoreOrder: true);
+
+        // Even with a residual DELETE on both tables granted to it, the boundary refuses the authorized request: the refusal is the code, not only the
+        // missing permission.
+        await AsOwnerAsync(database, $"GRANT DELETE ON notif.NotificationDelivery TO [{signer}]; GRANT DELETE ON notif.Notification TO [{signer}];");
+        ShouldBeOnly(await RawAsync(database, Request(world.AnaRequest, $"[\"{world.AnaFirst}\"]")), RequestDeferred, "with a residual DELETE");
+        ShouldBeOnly(await RawAsync(database, Run(run, CutoffUtc, $"[\"{world.Old}\"]")), RunDeferred, "with a residual DELETE");
+        await AsOwnerAsync(database, $"REVOKE DELETE ON notif.NotificationDelivery FROM [{signer}]; REVOKE DELETE ON notif.Notification FROM [{signer}];");
+
+        (await SnapshotAsync(database)).ShouldBe(before, "nothing of notif changed, in A or in B");
     }
 
     [Fact]
-    public async Task The_access_delivers_and_the_suppression_deletes_the_notifications_of_the_worker_of_an_ARCO_request_unless_a_hold_covers_them()
+    public async Task SEC_004_a_real_login_of_the_retention_role_has_no_direct_dml_on_the_notifications_or_their_deliveries_with_or_without_the_purge_mode()
     {
+        // Open questions 120 and 122: the three direct grants of both tables are retired in the same cut; the role reaches them only through the boundary.
+        await using var database = await DatabaseAsync();
+        var world = await WorldAsync(database);
+        var before = await SnapshotAsync(database);
+        await using var login = new SqlConnection(await RetentionReadsTests.LoginAsync(database));
+        await login.OpenAsync(Token);
+        await AppendOnlyTests.ExecuteAsync(login, $"EXEC sys.sp_set_session_context @key = N'TenantId', @value = '{TestDatabase.TenantA.Value}', @read_only = 1;");
+        foreach (var purge in new[] { false, true })
+        {
+            if (purge)
+            {
+                await AppendOnlyTests.ExecuteAsync(login, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+            }
+
+            foreach (var statement in new[]
+            {
+                "SELECT TOP (1) Id FROM notif.Notification;", $"UPDATE notif.Notification SET ReadAtUtc = ReadAtUtc WHERE Id = '{world.AnaFirst}';",
+                $"DELETE FROM notif.Notification WHERE Id = '{world.AnaFirst}';", "SELECT TOP (1) NotificationId FROM notif.NotificationDelivery;",
+                $"UPDATE notif.NotificationDelivery SET Attempts = Attempts WHERE NotificationId = '{world.AnaFirst}';",
+                $"DELETE FROM notif.NotificationDelivery WHERE NotificationId = '{world.AnaFirst}';",
+            })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(login, statement))).Number.ShouldBe(229, $"{statement} (purge mode {purge})");
+            }
+        }
+
+        (await SnapshotAsync(database)).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task PA_120_through_the_pipeline_with_a_real_login_the_suppression_and_the_term_fail_closed_at_the_boundary_before_the_account_is_read_and_keep_every_row()
+    {
+        await using var database = await DatabaseAsync();
+        var world = await WorldAsync(database);
+        var run = await RunAsync(database, "Running");
+        var before = await SnapshotAsync(database);
+        var compliance = await ComplianceRowsAsync(database);
+        await using var retention = RetentionReadsTests.RetentionHost(
+            await RetentionReadsTests.LoginAsync(database), signed: true, static services => services.AddNotificationsModule());
+
+        // The ARCO request: with the real recipients of Organization, the account of the worker would be read through the current link of
+        // identity.TenantMembership, which the role cannot read (229). The answer is the 52002 of the boundary instead: it was asked first, dry run
+        // included. Another attempt after the rollback answers the same.
+        foreach (var dryRun in new[] { true, false, false })
+        {
+            var refused = await Should.ThrowAsync<SqlException>(() => SendAsync(
+                retention,
+                new ExecuteArcoMeasureCommand(TestDatabase.TenantA, world.AnaRequest, world.AnaSha, DataCategory.Notifications, PersonalDataOperation.Suppress, Hr, dryRun)));
+            ShouldBeOnly((refused.Number, refused.Message), RequestDeferred, $"dry run {dryRun}");
+            refused.Message.ShouldNotContain("TenantMembership", Case.Sensitive, "the current link is never reached");
+        }
+
+        // The run by term (by age), dry run or not.
+        foreach (var dryRun in new[] { true, false })
+        {
+            var refused = await Should.ThrowAsync<SqlException>(() => SendAsync(
+                retention,
+                new ExpirePersonalDataCommand(TestDatabase.TenantA, run, DataCategory.Notifications, RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Cutoff), dryRun)));
+            ShouldBeOnly((refused.Number, refused.Message), RunDeferred, $"dry run {dryRun}");
+        }
+
+        // Nothing erased in A or B, no effect recorded: no run of the command, no purge log, no audit entry, no summary of the run.
+        (await SnapshotAsync(database)).ShouldBe(before);
+        (await ComplianceRowsAsync(database)).ShouldBe(compliance);
+    }
+
+    [Fact]
+    public async Task PA_120_each_store_asks_the_boundary_itself_so_the_deliveries_never_answer_an_empty_result_that_hides_the_refusal_of_the_notifications()
+    {
+        await using var database = await DatabaseAsync();
+        var world = await WorldAsync(database);
+        var run = await RunAsync(database, "Running");
+        var before = await SnapshotAsync(database);
+        var accounts = new Accounts();
+        var holds = new Holds();
+        await using var retention = RetentionReadsTests.RetentionHost(await RetentionReadsTests.LoginAsync(database), signed: true, services =>
+        {
+            services.AddNotificationsModule();
+            services.Replace(ServiceDescriptor.Singleton<IRecipientQueries>(accounts));
+        });
+        var subject = PersonalDataSubject.Of(EmployeeId.From(world.Ana));
+
+        foreach (var store in new[] { Notifications, Deliveries })
+        {
+            foreach (var dryRun in new[] { true, false })
+            {
+                var suppress = await Should.ThrowAsync<SqlException>(() => HandlerAsync(
+                    retention, store, handler => handler.SuppressAsync(new(TestDatabase.TenantA, world.AnaRequest, subject, dryRun, holds), Token)));
+                ShouldBeOnly((suppress.Number, suppress.Message), RequestDeferred, $"{store}, suppression, dry run {dryRun}");
+                foreach (var selection in new RetentionSelection[] { new RetentionSelection.RecordedBefore(Cutoff), new RetentionSelection.OfSubjects(subject) })
+                {
+                    var expire = await Should.ThrowAsync<SqlException>(() => HandlerAsync(
+                        retention, store, handler => handler.ExpireAsync(new(TestDatabase.TenantA, run, RetentionMeasure.Delete, selection, dryRun, holds), Token)));
+                    ShouldBeOnly((expire.Number, expire.Message), RunDeferred, $"{store}, term {selection.GetType().Name}, dry run {dryRun}");
+                }
+            }
+
+            var unlocked = await Should.ThrowAsync<SqlException>(() => HandlerAsync(
+                retention, store, handler => handler.SuppressAsync(new(TestDatabase.TenantA, world.AnaRequest, subject, false, holds), Token), locked: false));
+            ShouldBeOnly((unlocked.Number, unlocked.Message), Lock, $"{store}, outside the lock of the operation");
+        }
+
+        accounts.Asked.ShouldBeEmpty("the account of the worker is never looked for to suppress");
+        holds.Asked.ShouldBe(0, "nothing is erased, so no hold is asked");
+        (await SnapshotAsync(database)).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task The_access_still_delivers_the_notifications_of_the_worker_of_an_ARCO_request_and_their_deliveries_and_a_hold_does_not_stop_it()
+    {
+        // The access is apart from the suppression and runs with the identity of the application (part 33i-1a); it is a read, never credited as exhaustive
+        // by the current link of the account (open question 116).
         var titular = Guid.CreateVersion7();
         var employee = EmployeeId.From(Guid.CreateVersion7());
-        await using var database = await DatabaseAsync(new Accounts((employee, titular)));
+        await using var database = await TestDatabase.CreateAsync(
+            sql,
+            withNotifications: true,
+            configure: services => services.AddLogging().AddNotificationsModule().AddSingleton<IRecipientQueries>(new Accounts((employee, titular))));
         var first = await AddAsync(database, TestDatabase.TenantA, titular, Now - Duration.FromDays(2));
         var second = await AddAsync(database, TestDatabase.TenantA, titular, Now - Duration.FromDays(1));
-        var theirs = await AddAsync(database, TestDatabase.TenantA, Guid.CreateVersion7(), Now - Duration.FromDays(1));
-        var inB = await AddAsync(database, TestDatabase.TenantB, titular, Now - Duration.FromDays(1));
+        await AddAsync(database, TestDatabase.TenantA, Guid.CreateVersion7(), Now - Duration.FromDays(1));
+        await AddAsync(database, TestDatabase.TenantB, titular, Now - Duration.FromDays(1));
+        PersonalDataContext Personal(ILegalHoldFilter holds) => new(TestDatabase.TenantA, Guid.CreateVersion7(), PersonalDataSubject.Of(employee), false, holds);
 
-        // An ARCO request names the worker (PersonalDataSubject.Of(employee)); their notifications went to the user of their account.
-        var subject = PersonalDataSubject.Of(employee);
-        PersonalDataContext Personal(bool dryRun, ILegalHoldFilter holds) => new(TestDatabase.TenantA, Guid.CreateVersion7(), subject, dryRun, holds);
-
-        var access = await RunAsync(database, Notifications, handler => handler.AccessAsync(Personal(false, new Holds()), Token));
+        var access = await RunAsync(database.Services, Notifications, handler => handler.AccessAsync(Personal(new Holds()), Token));
         access.Outcomes.ShouldBe([PersonalDataOutcome.Of(PersonalDataAction.Delivered, employee.Value, [first, second])]);
-        var deliveries = await RunAsync(database, Deliveries, handler => handler.AccessAsync(Personal(false, new Holds(employee.Value)), Token));
-        deliveries.Outcomes.ShouldBe([new PersonalDataOutcome(
-            PersonalDataAction.Delivered, employee.Value, 4, Digest($"{first:D}/Email", $"{first:D}/Push", $"{second:D}/Email", $"{second:D}/Push"))], "a hold does not stop an access");
-
-        // Held: nothing is suppressed, and it says so.
-        var held = new Holds(employee.Value);
-        Outcomes(await RunAsync(database, Notifications, handler => handler.SuppressAsync(Personal(false, held), Token))).ShouldBe([(PersonalDataAction.HeldSkipped, 2)]);
-        held.Asked.ShouldBe([subject], "the titular as the pipeline gave them");
-        (await IdsAsync(database, TestDatabase.TenantA)).Count.ShouldBe(3);
-
-        // Not held: the notifications of the titular with their deliveries, in the tenant of the request only.
-        var suppressed = await RunAsync(database, Notifications, handler => handler.SuppressAsync(Personal(false, new Holds()), Token));
-        suppressed.Outcomes.ShouldBe([PersonalDataOutcome.Of(PersonalDataAction.Deleted, employee.Value, [first, second])]);
-        (await RunAsync(database, Deliveries, handler => handler.SuppressAsync(Personal(false, new Holds()), Token))).Outcomes.ShouldBeEmpty();
-        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBe([theirs]);
-        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(2, "those of the other person");
-        (await IdsAsync(database, TestDatabase.TenantB)).ShouldBe([inB]);
-        (await RunAsync(database, Notifications, handler => handler.AccessAsync(Personal(false, new Holds()), Token))).Outcomes.ShouldBeEmpty("nothing left to deliver");
+        var deliveries = await RunAsync(database.Services, Deliveries, handler => handler.AccessAsync(Personal(new Holds(held: true)), Token));
+        deliveries.Outcomes.ShouldBe(
+            [new PersonalDataOutcome(PersonalDataAction.Delivered, employee.Value, 4, Digest($"{first:D}/Email", $"{first:D}/Push", $"{second:D}/Email", $"{second:D}/Push"))],
+            "a hold does not stop an access");
     }
 
-    [Fact]
-    public async Task A_selection_by_people_deletes_the_notifications_of_a_user_and_of_the_account_of_a_worker()
+    private static void ShouldBeOnly((int? Error, string Message) answer, string expected, string why)
     {
-        var leavingWorkerUser = Guid.CreateVersion7();
-        var leavingWorker = EmployeeId.From(Guid.CreateVersion7());
-        await using var database = await DatabaseAsync(new Accounts((leavingWorker, leavingWorkerUser)));
-        var leaving = Guid.CreateVersion7();
-        var staying = Guid.CreateVersion7();
-        await AddAsync(database, TestDatabase.TenantA, leaving, Now - Duration.FromDays(5));
-        await AddAsync(database, TestDatabase.TenantA, leavingWorkerUser, Now - Duration.FromDays(5));
-        var kept = await AddAsync(database, TestDatabase.TenantA, staying, Now - Duration.FromDays(5));
-        var selection = new RetentionSelection.OfSubjects(PersonalDataSubject.Of(UserId.From(leaving)), PersonalDataSubject.Of(leavingWorker));
+        answer.Error.ShouldBe(52002, why);
+        answer.Message.ShouldContain(expected, Case.Sensitive, why);
+        foreach (var other in Branches.Where(branch => branch != expected))
+        {
+            answer.Message.ShouldNotContain(other, Case.Sensitive, $"{why}: not the answer of another branch");
+        }
+    }
 
-        Outcomes(await RunAsync(database, Notifications, handler => handler.ExpireAsync(Retention(selection, dryRun: false, new Holds()), Token)))
-            .ShouldBe([(PersonalDataAction.Deleted, 2)]);
-        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBe([kept]);
-        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(2, "those of the one who stays");
+    private static void ShouldBeOnly((int? Error, string Message, List<string> Rows) answer, string expected, string why)
+    {
+        answer.Rows.ShouldBeEmpty(why);
+        ShouldBeOnly((answer.Error, answer.Message), expected, why);
+    }
+
+    private static (string, object?)[] Request(Guid request, string? ids = null) =>
+        [("@TenantId", TestDatabase.TenantA.Value), ("@ArcoRequestId", request), .. ids is null ? Array.Empty<(string, object?)>() : [("@NotificationIds", ids)]];
+
+    private static (string, object?)[] Run(Guid run, DateTime? cutoff, string? ids = null) =>
+    [
+        ("@TenantId", TestDatabase.TenantA.Value), ("@RetentionRunId", run), ("@RecordedBefore", cutoff),
+        .. ids is null ? Array.Empty<(string, object?)>() : [("@NotificationIds", ids)],
+    ];
+
+    /// <summary>
+    /// One call of the procedure on a connection of its own (no pool: the impersonation ends with it), as a member of the role without login (or
+    /// <paramref name="user"/>), in the context of tenant A (or <paramref name="contextTenant"/>, or none), in a transaction (unless
+    /// <paramref name="transaction"/> is false) with the lock of the legal holds of A (when <paramref name="locked"/>), rolled back. Returns the number of the
+    /// error of SQL and its message, or null with the rows.
+    /// </summary>
+    private static async Task<(int? Error, string Message, List<string> Rows)> RawAsync(
+        TestDatabase database,
+        (string Name, object? Value)[] parameters,
+        bool context = true,
+        bool locked = true,
+        bool transaction = true,
+        string user = RetentionUser,
+        TenantId? contextTenant = null)
+    {
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(database.ConnectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(Token);
+        if (context)
+        {
+            await using var set = connection.CreateCommand();
+            set.CommandText = "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;";
+            set.Parameters.AddWithValue("@tenant", (contextTenant ?? TestDatabase.TenantA).Value);
+            await set.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var open = transaction ? (SqlTransaction)await connection.BeginTransactionAsync(Token) : null;
+        try
+        {
+            await using (var impersonate = new SqlCommand($"EXECUTE AS USER = N'{user}';", connection, open))
+            {
+                await impersonate.ExecuteNonQueryAsync(Token);
+            }
+
+            if (locked && open is not null)
+            {
+                await TakeLockAsync(open);
+            }
+
+            var rows = new List<string>();
+            await using var command = new SqlCommand(Procedure, connection, open) { CommandType = System.Data.CommandType.StoredProcedure };
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+            }
+
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            while (await reader.ReadAsync(Token))
+            {
+                rows.Add(string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(column => Convert.ToString(reader.GetValue(column), CultureInfo.InvariantCulture))));
+            }
+
+            return (null, string.Empty, rows);
+        }
+        catch (SqlException exception)
+        {
+            return (exception.Number, exception.Message, []);
+        }
+    }
+
+    private static async Task TakeLockAsync(SqlTransaction transaction)
+    {
+        await using var take = new SqlCommand(
+            $"DECLARE @granted int; EXEC @granted = sp_getapplock @Resource = N'compl.LegalHold/{TestDatabase.TenantA.Value:N}', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0; IF @granted < 0 THROW 50001, N'lock', 1;",
+            transaction.Connection,
+            transaction);
+        await take.ExecuteNonQueryAsync(Token);
+    }
+
+    private static async Task<PersonalDataReport> SendAsync(ServiceProvider services, ICommand<PersonalDataReport> command)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(command, Token);
+        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.ToString());
+        return result.Value;
     }
 
     /// <summary>
-    /// The handlers as the login of <c>jornada_retention_role</c> runs them (06 §8, D56: the identity of the purge), with the real recipients of Organization:
-    /// that role has DML only on the tables classed <c>Suppressible</c> (<c>PermissionScriptBuilder</c>) and nothing on <c>identity.TenantMembership</c>
-    /// (<c>db/security/050_identity.sql</c>). So the term and a selection by user work, and the suppression of the worker an ARCO request names, which needs
-    /// the user of their account, fails with 229 (permission denied) and deletes nothing: closed, but the right is not fulfilled. No permission is granted here;
-    /// the owner decides with which identity the pipeline of personal data runs (PA-021-19).
+    /// One call of a handler as the pipeline makes it: in the tenant of A, in the transaction of the unit of work of its scope, with the lock of the legal
+    /// holds of A taken first (unless <paramref name="locked"/> is false).
     /// </summary>
-    [Fact]
-    public async Task Under_the_retention_role_the_suppression_of_a_worker_cannot_read_their_account_so_it_fails_closed_and_keeps_every_row()
+    private static async Task<PersonalDataResult> HandlerAsync(
+        ServiceProvider services, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call, bool locked = true)
     {
-        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withNotifications: true);
-        var titular = Guid.CreateVersion7();
-        var employee = EmployeeId.From(Guid.CreateVersion7());
-        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
-        {
-            await CorrectionNotificationsTests.ExecuteAsync(
-                connection,
-                """
-                INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
-                VALUES (@employee, @tenant, N'Persona', N'Uno', N'Persona', 1, 0, 'Active');
-                """,
-                ("@employee", employee.Value), ("@tenant", TestDatabase.TenantA.Value));
-        }
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = services.CreateAsyncScope();
+        var handler = Handlers(scope)[store];
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<UnitOfWorkConnection>();
+        var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
+            async _ =>
+            {
+                if (locked)
+                {
+                    await TakeLockAsync((SqlTransaction)unitOfWork.CurrentTransaction!);
+                }
 
-        await using (var connection = await database.OpenAsync())
-        {
-            await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, titular, employee.Value, "Active");
-        }
-
-        var first = await AddAsync(database, TestDatabase.TenantA, titular, Now - Duration.FromDays(2));
-        var second = await AddAsync(database, TestDatabase.TenantA, titular, Now - Duration.FromDays(1));
-        var old = await AddAsync(database, TestDatabase.TenantA, Guid.CreateVersion7(), Cutoff - Duration.FromDays(1));
-        await using var retention = CorrectionNotificationsTests.Worker(database, await LoginAsync(database, "jornada_retention_role"));
-        PersonalDataContext Personal(PersonalDataSubject subject) => new(TestDatabase.TenantA, Guid.CreateVersion7(), subject, false, new Holds());
-
-        // The ARCO request names the worker: the handler asks Organization for the user of their account, which the role cannot read.
-        var denied = await Should.ThrowAsync<Exception>(() => RunAsync(retention, Notifications, handler => handler.SuppressAsync(Personal(PersonalDataSubject.Of(employee)), Token)));
-        var sqlError = Chain(denied).OfType<SqlException>().FirstOrDefault().ShouldNotBeNull(denied.ToString());
-        sqlError.Number.ShouldBe(229, "permission denied, not another failure");
-        sqlError.Message.ShouldContain("TenantMembership");
-        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBe([first, second, old], ignoreOrder: true, "fails closed: the transaction of the pipeline deletes nothing");
-        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(6);
-
-        // What does not need the account works under the role: the same titular by the user (a selection by people), and the term of 90 days.
-        Outcomes(await RunAsync(retention, Notifications, handler => handler.SuppressAsync(Personal(PersonalDataSubject.Of(UserId.From(titular))), Token)))
-            .ShouldBe([(PersonalDataAction.Deleted, 2)]);
-        Outcomes(await RunAsync(retention, Notifications, handler => handler.ExpireAsync(Retention(new RetentionSelection.RecordedBefore(Cutoff), dryRun: false, new Holds()), Token)))
-            .ShouldBe([(PersonalDataAction.Deleted, 1)]);
-        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
-        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(0);
+                return await call(handler);
+            },
+            Token);
+        return result.Value;
     }
 
-    private static IEnumerable<Exception> Chain(Exception exception)
+    /// <summary>One call of a handler in the tenant of A, in the transaction of the unit of work of its scope, committed.</summary>
+    private static async Task<PersonalDataResult> RunAsync(IServiceProvider services, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call)
     {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-        {
-            yield return current;
-        }
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = services.CreateAsyncScope();
+        var handler = Handlers(scope)[store];
+        var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(async _ => await call(handler), Token);
+        return result.Value;
     }
-
-    /// <summary>A login of <paramref name="role"/> in the database of the test, and its connection string (as <c>PublicVerificationRecordTests</c>).</summary>
-    private static async Task<string> LoginAsync(TestDatabase database, string role)
-    {
-        var login = "ntf_" + Guid.NewGuid().ToString("N")[..12];
-        var password = "Aa1!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        await using (var connection = await database.OpenAsync())
-        {
-            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE LOGIN [{login}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF;");
-            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE {role} ADD MEMBER [{login}];");
-        }
-
-        return new SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString;
-    }
-
-    private Task<TestDatabase> DatabaseAsync(Accounts accounts) => TestDatabase.CreateAsync(
-        sql,
-        withNotifications: true,
-        configure: services => services.AddLogging().AddNotificationsModule().AddSingleton<IRecipientQueries>(accounts));
 
     /// <summary>The two handlers of the category, as the container gives them to the pipeline, in the scope of the operation, by store.</summary>
     private static Dictionary<string, IPersonalDataHandler> Handlers(AsyncServiceScope scope)
@@ -242,30 +428,6 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
         handlers.Keys.ShouldBe([Deliveries, Notifications], ignoreOrder: true);
         return handlers;
     }
-
-    /// <summary>One call of a handler as the pipeline makes it: in the tenant of A, in the transaction of the unit of work of its scope, committed.</summary>
-    private static Task<PersonalDataResult> RunAsync(TestDatabase database, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call) =>
-        RunAsync(database.Services, store, call);
-
-    private static async Task<PersonalDataResult> RunAsync(IServiceProvider services, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call)
-    {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
-        await using var scope = services.CreateAsyncScope();
-        var handler = Handlers(scope)[store];
-        var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
-            async _ => await call(handler),
-            Token);
-        return result.Value;
-    }
-
-    private static Task<PersonalDataResult> ExpireAsync(TestDatabase database, string store, bool dryRun, ILegalHoldFilter holds) =>
-        RunAsync(database, store, handler => handler.ExpireAsync(Retention(new RetentionSelection.RecordedBefore(Cutoff), dryRun, holds), Token));
-
-    private static RetentionContext Retention(RetentionSelection selection, bool dryRun, ILegalHoldFilter holds) =>
-        new(TestDatabase.TenantA, Guid.CreateVersion7(), RetentionMeasure.Delete, selection, dryRun, holds);
-
-    private static List<(PersonalDataAction Action, int Count)> Outcomes(PersonalDataResult result) =>
-        [.. result.Outcomes.Select(static outcome => (outcome.Action, outcome.ItemCount))];
 
     /// <summary>The SHA-256 of the JCS array of the ids in ordinal order (the version 1 of 33c-2), written here by hand.</summary>
     private static byte[] Digest(params string[] items) =>
@@ -288,37 +450,160 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
         return id;
     }
 
-    private static async Task<List<Guid>> IdsAsync(TestDatabase database, TenantId tenant)
+    /// <summary>Every notification and delivery of A and of B, as the owner reads them: what must never change here.</summary>
+    private static async Task<List<string>> SnapshotAsync(TestDatabase database) =>
+    [
+        .. await RowsAsync(database, "SELECT 'N', Id, RecipientUserId, CONVERT(varchar(30), CreatedAtUtc, 126) FROM notif.Notification ORDER BY Id;", TestDatabase.TenantA),
+        .. await RowsAsync(database, "SELECT 'D', NotificationId, Channel, Status FROM notif.NotificationDelivery ORDER BY NotificationId, Channel;", TestDatabase.TenantA),
+        .. await RowsAsync(database, "SELECT 'N', Id, RecipientUserId FROM notif.Notification ORDER BY Id;", TestDatabase.TenantB),
+        .. await RowsAsync(database, "SELECT 'D', NotificationId, Channel FROM notif.NotificationDelivery ORDER BY NotificationId, Channel;", TestDatabase.TenantB),
+    ];
+
+    /// <summary>What an effect would leave in Compliance of A: the runs of the commands, the purge log, the audit log and the summaries of the runs.</summary>
+    private static async Task<List<string>> ComplianceRowsAsync(TestDatabase database) =>
+    [
+        .. await RowsAsync(database, "SELECT 'C', COUNT(*) FROM compl.ArcoCommandRun;", TestDatabase.TenantA),
+        .. await RowsAsync(database, "SELECT 'P', COUNT(*) FROM compl.PurgeLogEntry;", TestDatabase.TenantA),
+        .. await RowsAsync(database, "SELECT 'A', COUNT(*) FROM compl.AuditEntry;", TestDatabase.TenantA),
+        .. await RowsAsync(database, "SELECT 'R', Id, Status, SummaryJson FROM compl.RetentionRun ORDER BY Id;", TestDatabase.TenantA),
+    ];
+
+    private static async Task<List<string>> RowsAsync(TestDatabase database, string query, TenantId tenant)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id FROM notif.Notification;";
+        command.CommandText = query;
         await using var reader = await command.ExecuteReaderAsync(Token);
-        var ids = new List<Guid>();
+        var rows = new List<string>();
         while (await reader.ReadAsync(Token))
         {
-            ids.Add(reader.GetGuid(0));
+            rows.Add(string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(column => Convert.ToString(reader.GetValue(column), CultureInfo.InvariantCulture))));
         }
 
-        return ids;
+        return rows;
     }
 
-    private static async Task<int> DeliveryCountAsync(TestDatabase database, TenantId tenant)
+    // The permissions of a database principal, as object|permission|column (empty for the whole object).
+    private static async Task<List<string>> PermissionsOfAsync(TestDatabase database, string principal)
     {
-        await using var connection = await database.OpenAsync(tenant);
+        await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM notif.NotificationDelivery;";
-        return (int)(await command.ExecuteScalarAsync(Token))!;
+        command.CommandText = """
+            SELECT OBJECT_SCHEMA_NAME(p.major_id) + '.' + OBJECT_NAME(p.major_id), p.permission_name, ISNULL(c.name, '')
+            FROM sys.database_permissions AS p
+            LEFT JOIN sys.columns AS c ON c.object_id = p.major_id AND c.column_id = p.minor_id
+            WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(@principal) AND p.class = 1 AND p.state IN ('G', 'W');
+            """;
+        command.Parameters.AddWithValue("@principal", principal);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var rows = new List<string>();
+        while (await reader.ReadAsync(Token))
+        {
+            rows.Add($"{reader.GetString(0)}|{reader.GetString(1)}|{reader.GetString(2)}");
+        }
+
+        return rows;
     }
 
-    /// <summary>The accounts of the workers (Organization, <c>Recipients</c>): the user of each worker given, in any tenant.</summary>
+    // The user of the certificate that signs the procedure.
+    private static async Task<string> SignerAsync(TestDatabase database)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT p.name FROM sys.crypt_properties AS cp
+            JOIN sys.certificates AS c ON c.thumbprint = cp.thumbprint
+            JOIN sys.database_principals AS p ON p.sid = c.sid
+            WHERE cp.major_id = OBJECT_ID(@procedure);
+            """;
+        command.Parameters.AddWithValue("@procedure", Procedure);
+        return (string)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    private static async Task AsOwnerAsync(TestDatabase database, string statement)
+    {
+        await using var connection = await database.OpenAsync();
+        await AppendOnlyTests.ExecuteAsync(connection, statement);
+    }
+
+    private static async Task ExecuteAsync(TestDatabase database, string statement)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = statement;
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBeGreaterThan(0, statement);
+    }
+
+    private static async Task<Guid> RunAsync(TestDatabase database, string status)
+    {
+        var run = Guid.CreateVersion7();
+        var day = status == "Completed" ? "2027-03-01" : "2027-03-02";
+        var completed = status == "Completed" ? $"'{day}T09:10:00'" : "NULL";
+        await ExecuteAsync(database, "INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson) "
+            + $"VALUES ('{run}', @tenant, '{day}', '{day}T09:00:00', {completed}, '{status}', N'{{}}');");
+        return run;
+    }
+
+    // The request, effected: no longer answered.
+    private static async Task CloseAsync(TestDatabase database, Guid request)
+    {
+        var effected = ArcoVocabulary.EventRows.Single(static row => row.From == ArcoRequestStatus.Answered && row.To == ArcoRequestStatus.Effected);
+        await ExecuteAsync(database, $"""
+            INSERT INTO compl.ArcoRequestEvent (Id, TenantId, ArcoRequestId, Act, FromStatus, ToStatus, ActedAs, ActorKind, ActorUserId, RecordedAtUtc)
+            VALUES ('{Guid.CreateVersion7()}', @tenant, '{request}', '{effected.Act}', 'Answered', 'Effected', '{effected.Part}', 'User', '{Hr}', '2027-07-20T17:00:00');
+            UPDATE compl.ArcoRequest SET Status = 'Effected', ClosedAtUtc = '2027-07-20T17:00:00' WHERE Id = '{request}';
+            """);
+    }
+
+    /// <summary>
+    /// In tenant A: Ana (with an account) and Bruno, in the structure of the holds; two recent notifications of Ana's user and an old one of another person,
+    /// each with its push and its e-mail; an answered request of Ana whose authorized resolution orders Notifications/Suppress. In tenant B: a worker with
+    /// the same kind of request, and an old notification of Ana's user.
+    /// </summary>
+    private static async Task<World> WorldAsync(TestDatabase database)
+    {
+        var (ana, bruno, anaUser, bWorker) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantA, ana, bruno);
+        await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantB, bWorker, Guid.CreateVersion7());
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, anaUser, ana, "Active");
+        }
+
+        var (anaRequest, anaSha) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantA, ana, 1, "Cancellation", ("Notifications", "Suppress"));
+        var (bRequest, _) = await RetentionWritesTests.RequestAsync(database, TestDatabase.TenantB, bWorker, 1, "Cancellation", ("Notifications", "Suppress"));
+        var first = await AddAsync(database, TestDatabase.TenantA, anaUser, Now - Duration.FromDays(2));
+        var second = await AddAsync(database, TestDatabase.TenantA, anaUser, Now - Duration.FromDays(1));
+        var old = await AddAsync(database, TestDatabase.TenantA, Guid.CreateVersion7(), Cutoff - Duration.FromDays(1));
+        await AddAsync(database, TestDatabase.TenantB, anaUser, Cutoff - Duration.FromDays(1));
+        return new World(ana, anaUser, anaRequest, anaSha, bRequest, first, second, old);
+    }
+
+    // Platform, Organization, the identity, Compliance, Integrity and Notifications, signed by the migrator; and a member of the role without login.
+    private async Task<TestDatabase> DatabaseAsync()
+    {
+        var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withDataKeys: true, withLedger: true, withNotifications: true);
+        await using var connection = await database.OpenAsync();
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, RetentionUser, "jornada_retention_role");
+        return database;
+    }
+
+    private sealed record World(Guid Ana, Guid AnaUser, Guid AnaRequest, byte[] AnaSha, Guid BRequest, Guid AnaFirst, Guid AnaSecond, Guid Old);
+
+    /// <summary>The accounts of the workers (Organization, <c>Recipients</c>): the user of each worker given, and whom it was asked about.</summary>
     private sealed class Accounts(params (EmployeeId Employee, Guid User)[] accounts) : IRecipientQueries
     {
+        public List<EmployeeId> Asked { get; } = [];
+
         public ValueTask<WorkerRecipient?> FindWorkerAsync(EmployeeId employee, Instant at, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A handler of personal data never looks for a recipient to notify.");
 
-        public ValueTask<UserId?> FindUserOfWorkerAsync(EmployeeId employee, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(accounts.Where(account => account.Employee == employee).Select(static account => (UserId?)UserId.From(account.User)).FirstOrDefault());
+        public ValueTask<UserId?> FindUserOfWorkerAsync(EmployeeId employee, CancellationToken cancellationToken)
+        {
+            Asked.Add(employee);
+            return ValueTask.FromResult(accounts.Where(account => account.Employee == employee).Select(static account => (UserId?)UserId.From(account.User)).FirstOrDefault());
+        }
 
         public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
             Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
@@ -332,19 +617,14 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
             throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
     }
 
-    /// <summary>
-    /// The filter of legal holds the pipeline binds to the tenant and the category: it holds the people given (by their user or their worker), and records whom
-    /// it was asked about.
-    /// </summary>
-    private sealed class Holds(params Guid[] heldPeople) : ILegalHoldFilter
+    /// <summary>The filter of legal holds: it holds everybody when <paramref name="held"/>, and records how many times it was asked.</summary>
+    private sealed class Holds(bool held = false) : ILegalHoldFilter
     {
-        public List<PersonalDataSubject> Asked { get; } = [];
+        public int Asked { get; private set; }
 
         public ValueTask<LegalHoldVerdict> IsHeldAsync(PersonalDataSubject subject, DateInterval? dataDays, CancellationToken cancellationToken)
         {
-            dataDays.ShouldBeNull("the date a notification is about lives in its payload: any period of a hold covers it");
-            Asked.Add(subject);
-            var held = heldPeople.Any(person => subject.User?.Value == person || subject.Employee?.Value == person);
+            Asked++;
             return ValueTask.FromResult(held ? LegalHoldVerdict.CoveredBy(Guid.CreateVersion7()) : LegalHoldVerdict.NotHeld);
         }
     }

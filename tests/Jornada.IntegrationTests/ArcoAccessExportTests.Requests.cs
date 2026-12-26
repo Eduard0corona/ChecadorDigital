@@ -381,8 +381,9 @@ public sealed partial class ArcoAccessExportTests
             database, TestDatabase.TenantA, LegalHoldQueriesTests.HoldOf(hold, ("ScopeId", $"'{r.Ana}'")), LegalHoldQueriesTests.CategoryOf(hold, "Requests"));
         var before = await RequestsSnapshotAsync(database);
 
-        // Each handler as the pipeline calls it, with the real filter of Requests: the suppression of a step, a delegation, an escalation, a request or an
-        // event does not apply and that of a note waits for the privileged path, the block of a resolution records only the resolution, the dissociation
+        // Each handler as the pipeline calls it, with the real filter of Requests: the suppression of a step, a note (since part 33g-1f-2b, open question
+        // 121: a block while it supports the record, not an early deletion), a delegation, an escalation, a request or an event does not apply, the block
+        // of a resolution records only the resolution, the dissociation
         // keeps the step, the delegation, the escalation, the request and the event and waits for the privileged path for the text of a note, the block by
         // term is of BLK-F2-001 and R-LAB never deletes. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
         foreach (var store in RequestsTables)
@@ -391,17 +392,10 @@ public sealed partial class ArcoAccessExportTests
             foreach (var worker in new[] { r.Ana, r.Bruno })
             {
                 var subject = PersonalDataSubject.Of(EmployeeId.From(worker));
-                Task<(PersonalDataResult Result, int Asked)> Suppress() =>
-                    HandlerAsync(database, store, (handler, holds) => handler.SuppressAsync(Personal(subject, holds), Token), DataCategory.Requests);
-                if (note)
-                {
-                    (await Should.ThrowAsync<InvalidOperationException>(Suppress)).Message.ShouldContain("part 33g-1, PR #48", Case.Sensitive, store);
-                }
-                else
-                {
-                    var notApplicable = await Suppress();
-                    (notApplicable.Result.Applies, notApplicable.Result.NotApplicableGround, notApplicable.Asked).ShouldBe((false, PersonalDataGround.LegalObligation, 0));
-                }
+                var notApplicable = await HandlerAsync(
+                    database, store, (handler, holds) => handler.SuppressAsync(Personal(subject, holds), Token), DataCategory.Requests);
+                (notApplicable.Result.Applies, notApplicable.Result.NotApplicableGround, notApplicable.Result.Outcomes.Count, notApplicable.Asked)
+                    .ShouldBe((false, PersonalDataGround.LegalObligation, 0, 0), store);
 
                 var blocked = await HandlerAsync(database, store, (handler, holds) => handler.BlockAsync(Personal(subject, holds), Token), DataCategory.Requests);
                 (blocked.Result.Applies, blocked.Result.Outcomes.Count, blocked.Asked).ShouldBe((true, 0, 0), store);

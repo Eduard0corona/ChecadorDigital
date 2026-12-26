@@ -95,7 +95,8 @@ public static class WorkerHost
         // each tenant that recalculates them.
         builder.Services.AddAttendanceWorker();
 
-        // And the approvals of the subjects of other modules (ADR-020, BLK-F1-019 part 19h-1): the consumer of OpenApprovalV1 that opens their first step.
+        // And the approvals of the subjects of other modules (ADR-020, BLK-F1-019 part 19h-1): the consumer of OpenApprovalV1 that opens their first step;
+        // and the recurring seed of the default routes of approval in every tenant in operation (06 ENT-ApprovalRoute, BLK-F2-004 part 4h-2b-2).
         builder.Services.AddRequestsWorker();
 
         // And the daily fact of each worker (05 §11.1, BLK-F1-017 part 17f-2): the consumer that rebuilds the date whose workdays were recalculated.
@@ -110,6 +111,9 @@ public static class WorkerHost
         // And the invitations by e-mail (D58, BLK-F1-009 part 9e): the job of the queue notifications that issues each code and sends it through the e-mail
         // of Notifications. Only with e-mail on does the worker issue codes, with the pepper of Activation:CodePepper (Key Vault, validated at start, fails
         // closed outside Development); with it off the worker needs no pepper and its job sends nothing.
+        // And the validation of the imports (05 §9.2, D57; BLK-F1-009 part 9f-2b): the job of the queue imports reads each CSV from the container imports
+        // (Imports:ContainerUri). Without it the job cannot read and is retried; Imports:Enabled stays off, so no upload reaches it.
+        builder.Services.AddJornadaImportFiles(builder.Configuration);
         builder.Services.AddOrganizationWorker();
         if (NotificationsModule.EmailEnabled(builder.Configuration))
         {

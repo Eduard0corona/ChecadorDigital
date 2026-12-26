@@ -33,7 +33,7 @@ internal sealed record ApprovalReassignRequest(string? Assignee, string? ReasonC
 /// <param name="Assignee"><c>HrOfScope</c> or <c>SpecificUser</c>.</param>
 /// <param name="UserId">The user of a <c>SpecificUser</c>; null for HR of the scope.</param>
 /// <param name="Status"><c>Pending</c>: reassigning never decides (D14).</param>
-/// <param name="DueAt">When it escalates, the date of the superseded step (<c>PA-F2-004-9</c>; 07 <c>Instant</c>).</param>
+/// <param name="DueAt">When it escalates, the date of the superseded step (<c>PA-F2-004-9</c>; 07 <c>Instant</c>); null when that step had none (<c>NoticeOnly</c>).</param>
 /// <param name="ReassignedAt">When, by the trusted clock of the server (07 <c>Instant</c>).</param>
 /// <param name="ETag">The version of the new step, for the <c>If-Match</c> of its decision; <c>etag</c> on the wire.</param>
 internal sealed record ApprovalReassignmentView(
@@ -45,7 +45,7 @@ internal sealed record ApprovalReassignmentView(
     string Assignee,
     Guid? UserId,
     string Status,
-    string DueAt,
+    string? DueAt,
     string ReassignedAt,
     [property: JsonPropertyName("etag")] string ETag);
 
@@ -219,7 +219,7 @@ internal sealed class ReassignApprovalHandler(
             replacement.AssigneeKind,
             replacement.AssigneeUserId?.Value,
             replacement.Status,
-            InstantText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(replacement.DueAtUtc, DateTimeKind.Utc))),
+            replacement.DueAtUtc is { } due ? InstantText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(due, DateTimeKind.Utc))) : null,
             InstantText.Format(reassignedAt),
             EntityTags.Format(replacement.RowVersion));
     }

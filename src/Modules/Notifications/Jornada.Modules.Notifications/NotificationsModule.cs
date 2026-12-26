@@ -55,7 +55,9 @@ public static class NotificationsModule
 
         // Registered, never called yet: the pipeline of BLK-F1-033 (part 33c-2) is their only entry, and no job deletes the notifications past their 90
         // days until it exists (D28; 06 §8). Since BLK-F1-033 part 33i-1d-2a, the notice of an escalated missing punch (Requests, R-LAB), which nothing
-        // deletes.
+        // deletes. Since part 33g-1f-2b, the suppression and the retention of the notifications ask the signed boundary first, which refuses them; only
+        // the role of retention runs it, and any other identity gets 229 (it fails closed in every host).
+        services.AddScoped<SignedNotificationSuppressionReader>();
         services.AddScoped<IPersonalDataHandler, NotificationDeliveriesHandler>();
         services.AddScoped<IPersonalDataHandler, NotificationRecordsHandler>();
         services.AddScoped<IPersonalDataHandler, MissingPunchEscalationNoticeHandler>();

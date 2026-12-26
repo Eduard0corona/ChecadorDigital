@@ -115,6 +115,10 @@ public sealed class RequestsAccessTests
         (Flag(open, "assigneeWithheld"), Flag(open, "decidedByWithheld"), Flag(open, "changesWithheld"), Flag(open, "summaryWithheld"))
             .ShouldBe((false, false, false, false));
         (Text(open, "decidedAt"), Text(open, "noteId"), Text(open, "updatedAt")).ShouldBe((null, null, null));
+
+        // A notice without escalation (NoticeOnly) is never due: its dueAt is null, never a date that was made up (BLK-F2-004 part 4h-2b-2).
+        pending.DueAtUtc = null;
+        Text(RequestsAccess.Record(pending, requestedByTitular: true), "dueAt").ShouldBeNull();
     }
 
     [Theory]

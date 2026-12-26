@@ -1076,6 +1076,106 @@ export const EmployerRegistrationsDeactivateResponse = zod.object({
 })
 
 /**
+ * Una sola petición multipart/form-data con el campo kind (Employees) y una sola parte de archivo (file), leída en streaming. Responde 202 con Location y la importación en Uploaded; la validación es asíncrona y no hay paso complete. 413 PayloadTooLarge si el archivo pasa de 20 MB (20,971,520 bytes) o el cuerpo de 25 MB (26,214,400 bytes); 400 ValidationFailed si el multipart no es válido, falta una parte, sobra una, el archivo está vacío o kind no es uno admitido; 415 si no es multipart/form-data. 409 ImportAlreadyExists si el mismo archivo (mismo kind y SHA-256) ya tiene una importación viva o confirmada, o su recibo: existingImportId solo si puedes consultarla. 429 RateLimited (política imports: 10 subidas por hora y 2 a la vez por organización, 4 por instancia) con Retry-After antes de leer el cuerpo. Pide Idempotency-Key: su hash es el de la operación, la persona, kind y el SHA-256 del archivo; la misma clave con el mismo archivo repite la respuesta (Idempotent-Replayed: true), con otro archivo 422 IdempotencyKeyReused, y en curso 409 con Retry-After. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén habilitadas en el ambiente, o sin almacenamiento de archivos, 503 con Retry-After antes de leer nada.
+ * @summary Subir un archivo CSV para importarlo
+ */
+export const ImportsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ImportsCreateBody = zod.object({
+  "kind": zod.string(),
+  "file": zod.instanceof(Blob)
+})
+
+export const importsCreateResponseTotalRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCreateResponseValidRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCreateResponseErrorRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCreateResponseAppliedRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "fileSha256": zod.string(),
+  "totalRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseTotalRowsRegExpTwo)]),
+  "validRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseValidRowsRegExpTwo)]),
+  "errorRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseErrorRowsRegExpTwo)]),
+  "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsCreateResponseAppliedRowsRegExpTwo)]),
+  "commitMode": zod.string().nullable(),
+  "haltReason": zod.string().nullable(),
+  "failureCode": zod.string().nullable(),
+  "failureMessage": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+
+/**
+ * Estado (Uploaded, Validating, Validated, Committing, Committed, Failed o Expired), conteos de filas (totales, válidas, con error y aplicadas), modo y motivo de detención de la confirmación. Los conteos valen desde Validated; mientras no, y en Failed, son 0 y no son un resultado. En Failed, failureCode dice por qué (un código estable: ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportUnknownColumn, RetriesExhausted…; nulo en una falla anterior a los códigos) y failureMessage lo explica sin datos del archivo; fuera de Failed ambos son nulos. Los errores por fila están en GET /imports/{id}/errors. La ve quien la subió y quien alcanza toda la organización; nunca el nombre del archivo ni sus valores.
+ * @summary Estado y conteos de una importación
+ */
+export const ImportsGetParams = zod.object({
+  "importId": zod.uuid()
+})
+
+export const importsGetResponseTotalRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsGetResponseValidRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsGetResponseErrorRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsGetResponseAppliedRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "fileSha256": zod.string(),
+  "totalRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseTotalRowsRegExpTwo)]),
+  "validRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseValidRowsRegExpTwo)]),
+  "errorRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseErrorRowsRegExpTwo)]),
+  "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsGetResponseAppliedRowsRegExpTwo)]),
+  "commitMode": zod.string().nullable(),
+  "haltReason": zod.string().nullable(),
+  "failureCode": zod.string().nullable(),
+  "failureMessage": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+
+/**
+ * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
+ * @summary Errores por fila y columna de una importación
+ */
+export const ImportsListErrorsParams = zod.object({
+  "importId": zod.uuid()
+})
+
+export const importsListErrorsQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsListErrorsQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', importsListErrorsQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const importsListErrorsResponseItemsItemRowNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsListErrorsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "rowNumber": zod.union([zod.int(),zod.stringFormat('int32', importsListErrorsResponseItemsItemRowNumberRegExpTwo)]),
+  "errors": zod.array(zod.object({
+  "column": zod.string().nullable(),
+  "message": zod.string()
+}))
+})),
+  "nextCursor": zod.string().nullable(),
+  "fileProblem": zod.union([zod.null(),zod.object({
+  "code": zod.string().nullable(),
+  "message": zod.string()
+})])
+})
+
+/**
  * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
  * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
  */

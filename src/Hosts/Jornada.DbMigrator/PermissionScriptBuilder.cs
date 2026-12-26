@@ -10,17 +10,48 @@ namespace Jornada.DbMigrator;
 /// <c>GRANT</c> of the same permission (in SQL Server the column grant would win).
 /// </summary>
 /// <remarks>
-/// The retention role gets direct <c>UPDATE</c> and <c>DELETE</c> only on the suppressible tables (06 §5.1, 05 §4.4). Everywhere else, append-only tables included,
-/// it acts only through the procedures of the <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on 2026-11-29): each
-/// procedure is signed with a certificate whose user gets just the DML that procedure needs, and the role gets <c>EXECUTE</c>. Those procedures, their certificate
-/// and its grants arrive with the retention block; this builder grants the retention role nothing on an append-only table. Inside a signed procedure the trigger
-/// still decides: <c>IS_MEMBER</c> looks at the caller, the purge flag must be set, and an <c>UPDATE</c> never passes (06 §5.2).
+/// The retention role gets direct <c>SELECT</c>, <c>UPDATE</c> and <c>DELETE</c> only on the tables of <see cref="TransitionalRetentionTables"/> that are still
+/// Suppressible (resolution of the owner of 23-dic-2026 on #515, PA-107: frozen at the twelve tables of that day, three since part 33g-1f-2a and none since
+/// part 33g-1f-2b; a new Suppressible table gets no direct DML, and a table classified out of Suppressible loses it, because every classified table first loses
+/// every grant of the role): the transitional difference of 06 §8, which the resolutions of the owner of 19 and 22-dic-2026 kept until the consumers that
+/// suppressed with direct DML moved to signed procedures (ADR-IMP-015, point 3; no real purge is enabled while it lasts), and which the verification of the
+/// migrator expects exactly (<see cref="RetentionSignatureReader"/>). Everywhere else, append-only tables included, it acts only through the procedures of the
+/// <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on 2026-11-29): each procedure is signed with a certificate whose user gets just what that procedure needs, and the role gets <c>EXECUTE</c>
+/// (<see cref="RetentionProceduresReader"/>). This builder grants the retention role nothing on an append-only table. Inside a signed procedure the trigger still
+/// decides: <c>IS_MEMBER</c> looks at the caller, the purge flag must be set, and an <c>UPDATE</c> never passes (06 §5.2).
 /// </remarks>
 internal static class PermissionScriptBuilder
 {
     private const string AppRole = "[jornada_app_role]";
     private const string RetentionRole = "[jornada_retention_role]";
     private const string ReaderRole = "[jornada_reader_role]";
+
+    /// <summary>
+    /// The reviewed list of the transitional grant (resolution of the owner of 23-dic-2026 on #515, PA-107: «Congelar como máximo las doce tablas actuales de la
+    /// concesión transitoria. Usar la intersección de la lista explícita revisada y las que siguen siendo Suppressible. Una nueva tabla no hereda DML
+    /// directo.»). Only ever shrinks: a table leaves it when its consumer moves to a signed procedure (33g-1b to 33g-1f) or when nothing uses the direct DML
+    /// of the role on it; none is ever added.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Part 33g-1f-2a (note of BLK-F1-033, §36) took out nine of the twelve: <c>time.PunchLocation</c> and <c>time.PunchNetwork</c>, which the handlers suppress
+    /// only through their signed procedures (33g-1e, 33g-1e2), and <c>att.AttendanceNote</c>, <c>notif.MissingPunchEscalationNotice</c>,
+    /// <c>notif.MissingPunchReconciliation</c>, <c>org.KioskPairingCode</c>, <c>req.RequestNote</c>, <c>time.EmployeePunchState</c> and <c>time.PunchNote</c>,
+    /// whose every path of retention fails closed or does not apply, so no code of the product uses the grant on them.
+    /// </para>
+    /// <para>
+    /// Part 33g-1f-2b (note of BLK-F1-033, §37; delegated resolutions of the owner of 25-dic-2026 on #525 and #527, open questions 118 and 120) took out the
+    /// last three: <c>compl.AuditEntryNetwork</c>, whose only user of the grant was a helper of the tests (the purge of R-AUD will go by its own signed path,
+    /// network first, in the same transaction), and <c>notif.Notification</c> with <c>notif.NotificationDelivery</c>, whose handlers now call the signed
+    /// boundary <c>retention.usp_SuppressNotifications</c> before reading anything and fail closed. The list is empty and stays: it can never grow again, and
+    /// the verification of the migrator still derives from it, through <see cref="HasTransitionalGrant"/>, that the role holds no direct DML on any table.
+    /// </para>
+    /// </remarks>
+    internal static readonly IReadOnlySet<string> TransitionalRetentionTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the retention role keeps the transitional direct DML on the table: listed and still Suppressible (PA-107).</summary>
+    internal static bool HasTransitionalGrant(TableRule rule) =>
+        rule.Class == TableClass.Suppressible && TransitionalRetentionTables.Contains(rule.Table);
 
     /// <summary>The script, or an empty string when no classified table exists yet.</summary>
     /// <exception cref="InvalidOperationException">A rule does not fit its table (an append-only table without a primary key, a listed column that does not exist).</exception>
@@ -83,7 +114,11 @@ internal static class PermissionScriptBuilder
                         sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT UPDATE ({string.Join(", ", appUpdates.Select(Quote))}) ON {target} TO {AppRole};");
                     }
 
-                    sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, UPDATE, DELETE ON {target} TO {RetentionRole};");
+                    if (HasTransitionalGrant(rule))
+                    {
+                        sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, UPDATE, DELETE ON {target} TO {RetentionRole};");
+                    }
+
                     break;
 
                 case TableClass.Projection:

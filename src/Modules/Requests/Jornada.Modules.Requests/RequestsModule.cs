@@ -1,6 +1,7 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
+using Jornada.Modules.Platform.Contracts.IntegrationEvents;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
@@ -8,6 +9,7 @@ using Jornada.Modules.Requests.Requests;
 using Jornada.Modules.Requests.Retention;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Requests;
 
@@ -43,6 +45,13 @@ public static class RequestsModule
         services.AddScoped<IPersonalDataHandler, ApprovalEscalationHandler>();
         services.AddScoped<IPersonalDataHandler, RequestHandler>();
         services.AddScoped<IPersonalDataHandler, RequestEventHandler>();
+
+        // The routes of approval (BLK-F2-004 part 4h-1): their seed and the route that applies to a worker, for /approval-routes (4h-2a) and the port (4i).
+        services.AddScoped<ApprovalRouteCatalog>();
+        services.AddScoped<TenantCalendar>();
+
+        // Whether the routes of the tenant are provisioned (part 4h-2b-3b): approval-preview says it, and the opening of a flow (4i) waits for it.
+        services.AddScoped<IApprovalRoutesReadiness, ApprovalRoutesReadiness>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 
@@ -52,6 +61,9 @@ public static class RequestsModule
     /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2), and the consumer of
     /// <c>ManagerChangedV1</c> of Organization, which moves the pending steps of the worker to their new manager (RN-205; BLK-F2-004 part 4d). The first one
     /// needs the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
+    /// Since BLK-F2-004 part 4h-2b-2, also the recurring seed of the default routes of approval in every tenant in operation (06 ENT-ApprovalRoute), and
+    /// since part 4h-2b-3a the consumer of <c>TenantCreatedV1</c> of Platform, which seeds them when a tenant is created (06 §9.3); the hourly job stays as
+    /// the reconciliation.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -62,6 +74,12 @@ public static class RequestsModule
         services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
         services.AddIntegrationEventConsumer<CancelApprovalV1, CancelApprovalConsumer>();
         services.AddIntegrationEventConsumer<ManagerChangedV1, ManagerChangedConsumer>();
+        services.AddIntegrationEventConsumer<TenantCreatedV1, TenantCreatedConsumer>();
+
+        // The seed of the default routes in the tenants that exist (part 4h-2b-2): a fan-out every hour, and a job per tenant with its scope.
+        services.TryAddScoped<SeedApprovalRoutesFanOut>();
+        services.TryAddScoped<SeedApprovalRoutesJob>();
+        services.AddHostedService<SeedApprovalRoutesSchedule>();
         return services;
     }
 
@@ -78,13 +96,13 @@ public static class RequestsModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the inbox and the decisions of approvals (API-Approvals, BLK-F1-019 parts 19h-1
-    /// and 19h-3), the delegations (BLK-F2-004 part 4c-1) and the reads of the requests (API-Requests, part 4e-2a). Returns the same builder to allow
-    /// chaining.
+    /// and 19h-3), the delegations (BLK-F2-004 part 4c-1), the routes of approval (API-Admin-Policies, part 4h-2a) and the reads of the requests
+    /// (API-Requests, part 4e-2a). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapRequestsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints().MapRequestEndpoints();
+        return endpoints.MapApprovalEndpoints().MapApprovalDelegationEndpoints().MapRequestEndpoints().MapApprovalRouteEndpoints();
     }
 }

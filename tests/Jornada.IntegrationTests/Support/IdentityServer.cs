@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Identity::Jornada.Identity.Oidc;
+using Jornada.DbMigrator;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -35,23 +36,67 @@ internal sealed class IdentityServer : IAsyncDisposable
 
     private const string SignInPath = "/test/sign-in";
 
-    private IdentityServer(TestDatabase database, WebApplicationFactory<Identity::Program> factory, string bffSecret, string connectionString, string activationPepper)
+    private readonly TestDatabase _database;
+
+    private readonly WebApplicationFactory<Identity::Program> _factory;
+
+    private readonly string _connectionString;
+
+    private readonly OidcClientsOptions _clients;
+
+    private readonly string _login;
+
+    private readonly bool _readCommittedSnapshot;
+
+    /// <summary>
+    /// Whether anything may have read or changed the database or started the host: any use of <see cref="Database"/>, <see cref="Factory"/> or
+    /// <see cref="ConnectionString"/>, through which every instance method goes, or <see cref="TryMigrateUnusedAsync"/>.
+    /// </summary>
+    private bool _used;
+
+    private IdentityServer(
+        TestDatabase database, WebApplicationFactory<Identity::Program> factory, string bffSecret, string connectionString, string activationPepper, OidcClientsOptions clients,
+        string login, bool readCommittedSnapshot)
     {
-        Database = database;
-        Factory = factory;
+        _database = database;
+        _factory = factory;
         BffSecret = bffSecret;
-        ConnectionString = connectionString;
+        _connectionString = connectionString;
         ActivationPepper = activationPepper;
+        _clients = clients;
+        _login = login;
+        _readCommittedSnapshot = readCommittedSnapshot;
     }
 
-    public TestDatabase Database { get; }
+    public TestDatabase Database
+    {
+        get
+        {
+            _used = true;
+            return _database;
+        }
+    }
 
-    public WebApplicationFactory<Identity::Program> Factory { get; }
+    public WebApplicationFactory<Identity::Program> Factory
+    {
+        get
+        {
+            _used = true;
+            return _factory;
+        }
+    }
 
     public string BffSecret { get; }
 
     /// <summary>The connection of the host: a SQL login that only has <c>jornada_identity_role</c>.</summary>
-    public string ConnectionString { get; }
+    public string ConnectionString
+    {
+        get
+        {
+            _used = true;
+            return _connectionString;
+        }
+    }
 
     /// <summary>The pepper of the activation codes of this host (<c>Activation:CodePepper</c>): the API of the same test issues its codes with it.</summary>
     public string ActivationPepper { get; }
@@ -68,7 +113,7 @@ internal sealed class IdentityServer : IAsyncDisposable
         clients.Mobile.RedirectUris.Add(MobileRedirectUri);
         (await OidcClientRegistration.ApplyAsync(database.ConnectionString, clients, TestContext.Current.CancellationToken)).ShouldBe(2);
 
-        var hostConnectionString = await CreateIdentityLoginAsync(database);
+        var (login, hostConnectionString) = await CreateIdentityLoginAsync(database);
         var activationPepper = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         var factory = new WebApplicationFactory<Identity::Program>().WithWebHostBuilder(host =>
         {
@@ -92,7 +137,30 @@ internal sealed class IdentityServer : IAsyncDisposable
                 configure?.Invoke(services);
             });
         });
-        return new IdentityServer(database, factory, bffSecret, hostConnectionString, activationPepper);
+        return new IdentityServer(database, factory, bffSecret, hostConnectionString, activationPepper, clients, login, readCommittedSnapshot);
+    }
+
+    /// <summary>
+    /// When nothing has used this server yet (<see cref="_used"/>), gives its database the schemas of <paramref name="migrations"/> next to those of the
+    /// identity and returns true; otherwise does nothing and returns false, and the caller migrates the database in place. For <see cref="ApiServer"/>
+    /// started right after <see cref="StartAsync"/>: instead of running the migrator again on this database (since BLK-F1-033 each run makes the
+    /// certificates of <c>retention</c> again, some 10 s), the database becomes the copy of the template of the identity with those migrations
+    /// (<see cref="TestDatabase.ReplaceWithTemplateAsync"/>), with the clients and the user of the login of the host again, as <see cref="StartAsync"/> left
+    /// them: what a deployment that migrates every module before any host starts gives (06 §9.1). A test that used the server first (as SEC-024 does,
+    /// which asks the identity alone, without the schema of the organization) keeps its database and the migration in place.
+    /// </summary>
+    internal async Task<bool> TryMigrateUnusedAsync(IReadOnlyList<ISchemaMigration> migrations)
+    {
+        if (_used)
+        {
+            return false;
+        }
+
+        _used = true;
+        await _database.ReplaceWithTemplateAsync([new IdentitySchemaMigration(), .. migrations.Where(static migration => migration is not IdentitySchemaMigration)], _readCommittedSnapshot);
+        (await OidcClientRegistration.ApplyAsync(_database.ConnectionString, _clients, TestContext.Current.CancellationToken)).ShouldBe(2);
+        await CreateIdentityUserAsync(_database, _login);
+        return true;
     }
 
     /// <summary>
@@ -334,8 +402,8 @@ internal sealed class IdentityServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Factory.DisposeAsync();
-        await Database.DisposeAsync();
+        await _factory.DisposeAsync();
+        await _database.DisposeAsync();
     }
 
     private static async Task<TokenResponse> RequestTokenAsync(HttpClient browser, AuthorizationRequest client, Dictionary<string, string> form)
@@ -363,17 +431,23 @@ internal sealed class IdentityServer : IAsyncDisposable
     }
 
     // A server login (SQL authentication) whose database user is only in jornada_identity_role.
-    private static async Task<string> CreateIdentityLoginAsync(TestDatabase database)
+    private static async Task<(string Login, string ConnectionString)> CreateIdentityLoginAsync(TestDatabase database)
     {
         var login = "identity_" + Guid.NewGuid().ToString("N")[..12];
         var password = "Aa1!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         await using (var connection = await database.OpenAsync())
         {
             await AppendOnlyTests.ExecuteAsync(connection, $"CREATE LOGIN [{login}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF;");
-            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE jornada_identity_role ADD MEMBER [{login}];");
         }
 
-        return new SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString;
+        await CreateIdentityUserAsync(database, login);
+        return (login, new SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString);
+    }
+
+    private static async Task CreateIdentityUserAsync(TestDatabase database, string login)
+    {
+        await using var connection = await database.OpenAsync();
+        await AppendOnlyTests.ExecuteAsync(connection, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE jornada_identity_role ADD MEMBER [{login}];");
     }
 
     private sealed class TestSignInEndpoint : IStartupFilter

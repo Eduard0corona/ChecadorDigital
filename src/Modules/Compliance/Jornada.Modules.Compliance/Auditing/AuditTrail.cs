@@ -9,7 +9,6 @@ using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
-using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using AuditEntry = Jornada.Modules.Compliance.Persistence.AuditEntry;
 
@@ -18,12 +17,13 @@ namespace Jornada.Modules.Compliance.Auditing;
 /// <summary>
 /// The business audit log over <c>compl.AuditEntry</c> (06 ENT-AuditEntry, RF-ADM-017, SEC-045): masks the personal fields, commits to the IP with a salt
 /// (ADR-004), has Integrity chain the entry (<see cref="IAuditChain"/>, <c>jornada-audit/v1</c>) and writes the row with the values of the receipt, so its
-/// bytes are rebuilt from the row. The IP and the user agent go to <c>compl.AuditEntryNetwork</c>, which the retention deletes after a year (08 D13). All
-/// of it in the transaction of the audited command (ADR-IMP-004).
+/// bytes are rebuilt from the row (<see cref="IAuditEntryWrites"/>). The IP and the user agent go to <c>compl.AuditEntryNetwork</c>, which the retention
+/// deletes after a year (08 D13). All of it in the transaction of the audited command (ADR-IMP-004).
 /// </summary>
 internal sealed partial class AuditTrail(
     ComplianceDbContext context,
     IAuditChain chain,
+    IAuditEntryWrites writes,
     IFieldEncryptor encryptor,
     IAuditActorAccessor actorAccessor,
     ITenantContext tenantContext) : IAuditTrail
@@ -48,7 +48,7 @@ internal sealed partial class AuditTrail(
 
         var actor = actorAccessor.Current
             ?? throw new InvalidOperationException("The host gave no actor for the audit log (IAuditActorAccessor).");
-        if (tenantContext.TenantId is null)
+        if (tenantContext.TenantId is not { } tenant)
         {
             throw new InvalidOperationException("Recording an audit entry needs a tenant scope and there is none (05 §4.3).");
         }
@@ -92,35 +92,18 @@ internal sealed partial class AuditTrail(
             PrevHash = receipt.PrevHash.ToArray(),
             EntryHash = receipt.EntryHash.ToArray(),
         };
-        AuditEntryNetwork? networkRow = null;
-        context.AuditEntries.Add(entry);
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            if (network is not null)
+        var networkRow = network is null
+            ? null
+            : new AuditEntryNetwork
             {
-                networkRow = new AuditEntryNetwork
-                {
-                    AuditEntryId = entry.Id,
-                    IpAddress = network.Address,
-                    IpSalt = network.Salt,
-                    UserAgent = Truncate(actor.UserAgent, ComplianceDbContext.UserAgentMaxLength),
-                    RetainUntilUtc = RetainUntil(receipt.OccurredAt),
-                };
-                context.AuditEntryNetworks.Add(networkRow);
-                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            // The context keeps none of its rows: they are append-only and never read back. Only these two: whatever else the command tracks stays.
-            context.Entry(entry).State = EntityState.Detached;
-            if (networkRow is not null)
-            {
-                context.Entry(networkRow).State = EntityState.Detached;
-            }
-        }
+                IpAddress = network.Address,
+                IpSalt = network.Salt,
+                UserAgent = Truncate(actor.UserAgent, ComplianceDbContext.UserAgentMaxLength),
+                RetainUntilUtc = RetainUntil(receipt.OccurredAt),
+            };
 
+        // IAuditEntryWrites: the context of the module, or the signed procedure in the retention host, which accepts only the entry the head just moved to.
+        await writes.RecordAsync(tenant, entry, networkRow, cancellationToken).ConfigureAwait(false);
         return receipt.Seq;
     }
 

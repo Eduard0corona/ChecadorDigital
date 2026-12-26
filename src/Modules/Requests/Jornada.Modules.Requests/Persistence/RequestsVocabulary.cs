@@ -1,4 +1,5 @@
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.Modules.Requests.Domain.Requests;
 
 namespace Jornada.Modules.Requests.Persistence;
@@ -110,4 +111,10 @@ internal static class RequestsVocabulary
 
     /// <summary>06 ENT-Request <c>ReasonCode</c> vc(48).</summary>
     public const int ReasonCodeLength = 48;
+
+    /// <summary>06 ENT-ApprovalRoute <c>SubjectKind</c> vc(32) (<see cref="RouteSubjectKind"/>; BLK-F2-004 part 4h-1).</summary>
+    public static IReadOnlyList<string> RouteSubjectKinds { get; } = Enum.GetNames<RouteSubjectKind>();
+
+    /// <summary>06 ENT-ApprovalRoute <c>ScopeType</c> vc(16) (<see cref="RouteScopeType"/>).</summary>
+    public static IReadOnlyList<string> RouteScopeTypes { get; } = Enum.GetNames<RouteScopeType>();
 }

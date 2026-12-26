@@ -23,8 +23,11 @@ internal sealed class IdempotencyRecord : ITenantOwned
 
     public Guid? UserId { get; set; }
 
-    /// <summary>SHA-256 of the canonical body of the request.</summary>
-    public byte[] RequestHash { get; set; } = [];
+    /// <summary>
+    /// SHA-256 of the canonical body of the request. Null only while a reservation of <c>POST /imports</c> reads its file, whose hash depends on the
+    /// <c>fileSha256</c> it computes (07 §1.4, 06 ENT-IdempotencyRecord; CK: never null outside <see cref="InProgress"/>).
+    /// </summary>
+    public byte[]? RequestHash { get; set; }
 
     /// <summary>The HTTP status of the response, or <see cref="InProgress"/> or <see cref="Committed"/>.</summary>
     public short Status { get; set; }
@@ -36,6 +39,13 @@ internal sealed class IdempotencyRecord : ITenantOwned
     public string? ResponseHeadersJson { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// The end of the lease of a key in progress (06 ENT-IdempotencyRecord): past it, the request is taken as dead and a retry takes the key over. Only
+    /// <c>POST /imports</c> sets it, and renews it while it reads; on the other routes it is null and the lease is <c>CreatedAtUtc</c> plus
+    /// <see cref="SqlIdempotencyStore.InProgressLease"/>.
+    /// </summary>
+    public DateTime? LeaseUntilUtc { get; set; }
 
     public DateTime ExpiresAtUtc { get; set; }
 }

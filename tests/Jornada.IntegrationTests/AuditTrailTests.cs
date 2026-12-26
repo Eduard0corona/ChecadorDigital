@@ -215,7 +215,7 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-046")]
-    public async Task SEC_005_an_audit_entry_is_append_only_and_its_network_is_deleted_only_by_the_retention()
+    public async Task SEC_005_an_audit_entry_is_append_only_and_the_retention_role_has_no_direct_dml_on_its_network()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, withDataKeys: true);
         var actor = new MutableActor { Current = new AuditActorContext("User", Admin, "TenantAdmin", null, IPAddress.Parse("203.0.113.7"), "agent") };
@@ -245,15 +245,36 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE compl.AuditEntry SET Reason = N'rewritten';"))).Number.ShouldBe(51000);
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM compl.AuditEntry;"))).Number.ShouldBe(51000);
 
-        // R-IP: the retention deletes the network directly (suppressible), and the entry after R-AUD only through its signed procedure in the Retention mode
-        // (06 §5.1: AuditEntry is append-only of limited life). The network goes first: its foreign key keeps an entry with a network.
-        await AppendOnlyTests.CreateSignedPurgeProceduresAsync(connection, "compl.AuditEntry");
-        await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+        // BLK-F1-033 part 33g-1f-2b (open question 118, #525): the transitional direct grant of the retention role on the network is retired. A real member
+        // of the role gets 229 on UPDATE and DELETE of the network, with or without the Retention mode; the purge of R-IP and R-AUD will go by a signed path
+        // of its own, network before entry, which is not enabled.
+        foreach (var purge in new[] { false, true })
+        {
+            if (purge)
+            {
+                await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+            }
+
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+            {
+                foreach (var statement in new[] { "UPDATE compl.AuditEntryNetwork SET UserAgent = N'rewritten';", "DELETE FROM compl.AuditEntryNetwork;" })
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, $"{statement} (purge mode {purge})");
+                }
+            }
+        }
+
+        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe((1, 1, 1), "nothing was deleted by the role");
+
+        // STRUCTURAL ONLY, NOT THE PURGE OF R-AUD AND NOT CREDITED: two signed test procedures (created here, never deployed) prove that the foreign key keeps
+        // an entry with a network and that the chain keeps its anchored head once both are gone. Each one deletes whole tables with a certificate made for
+        // the test; neither is the signed path of R-IP or R-AUD, which checks the policy, the holds and the term and does not exist yet.
+        await AppendOnlyTests.CreateSignedPurgeProceduresAsync(connection, "compl.AuditEntryNetwork", "compl.AuditEntry");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeAuditEntry;"))).Number
                 .ShouldBe(547, "an entry with a network is not purged before its network");
-            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM compl.AuditEntryNetwork;")).ShouldBe(1);
+            (await AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeAuditEntryNetwork;")).ShouldBe(1);
             (await AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeAuditEntry;")).ShouldBe(1);
         }
 

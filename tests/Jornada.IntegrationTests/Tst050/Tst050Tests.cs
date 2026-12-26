@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Exports;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Notifications.Email;
+using Jornada.Modules.Organization.Importing;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
@@ -138,7 +139,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Punches_GetReceipt", "Punches_List", "PunchAnnotations_Create", "PunchAnnotations_List", "PunchReviews_Validate", "PunchReviews_Reopen",
                 "PunchReviews_RequestInvalidation", "PunchReviews_List", "PunchReviews_ValidateBatch", "Corrections_Get", "Corrections_List", "Corrections_Simulate", "Corrections_Create", "Corrections_Reject",
                 "Corrections_Withdraw", "Corrections_Accept", "Corrections_Resolve", "Timesheets_Acknowledge", "Timesheets_Object", "Timesheets_GetMine", "Timesheets_Progress", "TimesheetObjectionCases_Get", "TimesheetObjectionCases_Assign", "TimesheetObjectionCases_Resolve", "Approvals_Get", "Approvals_Approve", "Approvals_Reject", "Approvals_Reassign",
-                "ApprovalDelegations_Create", "ApprovalDelegations_End", "Requests_List", "Requests_Get", "Requests_Cancel", "Requests_Revoke", "RegulatoryParameterSets_Approve",
+                "ApprovalDelegations_Create", "ApprovalDelegations_End", "ApprovalRoutes_List", "ApprovalRoutes_Create", "ApprovalRoutes_CreateVersion", "ApprovalPreview_Get", "Requests_List", "Requests_Get", "Requests_Cancel", "Requests_Revoke", "RegulatoryParameterSets_Approve",
                 "RegulatoryParameterSets_Get",
                 "RegulatoryParameterSets_Publish", "Tenants_Get", "AuthorityExportTemplates_Get", "AuthorityExportTemplates_Create",
                 "AuthorityExportTemplates_Publish",
@@ -157,7 +158,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
                 "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate", "Users_Get", "Invitations_Print",
-                "Invitations_Invite", "Invitations_Resend",
+                "Invitations_Invite", "Invitations_Resend", "Imports_Get", "Imports_ListErrors",
                 "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions", "Geofences_Evaluate",
                 "Agreements_List", "Agreements_Create", "Agreements_Get", "AgreementVersions_Get", "Agreements_SaveDraft", "Agreements_Publish",
                 "Agreements_Retire", "Agreements_AcceptanceProgress", "PrivacyNotices_List", "PrivacyNotices_Create", "PrivacyNotices_Get",
@@ -331,6 +332,10 @@ public sealed class Tst050Tests(SqlServerFixture sql)
 
         // E-mail on (D58), so an invitation by e-mail goes through to its rules and its ids (BLK-F1-009 part 9e): with it off it is refused before them.
         services.PostConfigure<EmailDeliveryOptions>(static options => options.Enabled = true);
+
+        // Imports on (Imports:Enabled, off by default until 9f-2b, 9f-2c and 9g; BLK-F1-009 part 9f-2a), so an upload goes through to its 415: with them
+        // off it is refused with a 503 before anything.
+        services.PostConfigure<ImportOptions>(static options => options.Enabled = true);
     });
 
     /// <summary>One call of <paramref name="operation"/> with the ids of <paramref name="path"/>; its body is <paramref name="body"/>, or that of its fixture.</summary>

@@ -79,10 +79,24 @@ internal sealed class AuditEntryHandler(ComplianceDbContext context, IEmployeeAc
 /// is that person's, never the titular's, even when the entry is about the titular.
 /// </summary>
 /// <remarks>
-/// The table is suppressible (06 §5.1): the application only inserts it, and only the role of the retention deletes it, after a year (R-IP) or for the
-/// cancellation of the titular (08 §4.10: "Procede salvo disputa o legal hold"). Both go through the signed procedures of part 33g-1 (PR #48), which ask
-/// <c>IsHeld()</c> before deleting (D28); until then every measure fails closed and nothing is deleted, as the network of the punches of
-/// <c>time.PunchNetwork</c>.
+/// <para>
+/// The table is suppressible (06 §5.1): the application only inserts it, and only the retention deletes it, after a year (R-IP). Its rows are the network
+/// of the audit and security log, not the evidence of the verification of a punch: 08 §4.10 keeps "Bitácoras de auditoría y seguridad" apart, and their
+/// cancellation is improper during their retention of security. Resolution of the owner of 2026-12-25 on #525 (open question 115): a generic resolution
+/// <c>Network/Suppress</c> does not authorize erasing them before their year, so the cancellation does not apply (<see cref="PersonalDataGround.SecurityAndIntegrity"/>,
+/// as <c>time.RejectedSubmission</c> and the logs) and the network of the punches (<c>time.PunchNetwork</c>) is still suppressed in the same operation by
+/// its own handler. The signed boundary of the store, <c>retention.usp_SuppressAuditEntryNetworks</c>, refuses every call too (52002), whatever the
+/// resolution, and its certificate holds no <c>DELETE</c>: the refusal is in SQL, not only here. A dispute of a punch never extends to this network.
+/// </para>
+/// <para>
+/// The entry is never touched: it is append-only and chained (<c>jornada-audit/v1</c>) and keeps its commitment of the IP, which is what its hash covers;
+/// the chain, the anchoring and <c>jornada-verify</c> do not change.
+/// </para>
+/// <para>
+/// The retention by term fails closed, dry run included (resolutions of the owner of 2026-12-24 and 2026-12-25, open questions 112 and 117): the database
+/// has no verifiable retention policy to bound its cutoff yet (BLK-F2-001), and the run, when enabled, starts from the rows of the network with an explicit
+/// path for the actors without a worker, not from the worker of the actor.
+/// </para>
 /// </remarks>
 internal sealed class AuditEntryNetworkHandler(ComplianceDbContext context, IEmployeeAccounts accounts) : ComplianceStoreHandler(context)
 {
@@ -95,20 +109,33 @@ internal sealed class AuditEntryNetworkHandler(ComplianceDbContext context, IEmp
     /// <inheritdoc />
     public override PersonalDataRectification Rectification { get; } = PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum);
 
-    /// <summary>The cancellation deletes the network through the privileged path (part 33g-1, PR #48): it fails closed until then.</summary>
-    /// <exception cref="InvalidOperationException">Always: nothing is deleted yet.</exception>
+    /// <summary>
+    /// The early cancellation is improper during the retention of security of the audit log (08 §4.10; open question 115): nothing is erased, so no legal
+    /// hold is asked, and the procedure is not called.
+    /// </summary>
     public override Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        throw SuppressionPending(Store);
+        return Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.SecurityAndIntegrity));
     }
 
-    /// <summary>The deletion of R-IP and the dissociation go through the privileged path (part 33g-1); the block by term is of BLK-F2-001.</summary>
+    /// <summary>
+    /// The retention by term (06 §8, R-IP): <see cref="RetentionMeasure.Delete"/> by age, deferred until the database has the retention policy in force
+    /// (BLK-F2-001); a run selects it by its age, never by people; the block of the term is of BLK-F2-001; 06 §8 deletes the row whole, so it is never
+    /// dissociated. All of them fail closed and nothing is erased.
+    /// </summary>
     /// <exception cref="InvalidOperationException">Always: no measure of retention runs here yet.</exception>
     public override Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        throw context.Measure == RetentionMeasure.Block ? BlockByTermPending(Store) : PrivilegedPathPending(Store, context.Measure);
+        throw context.Measure switch
+        {
+            RetentionMeasure.Delete when context.Selection is RetentionSelection.RecordedBefore => new InvalidOperationException(
+                $"The retention by term of {Store} waits for a verifiable retention policy in the database (06 ENT-RetentionPolicy, BLK-F2-001); nothing is erased."),
+            RetentionMeasure.Delete => new InvalidOperationException($"{Store} has a fixed term (06 §8, R-IP): a run selects it by its age, never by people; nothing is erased."),
+            RetentionMeasure.Block => BlockByTermPending(Store),
+            _ => new InvalidOperationException($"06 §8 deletes {Store} whole; the measure {context.Measure} does not apply to it and nothing is erased."),
+        };
     }
 
     /// <inheritdoc />

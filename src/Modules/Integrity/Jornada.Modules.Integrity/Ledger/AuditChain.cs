@@ -3,7 +3,6 @@ using Jornada.Application;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Integrity.Persistence;
 using Jornada.Verifier;
-using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using AuditActorKinds = Jornada.Modules.Integrity.Contracts.Ledger.AuditActorKinds;
 
@@ -12,9 +11,10 @@ namespace Jornada.Modules.Integrity.Ledger;
 /// <summary>
 /// Chains the audit log of each tenant (05 §5.2, SEC-045) with the one implementation of <c>jornada-audit/v1</c> (<see cref="AuditEntryV1"/>,
 /// <see cref="LedgerV1.EntryHash"/>), inside the transaction of the audited command (05 §3.5): it locks the head of the tenant, computes the entry in the
-/// application and moves the head. One read with a lock and one write per entry; Compliance writes the entry with the values of the receipt.
+/// application and moves the head (<see cref="IAuditChainHeads"/>). One read with a lock and one write per entry; Compliance writes the entry with the values
+/// of the receipt.
 /// </summary>
-internal sealed class AuditChain(IntegrityDbContext context, ITenantContext tenantContext, IClock clock) : IAuditChain
+internal sealed class AuditChain(IntegrityDbContext context, IAuditChainHeads heads, ITenantContext tenantContext, IClock clock) : IAuditChain
 {
     public async Task<AuditReceipt> AppendAsync(AuditFact fact, CancellationToken cancellationToken)
     {
@@ -34,51 +34,26 @@ internal sealed class AuditChain(IntegrityDbContext context, ITenantContext tena
         // The entry first, at seq 1 and at an instant of its own that is never sealed: an entry the canonical form refuses fails before anything is locked.
         _ = Canonicalize(fact, tenant.Value, seq: 1, Now(), actor, ipCommitment);
 
-        // The head of the tenant, locked until the transaction ends. HOLDLOCK also locks the key while it does not exist, so two first entries of one
-        // tenant never create two heads.
-        var head = await context.AuditChainHeads
-            .FromSql($"""
-                SELECT TenantId, LastSeq, LastEntryHash, UpdatedAtUtc
-                FROM integ.AuditChainHead WITH (UPDLOCK, ROWLOCK, HOLDLOCK)
-                WHERE TenantId = {tenant.Value}
-                """)
-            .AsTracking()
-            .SingleOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
+        // The head of the tenant, locked until the transaction ends (IAuditChainHeads: the context of the module, or the signed procedures in the retention
+        // host). HOLDLOCK also locks the key while it does not exist, so two first entries of one tenant never create two heads.
+        var head = await heads.LockAsync(tenant, cancellationToken).ConfigureAwait(false);
 
         // The instant of the entry, read under the lock as IntegrityLedger does: a command that waited for the head never seals an instant earlier than the
         // entry it follows (MINOR of #119), so occurredAt and UpdatedAtUtc grow with seq.
         var now = Now();
 
-        // SUPUESTO (BLK-F1-003 note, §5): 06 §9.3 has TenantProvisioningService create the head with the tenant; until that service exists, the first
-        // audited action of the tenant creates it, in its own transaction, with the genesis of jornada-audit/v1.
-        if (head is null)
-        {
-            head = new AuditChainHead { TenantId = tenant, LastSeq = 0, LastEntryHash = AuditV1.Genesis(tenant.Value), UpdatedAtUtc = now.UtcDateTime };
-            context.AuditChainHeads.Add(head);
-        }
+        // SUPUESTO (BLK-F1-003 note, §5): until TenantProvisioningService creates the head with the tenant (06 §9.3), the first audited action of the tenant
+        // creates it, with the genesis of jornada-audit/v1.
+        var seq = (head?.LastSeq ?? 0) + 1;
+        var previous = head?.LastEntryHash ?? AuditV1.Genesis(tenant.Value);
+        var bytes = Canonicalize(fact, tenant.Value, seq, now, actor, ipCommitment);
+        var hash = LedgerV1.EntryHash(previous, bytes);
+        await heads.AdvanceAsync(tenant, head, seq, previous, hash, now.UtcDateTime, cancellationToken).ConfigureAwait(false);
 
-        try
-        {
-            var seq = head.LastSeq + 1;
-            var bytes = Canonicalize(fact, tenant.Value, seq, now, actor, ipCommitment);
-            var previous = head.LastEntryHash;
-            var hash = LedgerV1.EntryHash(previous, bytes);
-            head.LastSeq = seq;
-            head.LastEntryHash = hash;
-            head.UpdatedAtUtc = now.UtcDateTime;
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-            // The scope and the changes exactly as the bytes hold them: the row rebuilds the same bytes from these texts (jornada-audit/v1).
-            using var document = JsonDocument.Parse(bytes);
-            return new AuditReceipt(
-                seq, Instant.FromDateTimeOffset(now), previous, hash, RawOrNull(document.RootElement, "scope"), RawOrNull(document.RootElement, "changes"));
-        }
-        finally
-        {
-            // The context keeps nothing between entries: the next append reads the head again under its lock.
-            context.Entry(head).State = EntityState.Detached;
-        }
+        // The scope and the changes exactly as the bytes hold them: the row rebuilds the same bytes from these texts (jornada-audit/v1).
+        using var document = JsonDocument.Parse(bytes);
+        return new AuditReceipt(
+            seq, Instant.FromDateTimeOffset(now), previous, hash, RawOrNull(document.RootElement, "scope"), RawOrNull(document.RootElement, "changes"));
     }
 
     /// <summary>The instant of the clock truncated to the millisecond, as <c>datetime2(3)</c> keeps it (<see cref="AuditEntryV1"/> refuses anything finer).</summary>

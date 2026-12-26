@@ -383,6 +383,19 @@ describe('UX-052, the page of a step', () => {
     },
   );
 
+  it('shows a pending step without a due time (a notice, NoticeOnly) as "Sin vencimiento"', async () => {
+    renderStep(manager, {
+      steps: [detailOf('s1', 'Lupita García', { dueAt: null, escalated: false })],
+    });
+
+    expect(await title()).toBeVisible();
+    const data = screen.getByRole('region', { name: 'Datos de la solicitud' });
+    expect(data).toHaveTextContent('Sin vencimiento');
+    expect(data).not.toHaveTextContent(/Vence|Venció/);
+    expect(within(data).getByText('Sin vencimiento')).not.toHaveClass('text-status-danger');
+    expect(screen.getByRole('button', { name: APPROVE_LUPITA })).toBeVisible();
+  });
+
   it('says it found no step, without saying whether it does not exist or is out of reach', async () => {
     renderStep(manager, { steps: [] });
 

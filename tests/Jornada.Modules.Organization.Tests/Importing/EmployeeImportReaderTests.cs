@@ -233,6 +233,7 @@ public sealed class EmployeeImportReaderTests
 
         file.ShouldBeNull();
         problem.ShouldNotBeNull().Code.ShouldBe(code);
+        ImportFailureCodes.IsKnown(problem.Code).ShouldBeTrue("the job keeps the code of the reader in FailureCode, a closed list (9f-2b-2)");
         problem.Message.ShouldNotContain("E-001");
         problem.Message.ShouldNotContain("color");
     }
@@ -256,8 +257,8 @@ public sealed class EmployeeImportReaderTests
             rows.Append("E-1,CPR990101AB1,Ana,Zamora,,,2026-01-01,mensual,CDMX-01\n");
         }
 
-        EmployeeImportReader.Read(Encoding.UTF8.GetBytes(rows.ToString()), Today).Problem.ShouldNotBeNull().Code.ShouldBe("ImportTooManyRows");
-        EmployeeImportReader.Read(new byte[ImportLimits.MaxBytes + 1], Today).Problem.ShouldNotBeNull().Code.ShouldBe("ImportFileTooLarge");
+        EmployeeImportReader.Read(Encoding.UTF8.GetBytes(rows.ToString()), Today).Problem.ShouldNotBeNull().Code.ShouldBe(ImportFailureCodes.TooManyRows);
+        EmployeeImportReader.Read(new byte[ImportLimits.MaxBytes + 1], Today).Problem.ShouldNotBeNull().Code.ShouldBe(ImportFailureCodes.FileTooLarge);
     }
 
     [Fact]

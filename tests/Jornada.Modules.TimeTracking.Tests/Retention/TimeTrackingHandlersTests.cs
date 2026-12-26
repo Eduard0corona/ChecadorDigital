@@ -1,5 +1,7 @@
 using System.Data.Common;
 using Jornada.Application;
+using Jornada.Infrastructure.Encryption;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.TimeTracking.Persistence;
@@ -13,7 +15,7 @@ using Shouldly;
 namespace Jornada.Modules.TimeTracking.Tests.Retention;
 
 /// <summary>
-/// The stores of time against the contract of BLK-F1-033 (parts 33i-1b-1 and 33i-1b-2), in what is decided before any row is read: the ten pairs
+/// The stores of time against the contract of BLK-F1-033 (parts 33i-1b-1, 33i-1b-2 and 33g-1e), in what is decided before any row is read: the thirteen pairs
 /// category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, that a subject who is no
 /// worker finds nothing and that a worker is read under the tenant of the request. The context never connects: it stops where it would open its connection and says under
 /// which tenant (<see cref="TenantProbe"/>). What they read in SQL Server, under the row-level security and the legal holds, is in
@@ -38,6 +40,9 @@ public sealed class TimeTrackingHandlersTests
 
     private const string Signals = "RiskSignals time.RiskSignal";
 
+    // Location and Network (part 33g-1e): they erase only through a signed procedure of retention, inside the transaction of the operation.
+    private static readonly string[] Signed = ["Location time.PunchLocation", "Network time.PunchNetwork", "Network time.RejectedSubmission"];
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public static TheoryData<string> Pairs => [.. Handlers(Context()).Select(static handler => Pair(handler))];
@@ -49,13 +54,42 @@ public sealed class TimeTrackingHandlersTests
         var handlers = Handlers(context);
 
         handlers.Select(static handler => Pair(handler)).ShouldBe(
-            [.. Chained, "TimeRecord time.EmployeePunchState", "TimeRecord time.PunchView", "TimeRecord time.PunchNote", Signals],
+            [.. Chained, "TimeRecord time.EmployeePunchState", "TimeRecord time.PunchView", "TimeRecord time.PunchNote", Signals, .. Signed],
             ignoreOrder: true);
         handlers.Where(static handler => handler.Category == DataCategory.TimeRecord).ShouldAllBe(
             static handler => handler.Rectification == PersonalDataRectification.ByCorrectionEvent,
             "08 §4.10: the record only by an event of correction that the worker accepts or rejects; the original is never touched (PRV-019)");
         Handler(context, Signals).Rectification.ShouldBe(
             PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum), "a datum the system captured; the punch is annotated (D30)");
+        Handler(context, "Location time.PunchLocation").Rectification.ShouldBe(PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
+        Handler(context, "Network time.PunchNetwork").Rectification.ShouldBe(PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
+        Handler(context, "Network time.RejectedSubmission").Rectification.ShouldBe(PersonalDataRectification.NotApplicable(PersonalDataGround.SecurityAndIntegrity));
+    }
+
+    [Fact]
+    public async Task D28_the_suppression_of_a_location_or_a_network_goes_only_through_its_signed_procedure_and_asks_no_hold_outside_the_operation()
+    {
+        // 08 §4.10: "Procede salvo disputa o legal hold". The procedure selects first, inside the transaction of the operation; outside it nothing is read
+        // and no hold is asked (the hold is asked per worker of what the procedure gives, D28). A subject who is no worker has nothing of them.
+        var probe = new TenantProbe();
+        using var context = Context(probe);
+        foreach (var pair in new[] { "Location time.PunchLocation", "Network time.PunchNetwork" })
+        {
+            var handler = Handler(context, pair);
+            var holds = new Holds();
+            (await Should.ThrowAsync<InvalidOperationException>(
+                    () => handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token)))
+                .Message.ShouldContain("inside the transaction of a command", Case.Sensitive, pair);
+            var nobody = await handler.SuppressAsync(Personal(PersonalDataSubject.Of(UserId.From(Guid.CreateVersion7())), holds), Token);
+            (nobody.Applies, nobody.Outcomes.Count, holds.Asked).ShouldBe((true, 0, 0), pair);
+        }
+
+        var rejected = new Holds();
+        var result = await Handler(context, "Network time.RejectedSubmission")
+            .SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), rejected), Token);
+        (result.Applies, result.NotApplicableGround, result.Outcomes.Count, rejected.Asked)
+            .ShouldBe((false, PersonalDataGround.SecurityAndIntegrity, 0, 0), "SUPUESTO of part 33g-1e: a log of security until its year of R-IP");
+        probe.Seen.ShouldBeEmpty("nothing of them is read through the context of the module");
     }
 
     [Theory]
@@ -162,7 +196,20 @@ public sealed class TimeTrackingHandlersTests
                 {
                     var holds = new Holds();
                     Task<PersonalDataResult> Expire() => handler.ExpireAsync(Retention(measure, selection, holds), Token);
-                    if (measure == RetentionMeasure.Dissociate && Chained.Contains(pair))
+                    if (Signed.Contains(pair))
+                    {
+                        // R-GEO and R-IP: a run by age fails closed before calling anything, until the database has the retention policy in force
+                        // (BLK-F2-001; correction of review 1); by people, a block or a dissociation, nothing is erased (06 §8 deletes these rows whole, D34).
+                        var expected = (measure, selection) switch
+                        {
+                            (RetentionMeasure.Delete, RetentionSelection.RecordedBefore) => "verifiable retention policy",
+                            (RetentionMeasure.Delete, _) => "fixed term",
+                            (RetentionMeasure.Block, _) => "BLK-F2-001",
+                            _ => "deletes",
+                        };
+                        (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain(expected);
+                    }
+                    else if (measure == RetentionMeasure.Dissociate && Chained.Contains(pair))
                     {
                         var result = await Expire();
                         (result.Applies, result.NotApplicableGround, result.Outcomes.Count)
@@ -213,7 +260,12 @@ public sealed class TimeTrackingHandlersTests
         new PunchHandler(context), new PunchAttemptHandler(context), new PunchAnnotationHandler(context), new PunchStatusChangeHandler(context),
         new EmployeePunchStateHandler(context), new PunchViewHandler(context), new PunchCorrectionHandler(context), new PunchCorrectionEventHandler(context),
         new PunchNoteHandler(context), new RiskSignalHandler(context),
+        new PunchLocationHandler(context, new RefusingEncryptor(), Suppression()), new PunchNetworkHandler(context, Suppression()),
+        new RejectedSubmissionHandler(context),
     ];
+
+    // Outside a command: the procedure is never reached (RetentionProcedureReader refuses before opening a connection).
+    private static SignedPunchSuppressionReader Suppression() => new(new UnitOfWorkConnection(static () => "Server=unreachable.invalid;Connect Timeout=1"));
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);
 
@@ -256,6 +308,19 @@ public sealed class TimeTrackingHandlersTests
         public List<PersonalDataRecord> Records { get; } = [];
 
         public void Write(PersonalDataRecord record) => Records.Add(record);
+    }
+
+    /// <summary>No coordinates are decrypted here: no read reaches a row.</summary>
+    private sealed class RefusingEncryptor : IFieldEncryptor
+    {
+        public Task<byte[]> EncryptAsync(EncryptedColumn column, Guid rowId, string value, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Nothing is encrypted in these tests.");
+
+        public Task<string> DecryptAsync(EncryptedColumn column, Guid rowId, byte[] value, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Nothing is decrypted in these tests.");
+
+        public Task<byte[]> BlindIndexAsync(EncryptedColumn indexColumn, string normalizedValue, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Nothing is indexed in these tests.");
     }
 
     /// <summary>Counts what it is asked; nothing is held.</summary>

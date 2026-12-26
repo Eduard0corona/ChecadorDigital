@@ -3,17 +3,20 @@ import { Button, EmptyState, ErrorState, StatusBadge } from '@jornada/ui-web';
 import { ArrowLeft, FileX, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { APPROVALS_PATH } from '../../app/menu';
+import { useHoldsOverOthers } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { StepDatum } from './ApprovalsPage';
 import { CounterProposal } from './CounterProposal';
+import { StepContextPanel, StepTimeline, useStepSubject } from './StepContext';
 import {
   correctionCardOf,
   leaves,
   openedText,
   readsAgain,
+  reassignFromOf,
   resolutionText,
   sessionTexts,
   stepBadge,
@@ -32,6 +35,16 @@ import {
   type Action,
   type Refused,
 } from './decision';
+import {
+  NewStepLink,
+  REASSIGN_PERMISSION,
+  ReassignForm,
+  ReassignRefusal,
+  readsAgainAfterReassign,
+  reassignText,
+  useReassign,
+  type ReassignReason,
+} from './reassign';
 
 /**
  * UX-052 "Resolver solicitud o aviso" in the web (BLK-F2-004 parts 4f-3a-1 and 4f-3a-2; 07 `GET /approvals/{stepId}`): one step with its person, type
@@ -45,12 +58,22 @@ import {
  * itself again when the person goes back to it.
  *
  * "Aprobar con otro valor" (part 4f-3b-1, SUPUESTO 134 to 137) is the same decision with the `changes` of a correction (RN-187): offered only here, on a
- * correction whose kind has a value to propose, when the API allows `ApproveWithChanges`; its form opens under the actions. The context panel by type,
- * the timeline and "Reasignar" are part 4f-3b-2.
+ * correction whose kind has a value to propose, when the API allows `ApproveWithChanges`; its form opens under the actions.
+ *
+ * Part 4f-3b-2: the panel of context by type and the whole timeline (SUPUESTO 186 and 187), and "Reasignar" for whoever holds Approval.Reassign over
+ * others (A-4; PA-F2-004-40, option (a)): a step that waits goes to HR of the scope of its worker with a code of the reason (SUPUESTO 184 and 185). Its
+ * result is said in its own `status` region, which takes the focus; the old step, read again, says it was passed to another person, and a link leads to
+ * the new one. The card of the inbox opens this page with the form of "Reasignar" already open.
  */
 export function ApprovalStepPage() {
-  const { t } = useTranslation();
   const { stepId = '' } = useParams();
+  // One instance per step: following "Ver la solicitud reasignada" (or any link to another step) must not carry the
+  // outcome, the kept rejection check or the open forms of the step it came from, and the new step's title takes focus.
+  return <ApprovalStepView key={stepId} stepId={stepId} />;
+}
+
+function ApprovalStepView({ stepId }: { readonly stepId: string }) {
+  const { t } = useTranslation();
   const headingId = useId();
   const view = useApprovalsGet(encodeURIComponent(stepId));
   // A read that failed hides what was read before: a step resolved meanwhile must not look pending (SUPUESTO 129).
@@ -65,6 +88,13 @@ export function ApprovalStepPage() {
   // "Aprobar con otro valor" open under the actions, and its button, which takes the focus back when it closes without sending.
   const [proposing, setProposing] = useState(false);
   const counterButton = useRef<HTMLButtonElement>(null);
+  // "Reasignar" (part 4f-3b-2): open from the card of the inbox, or with its button; its result has its own region, which takes the focus.
+  const canReassign = useHoldsOverOthers(REASSIGN_PERMISSION);
+  const location = useLocation();
+  const [reassigning, setReassigning] = useState(() => reassignFromOf(location.state));
+  const reassignButton = useRef<HTMLButtonElement>(null);
+  const reassignResultRef = useRef<HTMLParagraphElement>(null);
+  const reassignAnswered = useRef(false);
   const loaded = detail !== undefined;
 
   // 09 §8.2: on a new page the focus goes to its title. Only when nothing else holds it (the link that led here, or the button of an error, is gone).
@@ -99,6 +129,35 @@ export function ApprovalStepPage() {
       resultRef.current?.focus();
     }
   });
+
+  const reassign = useReassign({
+    onAnswer: (answer) => {
+      const done = answer === 'done' || answer === 'applied';
+      if (done || readsAgainAfterReassign(answer)) {
+        void view.refetch();
+      }
+
+      // Done, or a step that is no longer the person's to pass: the form closes. Any other answer keeps it open, to send again.
+      if (done || answer === 'gone' || answer === 'notAllowed') {
+        setReassigning(false);
+      }
+
+      reassignAnswered.current = true;
+    },
+  });
+  useEffect(() => {
+    if (reassignAnswered.current) {
+      reassignAnswered.current = false;
+      reassignResultRef.current?.focus();
+    }
+  });
+  const reassignRefused = reassign.outcome?.kind === 'refused' ? reassign.outcome : null;
+  const reassignSaid = reassignText(
+    t,
+    reassign.outcome,
+    reassign.pending,
+    detail?.employee.displayName ?? t(($) => $.page.approvals.card.someone),
+  );
 
   // A rejection of this step kept before signing in again opens once the step is read, if it still waits and can be rejected; otherwise it is
   // forgotten without being shown (SUPUESTO 133). Adjusted while rendering, once, as in the inbox.
@@ -179,6 +238,28 @@ export function ApprovalStepPage() {
           text={refusal(refused)}
         />
       )}
+      <p
+        aria-label={t(($) => $.page.approvals.detail.reassign.resultLabel)}
+        className={
+          reassignSaid === '' ? 'max-w-prose' : 'max-w-prose rounded-card border border-border p-4'
+        }
+        ref={reassignResultRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {reassignSaid}
+      </p>
+      {reassign.outcome?.kind === 'done' && <NewStepLink stepId={reassign.outcome.newStepId} />}
+      {reassignRefused !== null && (
+        <ReassignRefusal
+          busy={reassign.pending}
+          onRetry={() => {
+            reassignResultRef.current?.focus();
+            reassign.start(reassignRefused.attempt);
+          }}
+          outcome={reassignRefused}
+        />
+      )}
       {view.isPending && <LoadingRows />}
       {view.isError &&
         (view.error.status === 404 ? (
@@ -216,6 +297,19 @@ export function ApprovalStepPage() {
             }
           }}
           proposing={proposing}
+          reassignBusy={reassign.pending}
+          reassignButton={reassignButton}
+          reassignOffered={canReassign}
+          reassigning={reassigning}
+          onReassign={(reasonCode) => {
+            reassign.start({ step: detail, reasonCode });
+          }}
+          onReassignOpen={(open) => {
+            setReassigning(open);
+            if (!open) {
+              reassignButton.current?.focus();
+            }
+          }}
         />
       )}
       <RejectDialog
@@ -276,10 +370,22 @@ function StepBody({
   onPropose,
   onCounter,
   onReject,
+  reassignOffered,
+  reassigning,
+  reassignBusy,
+  reassignButton,
+  onReassignOpen,
+  onReassign,
 }: {
   detail: ApprovalStepDetail;
   busy: boolean;
   proposing: boolean;
+  reassignOffered: boolean;
+  reassigning: boolean;
+  reassignBusy: boolean;
+  reassignButton: RefObject<HTMLButtonElement | null>;
+  onReassignOpen: (open: boolean) => void;
+  onReassign: (reasonCode: ReassignReason) => void;
   counterButton: RefObject<HTMLButtonElement | null>;
   onApprove: () => void;
   onPropose: (open: boolean) => void;
@@ -298,6 +404,9 @@ function StepBody({
     pending && card !== null && detail.allowedActions.includes(action);
   const kind = card === null ? null : counterKindOf(card);
   const counters = can('ApproveWithChanges') && kind !== null;
+  // "Reasignar" needs no card this web reads: any step that waits, for whoever holds Approval.Reassign; the API decides (PA-F2-004-40, option (a)).
+  const reassigns = pending && reassignOffered;
+  const subjectRead = useStepSubject(detail);
 
   return (
     <>
@@ -328,7 +437,9 @@ function StepBody({
           </p>
         )}
       </section>
-      {(can('Approve') || counters || can('Reject')) && (
+      <StepContextPanel detail={detail} subject={subjectRead} />
+      <StepTimeline detail={detail} subject={subjectRead} />
+      {(can('Approve') || counters || can('Reject') || reassigns) && (
         <div className="flex flex-wrap gap-2">
           {can('Approve') && (
             <Button
@@ -365,7 +476,33 @@ function StepBody({
               {t(($) => $.page.approvals.card.reject)}
             </Button>
           )}
+          {reassigns && (
+            <Button
+              aria-expanded={reassigning}
+              aria-label={t(($) => $.page.approvals.detail.reassign.actionLabel, {
+                name: subject.name,
+              })}
+              onClick={() => {
+                onReassignOpen(!reassigning);
+              }}
+              ref={reassignButton}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.page.approvals.detail.reassign.action)}
+            </Button>
+          )}
         </div>
+      )}
+      {reassigns && reassigning && (
+        <ReassignForm
+          busy={reassignBusy}
+          name={subject.name}
+          onCancel={() => {
+            onReassignOpen(false);
+          }}
+          onSubmit={onReassign}
+        />
       )}
       {counters && proposing && card !== null && (
         <CounterProposal

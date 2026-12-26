@@ -62,5 +62,8 @@ public sealed class LegalHoldFilterTests
             Calls.Add((tenant, subject, category, dataDays));
             return ValueTask.FromResult(answer(subject, cancellationToken));
         }
+
+        public ValueTask<bool> HasAnyHoldAsync(TenantId tenant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("The filter never asks at the level of the tenant.");
     }
 }

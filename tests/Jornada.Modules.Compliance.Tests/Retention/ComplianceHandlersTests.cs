@@ -169,7 +169,7 @@ public sealed class ComplianceHandlersTests
     }
 
     [Fact]
-    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_or_the_logs_and_the_network_fails_closed()
+    public async Task PRV_020_the_suppression_does_not_apply_to_the_acts_the_DPA_the_ARCO_procedure_the_logs_or_the_network_of_the_log()
     {
         var probe = new TenantProbe();
         using var context = Context(probe);
@@ -178,17 +178,10 @@ public sealed class ComplianceHandlersTests
             var pair = Pair(handler);
             var holds = new Holds();
             Task<PersonalDataResult> Suppress() => handler.SuppressAsync(Personal(PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), holds), Token);
-            if (pair == Network)
-            {
-                // 08 §4.10: the cancellation of the network proceeds; it deletes through the signed procedures of part 33g-1 (PR #48), which ask IsHeld().
-                (await Should.ThrowAsync<InvalidOperationException>(Suppress, pair)).Message.ShouldContain("part 33g-1, PR #48");
-            }
-            else
-            {
-                var result = await Suppress();
-                var ground = pair is Audit or Purge ? PersonalDataGround.SecurityAndIntegrity : PersonalDataGround.LegalObligation;
-                (result.Applies, result.NotApplicableGround, result.Outcomes.Count).ShouldBe((false, ground, 0), pair);
-            }
+            // 08 §4.10: the network of the audit log is of the log of security, whose early cancellation is improper (open question 115, part 33g-1f-1).
+            var result = await Suppress();
+            var ground = pair is Audit or Purge or Network ? PersonalDataGround.SecurityAndIntegrity : PersonalDataGround.LegalObligation;
+            (result.Applies, result.NotApplicableGround, result.Outcomes.Count).ShouldBe((false, ground, 0), pair);
 
             holds.Asked.ShouldBe(0, $"{pair}: nothing is erased, so no hold is asked");
         }
@@ -221,7 +214,14 @@ public sealed class ComplianceHandlersTests
                         case (Request, RetentionMeasure.Dissociate):
                             (await Should.ThrowAsync<InvalidOperationException>(Expire, pair)).Message.ShouldContain("33g-1", Case.Sensitive, "the note and the reason");
                             break;
+                        case (Network, RetentionMeasure.Delete):
+                            // R-IP: by age, deferred until the retention policy is in the database; by people, never (part 33g-1f-1).
+                            (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message
+                                .ShouldContain(selection is RetentionSelection.RecordedBefore ? "BLK-F2-001" : "never by people");
+                            break;
                         case (Network, _):
+                            (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain("does not apply to it");
+                            break;
                         case (Audit or Purge, RetentionMeasure.Delete):
                             // R-IP, and R-AUD of the logs (retention.usp_PurgeAuditOlderThan): the privileged path of part 33g-1.
                             (await Should.ThrowAsync<InvalidOperationException>(Expire, $"{pair} {measure}")).Message.ShouldContain("33g-1");

@@ -79,23 +79,35 @@ internal sealed class ApprovalStepHandler(RequestsDbContext context, IEmployeeAc
 /// those the titular wrote or that answer a step they asked for, and the text of the others withheld (<see cref="RequestsAccess.Record(RequestNote, bool, bool)"/>).
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO</c> (part 33i-1e-2b): the note is <c>Suppressible</c> (06 §5.1, "como <c>time.PunchNote</c>"): the application only inserts it, and only the
-/// retention role suppresses its text and its salt, while its commitment stays. Both the cancellation of the titular (08 §4.10, "Solicitudes": "luego se
-/// suprimen") and the dissociation by term (06 §8: "notas borradas") erase its text, so both fail closed until the privileged path (part 33g-1, PR #48),
-/// which asks <c>IsHeld()</c> before erasing (D28); the block by term is of BLK-F2-001 and R-LAB never deletes the row. Nothing is erased here, so no
-/// legal hold is asked.
+/// <para>
+/// <c>SUPUESTO</c> (part 33i-1e-2b): the note is <c>Suppressible</c> (06 §5.1, "como <c>time.PunchNote</c>"): the application only inserts it, and only a
+/// signed procedure of retention is to suppress its text and its salt together, while its commitment and its row stay.
+/// </para>
+/// <para>
+/// The cancellation of the titular is a block, not a deletion, while the note supports the record of the workday (BLK-F1-033 part 33g-1f-2b; delegated
+/// resolution of the owner of 25-dic-2026 on #527, open question 121): 08 §4.10, "Solicitudes", says "Bloqueo mientras sirvan de soporte laboral; luego se
+/// suprimen", and "luego" is the term of 06 §8 (R-LAB, D17), not the request. So it answers as the other stores of <c>req</c> do: the cancellation does not
+/// apply, with the legal obligation as its ground, and the block of the resolution records it; the text, the salt and the commitment stay, no early
+/// deletion is opened, and no effective block is claimed (the only capacity today is to record the resolution). The dissociation by term (06 §8: "notas
+/// borradas") is to erase the text and the salt together through a signed procedure that checks the policy, the scope and the legal holds when it runs; it
+/// fails closed until that path (BLK-F2-001). The block by term is of BLK-F2-001 and R-LAB never deletes the row. An exception for a note that supports
+/// nothing would need a verifiable rule or instruction first; it is not inferred from the category or from a generic request. Nothing is erased here, so no
+/// legal hold is asked (D28).
+/// </para>
 /// </remarks>
 internal sealed class RequestNoteHandler(RequestsDbContext context, IEmployeeAccounts accounts) : RequestsStoreHandler(context, accounts)
 {
     /// <inheritdoc />
     public override PersonalDataStore Store { get; } = PersonalDataStore.Table("req.RequestNote");
 
-    /// <summary>The cancellation erases the text of the notes through the privileged path (part 33g-1, PR #48): it fails closed until then.</summary>
-    /// <exception cref="InvalidOperationException">Always: nothing is erased yet.</exception>
+    /// <summary>
+    /// The cancellation of the titular does not apply while the note supports the record of the workday (08 §4.10, "Solicitudes": block, then suppression
+    /// at the term; LFT art. 804): the block of the resolution records it. Nothing is read or erased, so no legal hold is asked.
+    /// </summary>
     public override Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        throw SuppressionPending(Store);
+        return Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.LegalObligation));
     }
 
     /// <inheritdoc />

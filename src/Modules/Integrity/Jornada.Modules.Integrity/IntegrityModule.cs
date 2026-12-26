@@ -46,12 +46,30 @@ public static class IntegrityModule
         services.AddTenantDbContext<IntegrityDbContext>(Schema);
         services.TryAddScoped<IIntegrityLedger, IntegrityLedger>();
         services.TryAddScoped<IAuditChain, AuditChain>();
+
+        // The head of the audit log of each tenant: through the context here; through the signed procedures only in the retention host
+        // (AddIntegrityRetentionHost, BLK-F1-033 part 33g-1d).
+        services.TryAddScoped<IAuditChainHeads, ContextAuditChainHeads>();
         services.TryAddScoped<IIntegrityEvidence, IntegrityEvidence>();
         services.TryAddScoped<IAgreementEvidence, AgreementEvidence>();
         services.TryAddSingleton<ICanonicalJson, CanonicalJson>();
         services.AddIntegrationEventWithoutConsumer<DailyAnchorCreatedV1>();
         services.AddIntegrationEventWithoutConsumer<IntegrityMismatchDetectedV1>();
         return services.AddJornadaApplication(typeof(IntegrityModule).Assembly);
+    }
+
+    /// <summary>
+    /// What only the retention host registers of the module (05 §4.4: <c>jornada_retention</c>, in the Worker, on a connection of its own; 06 §8;
+    /// ADR-IMP-015; BLK-F1-033 part 33g-1d), after <see cref="AddIntegrityModule"/>: the chain of the audit log locks and moves the head of the tenant through
+    /// the signed procedures of <c>retention</c>, because the role of that connection has no direct access to <c>integ.AuditChainHead</c>. The hash of
+    /// <c>jornada-audit/v1</c> is still computed here. No other host calls it, and the retention host stays disabled (ADR-IMP-015, point 3).
+    /// </summary>
+    /// <param name="services">The services of the retention host, with the module already added.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddIntegrityRetentionHost(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.Replace(ServiceDescriptor.Scoped<IAuditChainHeads, SignedAuditChainHeadReader>());
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ using Jornada.Modules.Platform;
 using Jornada.Modules.Platform.Anonymizers;
 using Jornada.Modules.Platform.Geography;
 using Jornada.Modules.Platform.Persistence;
+using Jornada.Modules.Platform.Tenants;
 using Jornada.SharedKernel.Telemetry;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -285,7 +286,7 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
         {
             none.GetService<IBasemapStore>().ShouldBeNull();
             none.GetService<MunicipalitiesJob>().ShouldBeNull();
-            none.GetServices<IHostedService>().ShouldHaveSingleItem().ShouldBeOfType<AnonymizerNetworksSchedule>();
+            none.GetServices<IHostedService>().Select(static service => service.GetType()).ShouldBe([typeof(AnonymizerNetworksSchedule), typeof(ProvisionTenantsSchedule)]);
         }
 
         var configuration = new ConfigurationBuilder()
@@ -294,7 +295,8 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
         using var services = Worker(configuration);
         services.GetRequiredService<IBasemapStore>().ShouldBeOfType<BlobBasemapStore>();
         services.GetRequiredService<MunicipalitiesJob>().ShouldNotBeNull();
-        services.GetServices<IHostedService>().Select(static service => service.GetType()).ShouldBe([typeof(AnonymizerNetworksSchedule), typeof(MunicipalitiesSchedule)]);
+        services.GetServices<IHostedService>().Select(static service => service.GetType())
+            .ShouldBe([typeof(AnonymizerNetworksSchedule), typeof(ProvisionTenantsSchedule), typeof(MunicipalitiesSchedule)]);
     }
 
     [Theory]

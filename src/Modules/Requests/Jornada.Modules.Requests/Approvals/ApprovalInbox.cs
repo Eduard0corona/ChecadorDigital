@@ -28,7 +28,7 @@ internal sealed record ApprovalInboxPage(IReadOnlyList<ApprovalInboxItem> Items,
 /// <param name="Employee">The worker the subject is about.</param>
 /// <param name="Summary">The card the module of the subject gave when the step opened (ids, codes, dates and times).</param>
 /// <param name="Context">The context to decide (07: <c>LateArrivals90Days</c>…); empty until the types that have one (BLK-F2-004).</param>
-/// <param name="DueAt">When it escalates (RN-203, 07 <c>Instant</c>).</param>
+/// <param name="DueAt">When it escalates (RN-203, 07 <c>Instant</c>); null only in a step of a notice without escalation (<c>NoticeOnly</c>), never due.</param>
 /// <param name="Escalated">Whether it escalated (BLK-F2-004); false until then.</param>
 /// <param name="DelegatedFrom">The manager whose delegate decides it (RN-202, BLK-F2-004); null until then.</param>
 /// <param name="AllowedActions">What the person may do with it: <c>Approve</c>, <c>ApproveWithChanges</c> and <c>Reject</c>.</param>
@@ -42,7 +42,7 @@ internal sealed record ApprovalInboxItem(
     ApprovalEmployee Employee,
     JsonElement Summary,
     IReadOnlyList<ApprovalContextEntry> Context,
-    string DueAt,
+    string? DueAt,
     bool Escalated,
     Guid? DelegatedFrom,
     IReadOnlyList<string> AllowedActions,
@@ -125,6 +125,10 @@ internal sealed class ApprovalInboxValidator : IValidator<ApprovalInboxQuery>
 /// <c>SUPUESTO:</c> <c>dueToday</c> keeps the steps that escalate in the next 24 hours (07 does not say in which zone "today" is), and <c>escalated=true</c>
 /// gives none until the escalation of BLK-F2-004.
 /// </para>
+/// <para>
+/// A step without <c>DueAtUtc</c> (a notice without escalation, <c>NoticeOnly</c>; 07 API-Approvals, BLK-F2-004 part 4h-2b-2) is never due: <c>dueToday</c>
+/// leaves it out, and the inbox puts it after every step with a date, by when it was created and then by id. Nothing writes one yet (part 4i).
+/// </para>
 /// </remarks>
 internal sealed class ApprovalInboxHandler(
     RequestsDbContext context,
@@ -165,19 +169,24 @@ internal sealed class ApprovalInboxHandler(
 
         if (After(query) is { } after)
         {
-            // Keyset: the steps after the last one of the previous page in the same order. The ids are compared by SQL Server, as it sorts them.
-            steps = steps.Where(step => step.DueAtUtc > after.DueAtUtc || (step.DueAtUtc == after.DueAtUtc && step.Id > after.Id));
+            // Keyset: the steps after the last one of the previous page in the same order. The ids are compared by SQL Server, as it sorts them. After a step
+            // with a date come the later ones with a date and every one without; after a step without, only the later ones without.
+            var mark = after.Mark;
+            steps = after.Dated
+                ? steps.Where(step => step.DueAtUtc == null || step.DueAtUtc > mark || (step.DueAtUtc == mark && step.Id > after.Id))
+                : steps.Where(step => step.DueAtUtc == null && (step.CreatedAtUtc > mark || (step.CreatedAtUtc == mark && step.Id > after.Id)));
         }
 
         var limit = query.Limit ?? NameCursor.DefaultLimit;
         var page = await steps
-            .OrderBy(static step => step.DueAtUtc)
+            .OrderBy(static step => step.DueAtUtc == null)
+            .ThenBy(static step => step.DueAtUtc ?? step.CreatedAtUtc)
             .ThenBy(static step => step.Id)
             .Take(limit + 1)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var kept = page.Take(limit).ToList();
-        var next = page.Count > limit ? new NameCursor(Mark(kept[^1].DueAtUtc), kept[^1].Id).Encode(Filters(query)) : null;
+        var next = page.Count > limit ? new NameCursor(Mark(kept[^1]), kept[^1].Id).Encode(Filters(query)) : null;
         var names = kept.Count == 0
             ? new Dictionary<EmployeeId, string>()
             : await organization.GetEmployeeDisplayNamesAsync([.. kept.Select(static step => step.SubjectEmployeeId).Distinct()], cancellationToken).ConfigureAwait(false);
@@ -192,19 +201,28 @@ internal sealed class ApprovalInboxHandler(
             "dueToday=" + (query.DueToday == true ? "true" : string.Empty),
             "escalated=" + query.Escalated?.ToString(CultureInfo.InvariantCulture));
 
-    /// <summary>Where the previous page ended, or null when the cursor does not decode or is of another search.</summary>
-    internal static (DateTime DueAtUtc, Guid Id)? After(ApprovalInboxQuery query)
+    /// <summary>
+    /// Where the previous page ended, or null when the cursor does not decode or is of another search: the <c>DueAtUtc</c> of a step with a date (the ticks,
+    /// as the cursors before part 4h-2b-2 wrote them), or the <c>CreatedAtUtc</c> of a step without one (<see cref="UndatedMark"/> and its ticks).
+    /// </summary>
+    internal static (bool Dated, DateTime Mark, Guid Id)? After(ApprovalInboxQuery query)
     {
-        if (NameCursor.Decode(query.Cursor, Filters(query)) is not { } cursor
-            || cursor.Name.Length is 0 or > 19
-            || !cursor.Name.All(char.IsAsciiDigit)
-            || !long.TryParse(cursor.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+        if (NameCursor.Decode(query.Cursor, Filters(query)) is not { } cursor)
+        {
+            return null;
+        }
+
+        var dated = !cursor.Name.StartsWith(UndatedMark, StringComparison.Ordinal);
+        var digits = dated ? cursor.Name : cursor.Name[UndatedMark.Length..];
+        if (digits.Length is 0 or > 19
+            || !digits.All(char.IsAsciiDigit)
+            || !long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
             || ticks > DateTime.MaxValue.Ticks)
         {
             return null;
         }
 
-        return (new DateTime(ticks, DateTimeKind.Utc), cursor.Id);
+        return (dated, new DateTime(ticks, DateTimeKind.Utc), cursor.Id);
     }
 
     /// <summary>The initials of a name: the first letter of its first two words, in capitals (<c>Lupita García</c> → <c>LG</c>).</summary>
@@ -225,10 +243,17 @@ internal sealed class ApprovalInboxHandler(
     internal static EmployeeScope HrScope(EmployeeScope scope) =>
         scope.IsWholeTenant ? EmployeeScope.WholeTenant : scope.Units.Aggregate(EmployeeScope.Nothing, static (union, unit) => union.Union(EmployeeScope.Within(unit)));
 
-    private static string Mark(DateTime dueAtUtc) => dueAtUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+    /// <summary>The prefix of the mark of a cursor that ends on a step without <c>DueAtUtc</c>.</summary>
+    internal const string UndatedMark = "n";
+
+    private static string Mark(ApprovalStep step) =>
+        step.DueAtUtc is { } due ? due.Ticks.ToString(CultureInfo.InvariantCulture) : UndatedMark + step.CreatedAtUtc.Ticks.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>An instant of a column of <c>req</c> as 07 writes it: UTC with milliseconds and <c>Z</c>.</summary>
     internal static string Text(DateTime utc) => DueText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
+
+    /// <summary>An instant of a nullable column of <c>req</c> as 07 writes it, or null.</summary>
+    internal static string? Text(DateTime? utc) => utc is { } value ? Text(value) : null;
 
     /// <summary>A step as the inbox shows it, with the name of its worker; the detail of a step (part 4f-2) starts from it.</summary>
     internal static ApprovalInboxItem Item(ApprovalStep step, string? displayName) =>

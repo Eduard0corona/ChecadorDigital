@@ -68,6 +68,13 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
             return;
         }
 
+        // The endpoint keeps the key of a streamed body itself (POST /imports, 07 §1.4): the body is never buffered here.
+        if (metadata.HandledByEndpoint)
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
         // SUPUESTO: without a tenant the request is not authenticated, and its authorization refuses it; the key belongs to a tenant, so it is not looked up.
         if (context.RequestServices.GetRequiredService<ITenantContext>().TenantId is null)
         {

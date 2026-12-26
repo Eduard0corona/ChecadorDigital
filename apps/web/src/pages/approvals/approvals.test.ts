@@ -8,11 +8,14 @@ import {
   isDueSoon,
   keptRejectionOf,
   problemText,
+  reassignFromOf,
   resolutionText,
   stepBadge,
   stepPath,
   urgencyOf,
 } from './approvals';
+import { reassignFailure } from './reassign';
+import { timelineOf } from './StepContext';
 
 const t = createI18n().t;
 const NOW = Date.parse('2027-01-14T18:00:00Z');
@@ -38,6 +41,11 @@ describe('the urgency of a step', () => {
     expect(isDueSoon({ dueAt: at(24 * 60 * MINUTE) }, NOW)).toBe(true);
     expect(isDueSoon({ dueAt: at(24 * 60 * MINUTE + 1) }, NOW)).toBe(false);
     expect(isDueSoon({ dueAt: at(-7 * 24 * 60 * MINUTE) }, NOW)).toBe(true);
+  });
+
+  it('reads a step without a due time (a notice, NoticeOnly) as "Sin vencimiento": never overdue nor due today', () => {
+    expect(urgencyOf(t, null, NOW)).toEqual({ text: 'Sin vencimiento', overdue: false });
+    expect(isDueSoon({ dueAt: null }, NOW)).toBe(false);
   });
 });
 
@@ -181,5 +189,91 @@ describe('the way back from the page of a step', () => {
 
   it('puts the id of a step in its address', () => {
     expect(stepPath('a/b')).toBe('/aprobaciones/a%2Fb');
+  });
+});
+
+describe('the failure of a reassignment (part 4f-3b-2)', () => {
+  it.each([
+    [401, 'Unauthorized', null, 'session'],
+    [409, 'Conflict', '1', 'running'],
+    [409, 'Conflict', null, 'applied'],
+    [0, 'NetworkError', null, 'unknown'],
+    [502, 'BadGateway', null, 'unknown'],
+    [400, 'ValidationFailed', null, 'invalid'],
+    [403, 'ConflictOfInterest', null, 'ownRecord'],
+    [403, 'Forbidden', null, 'forbidden'],
+    [404, 'NotFound', null, 'gone'],
+    [409, 'InvalidStateTransition', null, 'notAllowed'],
+    [409, 'RequestAlreadyResolved', null, 'other'],
+    [412, 'PreconditionFailed', null, 'changed'],
+    [422, 'IdempotencyKeyReused', null, 'other'],
+  ] as const)('reads a %i %s (Retry-After: %s) as %s', (status, code, retryAfter, failure) => {
+    expect(reassignFailure(new ApiProblem(status, { status, code }, retryAfter))).toBe(failure);
+  });
+
+  it('opens the form of "Reasignar" only when the card asked for it', () => {
+    expect(reassignFromOf({ reassign: true })).toBe(true);
+    expect(reassignFromOf({ reassign: 'true' })).toBe(false);
+    expect(reassignFromOf({ approvalFrom: 's1' })).toBe(false);
+    expect(reassignFromOf(null)).toBe(false);
+  });
+});
+
+describe('the timeline of a step (part 4f-3b-2)', () => {
+  const step = {
+    stepId: 's1',
+    level: 2,
+    openedAt: '2027-01-15T00:30:00.000Z',
+    escalated: false,
+  };
+  const event = (eventId: string, recordedAt: string) => ({
+    eventId,
+    eventType: 'Requested',
+    fromStatus: null,
+    status: 'PendingApproval',
+    actor: { kind: 'System', role: 'System', displayName: null },
+    recordedAt,
+    contentSha256: 'q',
+    reauthenticatedAt: null,
+    note: null,
+    evidence: null,
+    ledgerSeq: 1,
+  });
+
+  it('puts every line in the order of its time, and a line without one last', () => {
+    const lines = timelineOf(
+      t,
+      {
+        ...step,
+        status: 'Cancelled',
+        resolution: { at: null, by: null, byYou: false, withChanges: false },
+      },
+      {
+        timeline: [
+          event('late', '2027-01-16T00:00:00.000Z'),
+          event('early', '2027-01-14T00:00:00.000Z'),
+        ],
+      },
+    );
+    expect(lines.map((line) => line.key)).toEqual(['early', 's1-opened', 'late', 's1-resolved']);
+    expect(lines.at(-1)).toMatchObject({ text: 'Se canceló', when: '' });
+  });
+
+  it('says who resolved a step, also when it was whoever reads it', () => {
+    const [, resolved] = timelineOf(
+      t,
+      {
+        ...step,
+        status: 'Rejected',
+        resolution: {
+          at: '2027-01-16T03:30:00.000Z',
+          by: 'Ana Torres',
+          byYou: true,
+          withChanges: false,
+        },
+      },
+      null,
+    );
+    expect(resolved).toMatchObject({ text: 'Se rechazó', when: 'Tú, 15/01/2027 21:30' });
   });
 });

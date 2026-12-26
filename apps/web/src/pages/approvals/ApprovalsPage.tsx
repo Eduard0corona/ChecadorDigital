@@ -1,17 +1,20 @@
 import { serverNow, type ApprovalContextEntry, type ApprovalInboxItem } from '@jornada/api-client';
-import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
+import { Button, EmptyState, ErrorState, FormField, controlClasses } from '@jornada/ui-web';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, ListFilter, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { kindText, proposedText, punchValueText, reasonText } from '../corrections/corrections';
+import { useHoldsOverOthers, useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
+import { useWorkSiteOptions } from '../reviews/punchReviews';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { dayText } from '../workdays/workdays';
 import {
   INBOX_ROOT,
   KNOWN_TYPES,
+  SCOPE_FILTER_PERMISSIONS,
   approvalFromOf,
   contextTexts,
   correctionCardOf,
@@ -24,6 +27,7 @@ import {
   typeOf,
   urgencyOf,
   useInbox,
+  useSitePeople,
   type CorrectionCard,
   type KeptRejection,
   type TypeFilter,
@@ -36,6 +40,7 @@ import {
   useKeptRejection,
   type Action,
 } from './decision';
+import { REASSIGN_PERMISSION } from './reassign';
 
 /**
  * UX-051 "Bandeja de aprobaciones" (RN-200, RN-203; BLK-F2-004 part 4f-1): every step that waits for the decision of the person (07 GET
@@ -51,6 +56,14 @@ import {
  * focus goes to the heading of the card that takes its place, or to the title of the list, never to the body of the page (WCAG 2.4.3). A rejection
  * refused because the session ended keeps its comment for the way to the sign-in and back (09 §2 "Sesión vencida", `app/drafts.ts`), and "Rechazar"
  * opens again with it, still unsent, when its step is still in the inbox (SUPUESTO 113).
+ *
+ * Part 4f-3b-2, for HR (UX-051 "RH: filtro de alcance y acción Reasignar"): whoever holds Approval.Reassign, Organization.View and Organization.Manage
+ * over others filters the steps by the current work site of their worker ("Centro actual del trabajador", "Todo mi alcance" by default, SUPUESTO 183
+ * and PA-F2-004-61), and whoever holds Approval.Reassign finds "Reasignar" on each card, which opens the page of the step with its form (SUPUESTO 184).
+ * Both are of presentation: the API decides what each person sees and reassigns. The filter is never widened by itself: while the people of the site
+ * or the pages of the inbox are read, no step is shown as of that site, no counter is given as a total and no list is said to be empty; if the people
+ * cannot be read the filter stays, with no step, until the person reads them again or chooses "Todo mi alcance". A change of permissions, of person
+ * or of tenant forgets the site chosen.
  */
 export function ApprovalsPage() {
   const { t } = useTranslation();
@@ -61,6 +74,26 @@ export function ApprovalsPage() {
   const { query, items } = useInbox();
   const [type, setType] = useState<TypeFilter | 'all'>('all');
   const [dueSoon, setDueSoon] = useState(false);
+  // The filter of scope of HR (SUPUESTO 183): a work site, or '' for the whole scope.
+  const reassigns = useHoldsOverOthers(REASSIGN_PERMISSION);
+  const viewsSites = useHoldsOverOthers(SCOPE_FILTER_PERMISSIONS[1]);
+  const findsPeople = useHoldsOverOthers(SCOPE_FILTER_PERMISSIONS[2]);
+  const filtersScope = reassigns && viewsSites && findsPeople;
+  const session = useSession();
+  const owner = `${session.tenantId}/${session.userId}`;
+  const [site, setSite] = useState('');
+  // The site chosen belongs to the person and the permissions it was chosen with: losing them, or another person or tenant, forgets it (adjusted
+  // while rendering, like the kept rejection below).
+  const [siteOwner, setSiteOwner] = useState(owner);
+  if (siteOwner !== owner) {
+    setSiteOwner(owner);
+    setSite('');
+  } else if (site !== '' && !filtersScope) {
+    setSite('');
+  }
+  const sites = useWorkSiteOptions(filtersScope);
+  const sitePeople = useSitePeople(filtersScope ? site : '', owner);
+  const siteId = useId();
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
   const [rejecting, setRejecting] = useState<ApprovalInboxItem | null>(null);
   const [now, setNow] = useState(serverNow);
@@ -91,13 +124,23 @@ export function ApprovalsPage() {
   }, []);
 
   const visible = items.filter((item) => !left.has(item.stepId));
+  // While the people of the site are read, or if they cannot be, no step is shown as if it were of that site: the list waits, or says so, and the
+  // filter is not widened to the whole scope by itself (PA-F2-004-61).
+  const bySite = site !== '' && filtersScope;
+  const scoped = !bySite
+    ? visible
+    : visible.filter((item) => sitePeople.ids?.has(item.employee.id) === true);
+  // Whether what is shown is all there is: every page of the inbox, and every person of the site. Until then no counter is a total and no list is
+  // empty.
+  const inboxRead = query.isSuccess && !query.hasNextPage;
+  const complete = inboxRead && (!bySite || sitePeople.ids !== null);
   const ofType = (filter: TypeFilter | 'all') => (item: ApprovalInboxItem) =>
     filter === 'all' || typeOf(item) === filter;
   const due = (item: ApprovalInboxItem) => !dueSoon || isDueSoon(item, now);
-  const shown = visible.filter((item) => ofType(type)(item) && due(item));
+  const shown = scoped.filter((item) => ofType(type)(item) && due(item));
   const countOf = (filter: TypeFilter | 'all') =>
-    visible.filter((item) => ofType(filter)(item) && due(item)).length;
-  const dueCount = visible.filter((item) => ofType(type)(item) && isDueSoon(item, now)).length;
+    scoped.filter((item) => ofType(filter)(item) && due(item)).length;
+  const dueCount = scoped.filter((item) => ofType(type)(item) && isDueSoon(item, now)).length;
   const filters: readonly (TypeFilter | 'all')[] = [
     'all',
     ...KNOWN_TYPES,
@@ -240,7 +283,7 @@ export function ApprovalsPage() {
                 {filter === 'all'
                   ? t(($) => $.page.approvals.filters.all)
                   : t(($) => $.page.approvals.filters[filter])}{' '}
-                <span className="tabular-nums">{countOf(filter)}</span>
+                <Count complete={complete} value={countOf(filter)} />
               </Button>
             ))}
           </div>
@@ -253,11 +296,78 @@ export function ApprovalsPage() {
             variant={dueSoon ? 'default' : 'outline'}
           >
             {t(($) => $.page.approvals.filters.dueSoon)}{' '}
-            <span className="tabular-nums">{dueCount}</span>
+            <Count complete={complete} value={dueCount} />
           </Button>
           <p className="w-full text-note text-muted-foreground">
             {t(($) => $.page.approvals.filters.dueSoonHelp)}
           </p>
+          {filtersScope && (
+            <FormField
+              className="w-full max-w-sm"
+              description={
+                sites.failed
+                  ? t(($) => $.page.approvals.filters.sitesFailed)
+                  : t(($) => $.page.approvals.filters.siteHelp)
+              }
+              id={siteId}
+              label={t(($) => $.page.approvals.filters.site)}
+            >
+              {(control) => (
+                <select
+                  {...control}
+                  aria-busy={sites.loading}
+                  className={controlClasses}
+                  onChange={(event) => {
+                    setSite(event.target.value);
+                  }}
+                  value={site}
+                >
+                  <option value="">{t(($) => $.page.approvals.filters.allSites)}</option>
+                  {sites.options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+          )}
+          {bySite && sitePeople.reading && (
+            <p className="w-full text-note" role="status">
+              {t(($) => $.page.approvals.filters.siteReading)}
+            </p>
+          )}
+          {bySite && sitePeople.failed && (
+            <div
+              className="flex w-full max-w-prose flex-col gap-2 rounded-card border border-destructive p-4"
+              role="alert"
+            >
+              <p>{t(($) => $.page.approvals.filters.siteFailed)}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => void sitePeople.query.refetch()}
+                  type="button"
+                  variant="outline"
+                >
+                  {t(($) => $.page.approvals.filters.siteRetry)}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setSite('');
+                  }}
+                  type="button"
+                  variant="outline"
+                >
+                  {t(($) => $.page.approvals.filters.siteWhole)}
+                </Button>
+              </div>
+            </div>
+          )}
+          {query.isSuccess && query.hasNextPage && (
+            <p className="w-full text-note" role="status">
+              {t(($) => $.page.approvals.filters.partial)}
+            </p>
+          )}
         </div>
       )}
       {query.isPending && <LoadingRows />}
@@ -281,7 +391,7 @@ export function ApprovalsPage() {
           title={t(($) => $.page.approvals.empty.title)}
         />
       )}
-      {visible.length > 0 && shown.length === 0 && (
+      {visible.length > 0 && shown.length === 0 && complete && (
         <EmptyState
           body={t(($) => $.page.approvals.filtered.body)}
           icon={ListFilter}
@@ -304,6 +414,7 @@ export function ApprovalsPage() {
                   }}
                   item={item}
                   now={now}
+                  reassigns={reassigns}
                   onApprove={() => {
                     decision.start({ item, action: 'Approve', comment: null });
                   }}
@@ -343,6 +454,8 @@ interface ApprovalCardProps {
   /** A decision is under way: the buttons stay where they are (and keep the focus) but do nothing. */
   busy: boolean;
   headingRef: (element: HTMLHeadingElement | null) => void;
+  /** The session holds Approval.Reassign: "Reasignar" leads to the page of the step with its form (part 4f-3b-2). */
+  reassigns: boolean;
   onApprove: () => void;
   onReject: () => void;
 }
@@ -353,7 +466,15 @@ interface ApprovalCardProps {
  * 07 defines, the urgency and "Escalada a ti", the actions the API allows and "Ver más" (UX-052, part 4f-3a-1). Another type, or a card of a shape
  * this web does not know, shows a generic text and no actions (SUPUESTO 105), and its page. Who delegated the step is not shown (SUPUESTO 108).
  */
-function ApprovalCard({ item, now, busy, headingRef, onApprove, onReject }: ApprovalCardProps) {
+function ApprovalCard({
+  item,
+  now,
+  busy,
+  headingRef,
+  reassigns,
+  onApprove,
+  onReject,
+}: ApprovalCardProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const card = correctionCardOf(item);
@@ -428,6 +549,18 @@ function ApprovalCard({ item, now, busy, headingRef, onApprove, onReject }: Appr
         >
           {t(($) => $.page.approvals.card.more)}
         </Link>
+        {reassigns && (
+          <Link
+            aria-label={t(($) => $.page.approvals.detail.reassign.actionLabel, {
+              name: subject.name,
+            })}
+            className="inline-flex min-h-touch items-center px-2 text-primary underline underline-offset-4"
+            state={{ reassign: true }}
+            to={stepPath(item.stepId)}
+          >
+            {t(($) => $.page.approvals.detail.reassign.action)}
+          </Link>
+        )}
       </div>
     </section>
   );
@@ -483,5 +616,17 @@ export function StepDatum({
         </ul>
       )}
     </>
+  );
+}
+
+/** A counter of a filter: the number of the steps read once everything is read, and a mark of "still counting" until then (PA-F2-004-61). */
+function Count({ complete, value }: { readonly complete: boolean; readonly value: number }) {
+  const { t } = useTranslation();
+  return complete ? (
+    <span className="tabular-nums">{value}</span>
+  ) : (
+    <span aria-label={t(($) => $.page.approvals.filters.counting)} className="tabular-nums">
+      …
+    </span>
   );
 }

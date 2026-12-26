@@ -184,6 +184,47 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_step_without_a_due_time_is_never_due_today_and_comes_after_every_step_with_one_by_its_creation_in_pages_with_a_cursor()
+    {
+        // 07 API-Approvals: dueAt is null only in a step of a notice without escalation (NoticeOnly). Nothing opens one before part 4i, so the steps are
+        // written as it will (BLK-F2-004 part 4h-2b-2): the readers already take them.
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (employee, _) = await WorkerAsync(identity, api);
+        using var admin = await AdminAsync(identity, api);
+        var soon = await UndueStepAsync(identity.Database, employee, "DATEADD(HOUR, 1, SYSUTCDATETIME())", "DATEADD(HOUR, -1, SYSUTCDATETIME())");
+        var lateNotice = await UndueStepAsync(identity.Database, employee, "NULL", "DATEADD(HOUR, -2, SYSUTCDATETIME())");
+        var later = await UndueStepAsync(identity.Database, employee, "DATEADD(HOUR, 30, SYSUTCDATETIME())", "DATEADD(HOUR, -5, SYSUTCDATETIME())");
+        var earlyNotice = await UndueStepAsync(identity.Database, employee, "NULL", "DATEADD(HOUR, -3, SYSUTCDATETIME())");
+
+        // The ones with a date by their date, then the ones without by when they opened; "vencen hoy" leaves the notices out.
+        (await ItemsAsync(admin)).ShouldBe([soon, later, earlyNotice, lateNotice]);
+        (await ItemsAsync(admin, "?dueToday=true")).ShouldBe([soon]);
+
+        // In pages of one, across the step with a date and the steps without.
+        List<Guid> seen = [];
+        string? cursor = null;
+        do
+        {
+            var (status, page, _) = await InboxAsync(admin, $"{Inbox}?limit=1" + (cursor is null ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}"));
+            status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
+            seen.AddRange(Subjects(page));
+            cursor = (string?)page["nextCursor"];
+        }
+        while (cursor is not null && seen.Count < 10);
+        seen.ShouldBe([soon, later, earlyNotice, lateNotice]);
+
+        // Its item and its detail say dueAt null, never a date that was made up.
+        var (_, all, _) = await InboxAsync(admin, Inbox);
+        var notice = all["items"]!.AsArray().Single(item => Guid.Parse((string)item!["subjectId"]!) == earlyNotice)!;
+        notice.AsObject().ContainsKey("dueAt").ShouldBeTrue();
+        notice["dueAt"].ShouldBeNull();
+        var (detailStatus, detail) = await PunchReadTests.GetAsync(admin, $"/api/v1/approvals/{notice["stepId"]}");
+        detailStatus.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        (detail.ContainsKey("dueAt"), detail["dueAt"]).ShouldBe((true, null));
+    }
+
+    [Fact]
     public async Task A_command_its_route_cannot_keep_is_dropped_and_not_retried()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
@@ -375,6 +416,24 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         var (status, problem, _) = await InboxAsync(client, path);
         status.ShouldBe(HttpStatusCode.BadRequest, problem.ToJsonString());
         problem["errors"]!.AsObject().ContainsKey(field).ShouldBeTrue(problem.ToJsonString());
+    }
+
+    // A pending step of HR of the scope about the worker, with the due time and the creation given as SQL; its subject is returned.
+    private static async Task<Guid> UndueStepAsync(TestDatabase database, Guid employee, string dueAtUtc, string createdAtUtc)
+    {
+        var subject = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $$"""
+            INSERT INTO req.ApprovalStep (Id, TenantId, SubjectModule, SubjectType, SubjectId, SubjectEmployeeId, RequesterUserId, Level, AssigneeKind,
+                Status, DueAtUtc, EscalationLevel, SummaryJson, CreatedAtUtc)
+            VALUES (NEWID(), @tenant, 'TimeTracking', 'PunchCorrection', @subject, @employee, NEWID(), 1, 'HrOfScope', 'Pending', {{dueAtUtc}}, 0, N'{}', {{createdAtUtc}});
+            """;
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@subject", subject);
+        command.Parameters.AddWithValue("@employee", employee);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        return subject;
     }
 
     internal static Task<Dictionary<string, object?>> StepAsync(TestDatabase database, Guid subject) =>

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Jornada.Application;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Persistence;
@@ -30,7 +31,7 @@ public sealed class NotificationHandlersTests
     public void The_category_lives_in_the_two_tables_of_notif_each_with_its_own_handler()
     {
         using var context = Context();
-        IPersonalDataHandler[] handlers = [new NotificationRecordsHandler(context, new Accounts()), new NotificationDeliveriesHandler(context, new Accounts())];
+        IPersonalDataHandler[] handlers = [Handler("notif.Notification", context), Handler("notif.NotificationDelivery", context)];
 
         handlers.ShouldAllBe(static handler => handler.Category == DataCategory.Notifications);
         handlers.Select(static handler => handler.Store)
@@ -59,13 +60,14 @@ public sealed class NotificationHandlersTests
         foreach (var measure in new[] { RetentionMeasure.Block, RetentionMeasure.Dissociate })
         {
             var expire = new RetentionContext(Tenant, Guid.CreateVersion7(), measure, new RetentionSelection.RecordedBefore(Instant.FromUtc(2026, 9, 1, 0, 0)), true, new NoHolds());
-            await Should.ThrowAsync<InvalidOperationException>(() => handler.ExpireAsync(expire, Token), $"{measure}: 06 §8 says DELETE");
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.ExpireAsync(expire, Token), $"{measure}: 06 §8 says DELETE"))
+                .Message.ShouldContain("06 §8 deletes the notifications", Case.Sensitive, "refused for its measure, before the boundary is asked");
         }
     }
 
     [Theory]
     [MemberData(nameof(Stores))]
-    public async Task A_worker_who_never_had_an_account_has_no_notification_and_nothing_is_read_or_asked(string store)
+    public async Task A_worker_who_never_had_an_account_has_no_notification_to_deliver_and_nothing_is_read_or_asked(string store)
     {
         // A notification belongs to a user (RecipientUserId): an ARCO request names a worker, whose user is that of their account (PA-021-18). With none,
         // there is nothing of theirs, and the context, which never connects, is not queried.
@@ -79,12 +81,40 @@ public sealed class NotificationHandlersTests
         var delivery = new Delivery();
         (await handler.AccessAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), Token)).Outcomes.ShouldBeEmpty();
         (await handler.DeliverAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), delivery, Token)).Outcomes.ShouldBeEmpty();
-        (await handler.SuppressAsync(new(Tenant, Guid.CreateVersion7(), worker, false, holds), Token)).Outcomes.ShouldBeEmpty();
-        (await handler.ExpireAsync(
-            new(Tenant, Guid.CreateVersion7(), RetentionMeasure.Delete, new RetentionSelection.OfSubjects(worker), false, holds), Token)).Outcomes.ShouldBeEmpty();
-        holds.Asked.ShouldBe(0, "nothing to erase, nothing to ask about");
+        holds.Asked.ShouldBe(0, "an access asks no hold");
         delivery.Written.ShouldBeEmpty("nothing of theirs to deliver (part 33i-1a)");
-        accounts.Asked.ShouldBe([employee, employee, employee, employee]);
+        accounts.Asked.ShouldBe([employee, employee]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Stores))]
+    public async Task PA_120_the_suppression_and_the_term_go_to_the_signed_boundary_before_any_account_hold_or_row_and_never_answer_a_result(string store)
+    {
+        // BLK-F1-033 part 33g-1f-2b (open question 120): both stores ask retention.usp_SuppressNotifications first, dry run included, before the account of
+        // the worker (the current link that open question 116 rejects), a legal hold or a row. Outside a command there is no transaction to call it in, so
+        // it fails closed right there: no Deleted, no count and no empty result. What it answers inside a command is in NotificationRetentionTests.
+        using var context = Context();
+        var accounts = new Accounts();
+        var handler = Handler(store, context, accounts);
+        var holds = new NoHolds();
+        foreach (var dryRun in new[] { true, false })
+        {
+            foreach (var subject in new[] { PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7())), PersonalDataSubject.Of(UserId.From(Guid.CreateVersion7())) })
+            {
+                (await Should.ThrowAsync<InvalidOperationException>(() => handler.SuppressAsync(new(Tenant, Guid.CreateVersion7(), subject, dryRun, holds), Token)))
+                    .Message.ShouldContain("inside the transaction of a command", Case.Sensitive, $"suppression, dry run {dryRun}");
+                (await Should.ThrowAsync<InvalidOperationException>(() => handler.ExpireAsync(
+                        new(Tenant, Guid.CreateVersion7(), RetentionMeasure.Delete, new RetentionSelection.OfSubjects(subject), dryRun, holds), Token)))
+                    .Message.ShouldContain("inside the transaction of a command", Case.Sensitive, $"term by people, dry run {dryRun}");
+            }
+
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.ExpireAsync(
+                    new(Tenant, Guid.CreateVersion7(), RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Instant.FromUtc(2026, 9, 1, 0, 0)), dryRun, holds), Token)))
+                .Message.ShouldContain("inside the transaction of a command", Case.Sensitive, $"term by age, dry run {dryRun}");
+        }
+
+        accounts.Asked.ShouldBeEmpty("the current link of the account is never read to suppress");
+        holds.Asked.ShouldBe(0, "nothing is erased, so no hold is asked");
     }
 
     [Theory]
@@ -146,10 +176,13 @@ public sealed class NotificationHandlersTests
 
     private static IPersonalDataHandler Handler(string store, NotificationsDbContext context, Accounts? accounts = null) => store switch
     {
-        "notif.Notification" => new NotificationRecordsHandler(context, accounts ?? new Accounts()),
-        "notif.NotificationDelivery" => new NotificationDeliveriesHandler(context, accounts ?? new Accounts()),
+        "notif.Notification" => new NotificationRecordsHandler(context, accounts ?? new Accounts(), Boundary()),
+        "notif.NotificationDelivery" => new NotificationDeliveriesHandler(context, accounts ?? new Accounts(), Boundary()),
         _ => throw new ArgumentOutOfRangeException(nameof(store)),
     };
+
+    /// <summary>The signed boundary over a unit of work that never connects and has no command in progress.</summary>
+    private static SignedNotificationSuppressionReader Boundary() => new(new UnitOfWorkConnection(static () => "Server=unreachable.invalid;Connect Timeout=1"));
 
     /// <summary>A context that never connects: what these tests check is decided before any query.</summary>
     private static NotificationsDbContext Context() =>

@@ -204,6 +204,23 @@ La primera se escapaba con la lista de tablas tomada de los predicados: quitarle
 - el trigger sin `NOT EXISTS (inserted)`;
 - de control, el procedimiento sin firma.
 
+## 13. Tiempo de la suite de integración: plantillas por combinación de migraciones (24-dic-2026)
+
+**Síntoma.** El job `backend` de CI pasó de 40-45 min a 60 min tras #518, a 76 min en #519 y a más de 90 min (cancelado por `timeout-minutes`, sin prueba roja) en main 9548f99 y en el PR #520. En local (4 CPU) las de integración tardaban 97 min 36 s.
+
+**Causa.** Desde BLK-F1-033 (#515, #518, #519) cada corrida de `DatabaseMigrator` firma otra vez los procedimientos de `retention`: crea un certificado nuevo por cada uno de los 10 del inventario (06 §9.1, rotación `PerDeployment`). `CREATE CERTIFICATE` genera una llave RSA y cuesta unos 0.6 s de CPU de SQL Server. Una migración del producto completo pasó de unos 3 s a 12-19 s, y una segunda corrida sobre la misma base, de 1.5 s a 9-11 s. Las pruebas corrían el migrador una vez por prueba (`TestDatabase.CreateAsync`) y dos en cada prueba de la API: la base de identidad y luego `ApiServer.StartAsync`, que la migraba otra vez con los esquemas de la API. Con 4 hilos y SQL Server al límite de CPU, la suma de las duraciones de las pruebas era de 23 054 s. `StructureEndpointsTests`, una sola colección de 164 pruebas en serie, sumaba 86 min.
+
+**Cambio (solo en el soporte de pruebas).**
+- `SqlServerFixture.CreateDatabaseFromTemplateAsync`: la primera petición de cada combinación de migraciones (y de `READ_COMMITTED_SNAPSHOT`) crea una base, la llena con el migrador real, la respalda en el contenedor (`BACKUP ... COPY_ONLY`) y la borra. Cada prueba recibe su propia copia restaurada con un nombre nuevo (unos 0.4 s) y la sigue borrando al terminar. Una plantilla que falla no se guarda.
+- `TestDatabase.CreateAsync` con RLS usa esa plantilla: las tablas de ejemplo y luego el migrador, como antes, pero una vez por combinación. Sin RLS no cambia.
+- `ApiServer.StartAsync`: si nada ha usado el `IdentityServer` desde `StartAsync` (ni su base, ni su host, ni su cadena de conexión), su base se reemplaza, con el mismo nombre, por la copia de la plantilla de identidad + API. Luego se registran otra vez los clientes OIDC y el usuario del login del host. Así queda la base que da un despliegue que migra todos los módulos antes de arrancar los hosts. Si la prueba ya usó la identidad, como SEC-024, que pregunta a la identidad sola sin el esquema `org`, el migrador corre en el lugar como antes. Esa migración incremental sigue cubierta.
+
+No se saltó, desactivó ni puso en cuarentena ninguna prueba, ni se quitó ninguna aserción. Las pruebas que prueban el migrador (`RetentionSignatureTests`, `RlsCoverageTests`, `AppendOnlyTests`, etc.) lo siguen llamando ellas mismas sobre su base.
+
+**Resultado en local (4 CPU, misma máquina).** De 97 min 36 s a 26 min 51 s, con 1 467 de 1 467 en verde. La suma de duraciones bajó de 23 054 s a 6 099 s, y `StructureEndpointsTests` de 5 143 s a 1 461 s. `timeout-minutes: 90` se queda.
+
+**Rollback.** Revertir el PR. Las pruebas vuelven a migrar una base por prueba.
+
 ## 9. Rollback
 
 Revertir el *squash* del PR. No hay tablas de negocio ni datos. Una base ya migrada conserva la política y la función de RLS, que no estorban: las tablas cubiertas no existen sin los módulos. Se pueden quitar con `DROP SECURITY POLICY Security.TenantIsolation; DROP FUNCTION Security.fn_TenantPredicate;`.

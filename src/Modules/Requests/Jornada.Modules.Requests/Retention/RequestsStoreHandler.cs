@@ -103,13 +103,6 @@ internal abstract class RequestsStoreHandler(RequestsDbContext context, IEmploye
     internal static InvalidOperationException PrivilegedPathPending(PersonalDataStore store, RetentionMeasure measure) => new(
         $"The measure {measure} on {store} goes through the signed procedures of retention (part 33g-1, PR #48); the application does not run it.");
 
-    /// <summary>
-    /// The suppression of a store whose rows the application only inserts and the retention suppresses (06 §5.1, suppressible): it goes through the signed
-    /// procedures of retention (part 33g-1, PR #48), which ask <c>IsHeld()</c> first (D28), and fails closed until then, so nothing is erased and no legal hold
-    /// is asked; the pipeline rolls the operation back.
-    /// </summary>
-    internal static InvalidOperationException SuppressionPending(PersonalDataStore store) => new(
-        $"The suppression of {store} goes through the signed procedures of retention (part 33g-1, PR #48); the application does not run it; nothing is erased.");
 
     /// <summary>The records of the worker in this store, each with its id (<see cref="PersonalDataItems"/>) and its fields.</summary>
     /// <param name="worker">The worker of the titular.</param>

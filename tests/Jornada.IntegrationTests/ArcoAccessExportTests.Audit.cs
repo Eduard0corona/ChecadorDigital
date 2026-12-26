@@ -27,9 +27,11 @@ public sealed partial class ArcoAccessExportTests
 
     private const string BrunoScope = """{"team":"team-bruno"}""";
 
-    private const string OnBrunoChanges = """[{"field":"note","changed":true,"digest":"b2b2"}]""";
+    // The digests of a colleague's changes are markers with letters that are not hexadecimal, so that no GUID or SHA-256 of the package can contain them
+    // by chance (a four-digit hexadecimal marker appears in about 1.4% of the packages; CI of #518).
+    private const string OnBrunoChanges = """[{"field":"note","changed":true,"digest":"huella-sobre-colega"}]""";
 
-    private const string BrunoChanges = """[{"field":"Email","changed":true,"digest":"c3c3"}]""";
+    private const string BrunoChanges = """[{"field":"Email","changed":true,"digest":"huella-de-colega"}]""";
 
     private const string EmptySummary = "{}";
 
@@ -39,6 +41,9 @@ public sealed partial class ArcoAccessExportTests
     [
         ("Audit", "Sql:compl.AuditEntry"), ("Audit", "Sql:compl.LegalHold"), ("Audit", "Sql:compl.PurgeLogEntry"), ("Network", "Sql:compl.AuditEntryNetwork"),
     ];
+
+    // The network of the punches and the rejected submissions (part 33g-1e).
+    private static readonly string[] TimeNetworkStores = ["Sql:time.PunchNetwork", "Sql:time.RejectedSubmission"];
 
     [Fact]
     public async Task PRV_018_the_access_delivers_the_part_of_the_logs_that_identifies_the_worker_and_nothing_of_who_else_acted_a_colleague_or_tenant_B()
@@ -52,8 +57,10 @@ public sealed partial class ArcoAccessExportTests
         (job.Status, job.ErrorCode, job.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), null, 11));
         var text = Encoding.UTF8.GetString(world.Blobs.Read((await FilesAsync(database, job.Id)).Single().BlobPath, "application/json"));
         var package = JsonNode.Parse(text)!.AsObject();
-        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 11), "the network of the punches waits for 33g-1");
+        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((true, 11), "the network of the punches and the rejected submissions has its handler (part 33g-1e)");
         Categories(package).ShouldBe(["Audit", "Network"]);
+        TimeNetworkStores.Select(name => $"{name}|{(string?)Store(Category(package, "Network")["stores"]!.AsArray(), name)["status"]}|{(int?)Store(Category(package, "Network")["stores"]!.AsArray(), name)["items"]}")
+            .ShouldBe(["Sql:time.PunchNetwork|Delivered|0", "Sql:time.RejectedSubmission|Delivered|0"], "she has no web punch nor rejected submission here");
         AuditStores.Select(pair => $"{pair.Store}|{(string?)Store(Category(package, pair.Category)["stores"]!.AsArray(), pair.Store)["status"]}|"
             + $"{(int?)Store(Category(package, pair.Category)["stores"]!.AsArray(), pair.Store)["items"]}").ShouldBe(
             ["Sql:compl.AuditEntry|Delivered|5", "Sql:compl.LegalHold|Delivered|2", "Sql:compl.PurgeLogEntry|Delivered|2", "Sql:compl.AuditEntryNetwork|Delivered|2"]);
@@ -107,7 +114,7 @@ public sealed partial class ArcoAccessExportTests
         foreach (var withheld in new[]
         {
             "Bruno", "JL-777", "JL-100", "Demanda", "Inspecci", "Laudo", "198.51.100.9", "Navegador de RH", "Navegador de Bruno", "Navegador en B", "192.0.2.1",
-            "b2b2", "c3c3", "team-bruno", "radiusM", "HrAdmin", "Caso en B", "Motivo en B", Convert.ToHexStringLower(a.HrCommitment), Convert.ToHexStringLower(a.AnaSalt), Convert.ToHexStringLower(a.HrSalt),
+            "huella-sobre-colega", "huella-de-colega", "team-bruno", "radiusM", "HrAdmin", "Caso en B", "Motivo en B", Convert.ToHexStringLower(a.HrCommitment), Convert.ToHexStringLower(a.AnaSalt), Convert.ToHexStringLower(a.HrSalt),
         })
         {
             text.ShouldNotContain(withheld, Case.Insensitive);
@@ -159,8 +166,8 @@ public sealed partial class ArcoAccessExportTests
         var before = await AuditSnapshotAsync(database);
 
         // Each handler as the pipeline calls it, with the real filter of its category and Ana's hold on Audit and Network in force: the logs are kept for
-        // their retention of security, the hold for the life of the tenant, the network waits for the privileged path, the block of a resolution records only
-        // the resolution and the block by term is of BLK-F2-001. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
+        // their retention of security (the network of the log too, part 33g-1f-1), the hold for the life of the tenant, the block of a resolution records
+        // only the resolution and the block by term is of BLK-F2-001. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
         foreach (var (category, name) in AuditStores)
         {
             var store = name["Sql:".Length..];
@@ -170,16 +177,9 @@ public sealed partial class ArcoAccessExportTests
                 var selection = new RetentionSelection.OfSubjects(subject);
                 Task<(PersonalDataResult Result, int Asked)> Suppress() =>
                     ComplianceHandlerAsync(database, category, store, (handler, holds) => handler.SuppressAsync(Personal(subject, holds), Token));
-                if (store == "compl.AuditEntryNetwork")
-                {
-                    (await Should.ThrowAsync<InvalidOperationException>(Suppress)).Message.ShouldContain("part 33g-1, PR #48", Case.Sensitive, store);
-                }
-                else
-                {
-                    var suppressed = await Suppress();
-                    var ground = store == "compl.LegalHold" ? PersonalDataGround.LegalObligation : PersonalDataGround.SecurityAndIntegrity;
-                    (suppressed.Result.NotApplicableGround, suppressed.Asked).ShouldBe((ground, 0), store);
-                }
+                var suppressed = await Suppress();
+                var ground = store == "compl.LegalHold" ? PersonalDataGround.LegalObligation : PersonalDataGround.SecurityAndIntegrity;
+                (suppressed.Result.NotApplicableGround, suppressed.Asked).ShouldBe((ground, 0), store);
 
                 var blocked = await ComplianceHandlerAsync(database, category, store, (handler, holds) => handler.BlockAsync(Personal(subject, holds), Token));
                 (blocked.Result.Applies, blocked.Result.Outcomes.Count, blocked.Asked).ShouldBe((true, 0, 0), store);
@@ -191,7 +191,13 @@ public sealed partial class ArcoAccessExportTests
                     {
                         (await Expire()).Result.NotApplicableGround.ShouldBe(PersonalDataGround.LegalObligation, $"{store} {measure}");
                     }
-                    else if (measure == RetentionMeasure.Delete || store == "compl.AuditEntryNetwork")
+                    else if (store == "compl.AuditEntryNetwork")
+                    {
+                        // R-IP deletes the row whole and selects it by age, never by people (part 33g-1f-1).
+                        (await Should.ThrowAsync<InvalidOperationException>(Expire)).Message
+                            .ShouldContain(measure == RetentionMeasure.Delete ? "never by people" : "does not apply to it", Case.Sensitive, $"{store} {measure}");
+                    }
+                    else if (measure == RetentionMeasure.Delete)
                     {
                         (await Should.ThrowAsync<InvalidOperationException>(Expire)).Message.ShouldContain("33g-1", Case.Sensitive, $"{store} {measure}");
                     }

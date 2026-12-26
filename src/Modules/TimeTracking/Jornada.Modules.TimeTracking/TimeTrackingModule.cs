@@ -66,6 +66,13 @@ public static class TimeTrackingModule
         services.AddScoped<IPersonalDataHandler, PunchNoteHandler>();
         services.AddScoped<IPersonalDataHandler, RiskSignalHandler>();
 
+        // Location and Network (BLK-F1-033 part 33g-1e): their access reads through the context; their suppression and their retention by term erase only
+        // through the signed procedures of retention, which only the role of retention executes (any other identity fails closed with error 229).
+        services.AddScoped<SignedPunchSuppressionReader>();
+        services.AddScoped<IPersonalDataHandler, PunchLocationHandler>();
+        services.AddScoped<IPersonalDataHandler, PunchNetworkHandler>();
+        services.AddScoped<IPersonalDataHandler, RejectedSubmissionHandler>();
+
         // What the module publishes that no module consumes yet (ADR-IMP-008): the worker marks their messages processed instead of retrying them until
         // they are poison. 07 §5.2 gives them to Attendance and Notifications; the block of the first consumer of each one removes its line
         // (CorrectionResolvedV1 and CorrectionReminderDueV1: Notifications, BLK-F1-021 part 21e-1; PunchStatusChangedV1: Notifications, part 21e-2).

@@ -16,6 +16,12 @@ public static class RateLimitPolicies
     public const string Exports = "exports";
 
     /// <summary>
+    /// The uploads of the imports (07 §1.7, D57): at most 4 streaming at once in each instance of the API, counted by the host (a concurrency limiter);
+    /// the limits of each tenant (10 an hour, 2 at once) are counted in SQL by the reservation of each upload (BLK-F1-009 part 9f-2a); priority 5.
+    /// </summary>
+    public const string Imports = "imports";
+
+    /// <summary>
     /// The reads of the boards and reports (07 §1.7): by tenant, 120 per minute; priority 4. The board of the day (<c>GET /dashboards/today</c>, BLK-F1-032
     /// part 32c-1) is the first; the reports of 04 join it.
     /// </summary>

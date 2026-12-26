@@ -133,26 +133,28 @@ public sealed class RequestsHandlersTests
     }
 
     [Fact]
-    public async Task PRV_020_the_cancellation_of_a_step_a_delegation_an_escalation_a_request_or_its_event_does_not_apply_and_that_of_a_note_waits_for_the_privileged_path_and_none_asks_a_hold()
+    public async Task PRV_020_the_cancellation_of_a_step_a_note_a_delegation_an_escalation_a_request_or_its_event_does_not_apply_while_it_supports_the_record_and_none_asks_a_hold()
     {
+        // 08 §4.10, "Solicitudes": "Bloqueo mientras sirvan de soporte laboral; luego se suprimen". Since part 33g-1f-2b (open question 121) the note
+        // answers as the other stores: the cancellation is a block recorded by the resolution, not an early deletion. Dry run or not, whether a hold would
+        // cover the titular or not, and whatever the state of the request the note is about (nothing of it is read), no row is read and no hold is asked.
         var probe = new TenantProbe();
         var accounts = new Accounts(UserId.From(Guid.CreateVersion7()));
         using var context = Context(probe);
         var subject = PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7()));
 
-        foreach (var pair in new[] { Steps, Delegations, Escalations, Requests, Events })
+        foreach (var pair in new[] { Steps, Notes, Delegations, Escalations, Requests, Events })
         {
-            var holds = new Holds();
-            var kept = await Handler(context, accounts, pair).SuppressAsync(Personal(subject, holds), Token);
-            (kept.Applies, kept.NotApplicableGround, kept.Outcomes.Count, holds.Asked)
-                .ShouldBe((false, PersonalDataGround.LegalObligation, 0, 0), $"{pair}, 08 §4.10: block while it supports the record of the workday");
+            foreach (var (dryRun, held) in new[] { (true, false), (false, false), (false, true) })
+            {
+                var holds = new Holds(held);
+                var kept = await Handler(context, accounts, pair).SuppressAsync(new(Tenant, Guid.CreateVersion7(), subject, dryRun, holds), Token);
+                (kept.Applies, kept.NotApplicableGround, kept.Outcomes.Count, holds.Asked).ShouldBe(
+                    (false, PersonalDataGround.LegalObligation, 0, 0), $"{pair}, dry run {dryRun}, held {held}, 08 §4.10: block while it supports the record of the workday");
+            }
         }
 
-        var noteHolds = new Holds();
-        (await Should.ThrowAsync<InvalidOperationException>(() => Handler(context, accounts, Notes).SuppressAsync(Personal(subject, noteHolds), Token)))
-            .Message.ShouldContain("req.RequestNote goes through the signed procedures of retention (part 33g-1, PR #48)");
-        noteHolds.Asked.ShouldBe(0, "nothing is erased, so no hold is asked");
-        (probe.Seen.Count, accounts.Asked.Count).ShouldBe((0, 0));
+        (probe.Seen.Count, accounts.Asked.Count).ShouldBe((0, 0), "nothing is read: the text, the salt and the commitment of a note stay as they are");
     }
 
     [Fact]
@@ -275,15 +277,15 @@ public sealed class RequestsHandlersTests
         public void Write(PersonalDataRecord record) => Records.Add(record);
     }
 
-    /// <summary>Counts what it is asked; nothing is held.</summary>
-    private sealed class Holds : ILegalHoldFilter
+    /// <summary>Counts what it is asked; holds everybody when <paramref name="held"/>, nobody otherwise.</summary>
+    private sealed class Holds(bool held = false) : ILegalHoldFilter
     {
         public int Asked { get; private set; }
 
         public ValueTask<LegalHoldVerdict> IsHeldAsync(PersonalDataSubject subject, DateInterval? dataDays, CancellationToken cancellationToken)
         {
             Asked++;
-            return ValueTask.FromResult(LegalHoldVerdict.NotHeld);
+            return ValueTask.FromResult(held ? LegalHoldVerdict.CoveredBy(Guid.CreateVersion7()) : LegalHoldVerdict.NotHeld);
         }
     }
 }

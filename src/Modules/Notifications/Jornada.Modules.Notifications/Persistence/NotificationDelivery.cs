@@ -14,7 +14,8 @@ namespace Jornada.Modules.Notifications.Persistence;
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (part 21b): <c>Suppressible</c>, like its notification: the application inserts it and moves its status, attempts, provider id, last error
-/// and sending instant; only the retention role deletes it, before its notification (06 §8).
+/// and sending instant. The retention role has no direct DML on it since BLK-F1-033 part 33g-1f-2b: like its notification, it is suppressed only by the
+/// signed boundary <c>retention.usp_SuppressNotifications</c>, before its notification (06 §8), which refuses it today.
 /// </para>
 /// </remarks>
 internal sealed class NotificationDelivery : ITenantOwned

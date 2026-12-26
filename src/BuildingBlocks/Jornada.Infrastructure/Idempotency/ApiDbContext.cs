@@ -23,7 +23,9 @@ public sealed class ApiDbContext(DbContextOptions<ApiDbContext> options, ITenant
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<IdempotencyRecord>(entity =>
         {
-            entity.ToTable("IdempotencyRecord");
+            // The hash of the request is missing only while a reservation of POST /imports reads its file (06 ENT-IdempotencyRecord, BLK-F1-009 part 9f-2a).
+            entity.ToTable("IdempotencyRecord", static table => table.HasCheckConstraint(
+                "CK_IdempotencyRecord_RequestHash", $"[RequestHash] IS NOT NULL OR [Status] = {IdempotencyRecord.InProgress}"));
             entity.HasKey(record => new { record.TenantId, record.IdempotencyKey });
             entity.Property(record => record.RequestHash).HasMaxLength(32).IsFixedLength();
             entity.Property(record => record.ResponseHeadersJson);

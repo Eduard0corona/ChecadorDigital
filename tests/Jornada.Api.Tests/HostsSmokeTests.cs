@@ -95,6 +95,45 @@ public sealed class HostsSmokeTests
     }
 
     [Fact]
+    public async Task The_signed_reads_of_retention_are_registered_only_by_the_composition_of_the_retention_host_and_it_builds()
+    {
+        // BLK-F1-033 parts 33g-1b to 33g-1d (06 §8, ADR-IMP-015): the Worker reads the account of a worker and what the pipeline and IsHeld() need,
+        // and writes what the pipeline records and its audit log (the head and the entry), through the context of each module; only the composition of the retention host (disabled until 33g-1f) replaces them with the signed procedures of retention.
+        // Development validates the whole graph when the host is built; neither host is started.
+        var worker = WorkerHost.CreateBuilder(["--environment", "Development"]);
+        worker.Logging.ClearProviders();
+        worker.WebHost.UseTestServer();
+        Implementations(worker.Services).ShouldBe(
+            ("EmployeeAccounts", "ContextRetentionReads", "ContextRetentionWrites", "ContextAuditChainHeads", "ContextAuditEntryWrites"), "the Worker as it is deployed");
+        await using (WorkerHost.Build(worker))
+        {
+        }
+
+        var retention = WorkerHost.CreateBuilder(["--environment", "Development"]);
+        retention.Logging.ClearProviders();
+        retention.WebHost.UseTestServer();
+        retention.Services.AddRetentionReads();
+        Implementations(retention.Services).ShouldBe(
+            ("SignedEmployeeAccountReader", "SignedRetentionReader", "SignedRetentionReader", "SignedAuditChainHeadReader", "SignedRetentionReader"), "the retention host");
+        await using var host = WorkerHost.Build(retention);
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(Jornada.Modules.Compliance.Contracts.Retention.ILegalHoldQueries)).ShouldBeTrue();
+
+        static (string Accounts, string Reads, string Writes, string AuditHeads, string AuditEntries) Implementations(IServiceCollection services)
+        {
+            var module = typeof(Jornada.Modules.Compliance.ComplianceModule).Assembly;
+            var integrity = typeof(Jornada.Modules.Integrity.IntegrityModule).Assembly;
+            return (
+                Of(typeof(Jornada.Infrastructure.Identity.Accounts.IEmployeeAccounts)),
+                Of(module.GetType("Jornada.Modules.Compliance.Retention.IRetentionReads", throwOnError: true)!),
+                Of(module.GetType("Jornada.Modules.Compliance.Retention.IRetentionWrites", throwOnError: true)!),
+                Of(integrity.GetType("Jornada.Modules.Integrity.Ledger.IAuditChainHeads", throwOnError: true)!),
+                Of(module.GetType("Jornada.Modules.Compliance.Auditing.IAuditEntryWrites", throwOnError: true)!));
+
+            string Of(Type service) => services.Single(descriptor => descriptor.ServiceType == service).ImplementationType!.Name;
+        }
+    }
+
+    [Fact]
     public async Task The_worker_with_the_container_of_the_exports_composes_the_job_that_writes_the_evidence_packages()
     {
         // With Exports:ContainerUri the worker registers the generation of the exports (BLK-F1-029 part 29g-3), which writes the evidence package of each

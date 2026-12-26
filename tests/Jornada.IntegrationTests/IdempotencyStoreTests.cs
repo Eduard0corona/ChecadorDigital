@@ -258,7 +258,7 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
             WHERE TABLE_SCHEMA = N'api' AND TABLE_NAME <> N'__EFMigrationsHistory' AND DATA_TYPE = N'datetime2' AND DATETIME_PRECISION <> 3;
             """)).ShouldBe(0, "06 §1: instants are datetime2(3) UTC");
         (await ScalarAsync(database, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = N'api' AND DATA_TYPE = N'datetime2';"))
-            .ShouldBe(2, "control: CreatedAtUtc and ExpiresAtUtc");
+            .ShouldBe(3, "control: CreatedAtUtc, ExpiresAtUtc and LeaseUntilUtc");
     }
 
     [Fact]
@@ -286,6 +286,78 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
             services.AddJornadaIdempotencyStore();
             services.AddSingleton(clock);
         });
+
+    [Fact]
+    [Trait("TST", "TST-049")]
+    public async Task RF_ADM_007_the_key_of_an_upload_is_reserved_without_a_hash_and_only_its_own_reservation_renews_confirms_or_releases_it()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+        var person = Guid.CreateVersion7();
+        var now = Millis(TimeProvider.System.GetUtcNow().UtcDateTime);
+        var hash = ImportRequestHash.Compute(person, "Employees", BodyA);
+
+        // Free: reserved for this request without a hash, with a lease; while it lasts, another upload with it is in progress, and the store of the JSON
+        // endpoints sees another request (422), which never takes it over nor replays it.
+        var reserved = await WithKeysAsync(database, keys => keys.ReserveAsync(key, person, now, now.AddMinutes(2), TestContext.Current.CancellationToken));
+        reserved.State.ShouldBe(UploadKeyState.Reserved);
+        reserved.StartedAtUtc.ShouldBe(now);
+        (await WithKeysAsync(database, keys => keys.ReserveAsync(key, person, now.AddSeconds(1), now.AddMinutes(3), TestContext.Current.CancellationToken)))
+            .State.ShouldBe(UploadKeyState.InProgress);
+        (await WithKeysAsync(database, keys => keys.ReserveAsync(key, Guid.CreateVersion7(), now, now.AddMinutes(3), TestContext.Current.CancellationToken)))
+            .State.ShouldBe(UploadKeyState.OtherPerson);
+        (await BeginAsync(database, TestDatabase.TenantA, key, hash, person)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch);
+        (await ScalarAsync(database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}' AND RequestHash IS NULL;")).ShouldBe(1);
+
+        // Renewed and confirmed only as the reservation of this request (its instant) with its lease in force; then it holds the hash and the response.
+        var stale = now.AddMilliseconds(-1);
+        (await WithKeysAsync(database, keys => keys.RenewAsync(key, stale, now, now.AddMinutes(4), TestContext.Current.CancellationToken))).ShouldBeFalse("another reservation");
+        (await WithKeysAsync(database, keys => keys.RenewAsync(key, now, now.AddMinutes(5), now.AddMinutes(6), TestContext.Current.CancellationToken))).ShouldBeFalse("its lease ended");
+        (await WithKeysAsync(database, keys => keys.RenewAsync(key, now, now.AddMinutes(1), now.AddMinutes(4), TestContext.Current.CancellationToken))).ShouldBeTrue();
+        var response = new StoredResponse(202, new Dictionary<string, string> { ["Location"] = "/api/v1/imports/1" }, Encoding.UTF8.GetBytes("{\"id\":1}"));
+        (await WithKeysAsync(database, keys => keys.ConfirmAsync(key, stale, now, hash, response, TestContext.Current.CancellationToken))).ShouldBeFalse("another reservation");
+        (await WithKeysAsync(database, keys => keys.ConfirmAsync(key, now, now.AddMinutes(4), hash, response, TestContext.Current.CancellationToken))).ShouldBeFalse("its lease ended");
+        (await WithKeysAsync(database, keys => keys.ConfirmAsync(key, now, now.AddMinutes(1), hash, response, TestContext.Current.CancellationToken))).ShouldBeTrue();
+
+        // Confirmed: the same request is its response again, another is not; a release touches it no more; the store of the JSON endpoints sees a mismatch.
+        var confirmed = await WithKeysAsync(database, keys => keys.ReserveAsync(key, person, now.AddMinutes(2), now.AddMinutes(4), TestContext.Current.CancellationToken));
+        confirmed.State.ShouldBe(UploadKeyState.Confirmed);
+        confirmed.Matches(hash).ShouldBeTrue();
+        confirmed.Matches(ImportRequestHash.Compute(person, "Employees", BodyB)).ShouldBeFalse();
+        confirmed.Response!.Status.ShouldBe(202);
+        confirmed.Response.Headers["Location"].ShouldBe("/api/v1/imports/1");
+        Encoding.UTF8.GetString(confirmed.Response.Body).ShouldBe("{\"id\":1}");
+        await WithKeysAsync(database, async keys => { await keys.ReleaseAsync(key, now, TestContext.Current.CancellationToken); return 0; });
+        (await ScalarAsync(database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe(1, "a confirmed key is never released");
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA, person)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch);
+
+        // A reservation whose lease ended is free for a retry, which takes it over; the release of the first one then touches nothing.
+        var other = Guid.CreateVersion7();
+        (await WithKeysAsync(database, keys => keys.ReserveAsync(other, person, now, now.AddSeconds(1), TestContext.Current.CancellationToken))).State.ShouldBe(UploadKeyState.Reserved);
+        var retry = await WithKeysAsync(database, keys => keys.ReserveAsync(other, person, now.AddSeconds(2), now.AddMinutes(2), TestContext.Current.CancellationToken));
+        retry.State.ShouldBe(UploadKeyState.Reserved);
+        retry.StartedAtUtc.ShouldBe(now.AddSeconds(2));
+        await WithKeysAsync(database, async keys => { await keys.ReleaseAsync(other, now, TestContext.Current.CancellationToken); return 0; });
+        (await ScalarAsync(database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{other}';")).ShouldBe(1, "the retry keeps its reservation");
+        await WithKeysAsync(database, async keys => { await keys.ReleaseAsync(other, retry.StartedAtUtc, TestContext.Current.CancellationToken); return 0; });
+        (await ScalarAsync(database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{other}';")).ShouldBe(0, "its own release frees it");
+
+        // The CHECK of the expansion: a record without a hash is only one in progress.
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        (await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"""
+            INSERT INTO api.IdempotencyRecord (TenantId, IdempotencyKey, UserId, RequestHash, Status, CreatedAtUtc, ExpiresAtUtc)
+            VALUES (@tenant, NEWID(), NULL, NULL, 202, SYSUTCDATETIME(), DATEADD(HOUR, 24, SYSUTCDATETIME()));
+            """))).Number.ShouldBe(547, "CK_IdempotencyRecord_RequestHash");
+    }
+
+    private static DateTime Millis(DateTime utc) => new(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
+
+    private static async Task<T> WithKeysAsync<T>(TestDatabase database, Func<IUploadIdempotencyKeys, Task<T>> action)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<IUploadIdempotencyKeys>());
+    }
 
     // One request in one scope, as the middleware runs it: begin the key, send the commands, each writing a record, then abandon the key (a 5xx, or an
     // exception, as the middleware does) or not.

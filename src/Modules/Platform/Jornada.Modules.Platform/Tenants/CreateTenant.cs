@@ -44,6 +44,10 @@ internal sealed class CreateTenantValidator : IValidator<CreateTenantCommand>
 /// KEK. SUPUESTO: an assisted tenant starts <c>Active</c>, without a trial: it is the large client with a contract (RF-PLT-001); the trial of 14 days is
 /// the one of the self-service sign-up (<c>POST /signup</c>, BLK-F3-008). The KEK itself is not created here: the managed identity of the API only uses
 /// keys (<c>Key Vault Crypto User</c>, BLK-F0-008), so the runbook of the onboarding creates the key named in <c>KekKeyName</c> (BLK-F1-002 part 2f).
+/// In the same transaction it writes the provisioning of the tenant as pending (<c>plat.TenantProvisioning</c>; BLK-F2-004 part 4h-2b-3a, resolution of
+/// the owner on <c>PA-F2-004-58</c>): the command runs without a tenant in scope, so it adds no integration event; the provisioning step of the worker
+/// (<see cref="ProvisionTenantJob"/>) writes <c>TenantCreatedV1</c> later in the scope of the new tenant, and picks the row up again if the process stops
+/// in between. A command that rolls back leaves neither the tenant nor its pending provisioning.
 /// </summary>
 internal sealed class CreateTenantHandler(PlatformDbContext context, TimeProvider timeProvider, IShortCodeSource shortCodes)
     : ICommandHandler<CreateTenantCommand, TenantView>
@@ -70,6 +74,7 @@ internal sealed class CreateTenantHandler(PlatformDbContext context, TimeProvide
             CreatedAtUtc = now.UtcDateTime,
         };
         context.Tenants.Add(tenant);
+        context.TenantProvisionings.Add(new TenantProvisioningRecord { Id = id, RequestedAtUtc = tenant.CreatedAtUtc });
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return View(tenant);
     }

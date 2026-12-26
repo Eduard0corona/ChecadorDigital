@@ -25,4 +25,17 @@ public static class EmployeeAccountServiceCollectionExtensions
         services.TryAddScoped<IEmployeeAccounts, EmployeeAccounts>();
         return services;
     }
+
+    /// <summary>
+    /// What only the retention host registers (05 §4.4; 06 §8; ADR-IMP-015; BLK-F1-033 part 33g-1b), after the modules: <see cref="IEmployeeAccounts"/>
+    /// through the signed procedure <c>retention.usp_FindEmployeeAccount</c>, because the role of its connection does not read
+    /// <c>identity.TenantMembership</c>. It answers only the user of a worker, what the handlers of the personal data ask; no other host calls it.
+    /// </summary>
+    /// <param name="services">The services of the retention host.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddSignedEmployeeAccounts(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.Replace(ServiceDescriptor.Scoped<IEmployeeAccounts, SignedEmployeeAccountReader>());
+    }
 }

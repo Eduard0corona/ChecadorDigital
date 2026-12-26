@@ -125,7 +125,7 @@ public sealed partial class PersonalDataInventoryGateTests
         violations.ShouldContain(v => v.StartsWith($"{fakes}OutsideHandler declares the pair Location Sql:time.Nowhere, which is not in the inventory", StringComparison.Ordinal));
         violations.ShouldContain(v => v.StartsWith($"{fakes}OperationalHandler claims the operational store Sql:api.IdempotencyRecord", StringComparison.Ordinal));
         violations.ShouldContain(v => v.StartsWith($"{fakes}ReviewedHandler claims Sql:org.Department, reviewed as holding no personal data", StringComparison.Ordinal));
-        violations.ShouldContain(v => v.StartsWith($"{fakes}PendingHandler covers the pair Location Sql:time.PunchLocation, which the inventory lists as HandlerPending in 33g-1", StringComparison.Ordinal));
+        violations.ShouldContain(v => v.StartsWith($"{fakes}PendingHandler covers the pair Location Sql:time.PunchLocation, which the inventory lists as HandlerPending in 33i-1", StringComparison.Ordinal));
         violations.ShouldContain(v => v.StartsWith($"{fakes}TwinHandler covers the pair Location Sql:time.PunchLocation", StringComparison.Ordinal));
         violations.ShouldContain(v => v.StartsWith("Two handlers declare the pair Location Sql:time.PunchLocation", StringComparison.Ordinal));
         violations.ShouldContain("The inventory lists the pair Notifications Sql:notif.NotificationDelivery as Handled and no host resolves a handler for it.");

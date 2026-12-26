@@ -21,7 +21,8 @@ export interface ApprovalStepDetail {
   summary: JsonElement;
   context: ApprovalContextEntry[];
   openedAt: string;
-  dueAt: string;
+  /** @nullable */
+  dueAt: string | null;
   escalated: boolean;
   /** @nullable */
   delegatedFrom: string | null;

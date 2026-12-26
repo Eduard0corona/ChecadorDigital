@@ -180,14 +180,11 @@ public sealed class CorrectionExportQueriesTests(SqlServerFixture sql)
             var reason = await ScalarAsync(connection, $"SELECT ReasonNoteId FROM [time].PunchCorrection WHERE Id = '{c.Accepted}';");
             var justification = await ScalarAsync(
                 connection, $"SELECT NoteId FROM [time].PunchCorrectionEvent WHERE CorrectionId = '{c.Resolved}' AND EventType = 'EmployerResolved';");
-            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
-            await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
-            {
-                (await AppendOnlyTests.ExecuteAsync(
-                    connection,
-                    $"UPDATE [time].PunchNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id IN ('{reason}', '{justification}');"))
-                    .ShouldBe(2);
-            }
+            // As the signed procedure of the dissociation will write it (the role lost its direct DML on the notes in part 33g-1f-2a, PA-107).
+            (await AppendOnlyTests.ExecuteAsync(
+                connection,
+                $"UPDATE [time].PunchNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id IN ('{reason}', '{justification}');"))
+                .ShouldBe(2);
         }
 
         var after = (await ReadAsync(world, TestDatabase.TenantA, [world.Employee], world.Day(-7), world.Day(-3), every)).ToDictionary(static correction => correction.CorrectionId);
