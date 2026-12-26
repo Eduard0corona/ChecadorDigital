@@ -49,6 +49,9 @@ public static class RequestsModule
         // The routes of approval (BLK-F2-004 part 4h-1): their seed and the route that applies to a worker, for /approval-routes (4h-2a) and the port (4i).
         services.AddScoped<ApprovalRouteCatalog>();
         services.AddScoped<TenantCalendar>();
+
+        // Whether the routes of the tenant are provisioned (part 4h-2b-3b): approval-preview says it, and the opening of a flow (4i) waits for it.
+        services.AddScoped<IApprovalRoutesReadiness, ApprovalRoutesReadiness>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 
