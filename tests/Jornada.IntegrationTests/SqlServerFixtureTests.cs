@@ -72,6 +72,8 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
             var killsBefore = await KillsAsync(b);
             await PoolAsync(b, 3);
             await PoolAsync(otherPool, 3);
+            var pooledBefore = await SessionsAsync(b, "other-pool");
+            pooledBefore.Count.ShouldBe(3, "control: the idle connections of B's other pool are sessions of the server");
 
             // A, dropped while it has open and pooled connections of its own, many times over in parallel with the work on B.
             var rounds = Enumerable.Range(0, 5).Select(async _ =>
@@ -103,6 +105,10 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
 
             await transaction.CommitAsync(Token);
             (await ExistsAsync(b)).ShouldBeTrue();
+
+            // B's pool survived too: the physical connections it held before the drops are still open (same session and the same instant it
+            // connected), so the drops cleared only the pools of their own databases. Clearing every pool would close them, even after the work reused them.
+            pooledBefore.Except(await SessionsAsync(b, "other-pool")).ShouldBeEmpty("a drop must clear the pool of its own database only");
 
             // The property itself: no session was killed by its id. SQL Server logs every KILL ("Process ID N was killed by hostname …"), not the
             // connections that ROLLBACK IMMEDIATE ends, so a drop that killed sessions again would show here even without an id being reused.
@@ -145,6 +151,32 @@ public sealed class SqlServerFixtureTests(SqlServerFixture sql)
         }
 
         return kills;
+    }
+
+    /// <summary>The physical connections to the database of <paramref name="connectionString"/> under <paramref name="applicationName"/>: each session
+    /// with the instant it connected, so that a new connection that reuses the id of a closed one does not pass for it.</summary>
+    private static async Task<List<(short Session, DateTime ConnectedAt)>> SessionsAsync(string connectionString, string applicationName)
+    {
+        var name = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master", ApplicationName = "sessions" }.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.session_id, c.connect_time
+            FROM sys.dm_exec_sessions AS s
+            JOIN sys.dm_exec_connections AS c ON c.session_id = s.session_id
+            WHERE s.program_name = @application AND s.database_id = DB_ID(@name);
+            """;
+        command.Parameters.AddWithValue("@application", applicationName);
+        command.Parameters.AddWithValue("@name", name);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var sessions = new List<(short, DateTime)>();
+        while (await reader.ReadAsync(Token))
+        {
+            sessions.Add((reader.GetInt16(0), reader.GetDateTime(1)));
+        }
+
+        return sessions;
     }
 
     /// <summary>Opens <paramref name="count"/> connections at once and gives them back to their pool, where they stay idle.</summary>
