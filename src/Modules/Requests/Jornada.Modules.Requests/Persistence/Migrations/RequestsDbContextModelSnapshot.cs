@@ -310,7 +310,7 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                     b.Property<Guid?>("DelegatedFromEmployeeId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime>("DueAtUtc")
+                    b.Property<DateTime?>("DueAtUtc")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)");
 

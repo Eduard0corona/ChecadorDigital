@@ -31402,7 +31402,10 @@
             }
           },
           "dueAt": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "escalated": {
             "type": "boolean"
@@ -31689,7 +31692,10 @@
             "type": "string"
           },
           "dueAt": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reassignedAt": {
             "type": "string"
@@ -32141,7 +32147,10 @@
             "type": "string"
           },
           "dueAt": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "escalated": {
             "type": "boolean"

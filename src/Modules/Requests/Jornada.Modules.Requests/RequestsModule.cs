@@ -8,6 +8,7 @@ using Jornada.Modules.Requests.Requests;
 using Jornada.Modules.Requests.Retention;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Requests;
 
@@ -56,6 +57,7 @@ public static class RequestsModule
     /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2), and the consumer of
     /// <c>ManagerChangedV1</c> of Organization, which moves the pending steps of the worker to their new manager (RN-205; BLK-F2-004 part 4d). The first one
     /// needs the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
+    /// Since BLK-F2-004 part 4h-2b-2, also the recurring seed of the default routes of approval in every tenant in operation (06 ENT-ApprovalRoute).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -66,6 +68,11 @@ public static class RequestsModule
         services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
         services.AddIntegrationEventConsumer<CancelApprovalV1, CancelApprovalConsumer>();
         services.AddIntegrationEventConsumer<ManagerChangedV1, ManagerChangedConsumer>();
+
+        // The seed of the default routes in the tenants that exist (part 4h-2b-2): a fan-out every hour, and a job per tenant with its scope.
+        services.TryAddScoped<SeedApprovalRoutesFanOut>();
+        services.TryAddScoped<SeedApprovalRoutesJob>();
+        services.AddHostedService<SeedApprovalRoutesSchedule>();
         return services;
     }
 

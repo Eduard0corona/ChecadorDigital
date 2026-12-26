@@ -251,17 +251,22 @@ const MINUTE = 60_000;
 export const DUE_SOON_MS = 24 * 60 * MINUTE;
 
 export const isDueSoon = (item: Pick<ApprovalInboxItem, 'dueAt'>, now: number) =>
-  Date.parse(item.dueAt) <= now + DUE_SOON_MS;
+  item.dueAt !== null && Date.parse(item.dueAt) <= now + DUE_SOON_MS;
 
 /**
  * When a step escalates, in words (UX-051: "Vence en 2 h"): within a day, how long is left ("Vence en 2 h 05 min") or since when it passed ("Venció hace
- * 40 min"); further, its date and time in the zone of reference of the page (SUPUESTO 104). Null for a time that is not one.
+ * 40 min"); further, its date and time in the zone of reference of the page (SUPUESTO 104). A step without `dueAt` (a notice without escalation,
+ * `NoticeOnly`, 07 API-Approvals) never escalates: "Sin vencimiento", never overdue (BLK-F2-004 part 4h-2b-2). Null for a time that is not one.
  */
 export function urgencyOf(
   t: Translate,
-  dueAt: string,
+  dueAt: string | null,
   now: number,
 ): { text: string; overdue: boolean } | null {
+  if (dueAt === null) {
+    return { overdue: false, text: t(($) => $.page.approvals.card.due.none) };
+  }
+
   const due = Date.parse(dueAt);
   if (Number.isNaN(due)) {
     return null;

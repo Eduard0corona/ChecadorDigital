@@ -92,6 +92,22 @@ public sealed class TenantCalendarTests
         quiet.Entries.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task The_seeded_routes_start_on_the_date_of_creation_of_the_tenant_in_its_zone_and_without_one_it_fails_closed()
+    {
+        // 05:30 UTC of 1 March 2026: still the 28th in Mexico City and in Tijuana, already the 1st in Cancún (06 ENT-ApprovalRoute «Rutas iniciales»).
+        var created = Instant.FromUtc(2026, 3, 1, 5, 30);
+        var token = TestContext.Current.CancellationToken;
+        (await new TenantCalendar(new Tenant(), new Zones("America/Mexico_City", created), new Capture()).CreatedOnAsync(token)).ShouldBe(new LocalDate(2026, 2, 28), "never the date of UTC");
+        (await new TenantCalendar(new Tenant(), new Zones("America/Tijuana", created), new Capture()).CreatedOnAsync(token)).ShouldBe(new LocalDate(2026, 2, 28));
+        (await new TenantCalendar(new Tenant(), new Zones("America/Cancun", created), new Capture()).CreatedOnAsync(token)).ShouldBe(new LocalDate(2026, 3, 1));
+
+        // No date of creation, a zone that is not valid or no tenant in scope: nothing is guessed.
+        await Should.ThrowAsync<InvalidOperationException>(() => new TenantCalendar(new Tenant(), new Zones("America/Mexico_City"), new Capture()).CreatedOnAsync(token));
+        await Should.ThrowAsync<InvalidOperationException>(() => new TenantCalendar(new Tenant(), new Zones("Etc/GMT+6", created), new Capture()).CreatedOnAsync(token));
+        await Should.ThrowAsync<InvalidOperationException>(() => new TenantCalendar(new Tenant(null), new Zones("America/Mexico_City", created), new Capture()).CreatedOnAsync(token));
+    }
+
     private sealed class Tenant(TenantId? tenant) : ITenantContext
     {
         public Tenant()
@@ -102,14 +118,18 @@ public sealed class TenantCalendarTests
         public TenantId? TenantId { get; } = tenant;
     }
 
-    private sealed class Zones(string? zone) : ITenantTimeZones
+    private sealed class Zones(string? zone, Instant? created = null) : ITenantTimeZones
     {
         public Task<string?> FindDefaultTimeZoneAsync(TenantId tenant, CancellationToken cancellationToken) => Task.FromResult(zone);
+
+        public Task<Instant?> FindCreatedAtAsync(TenantId tenant, CancellationToken cancellationToken) => Task.FromResult(created);
     }
 
     private sealed class Failing : ITenantTimeZones
     {
         public Task<string?> FindDefaultTimeZoneAsync(TenantId tenant, CancellationToken cancellationToken) => throw new TimeoutException("A transient failure.");
+
+        public Task<Instant?> FindCreatedAtAsync(TenantId tenant, CancellationToken cancellationToken) => throw new TimeoutException("A transient failure.");
     }
 
     private sealed record LogEntry(int Id, LogLevel Level, string Message, IReadOnlyDictionary<string, object?> Values);

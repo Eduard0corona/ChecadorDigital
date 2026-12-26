@@ -148,7 +148,7 @@ export const ApprovalsInboxResponse = zod.object({
   "code": zod.string(),
   "value": zod.union([zod.int(),zod.stringFormat('int32', approvalsInboxResponseItemsItemContextItemValueRegExpTwo)])
 })),
-  "dueAt": zod.string(),
+  "dueAt": zod.string().nullable(),
   "escalated": zod.boolean(),
   "delegatedFrom": zod.uuid().nullable(),
   "allowedActions": zod.array(zod.string()),
@@ -191,7 +191,7 @@ export const ApprovalsGetResponse = zod.object({
   "value": zod.union([zod.int(),zod.stringFormat('int32', approvalsGetResponseContextItemValueRegExpTwo)])
 })),
   "openedAt": zod.string(),
-  "dueAt": zod.string(),
+  "dueAt": zod.string().nullable(),
   "escalated": zod.boolean(),
   "delegatedFrom": zod.uuid().nullable(),
   "allowedActions": zod.array(zod.string()),
@@ -266,7 +266,7 @@ export const ApprovalsReassignResponse = zod.object({
   "assignee": zod.string(),
   "userId": zod.uuid().nullable(),
   "status": zod.string(),
-  "dueAt": zod.string(),
+  "dueAt": zod.string().nullable(),
   "reassignedAt": zod.string(),
   "etag": zod.string()
 })
