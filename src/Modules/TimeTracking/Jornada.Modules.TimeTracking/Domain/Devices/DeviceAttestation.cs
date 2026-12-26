@@ -108,11 +108,20 @@ internal static class DeviceAttestation
     /// </summary>
     /// <param name="platform">The platform of the device.</param>
     /// <param name="declared">The <c>keyStorage</c> of <c>POST /devices</c>.</param>
-    /// <param name="proven">The storage a validator proved (the security level of Key Attestation; Secure Enclave from a verified App Attest), or null.</param>
+    /// <param name="proven">
+    /// The storage a validator proved for this very key, or null: on Android, the security level Key Attestation gives for the key of the leaf certificate.
+    /// </param>
     /// <exception cref="ArgumentException">A storage the platform cannot hold (11c answers <c>ValidationFailed</c>).</exception>
     /// <remarks>
-    /// <c>SUPUESTO:</c> a hardware storage the attestation does not prove counts as software: it gets the 24 h window and <c>WeakKeyStorage</c>. While the
-    /// validators are off (no accounts, D60) every binding is therefore treated as a software key. <c>PREGUNTA ABIERTA</c> 3 of the note.
+    /// <para>
+    /// <c>SUPUESTO:</c> a hardware storage the attestation does not prove counts as software: it gets the 24 h window and <c>WeakKeyStorage</c>. This says
+    /// that there is no proof of hardware, not that the key is in software. While the validators are off (no accounts, D60) every binding is therefore
+    /// treated as a software key. <c>PREGUNTA ABIERTA</c> 3 of the note.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO:</c> on iOS, App Attest proves the integrity of the app and of its own key, not where the P-256 key of the punches lives, so a verified
+    /// App Attest is not a proof of <see cref="DeviceKeyStorage.SecureEnclave"/>: 11c passes null for iOS until an ADR approves an equivalent proof.
+    /// </para>
     /// </remarks>
     public static DeviceKeyStorage Trusted(DevicePlatform platform, DeviceKeyStorage declared, DeviceKeyStorage? proven)
     {

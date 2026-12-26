@@ -45,11 +45,11 @@ public sealed class DeviceBindingTests
     [Theory]
     [InlineData("Automatic", false)]
     [InlineData("HrApproval", true)]
-    public void Replacing_the_active_device_is_a_change_approved_as_the_policy_says(string approval, bool awaitsHr)
+    public void Replacing_the_active_device_is_a_change_approved_as_the_policy_says(string approval, bool requiresHr)
     {
         var decision = DeviceBinding.Decide(One(Enum.Parse<DeviceChangeApproval>(approval)), [new(Old, DeviceStatus.Active), new(Older, DeviceStatus.Replaced)], Old, true);
 
-        decision.ShouldBe(new DeviceBindingDecision(null, Old, true, awaitsHr));
+        decision.ShouldBe(new DeviceBindingDecision(null, Old, true, requiresHr));
         decision.Binds.ShouldBeTrue();
     }
 
@@ -86,9 +86,9 @@ public sealed class DeviceBindingTests
     [Theory]
     [InlineData("Revoked", "Automatic", false)]
     [InlineData("Replaced", "HrApproval", true)]
-    public void A_worker_whose_only_devices_were_unlinked_binds_without_replacing_but_it_is_still_a_change(string status, string approval, bool awaitsHr) =>
+    public void A_worker_whose_only_devices_were_unlinked_binds_without_replacing_but_it_is_still_a_change(string status, string approval, bool requiresHr) =>
         DeviceBinding.Decide(One(Enum.Parse<DeviceChangeApproval>(approval)), [new(Old, Enum.Parse<DeviceStatus>(status))], null, true)
-            .ShouldBe(new DeviceBindingDecision(null, null, true, awaitsHr));
+            .ShouldBe(new DeviceBindingDecision(null, null, true, requiresHr));
 
     [Fact]
     public void A_device_listed_twice_or_a_limit_below_one_is_a_bug_of_the_caller()
@@ -100,7 +100,7 @@ public sealed class DeviceBindingTests
     [Fact]
     public void A_first_device_with_a_proven_hardware_key_adds_no_signal()
     {
-        var device = new BoundDeviceFacts(DeviceKeyStorage.StrongBox, AttestationResult.Verified, BoundAt, IsChange: false, AwaitsHrApproval: false);
+        var device = new BoundDeviceFacts(DeviceKeyStorage.StrongBox, AttestationResult.Verified, BoundAt, IsChange: false, RequiresHrApproval: false, HrDecidedAt: null);
 
         DeviceBinding.Signals(device, BoundAt).ShouldBeEmpty();
         DeviceBinding.Signals(device with { AttestationResult = AttestationResult.Partial }, BoundAt).ShouldBeEmpty();
@@ -110,7 +110,7 @@ public sealed class DeviceBindingTests
     [Fact]
     public void A_software_key_adds_weak_key_storage_and_a_failed_attestation_device_integrity_failed_with_the_severities_of_06()
     {
-        var device = new BoundDeviceFacts(DeviceKeyStorage.Software, AttestationResult.Failed, BoundAt, IsChange: false, AwaitsHrApproval: false);
+        var device = new BoundDeviceFacts(DeviceKeyStorage.Software, AttestationResult.Failed, BoundAt, IsChange: false, RequiresHrApproval: false, HrDecidedAt: null);
 
         DeviceBinding.Signals(device, BoundAt + Duration.FromDays(90)).ShouldBe(
             [new RiskSignal(RiskSignalCode.WeakKeyStorage, Severity.Low), new RiskSignal(RiskSignalCode.DeviceIntegrityFailed, Severity.Medium)]);
@@ -119,7 +119,7 @@ public sealed class DeviceBindingTests
     [Fact]
     public void An_automatic_change_adds_new_device_for_24_hours_after_the_binding()
     {
-        var device = new BoundDeviceFacts(DeviceKeyStorage.TEE, AttestationResult.Verified, BoundAt, IsChange: true, AwaitsHrApproval: false);
+        var device = new BoundDeviceFacts(DeviceKeyStorage.TEE, AttestationResult.Verified, BoundAt, IsChange: true, RequiresHrApproval: false, HrDecidedAt: null);
         var newDevice = new RiskSignal(RiskSignalCode.NewDevice, Severity.Medium);
 
         DeviceBinding.Signals(device, BoundAt).ShouldBe([newDevice]);
@@ -130,11 +130,42 @@ public sealed class DeviceBindingTests
     [Fact]
     public void A_change_waiting_for_HR_keeps_new_device_past_the_24_hours_after_the_other_signals()
     {
-        var device = new BoundDeviceFacts(DeviceKeyStorage.Software, AttestationResult.Failed, BoundAt, IsChange: true, AwaitsHrApproval: true);
+        var device = new BoundDeviceFacts(DeviceKeyStorage.Software, AttestationResult.Failed, BoundAt, IsChange: true, RequiresHrApproval: true, HrDecidedAt: null);
 
         DeviceBinding.Signals(device, BoundAt + Duration.FromDays(30)).Select(static signal => signal.Code).ShouldBe(
             [RiskSignalCode.WeakKeyStorage, RiskSignalCode.DeviceIntegrityFailed, RiskSignalCode.NewDevice]);
-        DeviceBinding.Signals(device with { AwaitsHrApproval = false }, BoundAt + Duration.FromDays(30)).Select(static signal => signal.Code)
-            .ShouldNotContain(RiskSignalCode.NewDevice);
+    }
+
+    [Fact]
+    public void A_capture_made_while_HR_had_not_decided_keeps_new_device_when_it_syncs_after_the_decision()
+    {
+        var decidedAt = BoundAt + Duration.FromDays(3);
+        var device = new BoundDeviceFacts(DeviceKeyStorage.TEE, AttestationResult.Verified, BoundAt, IsChange: true, RequiresHrApproval: true, HrDecidedAt: decidedAt);
+        var newDevice = new RiskSignal(RiskSignalCode.NewDevice, Severity.Medium);
+
+        DeviceBinding.Signals(device, BoundAt + Duration.FromDays(2)).ShouldBe([newDevice]);
+        DeviceBinding.Signals(device, decidedAt - Duration.FromMilliseconds(1)).ShouldBe([newDevice]);
+        DeviceBinding.Signals(device, decidedAt).ShouldBeEmpty();
+        DeviceBinding.Signals(device, decidedAt + Duration.FromDays(30)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_approval_inside_the_first_day_does_not_shorten_the_24_hours()
+    {
+        var device = new BoundDeviceFacts(
+            DeviceKeyStorage.TEE, AttestationResult.Verified, BoundAt, IsChange: true, RequiresHrApproval: true, HrDecidedAt: BoundAt + Duration.FromHours(1));
+
+        DeviceBinding.Signals(device, BoundAt + Duration.FromHours(2)).Select(static signal => signal.Code).ShouldBe([RiskSignalCode.NewDevice]);
+        DeviceBinding.Signals(device, BoundAt + Duration.FromHours(24)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_decision_of_HR_on_a_change_that_needed_none_or_before_the_binding_is_a_bug_of_the_caller()
+    {
+        var automatic = new BoundDeviceFacts(DeviceKeyStorage.TEE, AttestationResult.Verified, BoundAt, IsChange: true, RequiresHrApproval: false, HrDecidedAt: BoundAt);
+        var early = automatic with { RequiresHrApproval = true, HrDecidedAt = BoundAt - Duration.FromMilliseconds(1) };
+
+        Should.Throw<ArgumentException>(() => DeviceBinding.Signals(automatic, BoundAt));
+        Should.Throw<ArgumentException>(() => DeviceBinding.Signals(early, BoundAt));
     }
 }

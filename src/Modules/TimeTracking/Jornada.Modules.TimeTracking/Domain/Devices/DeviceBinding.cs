@@ -54,8 +54,8 @@ internal sealed record ExistingDevice(Guid DeviceId, DeviceStatus Status);
 /// <param name="Refusal">Why it is refused; null when it binds.</param>
 /// <param name="ReplacedDeviceId">The device that becomes <c>Replaced</c> (<see cref="DeviceRevokedReason.Replaced"/>), if any.</param>
 /// <param name="IsChange">The worker has or had another device: the new one is a change (<c>NewDevice</c>), not the first binding of the activation.</param>
-/// <param name="AwaitsHrApproval">The change waits for HR.</param>
-internal sealed record DeviceBindingDecision(DeviceBindingRefusal? Refusal, Guid? ReplacedDeviceId, bool IsChange, bool AwaitsHrApproval)
+/// <param name="RequiresHrApproval">The change needs the approval of HR: it starts pending, apart from the status of the key, which is <c>Active</c>.</param>
+internal sealed record DeviceBindingDecision(DeviceBindingRefusal? Refusal, Guid? ReplacedDeviceId, bool IsChange, bool RequiresHrApproval)
 {
     /// <summary>Whether the device is bound.</summary>
     public bool Binds => Refusal is null;
@@ -69,8 +69,15 @@ internal sealed record DeviceBindingDecision(DeviceBindingRefusal? Refusal, Guid
 /// <param name="AttestationResult">The verdict of its binding.</param>
 /// <param name="BoundAt">When it was bound (06 <c>BoundAtUtc</c>).</param>
 /// <param name="IsChange">Its binding was a change of device.</param>
-/// <param name="AwaitsHrApproval">The change still waits for HR.</param>
-internal sealed record BoundDeviceFacts(DeviceKeyStorage TrustedKeyStorage, AttestationResult AttestationResult, Instant BoundAt, bool IsChange, bool AwaitsHrApproval);
+/// <param name="RequiresHrApproval">Its change needed the approval of HR.</param>
+/// <param name="HrDecidedAt">When HR approved or rejected the change; null while it is pending, and always null when it needed no approval.</param>
+internal sealed record BoundDeviceFacts(
+    DeviceKeyStorage TrustedKeyStorage,
+    AttestationResult AttestationResult,
+    Instant BoundAt,
+    bool IsChange,
+    bool RequiresHrApproval,
+    Instant? HrDecidedAt);
 
 /// <summary>
 /// The decision of a binding (RF-VER-013, SEC-022; 07 <c>POST /devices</c>) and the signals a bound device adds to its punches (06 §3.6.1), pure.
@@ -129,19 +136,32 @@ internal static class DeviceBinding
 
     /// <summary>
     /// The signals a bound device adds to a punch captured on it, in the order of 06 §3.6.1: <c>WeakKeyStorage</c> (software key), <c>DeviceIntegrityFailed</c>
-    /// (failed attestation) and <c>NewDevice</c> (a change, for 24 h or while HR has not approved it).
+    /// (failed attestation) and <c>NewDevice</c> (a change: for 24 h after the binding, and while the approval of HR was pending).
     /// </summary>
     /// <param name="device">What the server knows of the device.</param>
     /// <param name="trustedCapturedAt">The trusted instant of the capture (RN-007).</param>
+    /// <exception cref="ArgumentException">A decision of HR on a change that needed none, or before the binding.</exception>
     /// <remarks>
+    /// <para>
     /// <c>SUPUESTO:</c> the verdict of the binding is a fact of the device, not a cached verdict of each punch (SEC-015 "sin caché" is about the verdict of a
     /// request), so a device whose attestation failed adds <c>DeviceIntegrityFailed</c> to every punch. <c>Partial</c> and <c>NotAvailable</c> add nothing:
-    /// a missing verdict is not evidence of tampering (D60). While a change waits for HR, <c>NewDevice</c> stays past the 24 h, so its punches stay
-    /// "en revisión" as UX-006 tells the worker (<c>PREGUNTA ABIERTA</c> 2 and 4 of the note).
+    /// a missing verdict is not evidence of tampering (D60) (<c>PREGUNTA ABIERTA</c> 4 of the note).
+    /// </para>
+    /// <para>
+    /// The pending approval is judged by the instant of the capture, not by the state when the punch arrives: a capture inside
+    /// <c>[BoundAt, HrDecidedAt)</c> keeps <c>NewDevice</c> even when it syncs after HR approved, so a punch made offline on a device not yet approved
+    /// never skips review. An approval does not remove the signal from punches already captured, and a rejection ends the interval too (the device is then
+    /// revoked, <see cref="DeviceStatusMachine.AtCapture"/>). The 24 h after the binding are a separate window. Both are half-open.
+    /// </para>
     /// </remarks>
     public static IReadOnlyList<RiskSignal> Signals(BoundDeviceFacts device, Instant trustedCapturedAt)
     {
         ArgumentNullException.ThrowIfNull(device);
+        if (device.HrDecidedAt is { } decision && (!device.RequiresHrApproval || decision < device.BoundAt))
+        {
+            throw new ArgumentException("HR decides only a change that needed its approval, and not before the binding.", nameof(device));
+        }
+
         var signals = new List<RiskSignal>();
         if (device.TrustedKeyStorage == DeviceKeyStorage.Software)
         {
@@ -153,7 +173,9 @@ internal static class DeviceBinding
             signals.Add(RiskSignals.Of(RiskSignalCode.DeviceIntegrityFailed));
         }
 
-        if (device.IsChange && (device.AwaitsHrApproval || trustedCapturedAt < device.BoundAt + NewDeviceWindow))
+        var withinFirstDay = trustedCapturedAt < device.BoundAt + NewDeviceWindow;
+        var whileApprovalPending = device.RequiresHrApproval && (device.HrDecidedAt is not { } decidedAt || trustedCapturedAt < decidedAt);
+        if (device.IsChange && (withinFirstDay || whileApprovalPending))
         {
             signals.Add(RiskSignals.Of(RiskSignalCode.NewDevice));
         }
