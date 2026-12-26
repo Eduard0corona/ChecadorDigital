@@ -7,7 +7,7 @@ namespace Jornada.Modules.Platform.Persistence;
 /// <summary>
 /// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): the
 /// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
-/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f), the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d), the
+/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f) and the state of their provisioning (06 §9.3, BLK-F2-004 part 4h-2b-3a), the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d), the
 /// municipalities of the local reverse geocoding (06 ENT-Municipality, BLK-F1-010 part 10c-2) and the public registry of verification
 /// (06 ENT-PublicVerificationRecord, BLK-F1-031 part 31d), which has a tenant but no row-level security; the plans join with their block. Its migrations
 /// live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with <c>HasData</c>: it changes by validity, so
@@ -40,6 +40,8 @@ internal sealed class PlatformDbContext : DbContext
     internal DbSet<AuthorityExportTemplateRecord> AuthorityExportTemplates => Set<AuthorityExportTemplateRecord>();
 
     internal DbSet<TenantRecord> Tenants => Set<TenantRecord>();
+
+    internal DbSet<TenantProvisioningRecord> TenantProvisionings => Set<TenantProvisioningRecord>();
 
     internal DbSet<AnonymizerNetworkRecord> AnonymizerNetworks => Set<AnonymizerNetworkRecord>();
 
@@ -82,6 +84,7 @@ internal sealed class PlatformDbContext : DbContext
         });
         ConfigureRegulatoryCatalog(modelBuilder);
         ConfigureTenants(modelBuilder);
+        ConfigureTenantProvisioning(modelBuilder);
         ConfigureAnonymizerNetworks(modelBuilder);
         ConfigureMunicipalities(modelBuilder);
         ConfigurePublicVerificationRecords(modelBuilder);
@@ -184,6 +187,21 @@ internal sealed class PlatformDbContext : DbContext
             entity.Property(static tenant => tenant.CreatedAtUtc).HasPrecision(3).HasDefaultValueSql("SYSUTCDATETIME()");
             entity.Property(static tenant => tenant.UpdatedAtUtc).HasPrecision(3);
             entity.Property(static tenant => tenant.RowVersion).IsRowVersion();
+        });
+
+    // The durable state of the provisioning of a tenant (06 §9.3; BLK-F2-004 part 4h-2b-3a, PA-F2-004-58): one row per tenant, written pending with the
+    // tenant and marked done once by the provisioning step in the scope of the tenant. The filtered index is the read of the recurring fan-out.
+    private static void ConfigureTenantProvisioning(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<TenantProvisioningRecord>(entity =>
+        {
+            entity.ToTable("TenantProvisioning");
+            entity.HasKey(static row => row.Id).HasName("PK_TenantProvisioning");
+            entity.Property(static row => row.Id).ValueGeneratedNever();
+            entity.Property(static row => row.RequestedAtUtc).HasPrecision(3);
+            entity.Property(static row => row.CompletedAtUtc).HasPrecision(3);
+            entity.HasOne<TenantRecord>().WithOne().HasForeignKey<TenantProvisioningRecord>(static row => row.Id)
+                .HasConstraintName("FK_TenantProvisioning_Tenant").OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(static row => row.Id).HasFilter("[CompletedAtUtc] IS NULL").HasDatabaseName("IX_TenantProvisioning_Pending");
         });
 
     // 06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday and -AuthorityExportTemplate: the JSON is nvarchar(max) with ISJSON (06 §2), the

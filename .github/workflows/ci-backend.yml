@@ -41,6 +41,10 @@ jobs:
     # 18-dic-2026 la suite siguió creciendo: en un runner normal (Jornada.Repo.Tests en 7 min) las de integración tardaron 31 min
     # y el job 34 a 35; en uno lento (Jornada.Repo.Tests en 11 min) tardaron 48 min (job de 51) y, en otro, no terminaron en 57 y
     # se canceló el PR #479 sin ninguna prueba roja. 90 min cubren con margen un runner hasta 2.5 veces más lento que el normal.
+    # El 24-dic-2026 el job pasó de 40-45 min a 60, 76 y luego más de 90 (main 9548f99 y PR #520, cancelados sin prueba roja): desde
+    # BLK-F1-033 cada corrida del migrador crea de nuevo los certificados de `retention` (unos 0.6 s de CPU de SQL Server cada uno) y las
+    # pruebas lo corrían una o dos veces por prueba. Con una plantilla migrada una vez por combinación de migraciones y restaurada por
+    # prueba (SqlServerFixture), las de integración bajaron en local (4 CPU) de 98 a 27 min. Los 90 min se quedan: vuelven a tener margen.
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -90,8 +94,41 @@ jobs:
       # Modo nativo de Microsoft.Testing.Platform (.NET 10, xUnit v3). Cuando existan, las pruebas de arquitectura
       # (Jornada.ArchitectureTests, BLK-F0-003) y las de integración con Testcontainers (BLK-F0-004) forman parte de
       # esta misma solución y corren en este paso sin cambios al workflow.
+      # Observabilidad del disco del runner: una corrida se cayó con "No space left on device" porque las bases de datos de
+      # las pruebas de integración (una por prueba, en el contenedor de SQL Server) nunca se borraban. SqlServerFixture ya
+      # borra cada una al terminar su prueba; estos dos pasos solo imprimen el espacio libre antes y después (sin limpiar nada).
+      - name: Disco libre (antes de las pruebas)
+        run: df -h
+
+      # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server antes de quitar el contenedor, para diagnosticar las caídas
+      # del contenedor ("session is in the kill state", "RESTORE DATABASE is terminating abnormally", "Connection was terminated").
       - name: Pruebas
+        env:
+          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-errorlog
         run: dotnet test --solution Jornada.slnx -c Release --no-build
+
+      - name: Disco libre (después de las pruebas)
+        if: always()
+        run: |
+          df -h
+          docker system df || true
+
+      # Si fallan: la memoria del runner y si el kernel mató algún proceso por falta de memoria (OOM), y el log de errores de SQL Server como
+      # artefacto. Solo bases sintéticas de las pruebas, sin datos personales ni secretos.
+      - name: Memoria y OOM del runner (si fallan)
+        if: failure()
+        run: |
+          free -m
+          sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' || echo "Sin OOM en dmesg."
+
+      - name: Log de errores de SQL Server (si fallan)
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: sql-errorlog
+          path: ${{ runner.temp }}/sql-errorlog/
+          if-no-files-found: warn
+          retention-days: 7
 
       # Contrato OpenAPI (05 §14.1, §18.4): el Build regenera openapi/v1.json (Jornada.Api, GenerateDocumentsOnBuild). El archivo
       # versionado debe ser exactamente el generado: falla si cambió (hay que commitearlo con el cambio de API) o si nunca se

@@ -366,6 +366,25 @@ describe('UX-051, the approvals inbox', () => {
     ]);
   });
 
+  it('shows a step without a due time (a notice, NoticeOnly) as "Sin vencimiento", never overdue nor due today', async () => {
+    const user = userEvent.setup();
+    const notice = step('s6', 'Fernanda Soto', { dueAt: null });
+    renderInbox(manager, { steps: [lupita, notice] });
+
+    const last = await screen.findByRole('region', {
+      name: 'Fernanda Soto · Corrección de registro',
+    });
+    expect(last).toHaveTextContent('Sin vencimiento');
+    expect(last).not.toHaveTextContent(/Vence|Venció/);
+    expect(within(last).getByText('Sin vencimiento')).not.toHaveClass('text-status-danger');
+    expect(screen.getByRole('button', { name: 'Vencen hoy 1' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Vencen hoy 1' }));
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      LUPITA,
+    ]);
+  });
+
   it('says everything is up to date when nothing waits for a decision', async () => {
     renderInbox(manager, { steps: [] });
 

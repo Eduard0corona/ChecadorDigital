@@ -20,6 +20,36 @@ internal static class ReviewedLogParameters
     public static IReadOnlyList<ReviewedLogParameter> Official { get; } =
     [
         new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "certificate",
+            "The name of a certificate of the retention inventory (retention_sign_<purpose>, checked against a closed pattern), written by us."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "thumbprint",
+            "The public SHA-1 thumbprint of a certificate the migrator just made (PA-108); public by definition, and no key or password."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "serialNumber",
+            "The serial number SQL Server gave a certificate the migrator just made (PA-108); public, not derived from any person."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "procedures",
+            "Names of procedures of the retention inventory (retention.usp_*, checked against a closed pattern), written by us."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "inventorySha256",
+            "The SHA-256 of the retention inventory in the repository (PA-108): a digest of code, not of data."),
+        new(
+            "Jornada.DbMigrator",
+            "Jornada.DbMigrator.MigrationRunner.LogCertificate",
+            "migratorVersion",
+            "The informational version of the migrator assembly, set by the build."),
+        new(
             "Jornada.Application",
             "Jornada.Application.LoggingAuditSink.CommandSucceeded",
             "commandType",
@@ -160,6 +190,16 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
+            "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.ImportValidationJob.LogAbandoned",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged (BLK-F1-009 part 9f-2b)."),
+        new(
+            "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.ImportValidationJob.LogFailed",
+            "code",
+            "The code of an ImportFileProblem, from the closed set the code writes (ImportFileMissing, ImportFileChanged, ImportFileTooLarge, ImportKindNotSupported and the codes of EmployeeImportReader); never a value of the file, whose message is not logged (BLK-F1-009 part 9f-2b)."),
+        new(
             "Jornada.Modules.Reporting",
             "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogCannotGenerate",
             "errorCode",
@@ -197,6 +237,11 @@ internal static class ReviewedLogParameters
         new(
             "Jornada.Modules.Reporting",
             "Jornada.Modules.Reporting.Exports.ExpiredExportsSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Requests",
+            "Jornada.Modules.Requests.Approvals.SeedApprovalRoutesSchedule.LogNotRegistered",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
@@ -372,6 +417,11 @@ internal static class ReviewedLogParameters
         new(
             "Jornada.Modules.Platform",
             "Jornada.Modules.Platform.Geography.MunicipalitiesSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Tenants.ProvisionTenantsSchedule.LogNotRegistered",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
     ];

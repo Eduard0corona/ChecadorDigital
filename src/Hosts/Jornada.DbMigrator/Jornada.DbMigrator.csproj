@@ -39,6 +39,9 @@
     <EmbeddedResource Include="..\..\..\db\security\table-classes.json" LogicalName="db/security/table-classes.json" />
     <!-- The seeds of the global catalogues (06 §9.1, §9.2), one level per schema: db/seed/plat/010_….sql. -->
     <EmbeddedResource Include="..\..\..\db\seed\plat\*.sql" LogicalName="db/seed/plat/%(Filename)%(Extension)" />
+    <!-- The signed procedures of retention and their inventory procedure–certificate–permissions (06 §8, §9.1; ADR-IMP-015). -->
+    <EmbeddedResource Include="..\..\..\db\retention\*.sql" LogicalName="db/retention/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\db\retention\inventory.json" LogicalName="db/retention/inventory.json" />
   </ItemGroup>
 
   <ItemGroup>

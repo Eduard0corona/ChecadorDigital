@@ -600,9 +600,9 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         try
         {
             (await WaitForFinalStateAsync(monitoring, enqueued.Key)).ShouldBe("Succeeded");
-            var everyOther = string.Join(',', JornadaQueues.All.Where(static queue => queue != JornadaQueues.Exports));
+            var everyOther = string.Join(',', JornadaQueues.All.Where(static queue => queue is not (JornadaQueues.Exports or JornadaQueues.Imports)));
             monitoring.Servers().Select(static server => (string.Join(',', server.Queues), server.WorkersCount))
-                .ShouldBe([(everyOther, 5), (JornadaQueues.Exports, 2)], ignoreOrder: true);
+                .ShouldBe([(everyOther, 5), (JornadaQueues.Exports, 2), (JornadaQueues.Imports, 2)], ignoreOrder: true);
         }
         finally
         {

@@ -161,7 +161,7 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
         ((string?)punch["responses"]!["429"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]).ShouldBe("#/components/schemas/ProblemDetails");
 
         // A policy is one of 07 §1.7 and comes with its 429; a 429 comes only with a policy.
-        string[] policies = ["punch-online", "punch-sync", "tenant-write", "read", "reports", "exports", "auth-sensitive"];
+        string[] policies = ["punch-online", "punch-sync", "tenant-write", "read", "reports", "exports", "auth-sensitive", "imports"];
         var operations = document["paths"]!.AsObject().SelectMany(static path => path.Value!.AsObject().Select(operation => (Path: path.Key, Operation: operation.Value!.AsObject()))).ToList();
         foreach (var (path, operation) in operations)
         {

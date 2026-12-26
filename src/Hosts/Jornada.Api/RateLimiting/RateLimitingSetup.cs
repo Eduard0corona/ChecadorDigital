@@ -11,7 +11,8 @@ public static class RateLimitingSetup
 {
     /// <summary>
     /// Registers the policies of 07 §1.7 that exist: <c>punch-online</c> (BLK-F1-006 part 6g-2), <c>exports</c> (BLK-F1-029 part 29e-3), <c>reports</c>
-    /// (BLK-F1-032 part 32c-1), <c>read</c> (part 32c-2) and <c>auth-sensitive</c> (the public verification of <c>/verify</c>, BLK-F1-031 part 31e).
+    /// (BLK-F1-032 part 32c-1), <c>read</c> (part 32c-2), <c>auth-sensitive</c> (the public verification of <c>/verify</c>, BLK-F1-031 part 31e) and the limit
+    /// of each instance of <c>imports</c> (BLK-F1-009 part 9f-2a).
     /// </summary>
     public static IServiceCollection AddJornadaRateLimiting(this IServiceCollection services)
     {
@@ -34,6 +35,10 @@ public static class RateLimitingSetup
             .BindConfiguration(ReadLimits.Section)
             .Validate(static limits => limits.IsValid, "RateLimiting:Read: RequestsPerMinute va de 1 a 100000.")
             .ValidateOnStart();
+        services.AddOptions<ImportsLimits>()
+            .BindConfiguration(ImportsLimits.Section)
+            .Validate(static limits => limits.IsValid, "RateLimiting:Imports: UploadsPerInstance va de 1 a 1000 y RetryAfterSeconds de 1 a 3600.")
+            .ValidateOnStart();
         services.AddOptions<AuthSensitiveLimits>()
             .BindConfiguration(AuthSensitiveLimits.Section)
             .Validate(static limits => limits.IsValid, "RateLimiting:AuthSensitive: Requests va de 1 a 100000 y WindowMinutes de 1 a 1440.")
@@ -47,6 +52,7 @@ public static class RateLimitingSetup
             options.AddPolicy<string, ReportsPolicy>(RateLimitPolicies.Reports);
             options.AddPolicy<string, ReadPolicy>(RateLimitPolicies.Read);
             options.AddPolicy<string, AuthSensitivePolicy>(RateLimitPolicies.AuthSensitive);
+            options.AddPolicy<string, ImportsPolicy>(RateLimitPolicies.Imports);
         });
         return services;
     }

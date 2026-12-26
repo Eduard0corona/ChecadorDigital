@@ -149,6 +149,13 @@ internal static class PersonalDataInventory
     /// checks against the scope of today, D54), lives as long as that file: the cleanup of the exports deletes its rows when the files expire (7 days).
     /// </para>
     /// <para>
+    /// <c>SUPUESTO</c> (BLK-F1-009 part 9f-2a): the imports are operational stores of 06 §8 (R-OPS) with their own cleanup, <c>ImportMaintenanceJob</c>
+    /// (06 ENT-ImportJob): the CSV of the container <c>imports</c> and its reservation (<c>org.ImportUpload</c>) until its deletion is verified, and the job
+    /// with its rows (<c>org.ImportJob</c>, <c>org.ImportJobRow</c>, whose normalized values and errors are personal data) 30 days after it ends, each
+    /// after asking the legal hold. That job arrives with a later part of the block (9f-2c), before any deployment that uploads files. The receipt and the
+    /// counter of admissions hold no personal data (06).
+    /// </para>
+    /// <para>
     /// <c>notif.MissingPunchReconciliation</c> (BLK-F1-021 part 21g-2), the state of the reconciliation of the escalated notices of a tenant, holds no personal
     /// data and lives as long as the tenant (06 §8, «Operativas»): <c>retention.usp_PurgeTenant</c> deletes it. <c>PREGUNTA ABIERTA</c> (<c>PA-021-33</c> of
     /// the note of BLK-F1-021): that procedure does not exist yet (BLK-F1-033, the offboarding of a tenant), so until it does nothing deletes the row.
@@ -170,12 +177,16 @@ internal static class PersonalDataInventory
         PersonalDataStore.Table("hangfire.Set"),
         PersonalDataStore.Table("hangfire.State"),
         PersonalDataStore.Table("notif.MissingPunchReconciliation"),
+        PersonalDataStore.Table("org.ImportJob"),
+        PersonalDataStore.Table("org.ImportJobRow"),
+        PersonalDataStore.Table("org.ImportUpload"),
         PersonalDataStore.Table("outbox.InboxMessage"),
         PersonalDataStore.Table("outbox.OutboxMessage"),
         PersonalDataStore.Table("rep.ExportEmployee"),
         PersonalDataStore.Table("rep.ExportFile"),
         PersonalDataStore.Table("rep.ExportJob"),
         PersonalDataStore.Container("exports"),
+        PersonalDataStore.Container("imports"),
     ];
 
     /// <summary>The tables reviewed as holding no personal data of a titular, each with its reason.</summary>
@@ -286,16 +297,22 @@ internal static class PersonalDataInventory
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
         Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");
 
-        // Location and Network of TimeTracking: their handlers come with the privileged suppression (33g-1).
-        Pending(DataCategory.Location, "33g-1", "time.PunchLocation");
+        // Location and Network of TimeTracking, with their handlers (part 33g-1e), registered by TimeTracking: they deliver through the context. Handled
+        // names the registered handler, not a finished suppression: the ARCO suppression of the punches erases through the signed procedures, which evaluate
+        // the legal holds themselves (part 33g-1e2), but their retention by term fails closed until the retention policy is in the database (BLK-F2-001).
+        // The ARCO suppression of Network finishes in the pipeline since part 33g-1f-1: the network of the punches that is free is erased, the network of
+        // the audit log and the rejected submissions are kept for their retention of security (not applicable), so a finished execution is no total
+        // suppression (what is disputed, under review or held is kept too).
+        Handled(DataCategory.Location, "time.PunchLocation");
 
         Future(DataCategory.Selfie, "BLK-F1-023", "time.PunchEvidence");
         entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.Selfie, PersonalDataStore.Container("selfies"), "BLK-F1-023"));
 
-        Pending(DataCategory.Network, "33g-1", "time.PunchNetwork", "time.RejectedSubmission");
+        Handled(DataCategory.Network, "time.PunchNetwork", "time.RejectedSubmission");
 
         // The network of the entries of the audit log where the titular acted, with its handler (part 33i-1e-2a), registered by Compliance: it delivers;
-        // its suppression waits, failing closed, for the privileged path of part 33g-1.
+        // its early ARCO cancellation does not apply during the retention of security of the log (08 §4.10; open question 115), and its signed boundary,
+        // retention.usp_SuppressAuditEntryNetworks, refuses every call (part 33g-1f-1); its retention by term fails closed until BLK-F2-001.
         Handled(DataCategory.Network, "compl.AuditEntryNetwork");
 
         // The risk signals of the punches, with their handler (part 33i-1b-2), registered by TimeTracking.
@@ -363,6 +380,10 @@ internal static class PersonalDataInventory
             "org.WorkSiteEmployer",
             "plat.AuthorityExportTemplate",
             "plat.Tenant",
+
+            // SUPUESTO (BLK-F2-004 part 4h-1): the routes of approval are configuration by kind and scope (06 ENT-ApprovalRoute); a SpecificUser level
+            // names who decides, as the assignment of a role would, never data of the titular of a request.
+            "req.ApprovalRoute",
             "sched.HolidayCalendar",
             "sched.HolidayCalendarEntry",
             "sched.ShiftRotation",
@@ -372,7 +393,15 @@ internal static class PersonalDataInventory
             "sched.WorkWeekDistribution");
         Add(NoTitularDataReason.Employer, "org.Employer", "plat.PublicVerificationRecord");
         Add(NoTitularDataReason.Integrity, "compl.TenantDataKey", "integ.AuditChainHead", "integ.DailyAnchor", "integ.DailyMerkleRoot");
-        Add(NoTitularDataReason.Bookkeeping, "compl.LegalHoldCategory", "compl.RetentionRun");
+        Add(
+            NoTitularDataReason.Bookkeeping,
+            "compl.LegalHoldCategory",
+            "compl.RetentionRun",
+            "org.ImportAdmissionCounter",
+            "org.ImportReceipt",
+
+            // BLK-F2-004 part 4h-2b-3a: the state of the provisioning of a tenant (its id and two instants).
+            "plat.TenantProvisioning");
         Add(
             NoTitularDataReason.Catalog,
             "plat.AnonymizerNetwork",

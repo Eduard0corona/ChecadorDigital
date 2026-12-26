@@ -9,7 +9,8 @@
     acceso ARCO de los pasos y de las notas.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 19h-1) y proyectos
     .Contracts (el propio; desde 19h-1, el de Organization, por el jefe directo vigente, la política de quién aprueba y los nombres de la bandeja; desde
-    33i-1e-2b, el de Compliance, solo por su parte de retención, que la regla 6 le deja).
+    33i-1e-2b, el de Compliance, solo por su parte de retención, que la regla 6 le deja; desde BLK-F2-004 parte 4h-2b-1, Platform.Contracts, que
+    la regla 6 deja a todo módulo, por la zona del tenant).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (RequestsModule.MapRequestsEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -29,6 +30,7 @@
     <ProjectReference Include="..\Jornada.Modules.Requests.Contracts\Jornada.Modules.Requests.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

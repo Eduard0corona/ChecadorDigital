@@ -148,7 +148,7 @@ export const ApprovalsInboxResponse = zod.object({
   "code": zod.string(),
   "value": zod.union([zod.int(),zod.stringFormat('int32', approvalsInboxResponseItemsItemContextItemValueRegExpTwo)])
 })),
-  "dueAt": zod.string(),
+  "dueAt": zod.string().nullable(),
   "escalated": zod.boolean(),
   "delegatedFrom": zod.uuid().nullable(),
   "allowedActions": zod.array(zod.string()),
@@ -191,7 +191,7 @@ export const ApprovalsGetResponse = zod.object({
   "value": zod.union([zod.int(),zod.stringFormat('int32', approvalsGetResponseContextItemValueRegExpTwo)])
 })),
   "openedAt": zod.string(),
-  "dueAt": zod.string(),
+  "dueAt": zod.string().nullable(),
   "escalated": zod.boolean(),
   "delegatedFrom": zod.uuid().nullable(),
   "allowedActions": zod.array(zod.string()),
@@ -266,7 +266,7 @@ export const ApprovalsReassignResponse = zod.object({
   "assignee": zod.string(),
   "userId": zod.uuid().nullable(),
   "status": zod.string(),
-  "dueAt": zod.string(),
+  "dueAt": zod.string().nullable(),
   "reassignedAt": zod.string(),
   "etag": zod.string()
 })
@@ -297,5 +297,70 @@ export const ApprovalsRejectResponse = zod.object({
   "decidedAt": zod.string(),
   "withChanges": zod.boolean(),
   "etag": zod.string()
+})
+
+/**
+ * Una vista potencial, no una predicción exacta (potential siempre es true). Recibe solo el trabajador y subjectKind (obligatorio), nunca los datos de una solicitud. Da la versión de la ruta vigente hoy en la zona de la organización (date y timeZone) que alcanza al trabajador (PolicyGroup, luego Employer, luego Tenant), cada nivel como está configurado y quién lo resolvería si el trabajador creara la solicitud ahora: su jefe directo o el siguiente en la cadena que pueda resolver, RH del alcance o el usuario específico, con su nombre; y el escalamiento. Un nivel condicional trae su umbral en configured.when (el dato, days o minutes; el comparador gt, estrictamente mayor; y el valor) y assumedToApply true: se resuelve como si el umbral se cumpliera, porque sin solicitud no se conocen sus días ni sus minutos (nunca se toman como cero); un nivel sin condición trae assumedToApply false. assumptions lista, con un code estable y un text en español, lo que la vista supone: ConditionalLevelsAssumedToApply, ConditionalLevelMayChangeLaterApprover (si un nivel condicional anterior no aplica, uno posterior puede llegar a otra persona, porque cada nivel lo resuelve alguien distinto), DelegationsNotApplied (RN-202), DistinctApproversProvisional (personas distintas por nivel, un valor provisional) y CutoverNotAsserted (appliesAfterCutover no afirma que el nivel opcional ya esté activo); y, primero, RoutesNotProvisioned cuando las rutas de la organización todavía no están listas hoy (a algún tipo le falta su ruta de alcance Tenant vigente: aprovisionamiento pendiente), con o sin ruta. Nunca siembra ni escribe nada. Sin ruta vigente, route es null y levels está vacío, y assumptions solo trae RoutesNotProvisioned si aplica: no es un error de configuración. Un trabajador fuera de tu alcance o que no es de la organización: 404, también si la zona de la organización no es válida. Una zona de la organización ausente o no válida: 500 InternalError, sin efectos.
+ * @summary ¿A quién llegaría? La ruta de aprobación que aplica hoy a un trabajador y quién resolvería cada nivel
+ */
+export const ApprovalPreviewGetParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const ApprovalPreviewGetQueryParams = zod.object({
+  "subjectKind": zod.string().optional()
+})
+
+export const approvalPreviewGetResponseRouteTwoVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalPreviewGetResponseLevelsItemConfiguredLevelRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const approvalPreviewGetResponseLevelsItemConfiguredWhenGtRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+
+
+export const ApprovalPreviewGetResponse = zod.object({
+  "potential": zod.boolean(),
+  "assumptions": zod.array(zod.object({
+  "code": zod.string(),
+  "text": zod.string()
+})),
+  "employeeId": zod.uuid(),
+  "subjectKind": zod.string(),
+  "date": zod.string(),
+  "timeZone": zod.string(),
+  "route": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', approvalPreviewGetResponseRouteTwoVersionRegExpTwo)]),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "appliesAfterCutover": zod.boolean(),
+  "note": zod.string().nullable()
+})]),
+  "levels": zod.array(zod.object({
+  "configured": zod.object({
+  "level": zod.union([zod.int(),zod.stringFormat('int32', approvalPreviewGetResponseLevelsItemConfiguredLevelRegExpTwo)]).nullable(),
+  "assignee": zod.string().nullable(),
+  "userId": zod.uuid().nullable(),
+  "policy": zod.string().nullable(),
+  "when": zod.record(zod.string(), zod.object({
+  "gt": zod.union([zod.number(),zod.stringFormat('double', approvalPreviewGetResponseLevelsItemConfiguredWhenGtRegExpTwo)]).nullable()
+})).nullable()
+}),
+  "assumedToApply": zod.boolean(),
+  "approver": zod.object({
+  "kind": zod.string(),
+  "employeeId": zod.uuid().nullable(),
+  "userId": zod.uuid().nullable(),
+  "displayName": zod.string().nullable()
+})
+})),
+  "escalation": zod.union([zod.null(),zod.object({
+  "mode": zod.string().nullable(),
+  "window": zod.string().nullable(),
+  "clock": zod.string().nullable(),
+  "destinations": zod.array(zod.string()).nullable(),
+  "leadBeforeStart": zod.string().nullable(),
+  "notify": zod.string().nullable()
+})])
 })
 

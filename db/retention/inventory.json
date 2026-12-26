@@ -1,0 +1,212 @@
+{
+  "$comment": "Copia que lee Jornada.DbMigrator del inventario procedimiento–certificado–permisos de ADR-IMP-015 (06 §8, §9.1; resolución del dueño del 22-dic-2026). La referencia que se revisa es la tabla del ADR; una prueba compara las dos. Cada certificado lleva su finalidad, su ámbito de confianza, su rotación y los permisos efectivos de su usuario por objeto y operación (columnas, cuando la concesión es por columna). Un certificado solo se comparte entre procedimientos con permisos idénticos, la misma finalidad, el mismo ámbito y la misma rotación: aquí los permisos son del certificado, así que comparten todo por construcción; si divergen, se separan los certificados antes de ampliar privilegios. Cada procedimiento es db/retention/<nombre>.sql. El DbMigrator crea los procedimientos, genera cada certificado con una contraseña aleatoria que no sale del servidor, firma, desecha la clave privada, concede EXECUTE a jornada_retention_role procedimiento por procedimiento y después verifica todo contra este archivo; una discrepancia detiene el despliegue.",
+  "certificates": {
+    "retention_sign_account_read": {
+      "purpose": "Leer la cuenta de un trabajador para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de identity, sin RLS: el procedimiento coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "identity.TenantMembership", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "UserId" ] }
+      ]
+    },
+    "retention_sign_run_read": {
+      "purpose": "Leer la corrida de retención de la operación para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] }
+      ]
+    },
+    "retention_sign_arco_read": {
+      "purpose": "Leer la solicitud ARCO de la operación y su resolución autorizada para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SubjectEmployeeId" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "ResolutionSha256", "CanonicalJson" ] }
+      ]
+    },
+    "retention_sign_arco_run_read": {
+      "purpose": "Leer lo ya ejecutado de una medida ARCO para la idempotencia de la tubería de datos personales (PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun", "ItemCount", "HeldCount", "OutputSha256" ] }
+      ]
+    },
+    "retention_sign_hold_read": {
+      "purpose": "Leer los legal holds vigentes y sus categorías para IsHeld() (D28, PA-021-19)",
+      "trustScope": "Lectura de compl con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.LegalHold", "permission": "SELECT", "columns": [ "Id", "TenantId", "ScopeType", "ScopeId", "PeriodFrom", "PeriodTo", "Status", "PlacedByUserId", "PlacedAtUtc" ] },
+        { "object": "compl.LegalHoldCategory", "permission": "SELECT", "columns": [ "TenantId", "LegalHoldId", "DataCategory" ] }
+      ]
+    },
+    "retention_sign_placement_read": {
+      "purpose": "Leer las adscripciones y relaciones laborales de un trabajador que necesita IsHeld() (D28; resolución del 22-dic-2026)",
+      "trustScope": "Lectura de org con RLS: el procedimiento además coteja el contexto de tenant y filtra por él",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "org.Employee", "permission": "SELECT", "columns": [ "Id", "TenantId" ] },
+        { "object": "org.Employment", "permission": "SELECT", "columns": [ "Id", "TenantId", "EmployeeId", "EmployerId", "HireDate", "TerminationDate" ] },
+        { "object": "org.EmployeeAssignment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "WorkSiteId", "ValidFrom", "ValidTo" ] }
+      ]
+    },
+    "retention_sign_run_purge_write": {
+      "purpose": "Registrar la bitácora de purga de una medida de una corrida para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "compl.PurgeLogEntry", "permission": "INSERT" }
+      ]
+    },
+    "retention_sign_run_summary_write": {
+      "purpose": "Registrar una medida en el resumen de una corrida para la tubería de datos personales (PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "compl.RetentionRun", "permission": "UPDATE", "columns": [ "SummaryJson" ] }
+      ]
+    },
+    "retention_sign_arco_run_write": {
+      "purpose": "Registrar la ejecución de una medida ARCO para la tubería de datos personales (D56, PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "ResolutionSha256", "CanonicalJson" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "INSERT" }
+      ]
+    },
+    "retention_sign_arco_purge_write": {
+      "purpose": "Registrar la bitácora de purga de una medida ARCO para la tubería de datos personales (D56, PA-021-19)",
+      "trustScope": "Escritura de compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y la operación",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "ResolutionSha256", "CanonicalJson" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
+        { "object": "compl.PurgeLogEntry", "permission": "INSERT" }
+      ]
+    },
+    "retention_sign_audit_head_read": {
+      "purpose": "Bloquear y leer la cabeza de la bitácora de auditoría del tenant para la tubería de datos personales (05 §5.2, PA-021-19)",
+      "trustScope": "Lectura de integ con RLS, en la transacción de la operación: el procedimiento además coteja el contexto de tenant",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "integ.AuditChainHead", "permission": "SELECT", "columns": [ "TenantId", "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] }
+      ]
+    },
+    "retention_sign_audit_head_write": {
+      "purpose": "Avanzar la cabeza de la bitácora de auditoría del tenant a la entrada calculada para la tubería de datos personales (05 §5.2, PA-021-19)",
+      "trustScope": "Escritura de la bitácora de auditoría con RLS, en la transacción de la operación que guarda el candado de su cabeza: el procedimiento además coteja el contexto de tenant y que la entrada siga a la cabeza",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "integ.AuditChainHead", "permission": "SELECT", "columns": [ "TenantId", "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] },
+        { "object": "integ.AuditChainHead", "permission": "INSERT" },
+        { "object": "integ.AuditChainHead", "permission": "UPDATE", "columns": [ "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] }
+      ]
+    },
+    "retention_sign_audit_entry_write": {
+      "purpose": "Registrar una entrada de la bitácora de auditoría y su red para la tubería de datos personales (06 ENT-AuditEntry, PA-021-19)",
+      "trustScope": "Escritura de la bitácora de auditoría con RLS, en la transacción de la operación que guarda el candado de su cabeza: el procedimiento además coteja el contexto de tenant y que la entrada siga a la cabeza",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "integ.AuditChainHead", "permission": "SELECT", "columns": [ "TenantId", "LastSeq", "LastEntryHash", "UpdatedAtUtc" ] },
+        { "object": "compl.AuditEntry", "permission": "SELECT", "columns": [ "TenantId", "Seq", "EntryHash" ] },
+        { "object": "compl.AuditEntry", "permission": "INSERT" },
+        { "object": "compl.AuditEntryNetwork", "permission": "INSERT" }
+      ]
+    },
+    "retention_sign_location_delete": {
+      "purpose": "Suprimir las coordenadas de los marcajes por R-GEO o por la cancelación ARCO del titular, salvo disputa, revisión abierta o legal hold (D34, D28)",
+      "trustScope": "Supresión de time con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant, autoriza la corrida o la resolución y evalúa los legal holds de los candidatos antes de borrar",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SubjectEmployeeId" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "CanonicalJson" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
+        { "object": "time.PunchView", "permission": "SELECT", "columns": [ "TenantId", "PunchId", "EmployeeId", "CurrentStatus", "IsDisputed", "OpenCorrectionId" ] },
+        { "object": "compl.LegalHold", "permission": "SELECT", "columns": [ "Id", "TenantId", "ScopeType", "ScopeId", "PeriodFrom", "PeriodTo", "Status" ] },
+        { "object": "compl.LegalHoldCategory", "permission": "SELECT", "columns": [ "TenantId", "LegalHoldId", "DataCategory" ] },
+        { "object": "org.Employee", "permission": "SELECT", "columns": [ "Id", "TenantId" ] },
+        { "object": "org.Employment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "EmployerId", "HireDate", "TerminationDate" ] },
+        { "object": "org.EmployeeAssignment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "WorkSiteId", "ValidFrom", "ValidTo" ] },
+        { "object": "time.PunchLocation", "permission": "SELECT", "columns": [ "TenantId", "PunchId", "CapturedAtUtc" ] },
+        { "object": "time.PunchLocation", "permission": "DELETE" }
+      ]
+    },
+    "retention_sign_network_delete": {
+      "purpose": "Suprimir la dirección y el user-agent de los marcajes web por R-IP o por la cancelación ARCO del titular, salvo disputa, revisión abierta o legal hold (D28)",
+      "trustScope": "Supresión de time con RLS, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant, autoriza la corrida o la resolución y evalúa los legal holds de los candidatos antes de borrar",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SubjectEmployeeId" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "CanonicalJson" ] },
+        { "object": "compl.ArcoCommandRun", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "Measure", "DataCategory", "IsDryRun" ] },
+        { "object": "time.PunchView", "permission": "SELECT", "columns": [ "TenantId", "PunchId", "EmployeeId", "CurrentStatus", "IsDisputed", "OpenCorrectionId" ] },
+        { "object": "compl.LegalHold", "permission": "SELECT", "columns": [ "Id", "TenantId", "ScopeType", "ScopeId", "PeriodFrom", "PeriodTo", "Status" ] },
+        { "object": "compl.LegalHoldCategory", "permission": "SELECT", "columns": [ "TenantId", "LegalHoldId", "DataCategory" ] },
+        { "object": "org.Employee", "permission": "SELECT", "columns": [ "Id", "TenantId" ] },
+        { "object": "org.Employment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "EmployerId", "HireDate", "TerminationDate" ] },
+        { "object": "org.EmployeeAssignment", "permission": "SELECT", "columns": [ "TenantId", "EmployeeId", "WorkSiteId", "ValidFrom", "ValidTo" ] },
+        { "object": "time.PunchNetwork", "permission": "SELECT", "columns": [ "TenantId", "PunchId", "CapturedAtUtc" ] },
+        { "object": "time.PunchNetwork", "permission": "DELETE" }
+      ]
+    },
+    "retention_sign_audit_network_guard": {
+      "purpose": "Frontera firmada de la supresión de la red de la bitácora de auditoría: hoy rechaza toda llamada; la cancelación ARCO anticipada no procede durante la retención de seguridad (08 §4.10) y la corrida por plazo espera la política de BLK-F2-001",
+      "trustScope": "Fallo cerrado en compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: coteja el contexto de tenant, rechaza toda solicitud ARCO antes de leerla y toda corrida después de leer su estado; no borra ni lee la red, la bitácora, identity ni los holds",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] }
+      ]
+    },
+    "retention_sign_notification_guard": {
+      "purpose": "Frontera firmada de la supresión de las notificaciones y sus entregas: hoy rechaza toda llamada; la cancelación por solicitud ARCO espera la atribución histórica verificable del destinatario (identidad, 33h/TST-098) y la corrida por plazo la política de BLK-F2-001",
+      "trustScope": "Fallo cerrado en compl con RLS, en la transacción de la operación con el candado de los legal holds del tenant: coteja el contexto de tenant, autoriza la solicitud ARCO o la corrida y después rechaza las dos; no borra, no actualiza ni lee notif, identity, la bitácora ni los holds",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] },
+        { "object": "compl.ArcoRequest", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status" ] },
+        { "object": "compl.ArcoResolution", "permission": "SELECT", "columns": [ "TenantId", "ArcoRequestId", "CanonicalJson" ] }
+      ]
+    },
+    "retention_sign_rejected_delete": {
+      "purpose": "Borrar por R-IP los envíos rechazados atribuidos a un trabajador, salvo legal hold (D28)",
+      "trustScope": "Borrado de retención de una tabla append-only de time con RLS, con Jornada.PurgeMode, en la transacción de la operación con el candado de los legal holds del tenant: el procedimiento además coteja el contexto de tenant y autoriza la corrida",
+      "rotation": "PerDeployment",
+      "permissions": [
+        { "object": "compl.RetentionRun", "permission": "SELECT", "columns": [ "Id", "TenantId", "Status", "SummaryJson" ] },
+        { "object": "time.RejectedSubmission", "permission": "SELECT", "columns": [ "Id", "TenantId", "ReceivedAtUtc", "ClaimedEmployeeId" ] },
+        { "object": "time.RejectedSubmission", "permission": "DELETE" }
+      ]
+    }
+  },
+  "procedures": {
+    "retention.usp_FindEmployeeAccount": { "certificate": "retention_sign_account_read" },
+    "retention.usp_GetRetentionRun": { "certificate": "retention_sign_run_read" },
+    "retention.usp_GetArcoResolution": { "certificate": "retention_sign_arco_read" },
+    "retention.usp_FindArcoCommandRun": { "certificate": "retention_sign_arco_run_read" },
+    "retention.usp_ListLegalHolds": { "certificate": "retention_sign_hold_read" },
+    "retention.usp_GetHoldPlacements": { "certificate": "retention_sign_placement_read" },
+    "retention.usp_RecordRunPurgeLog": { "certificate": "retention_sign_run_purge_write" },
+    "retention.usp_RecordRunSummary": { "certificate": "retention_sign_run_summary_write" },
+    "retention.usp_RecordArcoCommandRun": { "certificate": "retention_sign_arco_run_write" },
+    "retention.usp_RecordArcoPurgeLog": { "certificate": "retention_sign_arco_purge_write" },
+    "retention.usp_LockAuditChainHead": { "certificate": "retention_sign_audit_head_read" },
+    "retention.usp_AdvanceAuditChainHead": { "certificate": "retention_sign_audit_head_write" },
+    "retention.usp_RecordAuditEntry": { "certificate": "retention_sign_audit_entry_write" },
+    "retention.usp_SuppressPunchLocations": { "certificate": "retention_sign_location_delete" },
+    "retention.usp_SuppressPunchNetworks": { "certificate": "retention_sign_network_delete" },
+    "retention.usp_DeleteRejectedSubmissions": { "certificate": "retention_sign_rejected_delete" },
+    "retention.usp_SuppressAuditEntryNetworks": { "certificate": "retention_sign_audit_network_guard" },
+    "retention.usp_SuppressNotifications": { "certificate": "retention_sign_notification_guard" }
+  }
+}

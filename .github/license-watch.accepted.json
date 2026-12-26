@@ -1,4 +1,29 @@
 {
   "_nota": "Licencias que el dueño aceptó tras un aviso de license-watch (05 §3.4.1). Cada entrada lleva su ADR. license-watch no vuelve a marcar el paquete mientras la licencia de la última versión sea exactamente esta.",
-  "accepted": []
+  "accepted": [
+    {
+      "ecosystem": "nuget",
+      "name": "Hangfire.Core",
+      "license": "file:LICENSE.md#sha256:2193a68f969523d7",
+      "adr": "ADR-012",
+      "scope": "05 §3.4.1 · Solo servidor, sin modificación ni distribución",
+      "issue": 64
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Hangfire.NetCore",
+      "license": "file:LICENSE.md#sha256:2193a68f969523d7",
+      "adr": "ADR-012",
+      "scope": "05 §3.4.1 · Solo servidor, sin modificación ni distribución",
+      "issue": 65
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Hangfire.SqlServer",
+      "license": "file:LICENSE.md#sha256:2193a68f969523d7",
+      "adr": "ADR-012",
+      "scope": "05 §3.4.1 · Solo servidor, sin modificación ni distribución",
+      "issue": 66
+    }
+  ]
 }
