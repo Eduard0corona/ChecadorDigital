@@ -40,6 +40,7 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);
         await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA); // created on 2026-02-28 in Mexico City, before Nine
         await WorkerAsync(identity, api);
         var employer = (Guid)(await RowAsync(identity.Database, "SELECT TOP (1) Id FROM org.Employer WHERE Id <> @id ORDER BY Id;", Guid.Empty))["Id"]!;
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
@@ -175,6 +176,7 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);
         await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA); // created on 2026-02-28 in Mexico City, before Nine
         var (_, worker) = await WorkerAsync(identity, api);
         using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "Tenant");
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");

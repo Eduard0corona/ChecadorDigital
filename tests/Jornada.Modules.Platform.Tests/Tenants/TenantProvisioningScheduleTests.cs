@@ -69,10 +69,11 @@ public sealed class TenantProvisioningScheduleTests
         await new ProvisionTenantsSchedule(failing, logger).StartAsync(Token);
 
         failing.Added.ShouldBeEmpty();
-        var (level, eventId, message) = logger.Entries.ShouldHaveSingleItem();
+        var (level, eventId, message, exception) = logger.Entries.ShouldHaveSingleItem();
         (level, eventId.Id).ShouldBe((Microsoft.Extensions.Logging.LogLevel.Error, 4362));
         message.ShouldContain(nameof(TimeoutException));
         message.ShouldNotContain("SQL no responde");
+        exception.ShouldBeNull("the exception (its message and its stack) never reaches the log or the telemetry exporter, only its type (D26)");
 
         // A later start of the worker, with the storage back, registers the same recurring job.
         var jobs = new RecordingRecurringJobs();
@@ -109,7 +110,7 @@ public sealed class TenantProvisioningScheduleTests
 
     private sealed class RecordingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
     {
-        public List<(Microsoft.Extensions.Logging.LogLevel Level, Microsoft.Extensions.Logging.EventId EventId, string Message)> Entries { get; } = [];
+        public List<(Microsoft.Extensions.Logging.LogLevel Level, Microsoft.Extensions.Logging.EventId EventId, string Message, Exception? Exception)> Entries { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -118,6 +119,6 @@ public sealed class TenantProvisioningScheduleTests
 
         public void Log<TState>(
             Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, eventId, formatter(state, exception)));
+            Entries.Add((logLevel, eventId, formatter(state, exception), exception));
     }
 }

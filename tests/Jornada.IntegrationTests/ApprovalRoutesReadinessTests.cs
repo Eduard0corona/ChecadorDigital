@@ -160,7 +160,8 @@ public sealed class ApprovalRoutesReadinessTests(SqlServerFixture sql)
         await CreatedAtAsync(connectionString, tenant);
     }
 
-    private static async Task CreatedAtAsync(string connectionString, TenantId tenant)
+    // Also used by ApprovalRouteEndpointsTests: the rule of the version 1 of scope Tenant compares with the date of creation, never the real clock.
+    internal static async Task CreatedAtAsync(string connectionString, TenantId tenant)
     {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(Token);
