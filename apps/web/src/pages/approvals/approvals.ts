@@ -1,6 +1,8 @@
 import {
   approvalsInbox,
+  employeesList,
   getApprovalsInboxQueryKey,
+  getEmployeesListQueryKey,
   type ApiProblem,
   type ApprovalContextEntry,
   type ApprovalInboxItem,
@@ -63,6 +65,36 @@ export function useInbox() {
     queryKey: [...getApprovalsInboxQueryKey({ limit: PAGE_SIZE }), 'all'],
     fetchPage: (cursor, signal) => approvalsInbox(pageParams({}, cursor), { signal }),
   });
+}
+
+/** The permissions of the filter of scope of HR (UX-051 "RH: filtro de alcance"): reassigning, and reading the work sites and the people of one. */
+export const SCOPE_FILTER_PERMISSIONS = [
+  'Approval.Reassign',
+  'Organization.View',
+  'Organization.Manage',
+] as const;
+
+/**
+ * The people assigned today to a work site (07 `GET /employees?workSiteId=…`, Organization.Manage, all its pages), as a set of ids, for the filter of
+ * scope of the inbox; nothing is read without a site. SUPUESTO 183: the filter is of presentation only, over the steps the API already gave; the API
+ * gives each person only the people of their scope, and decides every step anyway (SEC-028). Only the ids are kept.
+ */
+export function useSitePeople(workSiteId: string) {
+  const { query, items } = usePages({
+    queryKey: [...getEmployeesListQueryKey({ workSiteId, limit: PAGE_SIZE }), 'approvals-scope'],
+    fetchPage: (cursor, signal) => employeesList(pageParams({ workSiteId }, cursor), { signal }),
+    enabled: workSiteId !== '',
+  });
+  const reading = workSiteId !== '' && !query.isError && (query.isPending || query.hasNextPage);
+  return {
+    query,
+    reading,
+    failed: workSiteId !== '' && query.isError,
+    ids:
+      workSiteId === '' || reading || query.isError
+        ? null
+        : new Set(items.map((person) => person.id)),
+  };
 }
 
 /** The types of subject this web shows a card of (07 `subjectType`; today the port has only `PunchCorrection`, ADR-020). */
@@ -160,6 +192,15 @@ export function approvalFromOf(state: unknown): string | null {
       ? (state as { approvalFrom?: unknown }).approvalFrom
       : undefined;
   return typeof from === 'string' && from !== '' ? from : null;
+}
+
+/** Whether the page of a step opens with the form of "Reasignar" (the card of the inbox leaves it in the state of the navigation, part 4f-3b-2). */
+export function reassignFromOf(state: unknown): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as { reassign?: unknown }).reassign === true
+  );
 }
 
 /** The status of a step (06 ENT-ApprovalStep) as a badge of 09 §2.2, always with its word (SUPUESTO 126); one this web does not know says it no longer waits. */
