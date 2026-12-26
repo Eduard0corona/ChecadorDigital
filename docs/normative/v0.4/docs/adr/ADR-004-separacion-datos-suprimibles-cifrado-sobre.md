@@ -17,12 +17,12 @@
    - **KEK por tenant** en Key Vault (RSA 3072 software-protected, operaciones wrap/unwrap con identidad administrada).
    - **DEK por (tenant, año)** envuelta en `compl.TenantDataKey`.
    - Las columnas usan AES-256-GCM con AAD `tenantId|tabla|columna|rowId`.
-   - Los blobs usan una CEK aleatoria por objeto, envuelta con la DEK.
+   - Los blobs usan una CEK aleatoria por objeto, envuelta con la DEK. En las selfies, la CEK sellada vive **solo** en la columna `CekWrapped` de `time.PunchEvidence` (con RLS), nunca en metadatos ni etiquetas del blob, logs, eventos ni colas, y `KeyVersion` se comprueba contra la cabecera de `CekWrapped` al leer (06 §6; precisión del 26-dic-2026 de BLK-F1-023, sin `D##`).
    - Las DEK desenvueltas se guardan en memoria con TTL de 1 h.
    - Las búsquedas exactas usan índices ciegos HMAC.
    - Las llamadas son explícitas (`IFieldEncryptor`), sin convertidores mágicos.
 5. **Crypto-shredding por tenant:** en la baja se destruye la KEK del tenant cuando termina el periodo de purge protection. Las columnas cifradas y los blobs quedan ilegibles también en los respaldos.
-6. **Límite declarado:** la supresión de un trabajador individual es física en caliente. En los respaldos PITR persiste hasta que expiran (≤ 35 días), como ya declara 08 §4.4.
+6. **Límite declarado:** la supresión de un trabajador individual es física en caliente. En los respaldos PITR persiste hasta que expiran (≤ 35 días), como ya declara 08 §4.4. Por eso borrar el blob y la CEK de una selfie no es una supresión criptográfica individual definitiva e inmediata (el *soft delete* de Blob conserva el objeto 7 días), y un *restore* reconcilia las supresiones registradas antes de habilitar el servicio (05 §19.3).
 
 ## Alternativas consideradas
 
@@ -41,7 +41,7 @@
 
 ## Estado
 
-Propuesto — 13-nov-2026.
+Propuesto — 13-nov-2026. Precisado el 26-dic-2026 en los puntos 4 y 6 (la CEK de las selfies solo en SQL y el límite de su supresión) por la propuesta de BLK-F1-023, parte 23b, que confirma la fusión de su PR de documentación, sin `D##` y sin cambiar su estado: sigue Propuesto.
 
 ## Trazabilidad
 
