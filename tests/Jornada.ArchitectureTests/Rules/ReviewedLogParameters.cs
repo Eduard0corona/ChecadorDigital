@@ -240,6 +240,11 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
+            "Jornada.Modules.Requests",
+            "Jornada.Modules.Requests.Approvals.SeedApprovalRoutesSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
             "Jornada.Modules.Attendance",
             "Jornada.Modules.Attendance.Workdays.MissingPunchEscalator.LogFailed",
             "exceptionType",

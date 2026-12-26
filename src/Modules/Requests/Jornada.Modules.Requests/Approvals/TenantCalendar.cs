@@ -34,6 +34,20 @@ internal sealed partial class TenantCalendar(ITenantContext tenantContext, ITena
         throw new InvalidOperationException("The tenant has no valid default zone (06 §10.1): its date is never guessed.");
     }
 
+    /// <summary>
+    /// The date the tenant of the scope was created (<c>plat.Tenant.CreatedAtUtc</c>) in its zone (<see cref="ZoneAsync"/>): the first day of its seeded
+    /// routes (06 ENT-ApprovalRoute «Rutas iniciales»; part 4h-2b-2). <c>SUPUESTO:</c> the zone is the one the tenant has today, not the one it had when it
+    /// was created, which nobody keeps.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No tenant in scope, a zone that is absent or not valid, or no row of the tenant (it fails closed).</exception>
+    public async Task<LocalDate> CreatedOnAsync(CancellationToken cancellationToken)
+    {
+        var zone = await ZoneAsync(cancellationToken).ConfigureAwait(false);
+        var created = await zones.FindCreatedAtAsync(tenantContext.TenantId!.Value, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The tenant in scope has no date of creation: the first day of its routes is never guessed.");
+        return Today(created, zone);
+    }
+
     /// <summary>The zone of <paramref name="id"/> when it is a zone of Mexico of the database of zones (06 §10.1, as the creation of a tenant checks it), or null.</summary>
     public static DateTimeZone? Zone(string? id) => id is not null && MexicoTimeZones.All.Contains(id) ? JornadaTzdb.Provider.GetZoneOrNull(id) : null;
 

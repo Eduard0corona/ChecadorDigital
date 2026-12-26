@@ -2,6 +2,7 @@ using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 
 namespace Jornada.Modules.Platform.Tenants;
 
@@ -14,4 +15,15 @@ internal sealed class TenantTimeZones(PlatformDbContext context) : ITenantTimeZo
             .Where(row => row.Id == tenant.Value)
             .Select(static row => row.DefaultTimeZone)
             .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<Instant?> FindCreatedAtAsync(TenantId tenant, CancellationToken cancellationToken)
+    {
+        var created = await context.Tenants
+            .AsNoTracking()
+            .Where(row => row.Id == tenant.Value)
+            .Select(static row => (DateTime?)row.CreatedAtUtc)
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return created is { } utc ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)) : null;
+    }
 }

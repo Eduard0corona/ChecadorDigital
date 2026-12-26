@@ -102,14 +102,18 @@ public sealed class TenantCalendarTests
         public TenantId? TenantId { get; } = tenant;
     }
 
-    private sealed class Zones(string? zone) : ITenantTimeZones
+    private sealed class Zones(string? zone, Instant? created = null) : ITenantTimeZones
     {
         public Task<string?> FindDefaultTimeZoneAsync(TenantId tenant, CancellationToken cancellationToken) => Task.FromResult(zone);
+
+        public Task<Instant?> FindCreatedAtAsync(TenantId tenant, CancellationToken cancellationToken) => Task.FromResult(created);
     }
 
     private sealed class Failing : ITenantTimeZones
     {
         public Task<string?> FindDefaultTimeZoneAsync(TenantId tenant, CancellationToken cancellationToken) => throw new TimeoutException("A transient failure.");
+
+        public Task<Instant?> FindCreatedAtAsync(TenantId tenant, CancellationToken cancellationToken) => throw new TimeoutException("A transient failure.");
     }
 
     private sealed record LogEntry(int Id, LogLevel Level, string Message, IReadOnlyDictionary<string, object?> Values);
