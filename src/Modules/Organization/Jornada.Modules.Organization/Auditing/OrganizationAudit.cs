@@ -123,6 +123,13 @@ internal static class OrganizationAudit
         /// takes back exhausted; BLK-F1-009 part 9f-2b): by the system, with the code of the reason; never the content of the file.
         /// </summary>
         public const string ImportValidationFailed = nameof(ImportValidationFailed);
+
+        /// <summary>
+        /// An import that did not reach <c>Committing</c> within the term after its upload became <c>Expired</c> (06 ENT-ImportJob, Transiciones; BLK-F1-009
+        /// part 9f-2c-1): by the system (<c>ImportMaintenanceJob</c>), with the state it left; never the content of the file. <c>SUPUESTO:</c> 06 and 07 do
+        /// not name the action of this transition.
+        /// </summary>
+        public const string ImportExpired = nameof(ImportExpired);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
