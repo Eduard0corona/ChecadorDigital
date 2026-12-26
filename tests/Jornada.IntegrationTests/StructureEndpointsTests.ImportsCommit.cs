@@ -28,7 +28,8 @@ public sealed partial class StructureEndpointsTests
         var clock = new FrozenTime();
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => CommitOn(services, clock));
-        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (admin, adminUser) = await PersonWithIdAsync(identity, api, Roles.TenantAdmin);
+        using var adminClient = admin;
         var (employer, _) = await StructureAsync(admin, "CMT990101AB1", "CDMX-CMT");
         using var scopedHr = await PersonAsync(identity, api, Roles.HrGeneralist, "Employer", Guid.Parse(employer));
         using var otherAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
@@ -52,8 +53,8 @@ public sealed partial class StructureEndpointsTests
         // Who asked for it is the author of the request (06 Admisión), the same person the audit records, never who uploaded the file.
         var requested = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Single(entry => entry.Action == "ImportCommitRequested" && entry.EntityType == "ImportJob" && entry.EntityId == first.ToString("D"));
-        requested.ActorKind.ShouldBe("User");
-        job.CommitRequestedByUserId.ShouldBe(requested.ActorUserId.ShouldNotBeNull());
+        (requested.ActorKind, requested.ActorUserId).ShouldBe(("User", (Guid?)adminUser), "the authenticated user of the session, not only three fields that agree");
+        job.CommitRequestedByUserId.ShouldBe(adminUser);
         (await ImportScalarAsync(identity.Database, $"""
             SELECT CONCAT(IIF(UpdatedByUserId = CommitRequestedByUserId, 'same', 'other'), ':', IIF(CreatedByUserId = CommitRequestedByUserId, 'uploader', 'not-uploader'))
             FROM org.ImportJob WHERE Id = '{first}';
@@ -127,6 +128,11 @@ public sealed partial class StructureEndpointsTests
             sequences.Order().ShouldBe(Enumerable.Range((int)before + 1, count).Select(static value => (long)value));
             (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(before + count);
         }
+
+        // One ImportCommitRequested per admission (2 + 6), each with its own position.
+        (await ImportScalarAsync(identity.Database, """
+            SELECT CONCAT(COUNT(*), ':', COUNT(DISTINCT JSON_VALUE(ScopeJson, '$.admissionSequence'))) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';
+            """)).ShouldBe("8:8");
     }
 
     [Fact]
@@ -209,6 +215,53 @@ public sealed partial class StructureEndpointsTests
         (await CommitAsync(admin, job, new JsonObject { ["mode"] = "AllOrNothing" }, key)).Code.ShouldBe("IdempotencyKeyReused");
         (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L);
         (await JobAsync(identity.Database, TestDatabase.TenantA, job)).CommitMode.ShouldBe("ValidOnly");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_lost_response_after_the_commit_never_admits_again_nor_answers_success_to_another_request()
+    {
+        var clock = new FrozenTime();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => CommitOn(services, clock));
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        using var otherAdmin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var body = new JsonObject { ["mode"] = "ValidOnly" };
+
+        // Admitted with a key; then the job advances (here, by hand, as 9g-3 will): the same key and body repeat the original answer, not the current one.
+        var job = await SeedJobAsync(identity.Database, TestDatabase.TenantA, "Validated", clock.UtcDateTime.AddHours(-1));
+        var key = Guid.NewGuid();
+        var admitted = await CommitAsync(admin, job, body, key);
+        admitted.Status.ShouldBe(HttpStatusCode.Accepted, admitted.Text);
+        await ImportSqlAsync(identity.Database, $"UPDATE org.ImportJob SET Status = 'Committed' WHERE Id = '{job}';");
+        var replay = await CommitAsync(admin, job, body, key);
+        (replay.Status, replay.Replayed, replay.Text).ShouldBe((HttpStatusCode.Accepted, (string?)"true", admitted.Text));
+        replay.Json!["status"]!.GetValue<string>().ShouldBe("Committing", "the response of the admission, never a photo of the job now");
+
+        // The same job with another key: 409, no second position nor audit.
+        (await CommitAsync(admin, job, body)).Code.ShouldBe("InvalidStateTransition");
+
+        // Another user of the tenant with the same key and body: the key is not theirs (422), no replay of an answer generated for someone else.
+        (await CommitAsync(otherAdmin, job, body, key)).Code.ShouldBe("IdempotencyKeyReused");
+
+        // The crash between the commit of the admission and the saving of its response: the command marked the key Committed in its own transaction and
+        // the response never arrived. The same key gets a 409 that sends the client to the resource (no Retry-After: retrying never helps), never a 202
+        // made up from finding the job Committing; another key gets the 409 of the state. Neither admits again nor audits again.
+        var lost = await SeedJobAsync(identity.Database, TestDatabase.TenantA, "Validated", clock.UtcDateTime.AddHours(-1));
+        var lostKey = Guid.NewGuid();
+        (await CommitAsync(admin, lost, body, lostKey)).Status.ShouldBe(HttpStatusCode.Accepted);
+        await ImportSqlAsync(identity.Database, $"""
+            UPDATE api.IdempotencyRecord SET Status = 1, ResponseBody = NULL, ResponseHeadersJson = NULL WHERE IdempotencyKey = '{lostKey}';
+            """);
+        var before = await JobAsync(identity.Database, TestDatabase.TenantA, lost);
+        var retried = await CommitAsync(admin, lost, body, lostKey);
+        (retried.Status, retried.Code, retried.Replayed, retried.RetryAfter).ShouldBe((HttpStatusCode.Conflict, (string?)"Conflict", (string?)null, (string?)null), retried.Text);
+        (await CommitAsync(admin, lost, body)).Code.ShouldBe("InvalidStateTransition");
+        (await JobAsync(identity.Database, TestDatabase.TenantA, lost)).ShouldBe(before);
+
+        (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(2L);
+        (await ImportScalarAsync(identity.Database, $"""
+            SELECT CONCAT(SUM(IIF(EntityId = '{job}', 1, 0)), ':', SUM(IIF(EntityId = '{lost}', 1, 0))) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';
+            """)).ShouldBe("1:1");
     }
 
     [Fact]
@@ -327,6 +380,17 @@ public sealed partial class StructureEndpointsTests
             response.Headers.Location?.OriginalString,
             response.Headers.TryGetValues("Idempotent-Replayed", out var replayed) ? replayed.Single() : null,
             response.Headers.RetryAfter?.Delta is { } delta ? ((int)delta.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+    }
+
+    /// <summary>A person with the role in tenant A, with their token and their user id.</summary>
+    private static async Task<(HttpClient Client, Guid User)> PersonWithIdAsync(IdentityServer identity, ApiServer api, Role role)
+    {
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        await ApiServer.GrantAsync(identity.Database, TenantA, user, role.Code, "Tenant", null);
+        using var browser = identity.CreateBrowser();
+        var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { ["tenant_hint"] = TenantA.ToString() });
+        return (api.CreateClient(tokens.AccessToken!), user);
     }
 
     private sealed record CommitAnswer(HttpStatusCode Status, string Text, JsonObject? Json, string? Location, string? Replayed, string? RetryAfter)
