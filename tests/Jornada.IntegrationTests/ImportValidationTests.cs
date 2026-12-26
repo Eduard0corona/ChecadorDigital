@@ -10,12 +10,14 @@ using Jornada.Infrastructure.Importing;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Organization;
 using Jornada.Modules.Organization.Importing;
 using Jornada.Modules.Platform;
 using Jornada.SharedKernel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
@@ -503,6 +505,9 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
         /// <summary>Whether the audit of the commands fails (to see a transition taken back with it).</summary>
         public bool FailAudit { get; set; }
 
+        /// <summary>The questions to the legal holds (<see cref="ILegalHoldQueries"/>): each one fails, as a query that is not available.</summary>
+        public UnavailableHolds Holds { get; } = new();
+
         /// <summary>Whether giving the turn up fails (the dispatcher of the job throws on <see cref="AbandonImportValidationCommand"/>).</summary>
         public bool FailAbandon { get; set; }
 
@@ -771,7 +776,31 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             var audit = services.Last(static service => service.ServiceType == typeof(IAuditTrail));
             services.Remove(audit);
             services.AddScoped<IAuditTrail>(provider => new SwitchedAudit((IAuditTrail)ActivatorUtilities.CreateInstance(provider, audit.ImplementationType!), this));
+
+            // No path of the imports under test may ask the legal holds: any question is counted and fails.
+            services.RemoveAll<ILegalHoldQueries>();
+            services.AddSingleton<ILegalHoldQueries>(Holds);
         });
+    }
+
+    /// <summary>The legal holds as a query that is not available: each question is counted and fails.</summary>
+    private sealed class UnavailableHolds : ILegalHoldQueries
+    {
+        private int _asked;
+
+        public int Asked => Volatile.Read(ref _asked);
+
+        public ValueTask<LegalHoldVerdict> IsHeldAsync(
+            TenantId tenant, PersonalDataSubject subject, DataCategory category, NodaTime.DateInterval? dataDays, CancellationToken cancellationToken) =>
+            throw Unavailable();
+
+        public ValueTask<bool> HasAnyHoldAsync(TenantId tenant, CancellationToken cancellationToken) => throw Unavailable();
+
+        private InvalidOperationException Unavailable()
+        {
+            Interlocked.Increment(ref _asked);
+            return new InvalidOperationException("The legal holds are not available.");
+        }
     }
 
     /// <summary>The audit of the host, or a failure while <see cref="World.FailAudit"/>.</summary>
@@ -908,6 +937,8 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
         public void Put(string path, byte[] content) => _blobs[path] = content;
 
         public void Remove(Guid job) => _blobs.TryRemove(Paths[job], out _);
+
+        public bool Exists(Guid job) => _blobs.ContainsKey(Paths[job]);
 
         public void Replace(Guid job, byte[] content) => _blobs[Paths[job]] = content;
 

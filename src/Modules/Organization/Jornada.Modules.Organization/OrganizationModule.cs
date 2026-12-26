@@ -127,11 +127,6 @@ public static class OrganizationModule
             .Validate(static turn => turn.IsValid, "Imports:Turn: PhaseTimeoutSeconds va de 30 a 86400, RetakeLimit de 0 a 100 y RowsPerBatch de 1 a 5000.")
             .ValidateOnStart();
 
-        // The maintenance of the imports (06 ENT-ImportJob, Transiciones; BLK-F1-009 part 9f-2c-1): the term after which a job expires.
-        services.AddOptions<ImportMaintenanceOptions>()
-            .BindConfiguration(ImportMaintenanceOptions.Section)
-            .Validate(static maintenance => maintenance.IsValid, "Imports:Maintenance: ExpireAfterHours va de 1 a 720.")
-            .ValidateOnStart();
         services.AddSingleton<ImportUploadCleanup>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }

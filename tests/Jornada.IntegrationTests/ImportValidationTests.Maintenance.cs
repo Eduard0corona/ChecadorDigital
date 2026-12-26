@@ -10,7 +10,9 @@ namespace Jornada.IntegrationTests;
 /// <c>ImportMaintenanceJob</c>; BLK-F1-009 part 9f-2c-1):
 /// <list type="bullet">
 ///   <item>a job in <c>Uploaded</c>, <c>Validating</c> or <c>Validated</c> becomes <c>Expired</c> from the millisecond its upload is 24 h old, audited;
-///   an attempt in progress loses its turn and its rows; the rows of a <c>Validated</c> stay; <c>Committing</c> never expires;</item>
+///   an attempt in progress loses its turn, and its partial rows stay as an incomplete validation (resolution of the owner 8093441960); the rows of a
+///   <c>Validated</c> stay; <c>Committing</c> never expires;</item>
+///   <item>the expiry asks no legal hold and deletes nothing, and it is atomic with its audit, the release and the request of the next;</item>
 ///   <item>a job with rows applied is left as it is, with an alert;</item>
 ///   <item>the turn of a tenant whose validation fell without a pending run is recovered: its take back, or its failure by the limit of retakes (resolution of
 ///   the owner 5056844821, test iv);</item>
@@ -23,7 +25,7 @@ public sealed partial class ImportValidationTests
 
     [Fact]
     [Trait("TST", "TST-076")]
-    public async Task RF_ADM_007_a_job_that_did_not_reach_committing_expires_24_hours_after_its_upload_and_an_attempt_in_progress_loses_its_turn_and_rows()
+    public async Task RF_ADM_007_a_job_that_did_not_reach_committing_expires_24_hours_after_its_upload_and_an_attempt_in_progress_loses_its_turn_and_keeps_its_rows_as_incomplete()
     {
         await using var world = await WorldAsync();
         var validating = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
@@ -49,7 +51,7 @@ public sealed partial class ImportValidationTests
         (await World.MaintainAsync(world.Two, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(0, 0, null));
         (await world.StatusAsync(TestDatabase.TenantA, validating)).ShouldBe("Validating");
 
-        // Past the term of the three oldest: Expired, each audited with the state it left; the attempt in progress lost its turn and its rows.
+        // Past the term of the three oldest: Expired, each audited once by the system with the state it left; the attempt in progress lost its turn.
         world.Clock.Now = T0.AddMinutes(2) + Term;
         (await World.MaintainAsync(world.Two, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(3, 0, fresh));
         foreach (var job in (Guid[])[validating, uploaded, validated])
@@ -57,8 +59,11 @@ public sealed partial class ImportValidationTests
             (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Expired");
         }
 
-        (await world.JobAsync(TestDatabase.TenantA, validating)).HasAttempt.ShouldBeFalse();
-        (await world.RowsAsync(TestDatabase.TenantA, validating)).ShouldBeEmpty("the rows of an attempt that did not end claim nothing");
+        var incomplete = await world.JobAsync(TestDatabase.TenantA, validating);
+        incomplete.HasAttempt.ShouldBeFalse();
+        (incomplete.Total, incomplete.Valid, incomplete.Errors).ShouldBe((0, 0, 0), "an incomplete validation credits no result");
+        (await world.RowsAsync(TestDatabase.TenantA, validating)).Select(static row => row.Number)
+            .ShouldBe([2], "its partial rows stay as an incomplete validation: their cleanup is R-OPS under the legal holds (8093441960)");
         (await world.RowsAsync(TestDatabase.TenantA, validated)).ShouldHaveSingleItem("those of a validated job stay for R-OPS (part 9f-2c-2)");
         (await World.WriteAsync(world.One, TestDatabase.TenantA, validating, attempt.AttemptId.Value, 3)).Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode);
         (await World.CompleteAsync(world.One, TestDatabase.TenantA, validating, attempt.AttemptId.Value)).Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode);
@@ -68,6 +73,9 @@ public sealed partial class ImportValidationTests
             action.ShouldBe("ImportExpired");
             JsonDocument.Parse(scope).RootElement.GetProperty("from").GetString().ShouldBe(from);
         }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportExpired' AND ActorKind = 'System' AND ActorUserId IS NULL;"))
+            .ShouldBe(3, "the actor is the system, never an invented user");
 
         // Committing never expires, a job within its term waits for its turn (asked for now), and running again expires nothing more.
         (await world.StatusAsync(TestDatabase.TenantA, committing)).ShouldBe("Committing");
@@ -142,5 +150,51 @@ public sealed partial class ImportValidationTests
 
         (await World.MaintainAsync(world.One, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(1, 0, null));
         (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Expired");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_expiry_of_a_partial_validation_asks_no_legal_hold_and_deletes_neither_its_rows_nor_its_file()
+    {
+        // Resolution of the owner 8093441960 (condition 3): the legal holds cannot be asked (every question fails), and the expiry needs none of them,
+        // because it deletes nothing: the rows, the file and its reference stay for R-OPS (part 9f-2c-2).
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var attempt = await World.TakeAsync(world.One, TestDatabase.TenantA, job);
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, attempt.AttemptId!.Value, 2)).IsSuccess.ShouldBeTrue();
+
+        world.Clock.Now = T0 + Term;
+        (await World.MaintainAsync(world.Two, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(1, 0, null));
+        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Expired");
+        world.Holds.Asked.ShouldBe(0, "the expiry asks no legal hold");
+        (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static row => row.Number).ShouldBe([2]);
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND BlobPath IS NOT NULL;")).ShouldBe(1);
+        world.Files.Exists(job).ShouldBeTrue("the file is not touched");
+        (await World.CompleteAsync(world.One, TestDatabase.TenantA, job, attempt.AttemptId.Value)).Error!.Code
+            .ShouldBe(ImportValidationRules.AttemptLostCode, "the expired job is never presented as validated");
+        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Expired");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_expiry_and_its_audit_are_one_transaction_so_a_failing_audit_leaves_the_job_its_attempt_its_rows_and_the_turn_as_they_were()
+    {
+        // MINOR 5060596249 of the review of #547: the transition, the release of the attempt, the audit and the request of the next go back together.
+        await using var world = await WorldAsync();
+        var job = await world.UploadAsync(TestDatabase.TenantA, T0, File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var next = await world.UploadAsync(TestDatabase.TenantA, T0.AddHours(1), File("E-002,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,"));
+        var attempt = await World.TakeAsync(world.One, TestDatabase.TenantA, job);
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, attempt.AttemptId!.Value, 2)).IsSuccess.ShouldBeTrue();
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBeEmpty();
+
+        world.Clock.Now = T0 + Term;
+        world.FailAudit = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => World.MaintainAsync(world.Two, TestDatabase.TenantA));
+        world.FailAudit = false;
+        (await world.StatusAsync(TestDatabase.TenantA, job)).ShouldBe("Validating");
+        (await world.JobAsync(TestDatabase.TenantA, job)).HasAttempt.ShouldBeTrue();
+        (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static row => row.Number).ShouldBe([2]);
+        (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBeEmpty("no next is asked for");
+        (await world.StatusAsync(TestDatabase.TenantA, next)).ShouldBe("Uploaded");
+        (await World.WriteAsync(world.One, TestDatabase.TenantA, job, attempt.AttemptId.Value, 3)).IsSuccess.ShouldBeTrue("the attempt kept its turn");
     }
 }

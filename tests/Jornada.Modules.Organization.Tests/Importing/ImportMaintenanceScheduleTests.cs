@@ -107,16 +107,13 @@ public sealed class ImportMaintenanceScheduleTests
         logger.Entries.Count.ShouldBe(2);
     }
 
-    [Theory]
-    [InlineData(24, true)]
-    [InlineData(1, true)]
-    [InlineData(720, true)]
-    [InlineData(0, false)]
-    [InlineData(721, false)]
-    public void The_term_of_expiry_is_24_hours_by_default_and_bounded(int hours, bool valid)
+    [Fact]
+    public void The_term_of_expiry_is_one_constant_of_24_hours_and_no_option_of_the_configuration()
     {
-        new ImportMaintenanceOptions().ExpireAfterHours.ShouldBe(24, "06: constante operativa inicial");
-        new ImportMaintenanceOptions { ExpireAfterHours = hours }.IsValid.ShouldBe(valid);
+        // Resolution of the owner 8093441960 (condition 1): one clock for the admission of a confirmation and the expiry, changed only by a versioned
+        // decision of the platform, never by a setting of an instance.
+        ImportVocabulary.ValidityTerm.ShouldBe(TimeSpan.FromHours(24), "06: constante operativa inicial");
+        typeof(ImportVocabulary).Assembly.GetTypes().ShouldNotContain(static type => type.Name == "ImportMaintenanceOptions");
     }
 
     private sealed class Dispatcher(object answer) : IDispatcher

@@ -30,6 +30,15 @@ internal static class ImportVocabulary
     /// <summary>The states of a reservation of an upload (<c>ImportUpload.Status</c>).</summary>
     public static readonly string[] UploadStatuses = [Streaming, Completed, Aborted];
 
+    /// <summary>
+    /// The life of a job that did not reach <c>Committing</c>, counted from its upload (<c>CreatedAtUtc</c>; 06 ENT-ImportJob, Transiciones: 24 h). One clock
+    /// with two complementary sides: the admission of a confirmation (part 9g) requires <c>CreatedAtUtc &gt; now − ValidityTerm</c>, and the maintenance
+    /// expires a job at <c>CreatedAtUtc &lt;= now − ValidityTerm</c> (<see cref="MaintainImportsCommand"/>). An initial normative constant, not an option
+    /// (resolution of the owner 8093441960, condition 1): any change requires a versioned decision of the platform, shared by both sides and by every
+    /// instance, and never rewrites an expiry already confirmed.
+    /// </summary>
+    public static readonly TimeSpan ValidityTerm = TimeSpan.FromHours(24);
+
     public const string Uploaded = nameof(Uploaded);
     public const string Validating = nameof(Validating);
     public const string Validated = nameof(Validated);

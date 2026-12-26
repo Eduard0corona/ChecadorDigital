@@ -16,27 +16,6 @@ using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Organization.Importing;
 
-/// <summary>
-/// The operating constants of <see cref="ImportMaintenanceJob"/> (06 ENT-ImportJob, Transiciones; 05 §9.2), from the section <c>Imports:Maintenance</c>.
-/// The default is the initial value of 06 ("constante operativa inicial"); an operating term, not a legal parameter, reviewed with measurement (05 §20).
-/// </summary>
-internal sealed class ImportMaintenanceOptions
-{
-    /// <summary>The section of the configuration.</summary>
-    public const string Section = "Imports:Maintenance";
-
-    /// <summary>
-    /// The hours after the upload (<c>CreatedAtUtc</c>) past which a job that did not reach <c>Committing</c> becomes <c>Expired</c> (06: 24 h).
-    /// </summary>
-    public int ExpireAfterHours { get; set; } = 24;
-
-    /// <summary>Whether the values make sense (validated when the host starts).</summary>
-    public bool IsValid => ExpireAfterHours is >= 1 and <= 720;
-
-    /// <summary>The term as a span.</summary>
-    public TimeSpan ExpireAfter => TimeSpan.FromHours(ExpireAfterHours);
-}
-
 /// <summary>What one run of the maintenance did in a tenant.</summary>
 /// <param name="Expired">The jobs that became <c>Expired</c>.</param>
 /// <param name="Unverifiable">The jobs past the term whose zero rows applied could not be checked: left as they are, with an alert (06).</param>
@@ -49,8 +28,12 @@ internal sealed record ImportMaintenanceRun(int Expired, int Unverifiable, Guid?
 /// <list type="number">
 ///   <item>each job in <c>Uploaded</c>, <c>Validating</c> or <c>Validated</c> whose upload (<c>CreatedAtUtc</c>) is older than the term becomes
 ///   <c>Expired</c> with a compare-and-set on the state and the attempt it found and on <c>AppliedRows = 0</c>, so an attempt in progress loses its turn
-///   (its writes and its end are compare-and-sets on its attempt); the partial rows of a <c>Validating</c> go, as in a failure, and those of a
-///   <c>Validated</c> stay (R-OPS, 30 days, part 9f-2c-2); each expiry is audited (<c>ImportExpired</c>). <c>Committing</c> never expires;</item>
+///   (its writes and its end are compare-and-sets on its attempt). The term is <see cref="ImportVocabulary.ValidityTerm"/>, the same clock as the admission
+///   of a confirmation. Every row stays: those of a <c>Validating</c> as an incomplete validation (they credit no result, its counters do not change and
+///   the job is never presented as validated), those of a <c>Validated</c> as they were; their cleanup is R-OPS (30 days from the terminal state, under the
+///   legal holds, part 9f-2c-2), so the expiry asks no legal hold and deletes nothing (resolution of the owner 8093441960, condition 3). Each expiry the
+///   compare-and-set confirms is audited once (<c>ImportExpired</c>, actor the system, <c>scope.from</c> the state it won), in the same transaction as the
+///   transition, the release of the turn and the request of the next. <c>Committing</c> never expires;</item>
 ///   <item>then the turn of the tenant: if none is in progress and one waits (an upload, or a validation whose attempt fell without giving its turn up and
 ///   whose retries ran out or whose scheduled run was lost), its validation is asked for through the outbox, and the take decides (it takes it back, or
 ///   fails it by the limit of retakes) with its own compare-and-sets (SUPUESTO of part 9f-2b-1; resolution of the owner 5056844821, test iv).</item>
@@ -85,7 +68,6 @@ internal sealed partial class MaintainImportsHandler(
     IAuditTrail audit,
     TimeProvider timeProvider,
     IOptions<ImportTurnOptions> turn,
-    IOptions<ImportMaintenanceOptions> options,
     ILogger<MaintainImportsHandler> logger)
     : ICommandHandler<MaintainImportsCommand, ImportMaintenanceRun>
 {
@@ -98,7 +80,7 @@ internal sealed partial class MaintainImportsHandler(
         }
 
         var now = ImportClock.Now(timeProvider);
-        var cutoff = now - options.Value.ExpireAfter;
+        var cutoff = now - ImportVocabulary.ValidityTerm;
         var due = await context.ImportJobs.AsNoTracking()
             .Where(row => (row.Status == ImportVocabulary.Uploaded || row.Status == ImportVocabulary.Validating || row.Status == ImportVocabulary.Validated)
                 && row.CreatedAtUtc <= cutoff)
@@ -136,12 +118,9 @@ internal sealed partial class MaintainImportsHandler(
                 continue;
             }
 
-            if (status == ImportVocabulary.Validating)
-            {
-                // As a failure (06, Validación interrumpida): the rows of an attempt that did not end claim nothing.
-                await context.ImportJobRows.Where(row => row.ImportJobId == job.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-            }
-
+            // Resolution of the owner 8093441960 (condition 3): the partial rows of a Validating stay as an incomplete validation. Discarding them belongs
+            // to a retake that repeats the validation (06, Validación interrumpida), never to the expiry: purging evidence is R-OPS under the legal holds.
+            // Once per transition the compare-and-set confirmed; the actor is the one of the job (the system), never an invented user.
             await audit.RecordAsync(
                     new AuditRecord(OrganizationAudit.Actions.ImportExpired, OrganizationAudit.Entities.ImportJob, job.Id.ToString("D"))
                     {
