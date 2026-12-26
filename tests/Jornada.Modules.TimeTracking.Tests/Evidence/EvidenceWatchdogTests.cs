@@ -5,7 +5,8 @@ using Shouldly;
 
 namespace Jornada.Modules.TimeTracking.Tests.Evidence;
 
-/// <summary>When <c>EvidenceNotReceived</c> is due (RN-143, D35, 06 §3.6.1; the predicate of TST-082, whose job and chained signal are of a later part).</summary>
+/// <summary>When <c>EvidenceNotReceived</c> is due and when a photo arrived late (RN-143, D35, 06 §3.6.1; the predicates of TST-082, whose job, chained
+/// signal and races are of a later part).</summary>
 public sealed class EvidenceWatchdogTests
 {
     private static readonly Instant Capture = Instant.FromUtc(2026, 12, 26, 15, 30);
@@ -20,6 +21,19 @@ public sealed class EvidenceWatchdogTests
         EvidenceWatchdog.NotReceived(true, EvidenceStatus.AwaitingUpload, Capture, window, due).ShouldBeNull();
         EvidenceWatchdog.NotReceived(true, EvidenceStatus.AwaitingUpload, Capture, window, due + Duration.Epsilon)
             .ShouldBe(new RiskSignal(RiskSignalCode.EvidenceNotReceived, Severity.Medium));
+    }
+
+    [Fact]
+    public void A_photo_stored_after_the_deadline_arrived_late_and_one_stored_at_the_deadline_is_on_time()
+    {
+        var window = Duration.FromHours(72);
+        var due = EvidenceWatchdog.DueAt(Capture, window);
+
+        EvidenceWatchdog.ArrivedLate(Capture, Capture, window).ShouldBeFalse();
+        EvidenceWatchdog.ArrivedLate(due, Capture, window).ShouldBeFalse();
+        EvidenceWatchdog.ArrivedLate(due + Duration.Epsilon, Capture, window).ShouldBeTrue();
+        EvidenceWatchdog.ArrivedLate(due + Duration.FromDays(30), Capture, Duration.FromHours(168)).ShouldBeTrue();
+        Should.Throw<ArgumentOutOfRangeException>(() => EvidenceWatchdog.ArrivedLate(due, Capture, Duration.FromHours(169)));
     }
 
     [Theory]
