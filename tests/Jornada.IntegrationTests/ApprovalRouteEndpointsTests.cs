@@ -99,14 +99,18 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
         var repeated = await SendAsync(admin, HttpMethod.Put, $"{Path}/{secondId}", next, null, second.ETag);
         (repeated.Status, repeated.ETag, (string?)repeated.Body["id"]).ShouldBe((HttpStatusCode.OK, second.ETag, secondId.ToString()));
 
-        // The route of the tenant, a user of the tenant in the 2nd level of overtime, and what is not of the tenant (404).
-        var tenantRoute = await SendAsync(admin, HttpMethod.Post, Path, Draft("Vacation", "Tenant", null, "2027-01-20", [Level(1, "DirectManager")], Hr48), Guid.NewGuid(), null);
-        tenantRoute.Status.ShouldBe(HttpStatusCode.Created, tenantRoute.Body.ToJsonString());
+        // The route of the tenant is the seed's (part 4h-2b-3b): before it, a version 1 of the tenant from tomorrow is refused, since it would leave the days
+        // since the creation of the tenant without a route (409 ApprovalRoutesNotProvisioned); the seeded one is written here as the seed writes it.
+        var unseeded = await SendAsync(admin, HttpMethod.Post, Path, Draft("Vacation", "Tenant", null, "2027-01-20", [Level(1, "DirectManager")], Hr48), Guid.NewGuid(), null);
+        (unseeded.Status, (string?)unseeded.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "ApprovalRoutesNotProvisioned"), unseeded.Body.ToJsonString());
+        var tenantId = await SeededAsync(identity.Database, TestDatabase.TenantA, "Vacation");
+
+        // A user of the tenant in the 2nd level of overtime, and what is not of the tenant (404).
         var member = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(member, TestDatabase.TenantA.Value);
         var outsider = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(outsider, TestDatabase.TenantB.Value);
-        var overtime = Draft("Overtime", "Tenant", null, "2027-01-20", [Level(1, "DirectManager"), Level(2, "SpecificUser", ("minutes", 120), member)],
+        var overtime = Draft("Overtime", "Employer", employer, "2027-01-20", [Level(1, "DirectManager"), Level(2, "SpecificUser", ("minutes", 120), member)],
             new JsonObject { ["mode"] = "Escalation", ["window"] = "PT4H", ["clock"] = "Business", ["destinations"] = new JsonArray("ManagerOfManager") });
         var withUser = await SendAsync(admin, HttpMethod.Post, Path, overtime, Guid.NewGuid(), null);
         withUser.Status.ShouldBe(HttpStatusCode.Created, withUser.Body.ToJsonString());
@@ -134,7 +138,6 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
         // The list: the history by kind, scope and first day; the filters; and every page with its cursor gives the same list.
         var (status, all) = await PunchReadTests.GetAsync(admin, Path);
         status.ShouldBe(HttpStatusCode.OK, all.ToJsonString());
-        var tenantId = Guid.Parse((string)tenantRoute.Body["id"]!);
         Ids(all).ShouldBe([Guid.Parse((string)withUser.Body["id"]!), first, secondId, tenantId], "Overtime, then Vacation of the employer (two versions) and of the tenant");
         Ids((await PunchReadTests.GetAsync(admin, $"{Path}?subjectKind=Vacation&scopeType=Employer&scopeId={employer}")).Body).ShouldBe([first, secondId]);
         Ids((await PunchReadTests.GetAsync(admin, $"{Path}?subjectKind=Vacation&date=2027-01-25")).Body).ShouldBe([first, tenantId]);
@@ -159,7 +162,7 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
 
         // The audit log: one entry per version and one for the version closed, with ids, codes and texts that name no one.
         var audit = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Where(static entry => entry.EntityType == "ApprovalRoute").ToList();
-        audit.Select(static entry => entry.Action).ShouldBe(["ApprovalRouteCreated", "ApprovalRouteEnded", "ApprovalRouteCreated", "ApprovalRouteCreated", "ApprovalRouteCreated"]);
+        audit.Select(static entry => entry.Action).ShouldBe(["ApprovalRouteCreated", "ApprovalRouteEnded", "ApprovalRouteCreated", "ApprovalRouteCreated"], "the seeded route has no author");
         audit[1].EntityId.ShouldBe(first.ToString());
         audit[1].ChangesJson!.ShouldContain("2027-02-01");
         audit.ShouldAllBe(entry => entry.ActorUserId == (Guid?)row["UpdatedByUserId"]);
@@ -196,12 +199,17 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
                 .ShouldBe(HttpStatusCode.Forbidden);
         }
 
-        // The administrator of A neither sees nor versions the route of B (404), and the route of A is a new version 1, not the next one of B.
+        // The administrator of A neither sees nor versions the route of B (404); the route of B does not make A provisioned (409 ApprovalRoutesNotProvisioned,
+        // not ApprovalRouteExists), and the seeded route of A takes a version 2 of its own, not the next one of B.
         Ids((await PunchReadTests.GetAsync(admin, Path)).Body).ShouldBeEmpty();
         (await SendAsync(admin, HttpMethod.Put, $"{Path}/{foreign}", Version("2027-02-01", [Level(1, "DirectManager")], Hr48), null, "\"AAAAAAAAAAA=\"")).Status
             .ShouldBe(HttpStatusCode.NotFound);
         var own = await SendAsync(admin, HttpMethod.Post, Path, draft, Guid.NewGuid(), null);
-        (own.Status, (int?)own.Body["version"]).ShouldBe((HttpStatusCode.Created, 1));
+        (own.Status, (string?)own.Body["code"]).ShouldBe((HttpStatusCode.Conflict, "ApprovalRoutesNotProvisioned"));
+        var seeded = await SeededAsync(identity.Database, TestDatabase.TenantA, "Vacation");
+        var (_, page) = await PunchReadTests.GetAsync(admin, Path);
+        var next = await SendAsync(admin, HttpMethod.Put, $"{Path}/{seeded}", Version("2027-02-01", [Level(1, "DirectManager")], Hr48), null, (string)page["items"]![0]!["etag"]!);
+        (next.Status, (int?)next.Body["version"]).ShouldBe((HttpStatusCode.OK, 2), next.Body.ToJsonString());
         await using var inTenantB = await identity.Database.OpenAsync(TestDatabase.TenantB);
         await using var read = inTenantB.CreateCommand();
         read.CommandText = $"SELECT COUNT(*) FROM req.ApprovalRoute WHERE Id = '{foreign}' AND ValidTo IS NULL AND UpdatedAtUtc IS NULL;";
@@ -210,6 +218,19 @@ public sealed class ApprovalRouteEndpointsTests(SqlServerFixture sql)
 
     private static Task<ApiServer> StartAsync(IdentityServer identity) =>
         ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FieldEncryptionTests.MutableClock(Nine))));
+
+    // A version 1 of the tenant as the seed writes it (from the 4th of January, without an author), through RLS.
+    private static async Task<Guid> SeededAsync(TestDatabase database, TenantId tenant, string kind)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        (await AppendOnlyTests.ExecuteAsync(connection, $$"""
+            INSERT INTO req.ApprovalRoute (Id, TenantId, SubjectKind, ScopeType, LevelsJson, EscalationJson, Version, ValidFrom)
+            VALUES ('{{id}}', '{{tenant.Value}}', '{{kind}}', 'Tenant', N'[{"level":1,"assignee":"DirectManager"}]',
+                N'{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null}', 1, '2027-01-04');
+            """)).ShouldBe(1);
+        return id;
+    }
 
     private static JsonObject Level(int level, string assignee, (string Fact, long Gt)? when = null, Guid? user = null)
     {

@@ -158,6 +158,12 @@ internal static partial class ApprovalRouteRules
     /// <summary>409: the first day is not after the one of the version it replaces, as the policies answer (<c>EffectiveDateConflict</c>).</summary>
     public const string EffectiveDateConflict = "EffectiveDateConflict";
 
+    /// <summary>
+    /// 409: version 1 of the scope <c>Tenant</c> of a kind before the seed, starting after the date of creation of the tenant (part 4h-2b-3b; resolution of
+    /// <c>PA-F2-004-58</c>). The seed would then skip the kind and the days in between would have no route. New, proposed in 07 §1.3.
+    /// </summary>
+    public const string RoutesNotProvisioned = "ApprovalRoutesNotProvisioned";
+
     /// <summary>07 §1.3: <c>{id}</c> already has a later version.</summary>
     public const string InvalidStateTransition = "InvalidStateTransition";
 
@@ -646,6 +652,17 @@ internal sealed class ApprovalRouteWriter(
         {
             return ApprovalRouteRules.Invalid(
                 ApprovalRouteRules.ValidFromField, "Una versión empieza mañana o después: la historia de una ruta no se reescribe.");
+        }
+
+        if (last is null && scope == RouteScopeType.Tenant && LocalDate.FromDateOnly(from) > await calendar.CreatedOnAsync(cancellationToken).ConfigureAwait(false))
+        {
+            // Part 4h-2b-3b (PA-F2-004-58): version 1 of the tenant is the seed's, from the date of creation of the tenant (06 «Rutas iniciales»). One that
+            // starts later would make the insert-only seed skip the kind and leave the days in between without a route, which no retry repairs. With the
+            // first day after today, this is every version 1 of the tenant before the seed: it is refused, and the administrator versions the seeded one.
+            return Error.Conflict(
+                ApprovalRouteRules.RoutesNotProvisioned,
+                "Las rutas de la organización todavía no están listas: la primera ruta de la organización de cada tipo la crea el aprovisionamiento desde " +
+                "la fecha de alta. Vuelve a intentarlo más tarde y crea una versión nueva de la sembrada.");
         }
 
         if (last is not null && (last.ValidFrom >= from || last.ValidTo > from))

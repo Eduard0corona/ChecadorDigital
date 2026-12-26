@@ -134,6 +134,7 @@ public sealed class SeedApprovalRoutesJobTests(SqlServerFixture sql)
             services.AddScoped<ApprovalRouteCatalog>();
             services.AddScoped<TenantCalendar>();
             services.AddScoped<SeedApprovalRoutesJob>();
+            services.AddScoped<IApprovalRoutesReadiness, ApprovalRoutesReadiness>();
             services.AddScoped<SeedApprovalRoutesFanOut>();
             if (withJobs)
             {

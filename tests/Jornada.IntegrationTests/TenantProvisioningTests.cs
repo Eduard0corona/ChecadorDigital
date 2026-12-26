@@ -374,6 +374,7 @@ public sealed class TenantProvisioningTests(SqlServerFixture sql)
             services.AddScoped<ApprovalRouteCatalog>();
             services.AddScoped<TenantCalendar>();
             services.AddScoped<SeedApprovalRoutesJob>();
+            services.AddScoped<IApprovalRoutesReadiness, ApprovalRoutesReadiness>();
             services.AddOutboxDispatcher();
             services.AddIntegrationEventConsumer<TenantCreatedV1, TenantCreatedConsumer>();
             if (withJobs)

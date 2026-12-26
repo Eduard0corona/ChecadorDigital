@@ -71,7 +71,8 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         // A potential view, not a prediction (PA-F2-004-56 (a)): the conditional level is assumed to apply, and the answer says what it assumes.
         Assumed(preview).ShouldBe([false, true], "only the conditional level is assumed to apply");
         ((bool?)preview["potential"]).ShouldBe(true);
-        Codes(preview).ShouldBe(["ConditionalLevelsAssumedToApply", "DelegationsNotApplied", "DistinctApproversProvisional", "CutoverNotAsserted"]);
+        // Only four kinds have their route of the tenant: the routes are not provisioned, and the answer says so first (part 4h-2b-3b).
+        Codes(preview).ShouldBe(["RoutesNotProvisioned", "ConditionalLevelsAssumedToApply", "DelegationsNotApplied", "DistinctApproversProvisional", "CutoverNotAsserted"]);
         preview["assumptions"]!.AsArray().ShouldAllBe(static assumption => ((string?)assumption!["text"])!.Length > 0, "each one with its text in Spanish");
         preview["escalation"]!.ToJsonString().ShouldBe("""{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"]}""");
 
@@ -80,7 +81,7 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         preview = await PreviewAsync(admin, employee, "Vacation");
         ((string?)preview["date"], (Guid?)preview["route"]!["id"], preview["levels"]!.AsArray().Count).ShouldBe(("2027-01-16", (Guid?)second, 1));
         Assumed(preview).ShouldBe([false]);
-        Codes(preview).ShouldBe(["DelegationsNotApplied", "DistinctApproversProvisional"], "nothing conditional, no optional level");
+        Codes(preview).ShouldBe(["RoutesNotProvisioned", "DelegationsNotApplied", "DistinctApproversProvisional"], "nothing conditional, no optional level");
         clock.Now = LateOnThe15th;
         await ZoneAsync(identity.Database, "America/Cancun");
         preview = await PreviewAsync(admin, employee, "Vacation");
@@ -115,7 +116,8 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         Level(await PreviewAsync(admin, employee, "PunchCorrection"), 0).ShouldBe(("PolicyReference", "DirectManager", (Guid?)boss, null, "Julia Jefa Directa"));
         var none = await PreviewAsync(admin, employee, "Leave");
         (none["route"], none["levels"]!.AsArray().Count, none["escalation"]).ShouldBe((null, 0, null));
-        ((bool?)none["potential"], none["assumptions"]!.AsArray().Count).ShouldBe((true, 0), "no version in force is not an error of configuration");
+        ((bool?)none["potential"]).ShouldBe(true);
+        Codes(none).ShouldBe(["RoutesNotProvisioned"], "no version in force is not an error of configuration; the tenant is not ready");
 
         // 400 without a kind; 404 for an id that is no worker here, of another tenant, the empty UUID, or out of the scope of HR; 403 for the worker.
         (await PunchReadTests.GetAsync(admin, $"/api/v1/employees/{employee}/approval-preview")).Status.ShouldBe(HttpStatusCode.BadRequest);
@@ -149,18 +151,22 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
 
+        // The seeded routes of the tenant (since part 4h-2b-3b a version 1 of the tenant is the seed's, ApprovalRoutesNotProvisioned): a new version of them.
+        await RouteAsync(identity.Database, "Vacation", null, """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"HrOfScope","when":{"days":{"gt":10}}}]""", 1, "2027-01-01", null);
+        await RouteAsync(identity.Database, "Justification", null, """[{"level":1,"assignee":"DirectManager"}]""", 1, "2027-01-01", null);
+
         // In Mexico City it is still the 15th, so the 15th is not a first day and the 16th is, though the 16th has started in UTC and in Cancún.
-        (await CreateAsync(admin, "Vacation", "2027-01-15")).ShouldBe(HttpStatusCode.BadRequest, "today in the tenant");
-        (await CreateAsync(admin, "Vacation", "2027-01-16")).ShouldBe(HttpStatusCode.Created, "tomorrow in the tenant");
+        (await NextAsync(admin, "Vacation", "2027-01-15")).ShouldBe(HttpStatusCode.BadRequest, "today in the tenant");
+        (await NextAsync(admin, "Vacation", "2027-01-16")).ShouldBe(HttpStatusCode.OK, "tomorrow in the tenant");
 
         // In Cancún the 16th is today; the 17th is tomorrow.
         await ZoneAsync(identity.Database, "America/Cancun");
-        (await CreateAsync(admin, "Justification", "2027-01-16")).ShouldBe(HttpStatusCode.BadRequest);
-        (await CreateAsync(admin, "Justification", "2027-01-17")).ShouldBe(HttpStatusCode.Created);
+        (await NextAsync(admin, "Justification", "2027-01-16")).ShouldBe(HttpStatusCode.BadRequest);
+        (await NextAsync(admin, "Justification", "2027-01-17")).ShouldBe(HttpStatusCode.OK);
 
         // Two versions of one route at once: the lock of the series lets one through; the other one meets its new version (409), never a 500.
         var (_, list) = await PunchReadTests.GetAsync(admin, "/api/v1/approval-routes?subjectKind=Justification");
-        var route = list["items"]![0]!;
+        var route = list["items"]!.AsArray()[^1]!;
         var body = new JsonObject
         {
             ["validFrom"] = "2027-02-01",
@@ -184,8 +190,8 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         var foreign = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantB.Value, foreignUser);
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
 
-        // A version in force, written with the zone of the tenant, that a PUT would close.
-        (await CreateAsync(admin, "Vacation", "2027-01-16")).ShouldBe(HttpStatusCode.Created);
+        // A version in force, as the seed writes it, that a PUT would close.
+        await RouteAsync(identity.Database, "Vacation", null, """[{"level":1,"assignee":"DirectManager"}]""", 1, "2027-01-01", null);
         var (_, list) = await PunchReadTests.GetAsync(admin, "/api/v1/approval-routes?subjectKind=Vacation");
         var route = list["items"]![0]!;
         var next = new JsonObject
@@ -337,8 +343,19 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         ["escalation"] = new JsonObject { ["mode"] = "Escalation", ["window"] = "PT48H", ["clock"] = "Business", ["destinations"] = new JsonArray("HrOfScope") },
     };
 
-    private static async Task<HttpStatusCode> CreateAsync(HttpClient client, string kind, string validFrom) =>
-        (await SendAsync(client, HttpMethod.Post, "/api/v1/approval-routes", Draft(kind, validFrom), etag: null)).Status;
+    // The next version of the last version of the route of the tenant of a kind, with its etag.
+    private static async Task<HttpStatusCode> NextAsync(HttpClient client, string kind, string validFrom)
+    {
+        var (_, list) = await PunchReadTests.GetAsync(client, $"/api/v1/approval-routes?subjectKind={kind}&scopeType=Tenant");
+        var last = list["items"]!.AsArray()[^1]!;
+        var body = new JsonObject
+        {
+            ["validFrom"] = validFrom,
+            ["levels"] = last["levels"]!.DeepClone(),
+            ["escalation"] = new JsonObject { ["mode"] = "Escalation", ["window"] = "PT24H", ["clock"] = "Business", ["destinations"] = new JsonArray("HrOfScope") },
+        };
+        return await PutAsync(client, (string)last["id"]!, body, (string)last["etag"]!);
+    }
 
     private static async Task<HttpStatusCode> PutAsync(HttpClient client, string id, JsonObject body, string etag)
     {

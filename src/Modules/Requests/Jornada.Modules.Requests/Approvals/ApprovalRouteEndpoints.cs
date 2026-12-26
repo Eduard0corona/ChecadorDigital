@@ -50,7 +50,10 @@ internal static class ApprovalRouteEndpoints
                 "como mucho el nivel opcional de su tipo y solo con un umbral entero de su catálogo; el nivel 1 de PunchCorrection es la referencia a " +
                 "Correction.employee_request_approver; Escalation con plazo positivo de minutos enteros y de 1 a 2 destinos (RN-203), NoticeOnly solo en " +
                 "MedicalLeave; leadBeforeStart solo en los tres permisos (400 ValidationFailed). Una razón social, un grupo o el usuario de un nivel " +
-                "SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). Un nivel " +
+                "SpecificUser que no son de la organización dan 404; un tipo que ya tiene ruta en ese alcance, 409 ApprovalRouteExists (usa PUT). La " +
+                "versión 1 de alcance Tenant de un tipo la siembra el aprovisionamiento desde la fecha de alta de la organización: antes de sembrarla, " +
+                "una versión 1 de alcance Tenant que empezaría después de esa fecha da 409 ApprovalRoutesNotProvisioned (dejaría días sin ruta que la " +
+                "siembra no repara); vuelve a intentarlo cuando las rutas estén listas, con PUT sobre la sembrada. Un nivel " +
                 "opcional se acepta con appliesAfterCutover: true: se aplica a los flujos que se abran después del corte. Pide Idempotency-Key.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RouteContract)
             .RequireIdempotencyKey()
@@ -91,8 +94,10 @@ internal static class ApprovalRouteEndpoints
                 "con un code estable y un text en español, lo que la vista supone: ConditionalLevelsAssumedToApply, " +
                 "ConditionalLevelMayChangeLaterApprover (si un nivel condicional anterior no aplica, uno posterior puede llegar a otra persona, " +
                 "porque cada nivel lo resuelve alguien distinto), DelegationsNotApplied (RN-202), DistinctApproversProvisional (personas distintas " +
-                "por nivel, un valor provisional) y CutoverNotAsserted (appliesAfterCutover no afirma que el nivel opcional ya esté activo). Sin " +
-                "ruta vigente, route es null, levels y assumptions están vacíos: no es un error de configuración. Un trabajador fuera de tu alcance " +
+                "por nivel, un valor provisional) y CutoverNotAsserted (appliesAfterCutover no afirma que el nivel opcional ya esté activo); y, " +
+                "primero, RoutesNotProvisioned cuando las rutas de la organización todavía no están listas hoy (a algún tipo le falta su ruta de " +
+                "alcance Tenant vigente: aprovisionamiento pendiente), con o sin ruta. Nunca siembra ni escribe nada. Sin ruta vigente, route es " +
+                "null y levels está vacío, y assumptions solo trae RoutesNotProvisioned si aplica: no es un error de configuración. Un trabajador fuera de tu alcance " +
                 "o que no es de la organización: 404, también si la zona de la organización no es válida. Una zona de la organización ausente o no " +
                 "válida: 500 InternalError, sin efectos.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalReassign), RouteContract)

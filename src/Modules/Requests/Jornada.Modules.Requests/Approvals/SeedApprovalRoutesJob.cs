@@ -1,6 +1,7 @@
 using Hangfire;
 using Jornada.Infrastructure.Jobs;
 using Jornada.Modules.Platform.Contracts.Tenants;
+using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.SharedKernel;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -20,15 +21,23 @@ namespace Jornada.Modules.Requests.Approvals;
 /// the signal 1911 of <see cref="TenantCalendar"/>: nothing is written with a date that was guessed.
 /// </para>
 /// <para>
-/// Two seeds of one tenant at once (this job and its retry, or a new version 1 of the scope <c>Tenant</c> written by the API at the same time) are kept
+/// Two seeds of one tenant at once (this job and its retry, or the consumer of <c>TenantCreatedV1</c>; since part 4h-2b-3b the API no longer writes a
+/// version 1 of the scope <c>Tenant</c> before the seed, <c>ApprovalRoutesNotProvisioned</c>) are kept
 /// apart by the unique indexes of <c>req.ApprovalRoute</c>: the loser fails with 2601 and writes nothing, and its retry, or the next run, inserts what is
 /// still missing.
 /// </para>
+/// <para>
+/// Since part 4h-2b-3b it also reports the gaps it cannot repair (<see cref="IApprovalRoutesReadiness.GapsAsync"/>): a kind whose first version of the
+/// scope <c>Tenant</c> starts after the date of creation of the tenant, which the insert-only seed skips. Each one gives a warning (<c>EventId</c> 1916)
+/// with only the kind; nothing is rewritten, closed or inserted for it, and no less specific route is chosen in its place: the remedy is explicit.
+/// </para>
 /// </remarks>
 /// <param name="catalog">The routes of the tenant of the scope.</param>
+/// <param name="readiness">Whether the routes of the tenant of the scope are provisioned, and their gaps.</param>
 /// <param name="calendar">The date of the tenant of the scope.</param>
 /// <param name="logger">The logger.</param>
-internal sealed partial class SeedApprovalRoutesJob(ApprovalRouteCatalog catalog, TenantCalendar calendar, ILogger<SeedApprovalRoutesJob> logger)
+internal sealed partial class SeedApprovalRoutesJob(
+    ApprovalRouteCatalog catalog, IApprovalRoutesReadiness readiness, TenantCalendar calendar, ILogger<SeedApprovalRoutesJob> logger)
 {
     /// <summary>One run over the tenant.</summary>
     /// <param name="tenant">The tenant (the argument that <c>TenantJobFilter</c> opens its scope with).</param>
@@ -50,8 +59,21 @@ internal sealed partial class SeedApprovalRoutesJob(ApprovalRouteCatalog catalog
             LogSeeded(logger, inserted);
         }
 
+        // Part 4h-2b-3b: what the seed cannot repair is reported, never fixed here (PA-F2-004-58). Only the kind: never the tenant or a date (D26).
+        foreach (var kind in await readiness.GapsAsync(validFrom, cancellationToken).ConfigureAwait(false))
+        {
+            LogGap(logger, kind);
+        }
+
         return inserted;
     }
+
+    [LoggerMessage(
+        EventId = 1916,
+        Level = LogLevel.Warning,
+        Message = "The first route of the scope Tenant of {SubjectKind} starts after the date of creation of the tenant in scope: the days before it have no " +
+            "route, the seed does not repair it and nothing is changed automatically (PA-F2-004-58).")]
+    private static partial void LogGap(ILogger logger, RouteSubjectKind subjectKind);
 
     [LoggerMessage(EventId = 1912, Level = LogLevel.Information, Message = "The seed of the default routes of approval inserted {Inserted} routes in the tenant in scope.")]
     private static partial void LogSeeded(ILogger logger, int inserted);

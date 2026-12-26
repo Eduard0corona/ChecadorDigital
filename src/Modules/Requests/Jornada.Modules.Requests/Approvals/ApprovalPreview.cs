@@ -46,6 +46,18 @@ internal static class ApprovalPreviewAssumptions
     /// <summary><c>appliesAfterCutover</c> does not assert that the optional level is already active.</summary>
     public const string CutoverNotAsserted = "CutoverNotAsserted";
 
+    /// <summary>
+    /// The routes of the tenant are not provisioned today (part 4h-2b-3b, <see cref="IApprovalRoutesReadiness"/>): some kind has no route of the scope
+    /// <c>Tenant</c> in force, so the view is never presented as the configuration of a tenant that is ready; with or without a route.
+    /// </summary>
+    public const string RoutesNotProvisioned = "RoutesNotProvisioned";
+
+    /// <summary>The assumption <see cref="RoutesNotProvisioned"/>, first in the list when it applies.</summary>
+    public static ApprovalPreviewAssumption NotProvisioned { get; } = new(
+        RoutesNotProvisioned,
+        "Las rutas de aprobación de la organización todavía no están listas (aprovisionamiento pendiente): a algún tipo de solicitud le falta su ruta " +
+        "de la organización, así que esta vista no es la configuración definitiva.");
+
     /// <summary>The assumptions of a route resolved with <paramref name="levels"/>; none without a route.</summary>
     public static IReadOnlyList<ApprovalPreviewAssumption> Of(IReadOnlyList<ApprovalPreviewLevel> levels, bool appliesAfterCutover)
     {
@@ -94,7 +106,7 @@ internal sealed record ApprovalPreviewRoute(
 
 /// <summary>"¿A quién llegaría?" (07 <c>GET /employees/{employeeId}/approval-preview</c>; RF-ADM-009, UX-094 "Simulador").</summary>
 /// <param name="Potential">Always true: a potential view, not an exact prediction of whom a request would reach (resolution of <c>PA-F2-004-56</c>).</param>
-/// <param name="Assumptions">What the view assumes (<see cref="ApprovalPreviewAssumptions"/>); empty without a route.</param>
+/// <param name="Assumptions">What the view assumes (<see cref="ApprovalPreviewAssumptions"/>); without a route, only <c>RoutesNotProvisioned</c> when it applies.</param>
 /// <param name="EmployeeId">The worker.</param>
 /// <param name="SubjectKind">The kind of request.</param>
 /// <param name="Date">Today in the zone of the tenant (<c>YYYY-MM-DD</c>): the date of creation of a request made now (06: the version in force then).</param>
@@ -150,6 +162,7 @@ internal sealed class GetApprovalPreviewHandler(
     IEmployeeScopeFilter scopeFilter,
     ITenantMembers members,
     ApprovalRouteCatalog catalog,
+    IApprovalRoutesReadiness readiness,
     TenantCalendar calendar,
     IClock clock)
     : IQueryHandler<GetApprovalPreviewQuery, ApprovalPreviewView>
@@ -178,9 +191,14 @@ internal sealed class GetApprovalPreviewHandler(
         var kind = ApprovalRouteRules.Kind(query.SubjectKind)!.Value;
         var stored = await catalog.FindAsync(kind, placements, today, cancellationToken).ConfigureAwait(false);
         var date = ApprovalDelegationRules.Text(today);
+
+        // Part 4h-2b-3b: a read never seeds; a tenant whose routes are not provisioned today is said to be so, never shown as configured.
+        IReadOnlyList<ApprovalPreviewAssumption> pending = (await readiness.CoverageAsync(today, cancellationToken).ConfigureAwait(false)).Ready
+            ? []
+            : [ApprovalPreviewAssumptions.NotProvisioned];
         if (stored is null)
         {
-            return new ApprovalPreviewView(Potential: true, Assumptions: [], query.EmployeeId, kind.ToString(), date, zone.Id, Route: null, Levels: [], Escalation: null);
+            return new ApprovalPreviewView(Potential: true, Assumptions: pending, query.EmployeeId, kind.ToString(), date, zone.Id, Route: null, Levels: [], Escalation: null);
         }
 
         var route = stored.Route;
@@ -215,7 +233,7 @@ internal sealed class GetApprovalPreviewHandler(
             [.. route.Levels.Zip(frozen.Levels, (configured, resolved) => new ApprovalPreviewLevel(ApprovalRouteRules.Wire(configured), configured.When is not null, Approver(resolved.Assignment)))];
         return new ApprovalPreviewView(
             Potential: true,
-            ApprovalPreviewAssumptions.Of(preview, after),
+            [.. pending, .. ApprovalPreviewAssumptions.Of(preview, after)],
             query.EmployeeId,
             kind.ToString(),
             date,
