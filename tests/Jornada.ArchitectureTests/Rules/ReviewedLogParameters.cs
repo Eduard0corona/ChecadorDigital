@@ -191,6 +191,16 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
             "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.ImportMaintenanceJob.LogFailed",
+            "failure",
+            "The CLR type name of the exception (a class name of .NET, EF Core or SqlClient) or a code of an Error of the code (ImportTurnLockNotGranted); never a job, a file or a row (BLK-F1-009 part 9f-2c-1)."),
+        new(
+            "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.ImportMaintenanceSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportValidationJob.LogAbandoned",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged (BLK-F1-009 part 9f-2b)."),

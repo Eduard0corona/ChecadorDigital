@@ -126,6 +126,7 @@ public static class OrganizationModule
             .BindConfiguration(ImportTurnOptions.Section)
             .Validate(static turn => turn.IsValid, "Imports:Turn: PhaseTimeoutSeconds va de 30 a 86400, RetakeLimit de 0 a 100 y RowsPerBatch de 1 a 5000.")
             .ValidateOnStart();
+
         services.AddSingleton<ImportUploadCleanup>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
@@ -152,6 +153,11 @@ public static class OrganizationModule
         services.TryAddScoped<IImportValidationJobs, HangfireImportValidationJobs>();
         services.TryAddScoped<ImportValidationJob>();
         services.AddIntegrationEventConsumer<ImportValidationRequestedV1, ImportValidationRequestedConsumer>();
+
+        // The maintenance of the imports (05 §9.2, BLK-F1-009 part 9f-2c-1): every hour, per tenant, in the queue maintenance. It deletes nothing yet.
+        services.TryAddScoped<ImportMaintenanceFanOut>();
+        services.TryAddScoped<ImportMaintenanceJob>();
+        services.AddHostedService<ImportMaintenanceSchedule>();
         return services;
     }
 
