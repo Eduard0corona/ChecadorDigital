@@ -419,5 +419,10 @@ internal static class ReviewedLogParameters
             "Jornada.Modules.Platform.Geography.MunicipalitiesSchedule.LogNotRegistered",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Tenants.ProvisionTenantsSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
     ];
 }
