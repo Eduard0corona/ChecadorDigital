@@ -7,6 +7,7 @@ namespace Jornada.Modules.TimeTracking.Tests.Devices;
 /// <summary>The machine of a device (06 ENT-EmployeeDevice), who may end it, the self unlink (RF-MAR-006 CA3) and the revocation against a capture (SEC-018, RF-VER-013 CA2).</summary>
 public sealed class DeviceStatusMachineTests
 {
+    private static readonly Instant BoundAt = Instant.FromUtc(2027, 1, 15, 15, 2, 30);
     private static readonly Instant RevokedAt = Instant.FromUtc(2027, 2, 1, 18, 0);
 
     public static TheoryData<string, string, string?> EveryStatusAndReason()
@@ -76,15 +77,37 @@ public sealed class DeviceStatusMachineTests
     {
         var device = Enum.Parse<DeviceStatus>(status);
 
-        DeviceStatusMachine.AtCapture(device, RevokedAt, RevokedAt - Duration.FromMilliseconds(1)).ShouldBe(DeviceAtCapture.RevokedAfterCapture);
-        DeviceStatusMachine.AtCapture(device, RevokedAt, RevokedAt).ShouldBe(DeviceAtCapture.RevokedBeforeCapture);
-        DeviceStatusMachine.AtCapture(device, RevokedAt, RevokedAt + Duration.FromDays(1)).ShouldBe(DeviceAtCapture.RevokedBeforeCapture);
+        DeviceStatusMachine.AtCapture(device, BoundAt, RevokedAt, RevokedAt - Duration.FromMilliseconds(1)).ShouldBe(DeviceAtCapture.RevokedAfterCapture);
+        DeviceStatusMachine.AtCapture(device, BoundAt, RevokedAt, RevokedAt).ShouldBe(DeviceAtCapture.RevokedBeforeCapture);
+        DeviceStatusMachine.AtCapture(device, BoundAt, RevokedAt, RevokedAt + Duration.FromDays(1)).ShouldBe(DeviceAtCapture.RevokedBeforeCapture);
     }
 
     [Fact]
     public void An_active_device_adds_nothing_and_one_that_ended_needs_its_instant()
     {
-        DeviceStatusMachine.AtCapture(DeviceStatus.Active, null, RevokedAt).ShouldBe(DeviceAtCapture.Active);
-        Should.Throw<ArgumentException>(() => DeviceStatusMachine.AtCapture(DeviceStatus.Revoked, null, RevokedAt));
+        DeviceStatusMachine.AtCapture(DeviceStatus.Active, BoundAt, null, RevokedAt).ShouldBe(DeviceAtCapture.Active);
+        Should.Throw<ArgumentException>(() => DeviceStatusMachine.AtCapture(DeviceStatus.Revoked, BoundAt, null, RevokedAt));
+    }
+
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("Revoked")]
+    [InlineData("Replaced")]
+    public void A_capture_before_the_binding_is_classified_apart_and_one_at_the_binding_is_inside_it(string status)
+    {
+        var device = Enum.Parse<DeviceStatus>(status);
+        var revokedAt = device == DeviceStatus.Active ? (Instant?)null : RevokedAt;
+        var inside = device == DeviceStatus.Active ? DeviceAtCapture.Active : DeviceAtCapture.RevokedAfterCapture;
+
+        DeviceStatusMachine.AtCapture(device, BoundAt, revokedAt, BoundAt - Duration.FromMilliseconds(1)).ShouldBe(DeviceAtCapture.BeforeBinding);
+        DeviceStatusMachine.AtCapture(device, BoundAt, revokedAt, BoundAt - Duration.FromDays(400)).ShouldBe(DeviceAtCapture.BeforeBinding);
+        DeviceStatusMachine.AtCapture(device, BoundAt, revokedAt, BoundAt).ShouldBe(inside);
+    }
+
+    [Fact]
+    public void A_device_that_stopped_before_it_was_bound_is_a_bug_of_the_caller()
+    {
+        Should.Throw<ArgumentException>(() =>
+            DeviceStatusMachine.AtCapture(DeviceStatus.Revoked, BoundAt, BoundAt - Duration.FromMilliseconds(1), BoundAt));
     }
 }

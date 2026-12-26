@@ -32,7 +32,7 @@
 
 Todo es código puro dentro del módulo TimeTracking (dueño de `time.EmployeeDevice`), `internal` y en `Domain/Devices`: sin EF, sin ASP.NET, sin reloj ni *logs*. Cada valor de la empresa llega como argumento (la ventana *offline*, el límite y el modo de aprobación); nada lo usa todavía.
 
-**Tamaño:** 1 284 líneas de código y pruebas (771 en `Domain/Devices`, con sus comentarios de documentación; 513 de pruebas) más esta nota.
+**Tamaño:** 1 335 líneas de código y pruebas (790 en `Domain/Devices`  con sus comentarios de documentación; 545 de pruebas) más esta nota.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -40,8 +40,8 @@ Todo es código puro dentro del módulo TimeTracking (dueño de `time.EmployeeDe
 | Almacenamiento y ventana *offline* | `DeviceAttestation.cs` | `Fits`: StrongBox, TEE o Software en Android; Secure Enclave o Software en iOS. `Trusted`: el más débil entre lo declarado y lo probado, y Software sin prueba. `OfflineWindow`: la clave `Verification.offline_max_window_hours` (1 a 168) para una llave de hardware; 24 h (o menos, si la empresa eligió menos) para una de software. |
 | Veredicto de atestación | `DeviceAttestation.cs` | `Combine`: `Failed` si una verificación falló, `Verified` si todas pasaron, `NotAvailable` si ninguna corrió (también sin verificaciones: nunca es éxito, D60), `Partial` en otro caso. |
 | Decisión de la vinculación | `DeviceBinding.cs` | `Decide` en este orden: `replaceDeviceId` que no es un dispositivo activo del trabajador → `ReplacedDeviceNotActive`; quedar por encima del límite → `DeviceLimitReached`; sin OTP fresco → `ReauthenticationRequired`. Si vincula: el reemplazado, si es cambio (el trabajador tiene o tuvo otro) y si espera a RH. |
-| Señales de un dispositivo vinculado | `DeviceBinding.cs` | `Signals` en el orden de 06 §3.6.1: `WeakKeyStorage` (Low) con llave de software, `DeviceIntegrityFailed` (Medium) con atestación `Failed`, `NewDevice` (Medium) en un cambio si la captura cae en las 24 h desde `BoundAt` o en el intervalo pendiente de RH `[BoundAt, HrDecidedAt)`, juzgado por el instante confiable de la captura y no por el estado al sincronizar. Severidades de `RiskSignals.Of`. |
-| Máquina de estados | `DeviceStatusMachine.cs` | `Active` → `Replaced` (`Replaced`) o `Revoked` (`Lost`, `AdminRevoked`, `Termination`); ambos terminales. `MayGive`: el trabajador da `Lost`; RH, `Lost` o `AdminRevoked`; el sistema, `Replaced` o `Termination`. `SelfRevoke`: no si no está activo ni si la app declaró pendientes. `AtCapture`: captura antes de la revocación → `RevokedAfterCapture` (se acepta con la señal); en el instante o después → `RevokedBeforeCapture` (intento). |
+| Señales de un dispositivo vinculado | `DeviceBinding.cs` | `Signals` en el orden de 06 §3.6.1: `WeakKeyStorage` (Low) con llave de software, `DeviceIntegrityFailed` (Medium) con atestación `Failed`, `NewDevice` (Medium) en un cambio si la captura cae en las 24 h desde `BoundAt` o en el intervalo pendiente de RH `[BoundAt, HrDecidedAt)`, juzgado por el instante confiable de la captura y no por el estado al sincronizar; una captura anterior a `BoundAt` no es «dispositivo nuevo». Severidades de `RiskSignals.Of`. |
+| Máquina de estados | `DeviceStatusMachine.cs` | `Active` → `Replaced` (`Replaced`) o `Revoked` (`Lost`, `AdminRevoked`, `Termination`); ambos terminales. `MayGive`: el trabajador da `Lost`; RH, `Lost` o `AdminRevoked`; el sistema, `Replaced` o `Termination`. `SelfRevoke`: no si no está activo ni si la app declaró pendientes. `AtCapture` sobre la vigencia `[BoundAt, RevokedAt)`: captura antes de la vinculación → `BeforeBinding` (clasificación aparte, sin decidir el resultado; pregunta 10); antes de la revocación → `RevokedAfterCapture` (se acepta con la señal); en el instante o después → `RevokedBeforeCapture` (intento). |
 | Reto de un solo uso | `DeviceChallenge.cs` | `Lifetime` = 5 min; `CanRedeem` en este orden: de otro tenant, de otro usuario o inexistente → `NotIssuedToCaller`; ya canjeado → `AlreadyRedeemed`; fuera de `[IssuedAt, IssuedAt + 5 min)` → `Expired`. 11c contesta las tres con el mismo `ValidationFailed`. `NonceBytes` = 32. |
 
 ### Decisiones y `SUPUESTO:`
@@ -57,7 +57,7 @@ Todo es código puro dentro del módulo TimeTracking (dueño de `time.EmployeeDe
 9. `SUPUESTO:` **bajar el límite no revoca a nadie, pero una vinculación nueva debe dejar al trabajador dentro de él**; un trabajador por debajo del límite puede reemplazar un dispositivo propio. Cualquier dispositivo anterior, en cualquier estado, hace de la vinculación un cambio; solo la primera no lo es y no lleva `NewDevice` (pregunta 8).
 10. `SUPUESTO:` **el veredicto del alta es un hecho del dispositivo, no un veredicto en caché de cada marcaje** (SEC-015 «sin caché» habla del veredicto de una solicitud): un dispositivo con atestación `Failed` agrega `DeviceIntegrityFailed` a cada marcaje. `Partial` y `NotAvailable` no agregan nada: un veredicto ausente no es evidencia de manipulación (D60) (pregunta 4).
 11. `SUPUESTO:` **la desvinculación propia registra `Lost`**, el único motivo de 06 que corresponde al trabajador; RH da `Lost` (pérdida, robo) o `AdminRevoked`; el sistema da `Replaced` con una vinculación nueva y `Termination` al terminar la relación laboral (pregunta 5).
-12. `SUPUESTO:` **una captura en el instante exacto de la revocación es posterior** (la llave ya no valía), y un dispositivo reemplazado cuenta como revocado (07 §4.6 «revocado o reemplazado»). El motivo no cambia la respuesta (pregunta 6).
+12. `SUPUESTO:` **la vigencia del vínculo es `[BoundAt, RevokedAt)`**: una captura en el instante exacto de la vinculación está dentro y una en el instante exacto de la revocación es posterior (la llave ya no valía). Un dispositivo reemplazado cuenta como revocado (07 §4.6 «revocado o reemplazado»). El motivo no cambia la respuesta (pregunta 6). Una captura anterior a la vinculación se clasifica aparte como `BeforeBinding`, sin señal nueva ni resultado decidido en el núcleo (pregunta 10).
 13. `SUPUESTO:` **el reto vale desde su emisión hasta, sin incluir, los 5 min**; un instante anterior a la emisión también está fuera. Lleva 32 bytes aleatorios (256 bits; Key Attestation admite hasta 128 como `attestationChallenge`), que 11b y 11c sacan de un generador criptográfico.
 
 ### Preguntas abiertas
@@ -71,7 +71,7 @@ Todo es código puro dentro del módulo TimeTracking (dueño de `time.EmployeeDe
 7. `PREGUNTA ABIERTA:` ¿cuánto tiempo vale el OTP como «fresco» para vincular (11c) y basta el de la activación para la primera vinculación?
 8. `PREGUNTA ABIERTA:` ¿la primera vinculación, al activar la cuenta, lleva `NewDevice`? RF-VER-013 solo la menciona para el cambio; el núcleo no la agrega.
 9. `PREGUNTA ABIERTA:` el `device_assertion` es un JWT ES256 (05 §8.2), cuya firma JWS es `r‖s` (RFC 7518 §3.4), mientras que el módulo nativo firma en DER (ADR-021 §1). ¿Convierte el cliente de DER a `r‖s`, o se define un formato propio? Lo necesita 11e.
-10. `PREGUNTA ABIERTA:` una captura cuyo instante confiable es **anterior a `BoundAtUtc`** no puede venir de esa llave genuina. ¿Qué se hace con ella? 06 §3.6.1 no tiene señal para eso y D35 prohíbe inventarla; hoy `AtCapture` ni `Signals` reciben el caso. Se resuelve antes de 11c, con la tubería de BLK-F1-013.
+10. `PREGUNTA ABIERTA:` una captura cuyo instante confiable es **anterior a `BoundAtUtc`**: la firma prueba que se poseía la llave, no que estuviera autorizada en esa fecha. ¿Qué se hace con ella? 06 §3.6.1 no tiene señal para eso y D35 prohíbe inventarla. El núcleo ya la clasifica como `BeforeBinding` y no le pone `NewDevice`; el resultado se decide en BLK-F1-013 (respuesta recomendada abajo).
 
 ### Respuestas técnicas recomendadas (26-dic-2026)
 
@@ -81,6 +81,7 @@ El comentario 8089060891 de #542, publicado desde la cuenta del dueño y firmado
 
 - **Pregunta 2, intervalo pendiente:** `BoundDeviceFacts` lleva `RequiresHrApproval` y `HrDecidedAt` en lugar de un booleano de estado actual, y `NewDevice` se decide por el instante de la captura (`SUPUESTO` 7). Con el booleano anterior, una captura *offline* hecha mientras se esperaba a RH, recibida después de la aprobación y pasadas las 24 h, perdía la señal y podía validarse sin revisión.
 - **Pregunta 3, iOS:** un App Attest válido no prueba `SecureEnclave` para la llave de marcaje (`SUPUESTO` 4).
+- **Pregunta 10, captura anterior a la vinculación** (comentario 8090110814, del mismo asistente): `AtCapture` recibe `BoundAt` y devuelve `BeforeBinding` para una captura anterior, distinta de `Active` y de `RevokedBeforeCapture`; las ventanas de `NewDevice` empiezan en `BoundAt` (`SUPUESTO` 12). Sin `RiskSignalCode` nuevo ni motivo persistido.
 
 **Lo que espera otras partes o un PR de documentación:**
 
@@ -93,6 +94,7 @@ El comentario 8089060891 de #542, publicado desde la cuenta del dueño y firmado
 - **Pregunta 6:** se conserva RF-VER-013 CA2 tal como está en el núcleo; no se traslada la excepción `Compromised` del kiosco. Revocar quita sesión y *refresh* de inmediato. Añade la pregunta 10.
 - **Pregunta 7 (11c):** privilegio de vinculación de un solo uso, emitido por el servidor, válido 5 min desde la verificación del OTP y ligado a tenant, usuario, sesión y reto. El `otpVerified` de `Decide` sale de ese privilegio, nunca del cliente. El OTP de la activación basta para la primera vinculación si sigue fresco.
 - **Pregunta 8:** la primera vinculación no lleva `NewDevice`, como ya hace el núcleo; un cambio se determina con el historial persistido, no con la lista filtrada.
+- **Pregunta 10 (BLK-F1-013, [docs] 06 ENT-PunchAttempt, RN-144 y 07):** si una observación del servidor o un límite verificable (por ejemplo, `ServerReceivedAt < BoundAtUtc`) prueba que la captura no podía estar dentro de la vigencia y el sobre es auténtico y atribuible, `PunchAttempt` encadenado con un motivo nuevo propuesto, `DeviceNotBoundAtCapture` (no `DeviceRevokedBeforeCapture` ni `DeviceNotBound`), y nunca un `Punch`. Si **solo** la estimación (`AnchoredEstimate` o `UnanchoredEstimate`, RN-007) cae antes del alta y la recepción es posterior, el reclamo se conserva (D18): verificación `Indeterminate`, estado `UnderReview` sin importar el umbral, categoría existente `DeviceNotVerified` o `TimeNotVerified`, sin ajustar la hora a `BoundAtUtc` ni validarla. Sin firma válida o identidad verificable, sigue `RejectedSubmission`. Un *replay* idéntico conserva el resultado original. El código nuevo no se emite a clientes que aún no lo interpreten (N-1).
 
 ### Trazabilidad de la parte
 
@@ -100,22 +102,22 @@ El comentario 8089060891 de #542, publicado desde la cuenta del dueño y firmado
 |---|---|---|
 | 05 §6.1, SEC-012, 06 `PublicKeyJwk`/`PublicKeyThumbprint`, ADR-021 §1 (propuesto), RFC 7638 | `DevicePublicKey` | `DevicePublicKeyTests` (28) |
 | 05 §6.1, §6.6, 08 RR-12, D25, D60, SEC-015, 06 `KeyStorage`/`Platform`/`AttestationResult` | `DeviceAttestation` | `DeviceAttestationTests` (38) |
-| RF-VER-013, SEC-022, 07 API-Devices (`DeviceLimitReached`, `replaceDeviceId`), 06 §3.6.1 (`WeakKeyStorage`, `DeviceIntegrityFailed`, `NewDevice`), UX-006, ADR-005 (Propuesto) | `DeviceBinding` | `DeviceBindingTests` (19) |
-| 06 ENT-EmployeeDevice (`Status`, `RevokedReason`, `PendingQueueCount`, `RevokedAtUtc`), RF-MAR-006 CA3, RF-VER-013 CA2, SEC-018, 05 §7.1 paso 1 | `DeviceStatusMachine` | `DeviceStatusMachineTests` (19) |
+| RF-VER-013, SEC-022, 07 API-Devices (`DeviceLimitReached`, `replaceDeviceId`), 06 §3.6.1 (`WeakKeyStorage`, `DeviceIntegrityFailed`, `NewDevice`), UX-006, ADR-005 (Propuesto) | `DeviceBinding` | `DeviceBindingTests` (20) |
+| 06 ENT-EmployeeDevice (`Status`, `RevokedReason`, `PendingQueueCount`, `RevokedAtUtc`), RF-MAR-006 CA3, RF-VER-013 CA2, SEC-018, 05 §7.1 paso 1 | `DeviceStatusMachine` | `DeviceStatusMachineTests` (23) |
 | 07 API-Devices (`POST /devices/challenges`), SEC-015, 05 §6.1, ADR-021 §11 | `DeviceChallenges` | `DeviceChallengesTests` (4) |
 
 ADR-008, SEC-026 y 05 §8.2 (*refresh* ligado) se trazan en 11e; esta parte no los toca. Ninguna prueba lleva el nombre de un CA ni un `[Trait("TST", …)]`: RF-VER-013, los SEC y TST-065 se acreditan de punta a punta en 11h.
 
 ### Pruebas
 
-- `Jornada.Modules.TimeTracking.Tests`: 5 clases nuevas en `Devices/` con 108 casos, todos verdes (`DevicePublicKeyTests` 28, `DeviceAttestationTests` 38, `DeviceBindingTests` 19, `DeviceStatusMachineTests` 19, `DeviceChallengesTests` 4); el proyecto completo, 647 (539 antes).
+- `Jornada.Modules.TimeTracking.Tests`: 5 clases nuevas en `Devices/` con 113 casos, todos verdes (`DevicePublicKeyTests` 28, `DeviceAttestationTests` 38, `DeviceBindingTests` 20, `DeviceStatusMachineTests` 23, `DeviceChallengesTests` 4); el proyecto completo, 652 (539 antes).
 - Llaves: la del ejemplo de 07 (RFC 7517 A.1) y el generador de P-256, con huellas calculadas aparte con `hashlib` de Python; el orden de los miembros y los metadatos tolerados no cambian ni el texto guardado ni la huella; 24 JWK malos (cada problema y el orden entre ellos: `d` gana sobre `kty`), entre ellos una última letra no canónica, un punto fuera de la curva, una coordenada igual al primo del campo y el punto en el infinito; una llave fresca de la plataforma se lee y verifica su propia firma DER.
-- Bordes de tiempo: `NewDevice` en el último milisegundo antes de las 24 h y en las 24 h, en el último milisegundo del intervalo pendiente de RH y en el instante de la decisión, y una captura del intervalo pendiente que llega después de la aprobación; la captura un milisegundo antes de la revocación, en el instante y después; el reto en su emisión, en el último milisegundo, a los 5 min y antes de emitirse.
+- Bordes de tiempo: `NewDevice` en el último milisegundo antes de las 24 h y en las 24 h, en el último milisegundo del intervalo pendiente de RH y en el instante de la decisión, y una captura del intervalo pendiente que llega después de la aprobación; la captura un milisegundo antes de la vinculación, en el instante de la vinculación, un milisegundo antes de la revocación, en el instante y después, en los tres estados; el reto en su emisión, en el último milisegundo, a los 5 min y antes de emitirse.
 - `Jornada.ArchitectureTests` 241 y `Jornada.Repo.Tests` 42, verdes (`System.Text.Json` y `System.Security.Cryptography` no están prohibidos en `Domain`, 05 §3.4 regla 2).
 
 ### Mutaciones manuales
 
-Diez, cada una aplicada sola, compilada, probada contra el proyecto completo y revertida:
+Doce, cada una aplicada sola, compilada, probada contra el proyecto completo y revertida:
 
 | # | Mutación | Dónde | Fallan |
 |---|---|---|---|
@@ -129,13 +131,15 @@ Diez, cada una aplicada sola, compilada, probada contra el proyecto completo y r
 | 8 | El límite solo se revisa sin `replaceDeviceId` | `DeviceBinding.Decide` | 1 |
 | 9 | Quitar `checks.Count == 0` de `Combine` | `DeviceAttestation.Combine` | 0 |
 | 10 | El intervalo pendiente se juzga por el estado actual (`HrDecidedAt is null`) y no por el instante de la captura | `DeviceBinding.Signals` | 1 |
+| 11 | Sin el corte en `BoundAt`: una captura anterior a la vinculación lleva `NewDevice` | `DeviceBinding.Signals` | 1 |
+| 12 | Sin `BeforeBinding`: una captura anterior a la vinculación sale `Active` o `RevokedAfterCapture` | `DeviceStatusMachine.AtCapture` | 3 |
 
 La novena sobrevivió porque la condición era redundante (`All` sobre nada es verdadero): se quitó y quedó un comentario.
 
 ### Comandos y evidencia
 
 - `dotnet restore Jornada.slnx --locked-mode` y `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 advertencias, 0 errores.
-- `dotnet test` de `Jornada.Modules.TimeTracking.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 647, 241 y 42 correctas.
+- `dotnet test` de `Jornada.Modules.TimeTracking.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 652, 241 y 42 correctas.
 - `dotnet format whitespace Jornada.slnx --verify-no-changes --include` sobre los 10 archivos `.cs` nuevos: sin cambios.
 - `python3 tools/check_banned_packages.py`, `check_rf_tests.py` y `check_sec_tests.py`: OK. `check_conventional_commits.py`: ver el cuerpo del PR.
 - Sin pruebas de integración ni migración: la parte no toca SQL. `openapi/v1.json` sin cambios (no hay *endpoints*). Sin paquetes nuevos.
@@ -149,7 +153,7 @@ Solo propuestas; ninguna se hace en este PR (los cambios a `docs/normative/v0.4/
 - **06 §3 (entidad nueva):** el reto de vinculación (`time.DeviceChallenge`: `Id`, `TenantId`, `UserId`, `Nonce` b32, `IssuedAtUtc`, `RedeemedAtUtc`, retención corta), que 07 API-Devices usa y 06 no describe.
 - **07 §4.6 y 05 §7.4:** el trato de las capturas de un teléfono perdido o robado (pregunta 6).
 - **05 §8.2 y 07 §2:** el formato de la firma del `device_assertion` (pregunta 9).
-- **06 §3.6.1 y SEC-015:** si el veredicto del alta se repite en cada marcaje y si `Partial` lleva señal (pregunta 4), y qué se hace con una captura anterior a `BoundAtUtc` (pregunta 10).
+- **06 §3.6.1 y SEC-015:** si el veredicto del alta se repite en cada marcaje y si `Partial` lleva señal (pregunta 4), y qué se hace con una captura anterior a `BoundAtUtc` (pregunta 10: motivo `DeviceNotBoundAtCapture` en 06 ENT-PunchAttempt, RN-144 y 07, según la respuesta recomendada).
 - **06 ENT-EmployeeDevice y 07 API-Devices:** el motivo `SelfRevoked` (pregunta 5) y la proyección de aprobación del cambio con su API de decisión (pregunta 2), según las respuestas técnicas recomendadas.
 
 ### Rollback

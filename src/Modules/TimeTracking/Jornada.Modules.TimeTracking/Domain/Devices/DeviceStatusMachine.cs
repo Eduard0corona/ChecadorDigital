@@ -65,6 +65,13 @@ internal enum DeviceAtCapture
 
     /// <summary>Revoked or replaced at or before the capture: a <c>PunchAttempt</c> with <c>DeviceRevokedBeforeCapture</c>, never a punch.</summary>
     RevokedBeforeCapture,
+
+    /// <summary>
+    /// The capture is before the binding: the key was not bound to the worker yet. A genuine signature proves possession of the key, not that it was
+    /// authorized then. The core does not decide the outcome (<c>PREGUNTA ABIERTA</c> 10 of the note): BLK-F1-013 tells a capture the server proves was
+    /// outside the binding from one whose estimated instant alone is before it (RN-007), and never ignores the punch (D18).
+    /// </summary>
+    BeforeBinding,
 }
 
 /// <summary>One transition of a device: from a status, for a reason, to another status.</summary>
@@ -121,28 +128,39 @@ internal static class DeviceStatusMachine
         return declaredPendingPunches > 0 ? SelfRevokeRefusal.PendingPunches : null;
     }
 
-    /// <summary>Where a device stood when a punch was captured on it.</summary>
+    /// <summary>Where a device stood when a punch was captured on it: the binding holds over <c>[BoundAtUtc, RevokedAtUtc)</c>, open while it is active.</summary>
     /// <param name="status">The status of the device now.</param>
+    /// <param name="boundAt">When it was bound (06 <c>BoundAtUtc</c>).</param>
     /// <param name="revokedAt">When it stopped being active (06 <c>RevokedAtUtc</c>); required unless it is active.</param>
     /// <param name="trustedCapturedAt">The trusted instant of the capture (RN-007).</param>
-    /// <exception cref="ArgumentException">A device that is not active without the instant it stopped being active.</exception>
+    /// <exception cref="ArgumentException">A device that is not active without the instant it stopped being active, or one that stopped before it was bound.</exception>
     /// <remarks>
     /// <c>SUPUESTO:</c> a capture at the very instant of the revocation is after it (the key was no longer valid). A replaced device counts as revoked
     /// (07 §4.6 "revocado o reemplazado"). The reason does not change the answer: unlike a compromised kiosk (same section), 07 does not exclude a lost phone
     /// (<c>PREGUNTA ABIERTA</c> 6 of the note); its punches go to review anyway, because the signal is <c>Medium</c>.
     /// </remarks>
-    public static DeviceAtCapture AtCapture(DeviceStatus status, Instant? revokedAt, Instant trustedCapturedAt)
+    public static DeviceAtCapture AtCapture(DeviceStatus status, Instant boundAt, Instant? revokedAt, Instant trustedCapturedAt)
     {
+        if (status != DeviceStatus.Active && revokedAt is null)
+        {
+            throw new ArgumentException("A device that is not active has the instant it stopped being active.", nameof(revokedAt));
+        }
+
+        if (revokedAt is { } ended && ended < boundAt)
+        {
+            throw new ArgumentException("A device stops being active after it was bound.", nameof(revokedAt));
+        }
+
+        if (trustedCapturedAt < boundAt)
+        {
+            return DeviceAtCapture.BeforeBinding;
+        }
+
         if (status == DeviceStatus.Active)
         {
             return DeviceAtCapture.Active;
         }
 
-        if (revokedAt is not { } revoked)
-        {
-            throw new ArgumentException("A device that is not active has the instant it stopped being active.", nameof(revokedAt));
-        }
-
-        return trustedCapturedAt < revoked ? DeviceAtCapture.RevokedAfterCapture : DeviceAtCapture.RevokedBeforeCapture;
+        return trustedCapturedAt < revokedAt!.Value ? DeviceAtCapture.RevokedAfterCapture : DeviceAtCapture.RevokedBeforeCapture;
     }
 }

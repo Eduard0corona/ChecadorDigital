@@ -160,6 +160,15 @@ public sealed class DeviceBindingTests
     }
 
     [Fact]
+    public void A_capture_before_the_binding_is_not_a_new_device_but_keeps_the_signals_of_the_device()
+    {
+        var device = new BoundDeviceFacts(DeviceKeyStorage.Software, AttestationResult.Verified, BoundAt, IsChange: true, RequiresHrApproval: true, HrDecidedAt: null);
+
+        DeviceBinding.Signals(device, BoundAt - Duration.FromMilliseconds(1)).Select(static signal => signal.Code).ShouldBe([RiskSignalCode.WeakKeyStorage]);
+        DeviceBinding.Signals(device, BoundAt).Select(static signal => signal.Code).ShouldBe([RiskSignalCode.WeakKeyStorage, RiskSignalCode.NewDevice]);
+    }
+
+    [Fact]
     public void A_decision_of_HR_on_a_change_that_needed_none_or_before_the_binding_is_a_bug_of_the_caller()
     {
         var automatic = new BoundDeviceFacts(DeviceKeyStorage.TEE, AttestationResult.Verified, BoundAt, IsChange: true, RequiresHrApproval: false, HrDecidedAt: BoundAt);

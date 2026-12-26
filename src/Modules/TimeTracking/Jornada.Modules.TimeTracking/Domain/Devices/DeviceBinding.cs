@@ -151,7 +151,8 @@ internal static class DeviceBinding
     /// The pending approval is judged by the instant of the capture, not by the state when the punch arrives: a capture inside
     /// <c>[BoundAt, HrDecidedAt)</c> keeps <c>NewDevice</c> even when it syncs after HR approved, so a punch made offline on a device not yet approved
     /// never skips review. An approval does not remove the signal from punches already captured, and a rejection ends the interval too (the device is then
-    /// revoked, <see cref="DeviceStatusMachine.AtCapture"/>). The 24 h after the binding are a separate window. Both are half-open.
+    /// revoked, <see cref="DeviceStatusMachine.AtCapture"/>). The 24 h after the binding are a separate window. Both are half-open and start at the binding: a
+    /// capture before it is not "a new device", it is <see cref="DeviceAtCapture.BeforeBinding"/>, which BLK-F1-013 judges apart.
     /// </para>
     /// </remarks>
     public static IReadOnlyList<RiskSignal> Signals(BoundDeviceFacts device, Instant trustedCapturedAt)
@@ -175,7 +176,7 @@ internal static class DeviceBinding
 
         var withinFirstDay = trustedCapturedAt < device.BoundAt + NewDeviceWindow;
         var whileApprovalPending = device.RequiresHrApproval && (device.HrDecidedAt is not { } decidedAt || trustedCapturedAt < decidedAt);
-        if (device.IsChange && (withinFirstDay || whileApprovalPending))
+        if (device.IsChange && trustedCapturedAt >= device.BoundAt && (withinFirstDay || whileApprovalPending))
         {
             signals.Add(RiskSignals.Of(RiskSignalCode.NewDevice));
         }
