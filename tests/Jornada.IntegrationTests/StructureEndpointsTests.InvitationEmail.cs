@@ -448,6 +448,7 @@ public sealed partial class StructureEndpointsTests
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddOutboxDispatcher();
             services.AddSingleton<Hangfire.IBackgroundJobClient>(recorded);
+            services.AddUnusedRecurringJobs(); // the schedule of the maintenance of the imports, which the test does not start
             services.AddOrganizationWorker();
             if (emailOn)
             {

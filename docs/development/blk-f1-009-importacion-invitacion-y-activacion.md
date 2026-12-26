@@ -24,8 +24,8 @@
      - **9f-2a** (§15): el esquema (`org.ImportJob`, `org.ImportJobRow` y sus tablas de control), `POST /imports` en *streaming* con su SHA-256, sus límites, sus cuotas y su `Idempotency-Key`, y `GET /imports/{id}`. El trabajo queda en `Uploaded`.
      - **9f-2b**: la validación asíncrona (`Uploaded` → `Validating` → `Validated`, con el lector de 9f-1 y las claves resueltas), los errores por fila en `org.ImportJobRow`, el encolado por el *outbox* y Hangfire con el contexto del tenant, y `GET /imports/{id}/errors`. Se divide en dos:
        - **9f-2b-1** (§16, Eduard0corona/ChecadorDigital#535): el turno por tenant (compare-and-set, `AttemptId`, `LastProgressAtUtc`, `RetakeCount`), la validación con las claves resueltas y los errores por fila, el encolado por el *outbox* y la cola `imports` de Hangfire, y el MINOR 5055889464 de #533.
-       - **9f-2b-2** (§17, este PR): `FailureCode` en `org.ImportJob` (migración de expansión) y el fin de la fila 1 artificial, según la resolución del dueño 8073872451; `failureCode` en `GET /imports/{id}`; `GET /imports/{id}/errors` con su fragmento OpenAPI y el cliente de la web; y los MINOR pendientes de la revisión de #535.
-     - **9f-2c**: el mantenimiento (`ImportMaintenanceJob`): vencer los trabajos (`Expired`), borrar los archivos huérfanos o vencidos y auditar `ImportFileDeleted` de lo que borre él (las subidas abortadas cuya limpieza ya se verificó en el acto lo dejan auditado desde 9f-2a, en la misma transacción de su constancia). Con él, o con BLK-F2-001, la purga firmada `retention.usp_PurgeImportReceiptsOlderThan` de `org.ImportReceipt` (06 §8). Además, en infraestructura, la regla del WAF para el cuerpo de `POST /imports` (ADR-009), que no se pudo validar sin `bicep` en este equipo.
+       - **9f-2b-2** (§17, Eduard0corona/ChecadorDigital#537): `FailureCode` en `org.ImportJob` (migración de expansión) y el fin de la fila 1 artificial, según la resolución del dueño 8073872451; `failureCode` en `GET /imports/{id}`; `GET /imports/{id}/errors` con su fragmento OpenAPI y el cliente de la web; y los MINOR pendientes de la revisión de #535.
+     - **9f-2c**: el mantenimiento (`ImportMaintenanceJob`), en dos partes. **9f-2c-1** (§18, este PR): el job recurrente por tenant, el vencimiento (`Expired`) y la recuperación del turno, sin borrar nada. **9f-2c-2**: el resto de lo que sigue en esta viñeta, con la frontera de Compliance de la compuerta 8070338663. En conjunto: vencer los trabajos (`Expired`), borrar los archivos huérfanos o vencidos y auditar `ImportFileDeleted` de lo que borre él (las subidas abortadas cuya limpieza ya se verificó en el acto lo dejan auditado desde 9f-2a, en la misma transacción de su constancia). Con él, o con BLK-F2-001, la purga firmada `retention.usp_PurgeImportReceiptsOlderThan` de `org.ImportReceipt` (06 §8). Además, en infraestructura, la regla del WAF para el cuerpo de `POST /imports` (ADR-009), que no se pudo validar sin `bicep` en este equipo.
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
    - **9i-1** (§11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
@@ -1200,3 +1200,91 @@ Cada mutación se aplicó sobre el código, se corrió la prueba indicada, se vi
 - Con el código anterior, un fallo del archivo vuelve a escribirse como la fila 1 y `/errors` desaparece del contrato (con el interruptor apagado no hay clientes reales). Los `Failed` escritos por esta parte conservan su `FailureCode`, que el código anterior ignora, y no tienen fila 1.
 - El cliente regenerado se revierte con el resto; la web todavía no usa `/errors` (9h).
 - Los MINOR se revierten con el resto: `ContainerNotFound` volvería a leerse como archivo faltante.
+
+## 18. El mantenimiento: vencimiento y recuperación del turno (parte 9f-2c-1)
+
+Primera de las dos partes de 9f-2c. `ImportMaintenanceJob` (05 §9.2: "horario, por tenant", cola `maintenance`) vence los trabajos que no llegaron a `Committing` y recupera el turno del tenant. **No borra ningún archivo ni ninguna fila**, tampoco las filas parciales de un `Validating` que vence (resolución del dueño 8093441960): la limpieza del CSV bajo el candado de las retenciones, los huérfanos de `ImportUpload`, la purga de `ImportReceipt`, R-OPS y el WAF son 9f-2c-2, que depende de la frontera de Compliance de la compuerta de encendido (resolución 8070338663, punto 1). `Imports:Enabled` sigue apagado.
+
+### Qué se construyó
+
+- **`MaintainImportsCommand`** (`Importing/ImportMaintenance.cs`), en una transacción bajo el *applock* `imports:{TenantId}`:
+  - **Vencimiento** (06 ENT-ImportJob, Transiciones): cada trabajo en `Uploaded`, `Validating` o `Validated` cuyo `CreatedAtUtc` tiene 24 h o más pasa a `Expired`, del más antiguo al más nuevo. Es un compare-and-set sobre el estado, el `AttemptId` y `AppliedRows = 0` que encontró, que también limpia `AttemptId`. Un intento en curso pierde así el turno sin demora: sus escrituras y su cierre son compare-and-sets sobre su intento y ya no afectan nada. **Todas las filas se quedan**. Las parciales de un `Validating` quedan como *validación incompleta*: no acreditan resultados, no cuentan como válidas, `TotalRows`, `ValidRows` y `ErrorRows` no cambian y el trabajo nunca se presenta como validado. Las de un `Validated` se quedan como estaban. Su limpieza es R-OPS (30 días desde el estado terminal, bajo las retenciones, 9f-2c-2), así que el vencimiento no consulta retenciones ni hace nada destructivo. Cada transición que el compare-and-set confirma se audita una sola vez: `ImportExpired`, actor el sistema (sin usuario), `{"from": <estado ganado>}`, sin datos del archivo, filas, hashes ni datos personales. La auditoría va en la misma transacción que la transición, la liberación del turno y la petición de la siguiente. `Committing` no vence.
+  - **Plazo único** (resolución 8093441960, condición 1): `ImportVocabulary.ValidityTerm`, 24 h, una constante normativa inicial y no una opción. Es el mismo reloj para los dos lados complementarios: la admisión de la confirmación de 9g exige `CreatedAtUtc > ahora − ValidityTerm`, y el vencimiento ocurre en `<=`. Cualquier cambio requiere una decisión versionada de plataforma, compartida por los dos lados y por todas las instancias, y nunca reescribe un vencimiento ya confirmado. La admisión de 9f-2a no usaba un plazo de 24 h (su `ImportUploadRules.Window` de 1 h es otra cosa: la ventana de subidas), así que no había otra constante que unificar.
+  - **Ceros aplicados** (06: "si no se puede comprobar, el job no cambia de estado y se alerta"): un trabajo vencido con `AppliedRows` distinto de cero, o cuyo compare-and-set no afecta la fila, no cambia; se cuenta como `unverifiable`, con la métrica y el aviso 3919.
+  - **Recuperación del turno**: después, con `ImportValidationRules.ReleaseAsync` (la misma de los cierres, que ahora devuelve el trabajo pedido), si ninguna importación del tenant está en curso y una espera, se pide su validación por el *outbox* (`ImportValidationRequestedV1`). Esa espera es una subida, o una validación cuyo intento cayó sin ceder el turno y cuya ejecución se perdió o agotó los reintentos de Hangfire. La toma existente decide con sus compare-and-sets: la retoma, o la lleva a `Failed` con `RetriesExhausted` si pasó el límite, y pide la siguiente. Cierra el `SUPUESTO` de 9f-2b-1 sobre `ImportMaintenanceJob` y la prueba (iv) de la resolución 5056844821.
+- **`ImportMaintenanceJob`**: corre dentro de su tenant (`TenantJobFilter`), sin reintentos de Hangfire (la corrida de la hora siguiente hace lo mismo). Un fallo (el candado que no llega, SQL) se registra con su código o el tipo de la excepción (aviso 3920, métrica `failed`) y no se lanza. Una corrida con efectos registra sus conteos (3918).
+- **`ImportMaintenanceFanOut`** (`[PlatformJob]`) encola uno por tenant en operación (`ITenantDirectory.ListOperatingAsync`) en la cola `maintenance`. **`ImportMaintenanceSchedule`** lo registra al arrancar el *worker*, cada hora en el minuto 20 UTC; si no puede, el *worker* arranca igual y lo registra al siguiente arranque (error 3921, solo con el tipo de la excepción).
+- **Métrica** `imports.maintenance` por estado (`expired`, `unverifiable`, `requested`, `failed`); `unverifiable` y `failed` son alertas a operación. Los registros (3918 a 3921) llevan conteos, códigos y tipos; nunca un trabajo, una ruta ni una fila.
+- **Solo el *worker***: `AddOrganizationWorker` registra el job, el *fan-out* y el calendario; la API no.
+- Sin migraciones: el vencimiento usa columnas que ya existían.
+
+### Supuestos y preguntas abiertas (parte 9f-2c-1)
+
+- La acción de auditoría `ImportExpired` (con `from`): **resuelta por el dueño (8093441960); formalización documental pendiente** (06 ENT-ImportJob, 07 §1.11 y el catálogo de auditoría, y la referencia en 05 §9.2, en un PR de documentación aparte).
+- `SUPUESTO:` "ningún efecto con `SourceId` = el job" (06) se cumple porque todavía no hay confirmación (9g): ningún trabajo llega a `Committing` ni aplica filas. Es una prueba estructural de inexistencia durante este corte deshabilitado; la condición 2 de abajo es requisito de 9g.
+- `SUPUESTO:` el mantenimiento pide la validación del que espera aunque ya haya una pedida y aún sin tomar. La entrega repetida es idempotente por diseño (9f-2b-1: `NotItsTurn`, `InProgress` o `NothingToDo`) y cuesta a lo más un job por hora y tenant.
+- `SUPUESTO:` el minuto 20 de cada hora, para no coincidir con los jobs del minuto 0.
+- `SUPUESTO:` un trabajo vencido que estaba en `Validating` libera el turno en la misma transacción (la petición de la siguiente sale de `ReleaseAsync`).
+
+**Condiciones del dueño para 9g y 9f-2c-2, antes de habilitar** (resolución 8093441960):
+
+1. **Plazo único y complementario.** La admisión de la confirmación (9g) usa `ImportVocabulary.ValidityTerm` con `>`, y el vencimiento con `<=`; no hay un segundo reloj configurable. Si algún día se configura: un *snapshot* o versión por trabajo, o un *rollout* coherente; rechazo de configuración incompatible entre instancias; y nunca se reescriben vencimientos ya confirmados.
+2. **La prueba de cero efectos no es solo `AppliedRows = 0`.** En la misma transacción y la misma barrera de concurrencia, 9g debe comprobar que no hay filas `Applied`/`Isolated` y que no hay efectos duraderos por `SourceId` en los módulos pertinentes, mediante contratos autorizados. Un estado incoherente o un resultado desconocido conserva el trabajo, la evidencia y el archivo, alerta y no permite reimportar. Pruebas al límite, de concurrencia con la admisión, de *worker* viejo, retoma, *replay* y *rollback*, de RLS y de multiinstancia.
+3. **No confundir descartar el trabajo parcial de una retoma con purgar evidencia al expirar.** La excepción de 06 (Validación interrumpida) autoriza borrar las filas parciales al retomar para repetir la validación; no autoriza un borrado terminal inmediato. Al vencer, las filas se conservan como validación incompleta, el alcance queda indeterminado y 9f-2c-2 conserva la referencia privada al *blob*. Borrar parciales al vencer requeriría una excepción formal con Compliance y hold, con preservación de alcance y evidencia. Ninguna limpieza destructiva real ocurre fuera de los cinco puntos de la compuerta 8070338663, y el borrado nunca retrasa la liberación del turno.
+
+### Trazabilidad (parte 9f-2c-1)
+
+- RF-ADM-007, **sin acreditarlo**: faltan 9f-2c-2, la confirmación (9g) y la página (9h). No entra en `tools/gates/implemented-rf.txt`.
+- `ImportValidationTests` (21 pruebas; antes 15; las nuevas en `ImportValidationTests.Maintenance.cs`):
+  - `…_a_job_that_did_not_reach_committing_expires_24_hours_after_its_upload_and_an_attempt_in_progress_loses_its_turn_and_keeps_its_rows_as_incomplete` (TST-076): su último milisegundo no vence nada ni pide nada mientras el intento vive. Pasado el plazo vencen `Uploaded`, `Validating` y `Validated`, cada uno con un solo `ImportExpired` del sistema (sin usuario) y su `from`. El `Validating` tenía su intento vivo: pierde el turno (`AttemptLost` al escribir y al cerrar), conserva su fila parcial y sus contadores siguen en cero. El `Validated` conserva sus filas. el `Committing` detenido no vence; el trabajo dentro del plazo se pide; correr otra vez no vence nada más; el registro 3918 sin datos del archivo ni rutas.
+  - `…_a_job_past_the_term_with_rows_applied_is_left_as_it_is_…`: `unverifiable`, sin cambio ni auditoría, con el aviso 3919.
+  - `…_a_validation_that_fell_without_a_pending_run_is_asked_for_again_…` (prueba iv de 5056844821): antes del plazo no se pide; después, el mantenimiento lo pide y la toma lo retoma; tras la cuarta caída lo pide otra vez, la toma lo lleva a `Failed` con `RetriesExhausted` y se pide el siguiente, que se toma.
+  - `…_the_maintenance_of_another_tenant_neither_expires_nor_asks_for_the_imports_of_this_one`: RLS.
+  - `…_the_expiry_of_a_partial_validation_asks_no_legal_hold_and_deletes_neither_its_rows_nor_its_file`: con las retenciones no disponibles (`ILegalHoldQueries` falla y cuenta cada consulta), el `Validating` vence sin consultarlas, sin borrar su fila, su `BlobPath` ni su archivo, y su cierre tardío da `AttemptLost`.
+  - `…_the_expiry_and_its_audit_are_one_transaction_…` (MINOR 5060596249 de la revisión): con un `Validating` vencido con una fila escrita y otro trabajo en espera, si la auditoría falla `MaintainAsync` lanza; el trabajo sigue en `Validating` con su intento (que todavía escribe), la fila sigue, no hay auditoría y no se pidió ninguna validación.
+- Unitarias, `ImportMaintenanceScheduleTests` (6 casos, nuevas): el *fan-out* (uno por tenant, cola `maintenance`, su tenant como argumento, `[PlatformJob]` solo en el *fan-out*), el calendario (`import-maintenance`, `20 * * * *`, `Etc/UTC`, `maintenance`), el registro que falla (3921 sin el mensaje; la cancelación no se traga), solo el *worker*, la corrida que falla (3920 con el código o el tipo, nunca lanzada; la cancelación sí) y el plazo único (`ValidityTerm` = 24 h; no existe `ImportMaintenanceOptions`).
+- `ReviewedLogParameters`: `ImportMaintenanceJob.LogFailed.failure` y `ImportMaintenanceSchedule.LogNotRegistered.exceptionType`.
+
+### Mutaciones (parte 9f-2c-1)
+
+Cada mutación se aplicó sobre `ImportMaintenance.cs`, se corrió `ImportValidationTests` (21) y se restauró el archivo desde su copia. Se rehicieron tras la resolución 8093441960 y el MINOR 5060596249.
+
+| Mutación | Resultado |
+|---|---|
+| Borra las filas del `Validating` al vencer (el `ExecuteDelete` anterior) | rojas (2) |
+| Confirma la transacción antes de la auditoría (auditoría fuera de la transacción) | rojas (4) |
+| Se traga el fallo de la auditoría y sigue | roja (1) |
+| `CreatedAtUtc < cutoff` en vez de `<=` (el milisegundo del plazo) | rojas (4) |
+| Sin la comprobación de `AppliedRows` (ni la previa ni la del compare-and-set) | roja (1) |
+| Sin la recuperación del turno (`ReleaseAsync`) | rojas (2) |
+| `Committing` entre los que vencen | roja (1) |
+| Sin la auditoría `ImportExpired` | rojas (2) |
+| Sin `AttemptId` en el compare-and-set (corrida en `1579f6a8`) | **verde, equivalente**: bajo el *applock* nadie cambia `AttemptId` entre la lectura y el compare-and-set (las tomas y retomas lo toman; las escrituras de filas solo renuevan `LastProgressAtUtc`). Se conserva como defensa. |
+
+### Sin acreditar (parte 9f-2c-1)
+
+- RF-ADM-007, la compuerta de encendido de §15 (sus cinco puntos siguen abiertos) y la disponibilidad para piloto. `Imports:Enabled` sigue apagado.
+- **9f-2c-2**: la limpieza del CSV de los trabajos terminados y de las reservas huérfanas o vencidas de `ImportUpload` (consulta de retención con el alcance de las filas o la regla de nivel tenant, borrado idempotente, verificación y `ImportFileDeleted`) bajo la frontera de Compliance; el *fence* del escritor tardío y la verificación de las rutas inciertas; la purga firmada `retention.usp_PurgeImportReceiptsOlderThan`; R-OPS (borrar `ImportJob` e `ImportJobRow` a los 30 días con la misma regla); la regla del WAF para `POST /imports`.
+
+### Cambios a docs propuestos (parte 9f-2c-1)
+
+Van en un PR de documentación aparte (resolución 8093441960):
+
+- 06 ENT-ImportJob (Transiciones y bitácora): `ImportExpired` junto a `ImportValidated` e `ImportValidationFailed`, como hecho del sistema, una sola vez por transición confirmada por el compare-and-set, con `scope.from` (`Uploaded|Validating|Validated`) y el destino `Expired` implícito. Además: que el vencimiento de un `Validating` conserva sus filas parciales como validación incompleta, limpia `AttemptId`, libera el turno y pide el siguiente; que las filas solo se borran en R-OPS bajo las retenciones; y que el plazo de 24 h es uno solo para la admisión (`>`) y el vencimiento (`<=`).
+- 07 §1.11 y el catálogo de acciones de auditoría: `ImportExpired`, `ImportValidated` e `ImportValidationFailed` (este último con un código estable del catálogo).
+- 05 §9.2 (`ImportMaintenanceJob`): la recuperación del turno (pedir la validación del que espera cuando ninguno está en curso) como parte del job, y la referencia a `ImportExpired`.
+
+### Comandos (parte 9f-2c-1)
+
+- `dotnet build src/Hosts/Jornada.Worker -c Release`: 0 advertencias.
+- `dotnet test tests/Jornada.Modules.Organization.Tests -c Release`: 785/785.
+- `dotnet test tests/Jornada.ArchitectureTests -c Release`: 241/241.
+- `dotnet test tests/Jornada.IntegrationTests -c Release --filter-class "*ImportValidationTests"`: 21/21.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos tocados: sin cambios.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD`: OK.
+
+### Rollback (parte 9f-2c-1)
+
+- Revertir el PR. Sin migraciones ni estado nuevo: el calendario `import-maintenance` queda registrado en Hangfire hasta que se quite (`RemoveIfExists`) o hasta que su tipo desaparezca y Hangfire lo marque como inválido; no hace nada sin el código.
+- Los trabajos ya vencidos se quedan en `Expired` con su auditoría (append-only) y con sus filas, que R-OPS (9f-2c-2) limpiará bajo las retenciones; revertir no las borra ni las reactiva. Con el interruptor apagado no hay subidas reales, así que en los ambientes desplegados no hay ninguno.
+
