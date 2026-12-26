@@ -12,10 +12,11 @@ using NodaTime;
 namespace Jornada.Infrastructure.Selfies;
 
 /// <summary>
-/// The selfies in the container <c>selfies</c> of the Storage account of the environment (05 §13.5). Entra ID only (the account has no shared keys): the API
-/// writes and the worker deletes as Storage Blob Data Contributor of the container. One per scope, of its tenant. The container is made private by Bicep
-/// (<c>publicAccess: 'None'</c>, account without public access and without versioning) and this store never creates it: a container that is not there is a
-/// configuration that is wrong, and an error, never "no photo".
+/// The selfies in the container <c>selfies</c> of the Storage account of the environment (05 §13.5). Entra ID only (the account has no shared keys): today
+/// Bicep gives the API and the worker Storage Blob Data Contributor on the container, which 23c replaces with roles of their own with the exact data actions
+/// (the tags among them). One per scope, of its tenant. The container is made private by Bicep (<c>publicAccess: 'None'</c>, account without public access
+/// and without versioning) and this store never creates it: a container that is not there is a configuration that is wrong, and an error, never "no photo"
+/// nor "already deleted".
 /// </summary>
 /// <param name="container">The client of the container.</param>
 /// <param name="tenantContext">The tenant of the scope.</param>
@@ -55,12 +56,13 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
         }
         catch (Exception exception) when (IsStorageFailure(exception, cancellationToken))
         {
-            throw new SelfieStorageException(MayHaveBeenApplied(exception), exception);
+            // Any failure, a 4xx too: the client of Storage retried on its own, and the answer to the last send says nothing of an earlier one.
+            throw new SelfieStorageException(mayHaveBeenApplied: true, exception);
         }
     }
 
     /// <inheritdoc />
-    public async Task<byte[]?> ReadAsync(string path, CancellationToken cancellationToken)
+    public async Task<SelfieBlobContent?> ReadAsync(string path, CancellationToken cancellationToken)
     {
         var blob = container.GetBlobClient(SelfieBlobs.BlobName(Checked(path)));
         try
@@ -68,7 +70,7 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
             return await DownloadAsync(blob, cancellationToken).ConfigureAwait(false) switch
             {
                 null => null,
-                { Content: { } content } => content,
+                { Content: { } content } found => new SelfieBlobContent(content, found.ETag),
                 _ => throw new InvalidDataException("The blob is larger than any encrypted selfie."),
             };
         }
@@ -79,16 +81,23 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
     }
 
     /// <inheritdoc />
-    public async Task<SelfieBlobDeletion> DeleteAsync(string path, string? ifMatch, CancellationToken cancellationToken)
+    public async Task<SelfieBlobDeletion> DeleteAsync(string path, string ifMatch, CancellationToken cancellationToken)
     {
         var blob = container.GetBlobClient(SelfieBlobs.BlobName(Checked(path)));
-        var conditions = ifMatch is null ? null : new BlobRequestConditions { IfMatch = new ETag(ifMatch) };
+
+        // There is no deletion without the entity tag of the object: never an unconditional one, and never "*" (any object at the path).
+        ArgumentException.ThrowIfNullOrWhiteSpace(ifMatch);
+        if (ifMatch.Trim() == ETag.All.ToString())
+        {
+            throw new ArgumentException("A selfie is deleted only with the entity tag of its object.", nameof(ifMatch));
+        }
+
         try
         {
-            await blob.DeleteAsync(DeleteSnapshotsOption.IncludeSnapshots, conditions, cancellationToken).ConfigureAwait(false);
+            await blob.DeleteAsync(DeleteSnapshotsOption.IncludeSnapshots, new BlobRequestConditions { IfMatch = new ETag(ifMatch) }, cancellationToken).ConfigureAwait(false);
             return SelfieBlobDeletion.Deleted;
         }
-        catch (RequestFailedException exception) when (exception.Status == 404 && exception.ErrorCode == BlobErrorCode.BlobNotFound)
+        catch (RequestFailedException exception) when (IsBlobNotFound(exception))
         {
             // Only the blob missing: a container that is not there is not "already deleted" (it stays an error, below).
             return SelfieBlobDeletion.NotFound;
@@ -96,32 +105,43 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
         catch (RequestFailedException exception) when (exception.Status == 412 && exception.ErrorCode == BlobErrorCode.ConditionNotMet)
         {
             // If-Match fails both for another blob and, in some services, for no blob at all (RFC 9110 §13.1.1): which one, Storage says.
-            return await ExistsAsync(blob, cancellationToken).ConfigureAwait(false) ? SelfieBlobDeletion.NotTheSameObject : SelfieBlobDeletion.NotFound;
+            return await IsThereAsync(blob, cancellationToken).ConfigureAwait(false) ? SelfieBlobDeletion.NotTheSameObject : SelfieBlobDeletion.NotFound;
         }
         catch (Exception exception) when (IsStorageFailure(exception, cancellationToken))
         {
-            throw new SelfieStorageException(MayHaveBeenApplied(exception), exception);
+            // Any failure, a 4xx too: a send whose answer was lost may have deleted the blob before the retry that failed.
+            throw new SelfieStorageException(mayHaveBeenApplied: true, exception);
         }
     }
 
-    private static async Task<bool> ExistsAsync(BlobBaseClient blob, CancellationToken cancellationToken)
+    // After a 412: true when there is a blob at the path (not the one of the entity tag), false only when Storage says BlobNotFound. The ExistsAsync of the
+    // client is not used: it also says false for ContainerNotFound, which is a configuration that is wrong, not a blob already gone.
+    private static async Task<bool> IsThereAsync(BlobBaseClient blob, CancellationToken cancellationToken)
     {
         try
         {
-            return (await blob.ExistsAsync(cancellationToken).ConfigureAwait(false)).Value;
+            await blob.GetPropertiesAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (RequestFailedException exception) when (IsBlobNotFound(exception))
+        {
+            return false;
         }
         catch (Exception exception) when (IsStorageFailure(exception, cancellationToken))
         {
-            throw new SelfieStorageException(mayHaveBeenApplied: false, exception);
+            throw new SelfieStorageException(mayHaveBeenApplied: true, exception);
         }
     }
+
+    private static bool IsBlobNotFound(RequestFailedException exception) => exception.Status == 404 && exception.ErrorCode == BlobErrorCode.BlobNotFound;
 
     // 409 BlobAlreadyExists is the answer of Put Blob with If-None-Match: * to a path that has a blob; 412 ConditionNotMet, of the same condition elsewhere.
     private static bool IsAlreadyThere(RequestFailedException exception) =>
         (exception.Status == 409 && exception.ErrorCode == BlobErrorCode.BlobAlreadyExists)
         || (exception.Status == 412 && exception.ErrorCode == BlobErrorCode.ConditionNotMet);
 
-    // The blob that was there: the same bytes are this write, sent before; any other bytes (larger than any selfie, too) are another one, left as they are.
+    // The blob that was there: the same bytes are this write, sent before; any other bytes (larger than any selfie, too) are another one, left as they are,
+    // and its entity tag is not given back (it would let the caller delete an object that is not its own).
     private static async Task<SelfieBlobWrite> CompareAsync(BlobBaseClient blob, ReadOnlyMemory<byte> ciphertext, CancellationToken cancellationToken)
     {
         Downloaded? existing;
@@ -135,14 +155,14 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
         }
 
         // There a moment ago and gone now: what is at the path is not known, so it is neither stored nor a conflict.
-        var found = existing ?? throw new SelfieStorageException("The selfie was at its path and is gone: the write is retried.");
+        var found = existing ?? throw new SelfieStorageException("The selfie was at its path and is gone: the write is reconciled.");
         return found.Content is { } content && CryptographicOperations.FixedTimeEquals(content, ciphertext.Span)
             ? new SelfieBlobWrite(SelfieBlobWriteOutcome.AlreadyStored, found.ETag)
-            : new SelfieBlobWrite(SelfieBlobWriteOutcome.Conflict, found.ETag);
+            : new SelfieBlobWrite(SelfieBlobWriteOutcome.Conflict, ETag: null);
     }
 
-    // The blob whole, with its entity tag; its content is null when it is larger than the largest encrypted selfie, which is detected without reading it
-    // whole whatever its declared length says. Null for BlobNotFound only.
+    // The blob whole, with the entity tag of the same answer; its content is null when it is larger than the largest encrypted selfie, which is detected
+    // without reading more than that and one buffer, whatever its declared length says. Null for BlobNotFound only.
     private static async Task<Downloaded?> DownloadAsync(BlobBaseClient blob, CancellationToken cancellationToken)
     {
         BlobDownloadStreamingResult download;
@@ -150,7 +170,7 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
         {
             download = (await blob.DownloadStreamingAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Value;
         }
-        catch (RequestFailedException exception) when (exception.Status == 404 && exception.ErrorCode == BlobErrorCode.BlobNotFound)
+        catch (RequestFailedException exception) when (IsBlobNotFound(exception))
         {
             return null;
         }
@@ -181,13 +201,10 @@ internal sealed class BlobSelfieStore(BlobContainerClient container, ITenantCont
     }
 
     // A failure of Storage or of the way to it (an answer that is not the request's, a lost connection, the timeout of the client, the retries exhausted).
-    // The caller cancelling is not one: it is thrown as it comes.
+    // The caller cancelling is not one: it is thrown as it comes, and after a write or a deletion it leaves the outcome as unknown as a failure does.
     private static bool IsStorageFailure(Exception exception, CancellationToken cancellationToken) =>
         exception is RequestFailedException or AggregateException or IOException
         || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
-
-    // A refusal with its answer (4xx) was not applied; anything else (a 5xx, no answer, a timeout) may have been.
-    private static bool MayHaveBeenApplied(Exception exception) => exception is not RequestFailedException { Status: >= 400 and < 500 };
 
     private TenantId Tenant =>
         tenantContext.TenantId ?? throw new InvalidOperationException("The selfies are written and read in the scope of their tenant.");

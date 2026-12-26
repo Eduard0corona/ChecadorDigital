@@ -47,11 +47,13 @@ internal sealed class SelfieEvidenceStore(ISelfieBlobStore blobs, IObjectEncrypt
 
     /// <summary>
     /// Writes a sealed selfie once, with the tag <c>retainUntil</c> of its row (<see cref="SelfieRetention.RetainUntil"/>). Retried after a
-    /// <see cref="SelfieStorageException"/> with the same <paramref name="selfie"/>, it tells whether the first write got through.
+    /// <see cref="SelfieStorageException"/> or a cancellation with the same <paramref name="selfie"/>, it tells whether the first write got through; the
+    /// entity tag to keep is the one of <see cref="SelfieBlobWriteOutcome.Created"/> or <see cref="SelfieBlobWriteOutcome.AlreadyStored"/>, and a
+    /// <see cref="SelfieBlobWriteOutcome.Conflict"/> has none.
     /// </summary>
     /// <param name="selfie">What <see cref="SealAsync"/> gave.</param>
     /// <param name="retainUntil">The <c>RetainUntilUtc</c> of the evidence.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write; a cancelled write may still have been applied, and is reconciled.</param>
     public Task<SelfieBlobWrite> WriteAsync(SealedSelfie selfie, Instant retainUntil, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(selfie);
@@ -60,9 +62,10 @@ internal sealed class SelfieEvidenceStore(ISelfieBlobStore blobs, IObjectEncrypt
     }
 
     /// <summary>
-    /// The photo of an evidence in the clear, or null when its blob is not there; an <see cref="ObjectDecryptionException"/> when its row does not agree with
-    /// itself (<paramref name="keyVersion"/> against <paramref name="cekWrapped"/>) or the blob does not decrypt for this tenant, punch and path or its
-    /// SHA-256 is not <paramref name="storedSha256"/> (another attempt's object, changed bytes, a blob moved).
+    /// The photo of an evidence in the clear, with the entity tag of the blob it came from, or null when its blob is not there; an
+    /// <see cref="ObjectDecryptionException"/> when its row does not agree with itself (<paramref name="keyVersion"/> against <paramref name="cekWrapped"/>) or
+    /// the blob does not decrypt for this tenant, punch and path or its SHA-256 is not <paramref name="storedSha256"/> (another attempt's object, changed
+    /// bytes, a blob moved). The entity tag is given only with a photo that authenticated, so it is one a caller may keep for the deletion.
     /// </summary>
     /// <param name="punchId">The punch of the evidence.</param>
     /// <param name="path">Its <c>BlobPath</c>.</param>
@@ -71,22 +74,28 @@ internal sealed class SelfieEvidenceStore(ISelfieBlobStore blobs, IObjectEncrypt
     /// <param name="storedSha256">Its <c>StoredSha256</c>.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <exception cref="ArgumentException">The path is not a selfie path of the tenant of the scope.</exception>
-    public async Task<byte[]?> ReadAsync(
+    public async Task<OpenedSelfie?> ReadAsync(
         Guid punchId, string path, ReadOnlyMemory<byte> cekWrapped, int keyVersion, ReadOnlyMemory<byte> storedSha256, CancellationToken cancellationToken)
     {
         Check(path);
-        var ciphertext = await blobs.ReadAsync(path, cancellationToken).ConfigureAwait(false);
-        return ciphertext is null
-            ? null
-            : await encryptor.DecryptAsync(CekColumn, punchId, path, ciphertext, cekWrapped, keyVersion, storedSha256, cancellationToken).ConfigureAwait(false);
+        if (await blobs.ReadAsync(path, cancellationToken).ConfigureAwait(false) is not { } blob)
+        {
+            return null;
+        }
+
+        var photo = await encryptor.DecryptAsync(CekColumn, punchId, path, blob.Ciphertext, cekWrapped, keyVersion, storedSha256, cancellationToken).ConfigureAwait(false);
+        return new OpenedSelfie(photo, blob.ETag);
     }
 
-    /// <summary>Deletes the blob of an evidence (its retention, D27), only the one of <paramref name="eTag"/> when given; a blob already gone is not an error.</summary>
+    /// <summary>
+    /// Deletes the blob of an evidence (its retention, D27), only the object of <paramref name="eTag"/>; a blob that Storage says is not there is
+    /// <see cref="SelfieBlobDeletion.NotFound"/>. The caller decides first, under its fence, that the photo may go.
+    /// </summary>
     /// <param name="path">Its <c>BlobPath</c>.</param>
-    /// <param name="eTag">The entity tag the blob was written with, when the caller kept it.</param>
-    /// <param name="cancellationToken">Cancels the deletion.</param>
-    /// <exception cref="ArgumentException">The path is not a selfie path of the tenant of the scope.</exception>
-    public Task<SelfieBlobDeletion> DeleteAsync(string path, string? eTag, CancellationToken cancellationToken)
+    /// <param name="eTag">The verified entity tag of its object (<see cref="ISelfieBlobStore.DeleteAsync"/>): required.</param>
+    /// <param name="cancellationToken">Cancels the deletion; a cancelled deletion may still have been applied, and is reconciled.</param>
+    /// <exception cref="ArgumentException">The path is not a selfie path of the tenant of the scope, or there is no entity tag.</exception>
+    public Task<SelfieBlobDeletion> DeleteAsync(string path, string eTag, CancellationToken cancellationToken)
     {
         Check(path);
         return blobs.DeleteAsync(path, eTag, cancellationToken);
@@ -110,3 +119,8 @@ internal sealed class SelfieEvidenceStore(ISelfieBlobStore blobs, IObjectEncrypt
 /// <param name="KeyVersion">Its <c>KeyVersion</c>.</param>
 /// <param name="SizeBytes">Its <c>SizeBytes</c>: the photo in the clear.</param>
 internal sealed record SealedSelfie(string Path, byte[] Ciphertext, byte[] CekWrapped, int KeyVersion, int SizeBytes);
+
+/// <summary>The photo of an evidence that decrypted and matched its row.</summary>
+/// <param name="Photo">The photo in the clear.</param>
+/// <param name="ETag">The entity tag of the blob it was read from, in the same answer.</param>
+internal sealed record OpenedSelfie(byte[] Photo, string ETag);
