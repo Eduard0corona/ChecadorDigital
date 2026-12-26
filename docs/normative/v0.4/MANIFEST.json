@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-23",
+  "date": "2026-12-26",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 63029,
-      "sha256": "5a36d852d3bc01d38066c1cb4eaac2b2c0255494cfbb482136539cdfbd634740"
+      "bytes": 63948,
+      "sha256": "76efb1b13c0183ec63ae81340762d216fa81a1269101a517945dd22de7d854b4"
     },
     {
       "path": "README.md",
-      "bytes": 69016,
-      "sha256": "dbc1635607ab4a56f18721d0c8c9b1a12e5f1202639a8f453ec95ee8be0ef27e"
+      "bytes": 69073,
+      "sha256": "e6118b654b9e8ec45e266ed17f091a7291566ac35130011b00b32c370514c580"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 178401,
-      "sha256": "2005fe2f8cca1b65d669afb860491cb592c51a0101485920bc1b0809247c7453"
+      "bytes": 179183,
+      "sha256": "85cc255bdbd6dc412e43a1eb2f7eff4467a7172a5ee411407b2c07fa99ecb836"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
