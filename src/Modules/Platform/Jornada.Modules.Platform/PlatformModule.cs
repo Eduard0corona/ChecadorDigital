@@ -74,7 +74,9 @@ public static class PlatformModule
     /// iptoasn.com (no redirects, a timeout, no automatic decompression) and the hosted service that schedules it; and, when the host has the store of the
     /// base maps (<c>AddJornadaBasemaps</c>, before this call), the monthly <c>MunicipalitiesJob</c> (05 §7.2, BLK-F1-010 part 10c-3) and its schedule;
     /// and the consumer of <see cref="RegisterPublicVerificationV1"/>, the command with which Reporting registers the code of a completed export in the
-    /// public registry of verification (07 §5.2, BLK-F1-031 part 31d). After <see cref="AddPlatformModule"/> and <c>AddJornadaJobServer</c>.
+    /// public registry of verification (07 §5.2, BLK-F1-031 part 31d); and the provisioning of new tenants (06 §9.3; BLK-F2-004 part 4h-2b-3a): a fan-out
+    /// every minute over the pending rows of <c>plat.TenantProvisioning</c> and a step per tenant, in its scope, that writes <c>TenantCreatedV1</c>. After
+    /// <see cref="AddPlatformModule"/> and <c>AddJornadaJobServer</c>.
     /// </summary>
     /// <param name="services">The service collection of the worker.</param>
     /// <returns>The same collection.</returns>
@@ -95,6 +97,11 @@ public static class PlatformModule
             });
         services.AddHostedService<AnonymizerNetworksSchedule>();
         services.AddIntegrationEventConsumer<RegisterPublicVerificationV1, RegisterPublicVerificationConsumer>();
+
+        // The provisioning of new tenants (part 4h-2b-3a): the durable pending row is picked up every minute, and the step runs in the scope of its tenant.
+        services.TryAddScoped<ProvisionTenantsFanOut>();
+        services.TryAddScoped<ProvisionTenantJob>();
+        services.AddHostedService<ProvisionTenantsSchedule>();
 
         // Without the container of the base maps (Development, the tests) there is nothing to read: the locator keeps the base it has, empty or not.
         if (services.Any(static descriptor => descriptor.ServiceType == typeof(IBasemapStore)))

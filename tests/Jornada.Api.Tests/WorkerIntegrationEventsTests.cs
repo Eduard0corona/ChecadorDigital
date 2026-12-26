@@ -6,6 +6,7 @@ using Jornada.Infrastructure.Outbox;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
+using Jornada.Modules.Platform.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -88,6 +89,18 @@ public sealed partial class WorkerIntegrationEventsTests
         PublishedIntegrationEvents.Of(HostAssemblies.All()).Types.ShouldContain(typeof(ManagerChangedV1));
         registry.HandlersOf(typeof(ManagerChangedV1)).Select(static handler => handler.Assembly.GetName().Name).ShouldBe(["Jornada.Modules.Requests"]);
         registry.DeclaredWithoutConsumer.ShouldNotContain(typeof(ManagerChangedV1));
+    }
+
+    [Fact]
+    public void The_worker_seeds_the_routes_of_a_new_tenant_from_the_event_of_its_provisioning()
+    {
+        // BLK-F2-004 part 4h-2b-3a: Platform publishes TenantCreatedV1 in the scope of the new tenant (06 §9.3) and only Requests consumes it (05 §3.4 rule 6),
+        // so it is never declared without consumer.
+        var registry = WorkerRegistry();
+
+        PublishedIntegrationEvents.Of(HostAssemblies.All()).Types.ShouldContain(typeof(TenantCreatedV1));
+        registry.HandlersOf(typeof(TenantCreatedV1)).Select(static handler => handler.Assembly.GetName().Name).ShouldBe(["Jornada.Modules.Requests"]);
+        registry.DeclaredWithoutConsumer.ShouldNotContain(typeof(TenantCreatedV1));
     }
 
     [Fact]
