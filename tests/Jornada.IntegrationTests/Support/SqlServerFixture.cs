@@ -322,7 +322,36 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    /// <summary>
+    /// Before the container goes, copies the error log of SQL Server (/var/opt/mssql/log/errorlog*) to the folder that JORNADA_SQL_LOG_DIR names, if it is
+    /// set (CI uploads it when the job fails). The suite has fallen with "session is in the kill state", "RESTORE DATABASE is terminating abnormally" and
+    /// "Connection was terminated", whose cause only the error log of the server says. Its databases are synthetic: no personal data. Reading it never fails the
+    /// suite.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Environment.GetEnvironmentVariable("JORNADA_SQL_LOG_DIR") is { Length: > 0 } folder)
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                var listing = await _container.ExecAsync(["/bin/sh", "-c", "ls /var/opt/mssql/log"]);
+                foreach (var file in listing.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(static file => file.StartsWith("errorlog", StringComparison.OrdinalIgnoreCase)))
+                {
+                    await File.WriteAllBytesAsync(Path.Combine(folder, file), await _container.ReadFileAsync($"/var/opt/mssql/log/{file}"));
+                }
+            }
+#pragma warning disable CA1031 // A diagnostic copy that fails must not fail the suite or hide its result.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                await Console.Error.WriteLineAsync($"The error log of SQL Server could not be copied: {exception.GetType().Name}.");
+            }
+        }
+
+        await _container.DisposeAsync();
+    }
 }
 
 /// <summary>Records when each test of the assembly finished, so that <see cref="SqlServerFixture"/> drops the databases that a test left behind.</summary>
