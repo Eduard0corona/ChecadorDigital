@@ -15,9 +15,9 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The events of the transitions of a case of objection and their notes (BLK-F1-028 part 28f-1b-1; 06 ENT-AttendanceEvent, ENT-AttendanceNote; 03 §10;
 /// PA-028-15, PA-028-40): the check constraints written from the core of part 28a refuse an event it would not allow, whoever writes it; the events are
-/// append-only (the application roles neither update nor delete them, and the trigger stops even the owner); a note is suppressible (only the retention role
-/// suppresses its text, with its salt, and its commitment stays); and row-level security and the filter of EF Core keep both in their tenant. Nothing of the
-/// product writes in them yet.
+/// append-only (the application roles neither update nor delete them, and the trigger stops even the owner); a note is suppressible (its text goes with its
+/// salt and its commitment stays, by a signed procedure of retention to come: the role has no direct DML on it); and row-level security and the filter of
+/// EF Core keep both in their tenant. Nothing of the product writes in them yet.
 /// </summary>
 public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
 {
@@ -107,7 +107,7 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_005_the_application_appends_an_event_and_a_note_and_never_rewrites_them_only_the_retention_role_suppresses_the_text_and_the_trigger_stops_even_the_owner()
+    public async Task SEC_005_the_application_appends_an_event_and_a_note_and_never_rewrites_them_the_retention_role_has_no_direct_dml_on_the_note_and_the_trigger_stops_even_the_owner()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -134,14 +134,26 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
             }
         }
 
+        // The dissociation fails closed until its signed procedure of retention, so nothing used the transitional grant of the role and it left this table in
+        // part 33g-1f-2a (PA-107): the role has no direct DML on the note.
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE att.AttendanceNote SET Text = NULL WHERE Id = '{note}';")))
-                .Number.ShouldBe(547, "the text goes with its salt and the instant of its suppression (CK_AttendanceNote_Suppression)");
-            (await AppendOnlyTests.ExecuteAsync(
-                connection, $"UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';"))
-                .ShouldBe(1, "the retention role suppresses the text");
+            foreach (var statement in new[]
+            {
+                "SELECT TOP (1) Text FROM att.AttendanceNote;", $"UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';",
+                "DELETE FROM att.AttendanceNote;",
+            })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
         }
+
+        // The shape of the suppression, as a signed procedure (with the permissions of its certificate) will write it.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE att.AttendanceNote SET Text = NULL WHERE Id = '{note}';")))
+            .Number.ShouldBe(547, "the text goes with its salt and the instant of its suppression (CK_AttendanceNote_Suppression)");
+        (await AppendOnlyTests.ExecuteAsync(
+            connection, $"UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE Id = '{note}';"))
+            .ShouldBe(1, "the suppression erases the text");
 
         // The owner of the database has every permission: the trigger keeps the transition.
         foreach (var statement in new[] { "UPDATE att.AttendanceEvent SET NoteId = NULL;", "DELETE FROM att.AttendanceEvent;" })

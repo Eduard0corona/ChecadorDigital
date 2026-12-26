@@ -110,14 +110,6 @@ internal abstract class ComplianceStoreHandler(ComplianceDbContext context) : IP
         $"The measure {measure} on {store} goes through the signed procedures of retention (part 33g-1, PR #48); the application does not run it.");
 
     /// <summary>
-    /// The suppression of a store whose rows the application only inserts and the retention deletes (06 §5.1, suppressible): it goes through the signed
-    /// procedures of retention (part 33g-1, PR #48) and fails closed until then, so nothing is deleted and no legal hold is asked; the pipeline rolls the
-    /// operation back.
-    /// </summary>
-    internal static InvalidOperationException SuppressionPending(PersonalDataStore store) => new(
-        $"The suppression of {store} goes through the signed procedures of retention (part 33g-1, PR #48); the application does not run it; nothing is deleted.");
-
-    /// <summary>
     /// The users of the titular in the tenant of the scope: the one given and that of the account of their worker, whatever its status (D56: a datum of
     /// theirs went to it), each once. Read in the tenant scope the caller opened.
     /// </summary>

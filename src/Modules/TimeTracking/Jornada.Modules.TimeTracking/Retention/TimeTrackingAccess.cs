@@ -305,6 +305,61 @@ internal static class TimeTrackingAccess
             ("riskWithheld", PersonalDataValue.Boolean(true))));
     }
 
+    /// <summary>
+    /// The location of a punch of the titular (06 ENT-PunchLocation; 08 §4.10, "Evidencia de verificación: coordenadas e IP": access "Procede"), by the id
+    /// of its punch (1:1): the coordinates as the device read them, decrypted (<c>lat=…|lon=…|acc=…|fix=…</c>, the text its commitment covers), what the
+    /// device said of them, the distance to the edge of the geofence and until when it is kept. The salt is never delivered: it is the secret of the
+    /// commitment of the punch.
+    /// </summary>
+    /// <param name="row">The row.</param>
+    /// <param name="coordinates">Its coordinates, decrypted; null when the row has none.</param>
+    public static PersonalDataRecord Record(PunchLocation row, string? coordinates)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.PunchId.ToString("D"), Fields(
+            ("punchId", PersonalDataValue.Id(row.PunchId)),
+            ("capturedAt", Utc(row.CapturedAtUtc)),
+            ("coordinates", PersonalDataValue.Text(coordinates)),
+            ("accuracyM", Number(row.AccuracyM)),
+            ("isMocked", PersonalDataValue.Boolean(row.IsMocked)),
+            ("isApproximate", PersonalDataValue.Boolean(row.IsApproximate)),
+            ("distanceToGeofenceM", Number(row.DistanceToGeofenceM)),
+            ("retainUntil", Utc(row.RetainUntilUtc)),
+            ("suppressedAt", Utc(row.SuppressedAtUtc))));
+    }
+
+    /// <summary>
+    /// The network of a web punch of the titular (06 ENT-PunchNetwork; 08 §4.10: access "Procede"), by the id of its punch (1:1): the address of the
+    /// client as its text (IPv4 or IPv6), the user agent, whether the address is of an anonymizer and until when it is kept. The salt is never delivered:
+    /// it is the secret of the commitment of the punch.
+    /// </summary>
+    public static PersonalDataRecord Record(PunchNetwork row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.PunchId.ToString("D"), Fields(
+            ("punchId", PersonalDataValue.Id(row.PunchId)),
+            ("capturedAt", Utc(row.CapturedAtUtc)),
+            ("ipAddress", PersonalDataValue.Text(row.IpAddress.Length is 4 or 16 ? new System.Net.IPAddress(row.IpAddress).ToString() : null)),
+            ("userAgent", PersonalDataValue.Text(row.UserAgent)),
+            ("isAnonymizer", PersonalDataValue.Boolean(row.IsAnonymizer)),
+            ("retainUntil", Utc(row.RetainUntilUtc))));
+    }
+
+    /// <summary>
+    /// A submission rejected that claimed to be of the titular (06 ENT-RejectedSubmission, 05 §7.1 step 1), by its id: when it was received, why it was
+    /// rejected, the key of idempotency it carried and the hash of its envelope. On the web the claimed worker is the authenticated person, never the one of
+    /// the original (RN-023 b), so nothing of another person is in it.
+    /// </summary>
+    public static PersonalDataRecord Record(RejectedSubmission row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("receivedAt", Utc(row.ReceivedAtUtc)),
+            ("reason", PersonalDataValue.Text(row.Reason)),
+            ("clientPunchId", PersonalDataValue.Id(row.ClientPunchId)),
+            ("envelopeSha256", Hex(row.EnvelopeSha256))));
+    }
+
     private static string? CategoryOf(string signalCode) =>
         RiskSignalVocabulary.Codes.Contains(signalCode, StringComparer.Ordinal) ? ReviewCategory.Of(Enum.Parse<RiskSignalCode>(signalCode)).ToString() : null;
 

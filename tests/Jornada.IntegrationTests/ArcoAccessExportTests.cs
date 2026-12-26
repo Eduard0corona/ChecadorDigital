@@ -104,11 +104,12 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
             ("jornada-arco-access/v1", request.ToString(), "A-0001", exportId.ToString()));
         ((string?)package["tenantId"], (string?)package["subjectEmployeeId"], (string?)package["resolutionSha256"])
             .ShouldBe((TestDatabase.TenantA.Value.ToString(), ana.Value.ToString(), Convert.ToHexStringLower(resolutionSha)));
-        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 7), "3 notifications and 4 deliveries; Location is still to be written");
+        ((bool?)package["complete"], (int?)package["items"]).ShouldBe((true, 7), "3 notifications and 4 deliveries; Location has its handler (part 33g-1e)");
         Categories(package).ShouldBe(["Location", "Notifications"]);
         var location = Category(package, "Location");
         location["items"]!.GetValue<int>().ShouldBe(0);
-        location["stores"]!.ToJsonString().ShouldBe("""[{"pendingIn":"33g-1","status":"HandlerPending","store":"Sql:time.PunchLocation"}]""", "named, never \"no data\"");
+        var punchLocation = Store(location["stores"]!.AsArray(), "Sql:time.PunchLocation");
+        ((string?)punchLocation["status"], (int?)punchLocation["items"]).ShouldBe(("Delivered", 0), "delivered, empty: she has no punch here");
 
         var notifications = Category(package, "Notifications");
         var stores = notifications["stores"]!.AsArray();

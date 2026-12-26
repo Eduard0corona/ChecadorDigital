@@ -16,13 +16,18 @@ using Microsoft.Extensions.Hosting.Internal;
 namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
-/// A fresh database with the sample table, migrated by the real <see cref="DatabaseMigrator"/> (security scripts and gate), and the services of a host: the
-/// persistence of <c>AddJornadaPersistence</c> and the sample context over the shared connection of each scope.
+/// A fresh database with the sample table, migrated by the real <see cref="DatabaseMigrator"/> (security scripts and gate; once per combination of
+/// migrations, into a template that each test gets a copy of: <see cref="SqlServerFixture.CreateDatabaseFromTemplateAsync"/>), and the services of a host: the
+/// persistence of <c>AddJornadaPersistence</c> and the sample context over the shared connection of each scope. Disposing it disposes the services and then
+/// drops the database (<see cref="SqlServerFixture.DropDatabaseAsync"/>).
 /// </summary>
 public sealed class TestDatabase : IAsyncDisposable
 {
-    private TestDatabase(string connectionString, ServiceProvider services)
+    private readonly SqlServerFixture _sql;
+
+    private TestDatabase(SqlServerFixture sql, string connectionString, ServiceProvider services)
     {
+        _sql = sql;
         ConnectionString = connectionString;
         Services = services;
     }
@@ -94,6 +99,11 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.PolicyGroupMembership", TableClass.Mutable),
         new TableRule("org.PolicyValue", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("org.Invitation", TableClass.Mutable),
+        new TableRule("org.ImportJob", TableClass.Mutable),
+        new TableRule("org.ImportJobRow", TableClass.Mutable),
+        new TableRule("org.ImportUpload", TableClass.Mutable),
+        new TableRule("org.ImportReceipt", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule("org.ImportAdmissionCounter", TableClass.Mutable),
         new TableRule("org.Geofence", TableClass.Mutable),
         new TableRule("org.GeofenceVersion", TableClass.ContentImmutable, MutableColumns: ["ValidToUtc"]),
         new TableRule("org.Kiosk", TableClass.Mutable),
@@ -149,6 +159,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("rep.ExportEmployee", TableClass.Mutable),
         new TableRule("req.ApprovalDelegation", TableClass.Mutable),
         new TableRule("req.ApprovalEscalation", TableClass.AppendOnly),
+        new TableRule("req.ApprovalRoute", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule("req.Request", TableClass.Mutable),
         new TableRule("req.RequestEvent", TableClass.AppendOnly),
@@ -196,20 +207,9 @@ public sealed class TestDatabase : IAsyncDisposable
         bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false,
         bool withPlatform = false, bool withNotifications = false)
     {
-        var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
-        if (connectionStringSuffix is not null)
-        {
-            connectionString += ";" + connectionStringSuffix;
-        }
-
-        var services = BuildServices(connectionString, configure);
-        var database = new TestDatabase(connectionString, services);
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
-            await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
-        }
-
+        // With row-level security, the database is a copy of a template that the real migrator built once for these migrations (and the isolation of the
+        // reads): the sample tables and the migrator, as before, but once per combination instead of once per test (SqlServerFixture.CreateDatabaseFromTemplateAsync).
+        string connectionString;
         if (withRowLevelSecurity)
         {
             var migrations = new List<ISchemaMigration>();
@@ -285,10 +285,75 @@ public sealed class TestDatabase : IAsyncDisposable
                 migrations.Add(new ApiSchemaMigration());
             }
 
-            await new DatabaseMigrator(migrations, Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            connectionString = await sql.CreateDatabaseFromTemplateAsync(TemplateKey(migrations), readCommittedSnapshot, TemplateBuild(migrations));
+        }
+        else
+        {
+            connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
+        }
+
+        if (connectionStringSuffix is not null)
+        {
+            connectionString += ";" + connectionStringSuffix;
+        }
+
+        // A database that fails to build (services that do not validate, a migration or a gate that throws) is dropped too: the caller never gets it to
+        // dispose.
+        ServiceProvider services;
+        try
+        {
+            services = BuildServices(connectionString, configure);
+        }
+        catch
+        {
+            await sql.DropDatabaseAsync(connectionString);
+            throw;
+        }
+
+        var database = new TestDatabase(sql, connectionString, services);
+        if (!withRowLevelSecurity)
+        {
+            try
+            {
+                await CreateSampleTablesAsync(services);
+            }
+            catch
+            {
+                await database.DisposeAsync();
+                throw;
+            }
         }
 
         return database;
+    }
+
+    /// <summary>
+    /// Replaces this database, which nobody has used yet, with the copy of the template of <paramref name="migrations"/> under the same name (the connection
+    /// string and the services stay valid): what <see cref="CreateAsync"/> with those migrations gives. Its users of logins are not kept.
+    /// </summary>
+    internal Task ReplaceWithTemplateAsync(IReadOnlyList<ISchemaMigration> migrations, bool readCommittedSnapshot) =>
+        _sql.ReplaceWithTemplateAsync(ConnectionString, TemplateKey(migrations), readCommittedSnapshot, TemplateBuild(migrations));
+
+    /// <summary>The key of the template of some migrations: the same migrations, in any order, share it (the migrator orders them).</summary>
+    private static string TemplateKey(IEnumerable<ISchemaMigration> migrations) =>
+        "sample+" + string.Join(",", migrations.OrderBy(static migration => migration.Order).Select(static migration => migration.GetType().Name));
+
+    /// <summary>What a template of <see cref="TestDatabase"/> holds: the sample tables and then the real migrator with the migrations.</summary>
+    private static Func<string, Task> TemplateBuild(IReadOnlyList<ISchemaMigration> migrations) => async template =>
+    {
+        await using (var services = BuildServices(template))
+        {
+            await CreateSampleTablesAsync(services);
+        }
+
+        await new DatabaseMigrator(migrations, Classification).MigrateAsync(template, TestContext.Current.CancellationToken);
+    };
+
+    private static async Task CreateSampleTablesAsync(ServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+        await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
     }
 
     public static ServiceProvider BuildServices(string connectionString, Action<IServiceCollection>? configure = null)
@@ -1117,7 +1182,21 @@ public sealed class TestDatabase : IAsyncDisposable
         return connection;
     }
 
-    public async ValueTask DisposeAsync() => await Services.DisposeAsync();
+    /// <summary>
+    /// Disposes the services and then drops the database, even when disposing the services throws (that exception still reaches the test: the drop never
+    /// throws).
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await Services.DisposeAsync();
+        }
+        finally
+        {
+            await _sql.DropDatabaseAsync(ConnectionString);
+        }
+    }
 }
 
 /// <summary>The ids of the rows <see cref="TestDatabase.AddAgreementRowsAsync"/> writes.</summary>

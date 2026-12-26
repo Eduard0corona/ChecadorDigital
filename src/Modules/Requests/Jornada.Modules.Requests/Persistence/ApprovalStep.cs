@@ -44,8 +44,11 @@ internal sealed class ApprovalStep : ITenantOwned
     /// <summary><see cref="RequestsVocabulary.StepStatuses"/>.</summary>
     public string Status { get; set; } = "";
 
-    /// <summary>When it escalates (RN-203).</summary>
-    public DateTime DueAtUtc { get; set; }
+    /// <summary>
+    /// When it escalates (RN-203); null only in a step of a route with a notice without escalation (<c>NoticeOnly</c>, 06 ENT-ApprovalStep), which is never
+    /// due. Nullable since BLK-F2-004 part 4h-2b-2 so that the readers already take it; nothing writes a null yet (part 4i).
+    /// </summary>
+    public DateTime? DueAtUtc { get; set; }
 
     /// <summary>How many times it escalated (RN-203, BLK-F2-004); 0 until then.</summary>
     public byte EscalationLevel { get; set; }

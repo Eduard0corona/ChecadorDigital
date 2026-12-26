@@ -1,5 +1,6 @@
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure;
+using Jornada.Infrastructure.Idempotency;
 using Jornada.Infrastructure.Identity.Activation;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Contracts.NotificationRequests;
@@ -11,10 +12,11 @@ using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Geofences;
+using Jornada.Modules.Organization.Importing;
 using Jornada.Modules.Organization.Invitations;
 using Jornada.Modules.Organization.Kiosks;
-using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Network;
+using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Policies;
 using Jornada.Modules.Organization.Recipients;
 using Jornada.Modules.Organization.Retention;
@@ -109,13 +111,30 @@ public static class OrganizationModule
         services.AddScoped<IPersonalDataHandler, PolicyGroupMembershipHandler>();
         services.AddScoped<IPersonalDataHandler, PolicyValueHandler>();
         services.AddScoped<IPersonalDataHandler, InvitationHandler>();
+
+        // The uploads of the imports (D57; BLK-F1-009 part 9f-2a): the limits of each tenant, and the keys of POST /imports, which only the API registers
+        // (AddJornadaIdempotencyStore). Elsewhere a key is never reserved nor confirmed: it fails closed, and the container still resolves the handlers.
+        services.AddOptions<ImportUploadLimits>()
+            .BindConfiguration(ImportUploadLimits.Section)
+            .Validate(static limits => limits.IsValid, "RateLimiting:Imports: UploadsPerHour va de 1 a 10000, UploadsInProgress de 1 a 100, LeaseSeconds de 10 a 3600 y InProgressRetryAfterSeconds de 1 a 3600.")
+            .ValidateOnStart();
+        services.TryAddScoped<IUploadIdempotencyKeys, NoUploadIdempotencyKeys>();
+        services.AddOptions<ImportOptions>().BindConfiguration(ImportOptions.Section);
+
+        // The turn of the imports of each tenant (06 ENT-ImportJob; BLK-F1-009 part 9f-2b): its deadline, its takes back and its batches.
+        services.AddOptions<ImportTurnOptions>()
+            .BindConfiguration(ImportTurnOptions.Section)
+            .Validate(static turn => turn.IsValid, "Imports:Turn: PhaseTimeoutSeconds va de 30 a 86400, RetakeLimit de 0 a 100 y RowsPerBatch de 1 a 5000.")
+            .ValidateOnStart();
+        services.AddSingleton<ImportUploadCleanup>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddOrganizationModule"/>, <c>AddOutboxDispatcher</c> and Hangfire): the invitations
     /// by e-mail (D58; BLK-F1-009 part 9e), the consumer of <see cref="InvitationEmailRequestedV1"/> and the job of the queue <c>notifications</c> that issues
-    /// each code and sends it through Notifications. The worker issues codes only with e-mail on, when it also registers their pepper
+    /// each code and sends it through Notifications; and the validation of the imports (part 9f-2b), the consumer of
+    /// <see cref="ImportValidationRequestedV1"/> and the job of the queue <c>imports</c>. The worker issues codes only with e-mail on, when it also registers their pepper
     /// (<c>AddActivationCodeIssuing</c>); with it off the job sends nothing and issues nothing.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -127,6 +146,12 @@ public static class OrganizationModule
         services.TryAddScoped<IInvitationEmailJobs, HangfireInvitationEmailJobs>();
         services.TryAddScoped<SendInvitationEmailJob>();
         services.AddIntegrationEventConsumer<InvitationEmailRequestedV1, InvitationEmailRequestedConsumer>();
+
+        // The validation of the imports (06 ENT-ImportJob, 05 §9.2; BLK-F1-009 part 9f-2b): the consumer of ImportValidationRequestedV1 and the job of the
+        // queue imports, which takes the turn of the tenant and reads the file with the store of the host (AddJornadaImportFiles).
+        services.TryAddScoped<IImportValidationJobs, HangfireImportValidationJobs>();
+        services.TryAddScoped<ImportValidationJob>();
+        services.AddIntegrationEventConsumer<ImportValidationRequestedV1, ImportValidationRequestedConsumer>();
         return services;
     }
 
@@ -142,7 +167,7 @@ public static class OrganizationModule
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): API-Admin-Organization, today the structure (employers, their registrations
     /// with the IMSS, work sites, departments and teams), the workers with their adscriptions and the roles of the people (BLK-F1-002), and the allowed
-    /// IP ranges of a web punch (BLK-F1-007) and the invitations of the workers (BLK-F1-009); and the rules of verification of API-Admin-Policies (BLK-F1-005), with the people of the tenant for the
+    /// IP ranges of a web punch (BLK-F1-007), the invitations of the workers and the CSV imports (BLK-F1-009); and the rules of verification of API-Admin-Policies (BLK-F1-005), with the people of the tenant for the
     /// administrator of its roles (BLK-F1-008). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder endpoints)
@@ -150,6 +175,7 @@ public static class OrganizationModule
         ArgumentNullException.ThrowIfNull(endpoints);
 
         return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapUserEndpoints().MapVerificationRuleEndpoints().MapPolicyGroupEndpoints()
-            .MapPolicyValueEndpoints().MapAllowedIpRangeEndpoints().MapInvitationEndpoints().MapGeofenceEndpoints();
+            .MapPolicyValueEndpoints().MapAllowedIpRangeEndpoints().MapInvitationEndpoints().MapGeofenceEndpoints()
+            .MapImportEndpoints();
     }
 }

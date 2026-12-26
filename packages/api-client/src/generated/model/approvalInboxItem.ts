@@ -18,7 +18,8 @@ export interface ApprovalInboxItem {
   employee: ApprovalEmployee;
   summary: JsonElement;
   context: ApprovalContextEntry[];
-  dueAt: string;
+  /** @nullable */
+  dueAt: string | null;
   escalated: boolean;
   /** @nullable */
   delegatedFrom: string | null;

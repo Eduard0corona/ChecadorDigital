@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-22",
+  "date": "2026-12-26",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,18 +28,18 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 64100,
-      "sha256": "a5b62121c9efb1458469a195f6dd51c795c241cabc4e6df9e7f3ebc30beeb8ce"
+      "bytes": 65019,
+      "sha256": "1ec30f3e41c79c5dbbcaae85ff378b6f17b0fcf330919eaa6ad1a13f3f9669b0"
     },
     {
       "path": "README.md",
-      "bytes": 69016,
-      "sha256": "dbc1635607ab4a56f18721d0c8c9b1a12e5f1202639a8f453ec95ee8be0ef27e"
+      "bytes": 69073,
+      "sha256": "e6118b654b9e8ec45e266ed17f091a7291566ac35130011b00b32c370514c580"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
-      "bytes": 679,
-      "sha256": "8e1f94f29ce7bb76b585a6f400bb4f2bf7a482de8383f5db5b8a2328e378ae4c"
+      "bytes": 637,
+      "sha256": "f6ad991ed8cedb9f2ea63f1b75ecffe14fa4dcf7bb2dc8ebc7ce49af3ce60f9d"
     },
     {
       "path": "contracts/07-api.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 178401,
-      "sha256": "2005fe2f8cca1b65d669afb860491cb592c51a0101485920bc1b0809247c7453"
+      "bytes": 179183,
+      "sha256": "85cc255bdbd6dc412e43a1eb2f7eff4467a7172a5ee411407b2c07fa99ecb836"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",

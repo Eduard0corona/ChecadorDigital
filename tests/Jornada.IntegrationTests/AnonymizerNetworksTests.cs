@@ -9,6 +9,7 @@ using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Platform;
 using Jornada.Modules.Platform.Anonymizers;
 using Jornada.Modules.Platform.Persistence;
+using Jornada.Modules.Platform.Tenants;
 using Jornada.SharedKernel.Telemetry;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
@@ -245,7 +246,7 @@ public sealed class AnonymizerNetworksTests(SqlServerFixture sql)
             .AddPlatformWorker()
             .BuildServiceProvider();
 
-        services.GetServices<IHostedService>().ShouldHaveSingleItem().ShouldBeOfType<AnonymizerNetworksSchedule>();
+        services.GetServices<IHostedService>().Select(static service => service.GetType()).ShouldBe([typeof(AnonymizerNetworksSchedule), typeof(ProvisionTenantsSchedule)]);
         services.GetRequiredService<AnonymizerNetworksJob>().ShouldNotBeNull();
         services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(AnonymizerNetworksJob)).BaseAddress.ShouldBe(AnonymizerNetworksJob.Origin);
 
