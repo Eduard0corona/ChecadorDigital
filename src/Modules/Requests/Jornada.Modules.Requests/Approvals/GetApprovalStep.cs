@@ -22,7 +22,7 @@ namespace Jornada.Modules.Requests.Approvals;
 /// <param name="Summary">The card the module of the subject gave when the step opened, as in the inbox (ids, codes, dates and times; never free text).</param>
 /// <param name="Context">The context to decide, as in the inbox (07: <c>LateArrivals90Days</c>…); empty until the types that have one (<c>SUPUESTO</c> 117).</param>
 /// <param name="OpenedAt">When the step started waiting (07 <c>Instant</c>): when its subject asked for it, or when it replaced another one (RN-205).</param>
-/// <param name="DueAt">When it escalates (RN-203, 07 <c>Instant</c>).</param>
+/// <param name="DueAt">When it escalates (RN-203, 07 <c>Instant</c>); null only in a step of a notice without escalation (<c>NoticeOnly</c>), never due.</param>
 /// <param name="Escalated">Whether it escalated (BLK-F2-004 part 4j); false until then.</param>
 /// <param name="DelegatedFrom">The manager whose delegate decides it (RN-202); null without a delegation.</param>
 /// <param name="AllowedActions">What the person may do with it now, in the words of the inbox: the three actions while it waits, none once it is resolved.</param>
@@ -39,7 +39,7 @@ internal sealed record ApprovalStepDetail(
     JsonElement Summary,
     IReadOnlyList<ApprovalContextEntry> Context,
     string OpenedAt,
-    string DueAt,
+    string? DueAt,
     bool Escalated,
     Guid? DelegatedFrom,
     IReadOnlyList<string> AllowedActions,

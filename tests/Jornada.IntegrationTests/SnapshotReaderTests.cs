@@ -128,7 +128,14 @@ public sealed class SnapshotReaderTests(SqlServerFixture sql)
     public async Task The_migrator_allows_snapshot_isolation_in_a_database_that_did_not()
     {
         var bare = await sql.CreateDatabaseAsync();
-        (await SnapshotStateAsync(bare)).ShouldBe("OFF", "control: SQL Server has it off by default (Azure SQL Database has it on)");
+        try
+        {
+            (await SnapshotStateAsync(bare)).ShouldBe("OFF", "control: SQL Server has it off by default (Azure SQL Database has it on)");
+        }
+        finally
+        {
+            await sql.DropDatabaseAsync(bare);
+        }
 
         await using var database = await TestDatabase.CreateAsync(sql);
 

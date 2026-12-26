@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (18-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1, 9i-2, 9e y 9e-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204, Eduard0corona/ChecadorDigital#205, Eduard0corona/ChecadorDigital#445, con su corrección Eduard0corona/ChecadorDigital#448, y Eduard0corona/ChecadorDigital#467), y la corrección 9e-3 de la web (el foco al reintentar, §14) es este PR.
+> **Estado (25-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1, 9i-2, 9e, 9e-2 y 9e-3 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204, Eduard0corona/ChecadorDigital#205, Eduard0corona/ChecadorDigital#445, con su corrección Eduard0corona/ChecadorDigital#448, Eduard0corona/ChecadorDigital#467 y la corrección 9e-3) y las partes 9f-2a (§15: el esquema de la importación, la subida del archivo por la API y `GET /imports/{id}`, Eduard0corona/ChecadorDigital#533) y 9f-2b-1 (§16: la validación asíncrona con el turno por tenant, los errores por fila, el encolado por el *outbox* y Hangfire, y el MINOR 5055889464 de #533; Eduard0corona/ChecadorDigital#535). La parte 9f-2b-2 (§17: `FailureCode` según la resolución del dueño 8073872451, `GET /imports/{id}/errors` y los MINOR pendientes de #535) es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -19,7 +19,13 @@
    - **9e-2** (§14; su corrección 9e-3 es este PR): la web: "Invitar por correo" en la ficha y en Personas, "Reenviar" en la página de invitaciones (9i-1) y el nombre en palabras de la acción `InvitationRequested` en la bitácora (UX-076).
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
    - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
-   - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
+   - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. La subida va por la API (D57, opción B de §8). Se divide en tres partes:
+     - El interruptor `Imports:Enabled` se enciende solo al cerrar 9f-2b, 9f-2c y 9g, al pasar la compuerta de *staging* de D57 y al cumplir la compuerta de encendido de §15 (resolución del dueño 8070338663): borrado coordinado con el candado de retenciones, almacenamiento duradero de lo que pueda quedar retenido, *fence* del escritor tardío, prueba en Azure real y prueba de alta de retención concurrente. Hasta entonces, ningún ambiente admite subidas y 9f-2a no acredita disponibilidad para piloto.
+     - **9f-2a** (§15): el esquema (`org.ImportJob`, `org.ImportJobRow` y sus tablas de control), `POST /imports` en *streaming* con su SHA-256, sus límites, sus cuotas y su `Idempotency-Key`, y `GET /imports/{id}`. El trabajo queda en `Uploaded`.
+     - **9f-2b**: la validación asíncrona (`Uploaded` → `Validating` → `Validated`, con el lector de 9f-1 y las claves resueltas), los errores por fila en `org.ImportJobRow`, el encolado por el *outbox* y Hangfire con el contexto del tenant, y `GET /imports/{id}/errors`. Se divide en dos:
+       - **9f-2b-1** (§16, Eduard0corona/ChecadorDigital#535): el turno por tenant (compare-and-set, `AttemptId`, `LastProgressAtUtc`, `RetakeCount`), la validación con las claves resueltas y los errores por fila, el encolado por el *outbox* y la cola `imports` de Hangfire, y el MINOR 5055889464 de #533.
+       - **9f-2b-2** (§17, este PR): `FailureCode` en `org.ImportJob` (migración de expansión) y el fin de la fila 1 artificial, según la resolución del dueño 8073872451; `failureCode` en `GET /imports/{id}`; `GET /imports/{id}/errors` con su fragmento OpenAPI y el cliente de la web; y los MINOR pendientes de la revisión de #535.
+     - **9f-2c**: el mantenimiento (`ImportMaintenanceJob`): vencer los trabajos (`Expired`), borrar los archivos huérfanos o vencidos y auditar `ImportFileDeleted` de lo que borre él (las subidas abortadas cuya limpieza ya se verificó en el acto lo dejan auditado desde 9f-2a, en la misma transacción de su constancia). Con él, o con BLK-F2-001, la purga firmada `retention.usp_PurgeImportReceiptsOlderThan` de `org.ImportReceipt` (06 §8). Además, en infraestructura, la regla del WAF para el cuerpo de `POST /imports` (ADR-009), que no se pudo validar sin `bicep` en este equipo.
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
    - **9i-1** (§11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
@@ -334,7 +340,9 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - `SUPUESTO:` los mensajes nunca llevan el valor de la celda. Una columna desconocida se nombra por su posición, porque la primera fila podría ser de datos. Van al reporte y a `ImportJobRow`; la web mostrará el valor junto al motivo leyéndolo del archivo que el usuario tiene (9h).
 - El espacio de nombres es `Importing` y no `Imports`, que es palabra reservada de Visual Basic (CA1716).
 
-### La subida del archivo (pregunta para el dueño)
+### La subida del archivo (resuelta por D57)
+
+> **Resuelta (D57, opción B):** el archivo se sube por la API en un solo `POST /imports` en `multipart/form-data` leído en *streaming*, sin SAS ni contenedor `staging` (07 §1.11, ADR-009). Se construye en 9f-2a (§15). El texto de abajo queda como registro de la pregunta.
 
 07 §1.11 pide que el navegador suba el CSV con una SAS de delegación de usuario directo al contenedor `staging`. Tal como está la infraestructura, eso no funciona:
 
@@ -346,7 +354,7 @@ Opciones:
 - **A.** Una cuenta de Storage aparte, solo para `staging`, con acceso público limitado a la SAS, CORS para el origen de la web, borrado a los 15 minutos y sin datos en reposo más allá de eso.
 - **B (recomendada).** Subir por la API, como la selfie (D33): `PUT /imports/{id}/file` en `multipart/form-data` de hasta 20 MB, con el límite de subida del WAF en 20 MB. La API valida, calcula el hash, cifra y escribe en el contenedor `imports`, que ya existe. No abre ninguna cuenta a internet.
 
-Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f-2 espera la decisión.
+Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. El dueño eligió B (D57).
 
 ### Trazabilidad (parte 9f-1)
 
@@ -357,7 +365,7 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 ### Cambios a docs propuestos (parte 9f-1)
 
-- 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba).
+- 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba). Ya aplicado en el paquete normativo con D57.
 - 02 RF-ADM-007 o 09 UX-079: las columnas de la plantilla de trabajadores y sus formatos aceptados (fechas, celular, periodicidad, "sí"/"no").
 
 ## 9. La activación en la app (parte 9j-1)
@@ -719,3 +727,476 @@ pnpm --filter @jornada/web exec vitest run src/pages/people src/pages/audit
 - Revertir el PR. Cambian solo la web y sus textos: sin migraciones y sin cambios en la API, en `openapi/v1.json` ni en el cliente generado.
 - Tras revertir, la web deja de ofrecer el correo, y la bitácora muestra `InvitationRequested` con el nombre de la API.
 - Los correos ya pedidos los envía el *worker* igual, si la bandera está encendida.
+
+## 15. El esquema de la importación y la subida del archivo (parte 9f-2a)
+
+Primera de las tres partes de 9f-2 (§ plan, punto 6). Las preguntas (8), (9) y (10) de esta parte las resolvió el dueño en el comentario 8066714140 del PR Eduard0corona/ChecadorDigital#533 (abajo, "Resolución del dueño sobre las preguntas 8 a 10"), y esta parte ya la aplica. Con D57 (opción B), el archivo se sube por la API en un solo `POST /imports` en `multipart/form-data`, leído en *streaming*, sin SAS ni contenedor `staging` (07 §1.11, ADR-009). El trabajo queda en `Uploaded`. La validación (9f-2b) y el mantenimiento (9f-2c) llegan después.
+
+### Qué se construyó
+
+- **Esquema** (06 ENT-ImportJob y ENT-ImportJobRow; migración `Imports` de Organización, solo de expansión):
+  - `org.ImportJob` y `org.ImportJobRow` con sus columnas, sus índices y CHECK para cada enumeración (tipo, estado, modo de confirmación y estado de fila). Los conteos nunca son negativos, `RowJson` y `ErrorsJson` deben ser JSON, y `BlobPath` es exactamente `{tenant}/{uuid}` en minúsculas bajo el prefijo de su tenant.
+  - Tres tablas de control: `org.ImportUpload` (la reserva de cada subida, con su *lease*), `org.ImportReceipt` (el recibo de un archivo, que sobrevive al trabajo) y `org.ImportAdmissionCounter` (la secuencia de admisión).
+  - Un solo trabajo vivo y un solo recibo por archivo en cada tenant (índices únicos filtrados).
+  - Las cinco tablas tienen `TenantId`, RLS con `SESSION_CONTEXT` por introspección (`db/security/table-classes.json`) y filtro de EF.
+  - `org.ImportReceipt` es `AppendOnly` de vida limitada (06 §5.1; revisión, comentario 5055208026). La aplicación tiene `SELECT` e `INSERT`, con `DENY UPDATE, DELETE`. El trigger `INSTEAD OF UPDATE, DELETE` admite además el modo `Retention`, solo desde un procedimiento firmado de `retention`.
+- **Idempotencia de la subida** (07 §1.4, D57; migración `UploadIdempotencyLease` de la API, solo de expansión):
+  - `api.IdempotencyRecord.RequestHash` acepta nulo mientras la clave está reservada. Se agrega `LeaseUntilUtc`, y `CK_IdempotencyRecord_RequestHash` limita el nulo a una solicitud en curso.
+  - `IUploadIdempotencyKeys` reserva la clave antes de leer el cuerpo y la renueva mientras llega el archivo. Al final la confirma con `RequestHash` (SHA-256 del JCS de `{operation:"Imports_Create",userId,kind,fileSha256}`) y la respuesta, o la libera.
+  - Una clave en curso responde 409 con `Retry-After`. Una confirmada responde con su réplica o con 422 `IdempotencyKeyReused`. El middleware solo valida el encabezado y deja el resto al *endpoint* (`RequireStreamedIdempotencyKey`).
+- **`POST /imports`** (`Imports_Create`), con `Organization.Manage` y el DPA aceptado:
+  - 415 si no es `multipart/form-data` con frontera.
+  - 413 si `Content-Length` pasa los 26,214,400 bytes, si el cuerpo contado los pasa (también con `chunked`) o si el archivo pasa los 20,971,520 bytes.
+  - 400 si el multipart está mal formado dentro del tamaño: sin `kind` o sin `file`, partes repetidas o desconocidas, archivo vacío, `kind` de más de 64 bytes o que no es UTF-8.
+  - 400 `ValidationFailed` si el `kind` no se acepta (07 §1.11), y 409 `DpaNotAccepted` sin el DPA vigente (PRV-001).
+  - Cuotas: 10 por hora y 2 en *streaming* por tenant, contadas en SQL bajo el *applock* `imports:{TenantId}` antes de leer el cuerpo (429 con `Retry-After`). Además, 4 a la vez por instancia, en memoria (política `imports`).
+  - El 429 de la hora espera a que salga de la ventana la reserva que abre un lugar (pregunta 10). Lleva `RateLimit-Policy: "imports";q=10;w=3600`. Los 429 de concurrencia llevan `"imports";q=2` (tenant) o `"imports";q=4` (instancia), sin `w`.
+  - El archivo va directo al contenedor privado `imports` con identidad administrada, en bloques, mientras se calcula su SHA-256. El *blob* se confirma antes de crear el trabajo.
+  - Mismo archivo otra vez: 409 `ImportAlreadyExists`, con `existingImportId` solo si quien pide puede leer el trabajo.
+  - Si la subida no termina en su trabajo (error, límite, cancelación o una confirmación con resultado incierto), primero se adjudica la reserva y solo después se limpia el archivo, como explica "Abandono de una subida" abajo. El borrado se da por hecho solo cuando queda registrado en `FileDeletedAtUtc`; mientras no, la referencia se conserva para 9f-2c.
+  - Responde 202 con `Location` y la auditoría `ImportUploaded` (alcance: tipo y SHA-256 del archivo; nunca el contenido).
+- **`GET /imports/{id}`** (`Imports_Get`): el estado y los conteos. Responde 404 si el trabajo no existe, es de otro tenant (RLS) o quien pide no lo puede leer.
+- **Infraestructura**: `Imports:ContainerUri` en la API (`infra/modules/appservice.bicep`, `writesImports`). Sin contenedor, la subida responde 503 con `Retry-After` y no lee nada.
+- **Interruptor** `Imports:Enabled`, apagado por defecto y sin encender en ningún ambiente (ni Bicep ni `appsettings`). Apagado, `POST /imports` responde 503 con `Retry-After: 60` antes de todo lo demás: no lee el cuerpo, no toma clave ni reserva, no cuenta admisión y no toca Blob. `GET /imports/{id}` no cambia. Las pruebas que suben archivos lo encienden.
+- **Abandono de una subida** (resolución técnica del dueño, comentario 8067920878, que cierra los MAJOR 5055336302, 5055339165 y 5055351625 y sustituye el arreglo de la ronda 3 para el comentario 5055206086). Principio: nunca se hace una limpieza destructiva a partir del resultado local de un commit remoto que pudo aplicarse o no. Que la petición haya visto un error no prueba nada. `ImportUploadCleanup` sigue estos pasos:
+  1. **(A) Adjudicación.** En una unidad de trabajo propia, con conexión nueva y un límite de 30 s, hace bajo el *applock* `imports:{TenantId}` el compare-and-set `Streaming → Aborted` de esta reserva, sin trabajo (`AbortImportUploadCommand`, que devuelve si afectó la fila y ya no recibe `FileDeleted`). Solo una transición confirmada hace de esta petición la dueña del archivo. Si la reserva quedó en `Completed` con su trabajo (el commit de SQL se aplicó aunque se perdió la respuesta), el archivo y la respuesta son del trabajo: no se toca nada y la clave repite el 202. Si la adjudicación vence, falla o su resultado es incierto, no se borra nada, no se fija `FileDeletedAtUtc` y la referencia queda para 9f-2c.
+  2. **Clave.** Se libera solo con el compare-and-set de `ReleaseAsync`, que exige la reserva propia aún en curso y sin `RequestHash`. Nunca libera una clave confirmada ni una que tomó otro. Si no se libera, la libera su *lease*.
+  3. **Escritor detenido.** Cada llamada a Storage (cada bloque al llenarse y el commit) se espera dentro de la petición, y la renovación del *lease* ocurre durante la lectura: no hay renovador en segundo plano. Antes de limpiar, la subida ya está desechada y cualquier escritura posterior falla con `ObjectDisposedException`. La salida del cliente ya no corta una llamada a Storage a la mitad: cada una termina con la respuesta de Storage o con el *timeout* de su cliente. El *applock* no se sostiene durante la E/S de Blob.
+  4. **Ruta poblada.** La ruta cuenta como poblada desde el primer bloque enviado, aunque su respuesta se haya perdido, o desde que se intentó el commit (`IImportBlobUpload.SentAny`); ya no desde el commit. Si nada llegó a Storage, se registra tal cual.
+  5. **Retención legal (D28).** Antes de borrar se consulta `ILegalHoldQueries.HasAnyHoldAsync`, la regla a nivel tenant de 06 ENT-ImportJob para un archivo nunca validado. Si el tenant tiene alguna retención no liberada, o la consulta falla o vence, se pospone con alerta (métrica `imports.upload_cleanup` y un *warning* sin ruta, tenant ni contenido) y la referencia queda.
+  6. **Limpieza única de importaciones** (`IImportBlobStore.DeleteAsync`; el protocolo de exportaciones no cambia):
+     - sobre la ruta exacta, descarta los bloques sin confirmar con un commit de lista vacía e `If-None-Match: *`, que nunca sobrescribe un *blob* existente ni confirma bloques con datos;
+     - borra el *blob* (`DeleteIfExists`);
+     - verifica con `Get Block List (All)` que no quedan *blob* ni bloques, confirmados o no.
+     Si Storage falla o algo queda, lanza.
+  7. **(B) Constancia.** Un compare-and-set fija `FileDeletedAtUtc` en la misma reserva, solo si está en `Aborted`, sin trabajo y sin constancia previa (`RecordImportFileDeletedCommand`). Ocurre solo después de una limpieza verificada y si ninguna llamada del escritor quedó sin respuesta (`IImportBlobUpload.InDoubt`). Con una llamada sin respuesta, la ruta se limpia igual pero no se registra, porque esa escritura todavía podría aplicarse después de la verificación.
+     - En la misma transacción, y solo si el compare-and-set afectó la fila, deja en la bitácora `ImportFileDeleted` (06 ENT-ImportJob, Archivo temporal, paso 3; revisión, comentario 5055671054). La entrada lleva la entidad `ImportUpload` y el `ImportUploadId`, sin `FileSha256` (la reserva no lo conoce) y sin datos personales. Si la auditoría falla, la constancia se revierte con ella. Un compare-and-set sin filas (una segunda constancia, otro tenant o una reserva `Completed`) no deja entrada.
+- **Inventario de datos personales** (D56): `org.ImportJob`, `org.ImportJobRow`, `org.ImportUpload` y el contenedor `imports` son almacenes operativos. `org.ImportReceipt` y `org.ImportAdmissionCounter` son de control, sin datos del titular.
+
+### `SUPUESTO:` y preguntas (parte 9f-2a)
+
+- `SUPUESTO:` el *lease* de una subida dura 2 minutos y se renueva cada cuarto de *lease* mientras llegan bytes (`RateLimiting:Imports:LeaseSeconds`). Una subida que deja de avanzar libera su lugar al vencer.
+- `SUPUESTO:` el `kind` mide 64 bytes como máximo y el archivo vacío es un multipart mal formado (400), no un 422.
+- `SUPUESTO:` puede leer un trabajo quien tiene `Organization.Manage` sobre todo el tenant, o quien lo subió. Un alcance más estrecho no ve los archivos de otros, porque el CSV trae a toda la plantilla.
+- `SUPUESTO:` la subida exige el DPA aceptado, como el resto de las escrituras con datos personales.
+- Clases de `table-classes.json`, según 06 §5.1:
+  - `org.ImportReceipt` es `AppendOnly` con `retentionDelete` (06 §5.1, fila AppendOnly, vida limitada de 5 años; §5.2; §8). Corrige el supuesto anterior, que la ponía como `Mutable`.
+  - Su purga, `retention.usp_PurgeImportReceiptsOlderThan` con su `PurgeLogEntry` (06 §8), queda para 9f-2c o para BLK-F2-001. El migrador y la verificación de firmas no exigen que ya exista. No se agregó nada a `TransitionalRetentionTables`, que sigue vacía.
+- `SUPUESTO:` `org.ImportJob`, `org.ImportJobRow`, `org.ImportUpload` y `org.ImportAdmissionCounter` son `Mutable`.
+  - No aparecen por nombre en 06 §5.1. Cambian de estado y de conteos (ENT-ImportJob), y 06 §8 los pone en "Operativas" con `DELETE` (30 días, o 24 h para `ImportUpload`), así que no son append-only ni probatorias.
+  - `ImportAdmissionCounter` se incrementa y solo lo borra `usp_PurgeTenant` (ENT-ImportJob, contador de admisión).
+- `SUPUESTO:` apagadas, las importaciones responden el 503 de dependencia de 07 (`ServiceUnavailable` con `Retry-After`), el mismo de cuando no hay contenedor. 07 no tiene un código para una función no habilitada, y un 404 escondería una ruta que el contrato declara.
+- `SUPUESTO:` cada paso del abandono (adjudicación, clave, retención, limpieza y constancia) espera hasta 30 s con su propio token, nunca el de la petición. Pasado ese tiempo el paso cuenta como incierto o fallido: no hay llamada destructiva posterior ni constancia, y la referencia queda para 9f-2c.
+- `SUPUESTO:` si el *applock* no llega a tiempo, no se toca nada. La reserva sigue en `Streaming` hasta que vence su *lease* y queda como huérfana para 9f-2c. **Corregido en 9f-2b-1 (MINOR 5055889464):** la adjudicación ya no responde "no" (que se leía como "nada pendiente"), sino que falla, y el abandono cuenta como `AdjudicationUncertain`, con su métrica y su aviso (§16).
+- `SUPUESTO:` el archivo de una subida abandonada nunca se validó, así que su alcance no se puede determinar. Se le aplica la regla a nivel tenant de 06 ENT-ImportJob para huérfanos: se borra si el tenant no tiene ninguna retención no liberada; si tiene alguna, o no se puede saber, se pospone con alerta. Por eso `Compliance.Contracts` gana `ILegalHoldQueries.HasAnyHoldAsync`, que es de solo lectura, se ejecuta bajo RLS y falla cerrado.
+- **Riesgo abierto, no aceptado** (resolución del dueño 8070338663). Storage descarta por sí mismo los bloques sin confirmar a los 7 días (Put Block), con o sin retención legal, así que no son un soporte fiable de D28. Esta parte no confirma bloques para limpiarlos; la recomendación del dueño se refería a la limpieza y no prohíbe un diseño autorizado que preserve la evidencia. Antes de encender las importaciones con datos reales hace falta un almacenamiento privado duradero de la carga que pueda quedar retenida (por ejemplo, un *staging* privado con contenido confirmado, referencias y *fence*, sin hacerlo descargable ni crear un trabajo falso), validado con *staging* y D28/D56. Nada se registra como limpio por caducidad sin prueba.
+- `SUPUESTO:` una llamada a Storage que terminó sin respuesta definitiva (un *timeout*, una conexión perdida, un 5xx) pudo aplicarse; un 4xx no. Con una de esas, la ruta se limpia pero no se registra. El *fence* verificable en Storage que excluya a un escritor tardío (por ejemplo, un *lease* de Blob con token en cada escritura) queda para 9f-2c, igual que la verificación posterior que registra esas rutas.
+- `SUPUESTO:` 06 no dice qué pasa con una subida abortada a la que nunca llegó nada a Storage. Aquí se fija la constancia, porque no hay archivo que conservar, y se audita igual: toda constancia lleva su `ImportFileDeleted`. Para distinguirla, su alcance es `{"nothingStored": true}`.
+- `SUPUESTO:` la reserva de una subida no guarda el SHA-256 de su archivo; solo lo guarda el trabajo. Por eso el `ImportFileDeleted` de una reserva abortada va sin `FileSha256`, como permite 06 ("si se conoce").
+- `SUPUESTO:` Azurite borra los bloques sin confirmar con Delete Blob y Azure no. Por eso la prueba del descarte (`ImportBlobStoreTests`) usa una política del *pipeline* que responde como Azure, y no basta con el emulador solo.
+- `SUPUESTO:` el commit de una lista vacía descarta los bloques sin confirmar. Está documentado por Azure (Put Block List y Get Block List) y probado aquí con Azurite. **Pendiente no acreditado:** comprobarlo en una cuenta real de Azure en *staging*, junto con los estados pendientes de los bloques. Las cuentas son del dueño y desde aquí no se puede.
+- `SUPUESTO:` en el JCS del `RequestHash`, `userId` va con guiones (`D`) y `fileSha256` en hexadecimal en minúsculas.
+- `SUPUESTO:` `org.ImportUpload` lleva índices por `(TenantId, Status, LeaseUntilUtc)`, `(TenantId, StartedAtUtc)` y `(TenantId, ImportJobId)` para contar las cuotas y para 9f-2c. 06 no la describe.
+- `SUPUESTO:` el trabajo se queda en `Uploaded` sin encolar nada. El encolado por el *outbox* llega con 9f-2b. **Hecho en 9f-2b-1** (§16).
+- `SUPUESTO:` el *worker* no escribe en `imports` por ahora (`writesImports: false`). 9f-2b le dará lectura y 9f-2c, borrado. **Lectura dada en 9f-2b-1** (`readsImports: true`, §16).
+- `SUPUESTO:` el 429 de una cuota del tenant nombra la política `imports` en `RateLimit-Policy` y `RateLimit`, como el de la instancia. La ventana se distingue de la concurrencia por `w`, y el motivo (`UploadsPerHour` o `UploadsInProgress`) va en el cuerpo del problema.
+- ~~`PREGUNTA ABIERTA:` (8)~~ **Resuelta** por el dueño (comentario 8066714140): ver abajo.
+- ~~`PREGUNTA ABIERTA:` (9)~~ **Resuelta** por el dueño (comentario 8066714140): ver abajo.
+- ~~`PREGUNTA ABIERTA:` (10)~~ **Resuelta** por el dueño (comentario 8066714140): ver abajo.
+
+### Resolución del dueño sobre `HasAnyHoldAsync` y compuerta de encendido (comentario 8070338663)
+
+- **La consulta queda como está:** `ILegalHoldQueries.HasAnyHoldAsync(TenantId)` es una consulta de existencia de Compliance.Contracts consumible por Organization (05 §3.4) y coincide con la regla de huérfanos de 06 ENT-ImportJob. No autoriza un borrado de forma irrevocable y no se generaliza al archivo validado, que necesita el alcance de sus filas. Se puede optimizar a `EXISTS` si se mide la necesidad, sin cambiar la semántica ni el lector firmado.
+- **Carrera abierta, no resuelta en 9f-2a:** `ImportUploadCleanup.RunAsync` consulta las retenciones en un *scope* que se cierra y después borra fuera de él. Un alta de retención confirmada entre ambos pasos permitiría borrar algo ya protegido. `RetentionLocks` serializa altas, bajas y supresión con `compl.LegalHold/{tenant:N}`, y el applock `imports:{tenant}` es otro candado. D28 no se demuestra solo con una consulta previa.
+- **Compuerta de encendido** (antes de `Imports:Enabled` en cualquier ambiente con datos reales; cada punto es un pendiente no acreditado):
+  1. una frontera de Compliance que coordine la consulta y la E/S del borrado bajo el candado de retenciones, con *timeout* acotado y sin retener el applock de admisión, o un protocolo de autorización o *fence* duradero que también respeten las altas de retención, para 9f-2c y para el aborto inmediato. Se documenta el orden de candados; si la adquisición o la confirmación es incierta, se difiere y se conserva la referencia;
+  2. una prueba de alta concurrente justo entre la consulta y el borrado: si el alta gana, no hay borrado ni constancia; si gana la limpieza, el alta se serializa después; si el resultado es incierto, no queda constancia falsa;
+  3. el almacenamiento privado duradero de la carga que pueda quedar retenida (riesgo abierto de arriba);
+  4. el *fence* verificable en Storage contra el escritor tardío;
+  5. la prueba en Azure real de *staging* del descarte de bloques y de sus estados pendientes.
+- `NothingWritten` no toca datos. Su constancia con `nothingStored: true` es evidencia diferenciada y no equivale a un borrado físico.
+
+### Resolución del dueño sobre las preguntas 8 a 10 (comentario 8066714140)
+
+Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`. Esta parte la aplica así.
+
+**(8) Los tipos `VacationBalances` y `ScheduleAssignments`.** Siguen respondiendo 400, pero no se difieren sin plan: son alcance MVP (RF-ADM-007, RF-VAC-004, RF-TUR-010).
+
+- Hoy: 400 `ValidationFailed` en el campo `kind`, con los tipos admitidos ("Tipos admitidos: Employees."), sin trabajo ni otro efecto. La reserva ya tomada cuenta como admisión (pregunta 9) y se cierra como abortada. Como el archivo ya se leyó, sus bloques ya están en Storage: se limpian y la limpieza se registra solo como describe "Abandono de una subida". El contrato conserva los tres valores, sin confundirlos con los tipos habilitados.
+- RF-ADM-007 **no se acredita** solo con `Employees`. `Employees` tampoco queda disponible para usuarios reales hasta cerrar 9f-2b, 9f-2c y 9g: el 202 de esta parte es de desarrollo.
+- Ningún tipo se admite si solo puede quedar en `Uploaded` o `Validated` sin una confirmación real.
+- **Condiciones para habilitar cada `kind`**, todas disponibles y probadas de punta a punta:
+  1. plantilla versionada y descargable;
+  2. lector (*parser*) puro, como el de 9f-1;
+  3. resolución de claves y del permiso del dominio;
+  4. validación asíncrona con errores por fila;
+  5. confirmación en los dos modos (`ValidOnly` y `AllOrNothing`);
+  6. idempotencia y recibo;
+  7. limpieza (9f-2c);
+  8. pruebas de punta a punta, incluido el CA1 del RF del dominio.
+  - La UI y los docs anuncian la capacidad y la plantilla de forma coherente con lo habilitado.
+- **Rebanada 9f-4 — `VacationBalances`** (RF-VAC-004 CA1, saldos iniciales y ajustes).
+  - Depende de BLK-F2-008 (vacaciones: dominio, con `ENT-VacationLedgerEntry` y `ENT-VacationBalance`), de 9f-2b, de 9f-2c y de 9g.
+  - Reglas del dueño:
+    - trabajador y periodo válidos, días ≥ 0;
+    - cada fila es un movimiento trazable e idempotente por `SourceId` o clave;
+    - nunca sobrescribe el historial ni duplica el saldo;
+    - dos confirmaciones del mismo efecto se reconcilian, no se suman.
+  - Salida: la prueba de RF-VAC-004 CA1 (85 saldos validados y reportados por fila).
+- **Rebanada 9f-5 — `ScheduleAssignments`** (RF-TUR-010 CA1 y CA2, asignación masiva por CSV).
+  - Depende de BLK-F1-004 (`ScheduleAssignment` con vigencia), del cierre de periodo de BLK-F3-001 para CA2, de 9f-2b, de 9f-2c y de 9g.
+  - Reglas del dueño:
+    - clave y alcance vigentes;
+    - vigencias, traslapes y especificidad (gana el más específico);
+    - revalidación de periodos cerrados (CA2: se bloquea con mensaje);
+    - el CSV nunca evita las reglas del dominio.
+  - Salida: las pruebas de RF-TUR-010 CA1 (120 operadores a la rotación B, con la bitácora del lote) y CA2.
+- Las dos rebanadas son requisito para acreditar RF-ADM-007 completo.
+
+**(9) Una reserva persistida es una admisión.**
+
+- Cuenta en la ventana de 10 por hora por su `StartedAtUtc`, sea cual sea su destino: completada, abortada (desconexión, multipart inválido, exceso descubierto al leer, archivo repetido) o con su *lease* vencido. No se devuelve a la cuota. Sí deja de ocupar concurrencia en cuanto se aborta o vence su *lease*.
+- Lo que se rechaza **antes** de la reserva no crea admisión:
+  - sin autorización;
+  - 413 por `Content-Length`, 415 o 503;
+  - 429 de la instancia o del tenant;
+  - 409 de clave en curso;
+  - DPA no aceptado.
+  El 429 del tenant tampoco escribe nada.
+- Un *replay* que lee un cuerpo nuevo para comparar su hash toma una reserva y cuenta una vez.
+- Renovar el *lease* no cuenta otra admisión ni cambia `StartedAtUtc`.
+- Borrar el *blob* no borra la reserva. La reserva se confirma en su propia transacción, así que una desconexión o un *rollback* posterior no la borran.
+- **Para 9f-2c:** la limpieza nunca borra una reserva cuya admisión siga dentro de la ventana.
+- Las cuotas iniciales se mantienen hasta medir (05 §20).
+
+**(10) `Retry-After` de la cuota por hora.**
+
+- `Retry-After = max(1, ceil((StartedAtUtc + 1 h − now).TotalSeconds))`, en segundos enteros.
+  - Se calcula bajo el mismo *applock* y con el mismo `now` del rechazo, desde la reserva que debe salir de la ventana: con M ≥ N reservas en la ventana, la (M − N + 1)-ésima más antigua (la más antigua cuando M = N).
+  - La ventana cuenta las reservas con `StartedAtUtc > now − 1 h`, así que en el instante que se anuncia ya se admite, salvo que otra petición tome el lugar antes. No se promete la plaza; el cliente reintenta con *jitter*.
+  - No se lee el cuerpo. El valor viaja del resultado de la admisión (`ImportUploadAdmission`) a la respuesta.
+- Los 30 s de concurrencia (2 por tenant y 4 por instancia) son una estimación operativa configurable (`InProgressRetryAfterSeconds`, `RetryAfterSeconds`), no la garantía de que se libere un lugar.
+- Se mantienen el 1 s del 409 de clave en curso o perdida y los 60 s del 503.
+- Cabeceras según 07 §1.7: la ventana con `w`, la concurrencia sin ella.
+
+### Trazabilidad (parte 9f-2a)
+
+- RF-ADM-007, **sin acreditarlo**: el requisito no queda completo, porque faltan la validación con los errores por fila (9f-2b), la confirmación (9g) y la página (9h). Por eso no entra en `tools/gates/implemented-rf.txt`.
+- `StructureEndpointsTests.Imports.cs` (Azurite y SQL Server):
+  - `RF_ADM_007_an_upload_streams_the_file_to_the_private_container_and_creates_its_import_once`: el *blob* y su SHA-256, el 202, la réplica, los 422 de la clave, los 409 con y sin `existingImportId`, el recibo, y la lectura por tenant, alcance y autor.
+  - `RF_ADM_007_an_upload_over_its_limits_or_malformed_is_refused_and_leaves_nothing_behind`: 413, 400 y 415 sin *blob*, sin bloques sin confirmar, sin trabajo y sin clave. Incluye el 400 de `kind` y el multipart sin cierre con un archivo de 3 MiB, que ya subió bloques. Cuenta con `BlobStates.Uncommitted` y revisa con `Get Block List (All)` la ruta de cada reserva abortada (comentario 5055351625).
+  - `RF_ADM_007_the_limits_of_the_tenant_and_a_key_in_progress_answer_before_the_body_is_read`: los 429 de cada cuota y el 409 de una clave en curso.
+  - `PRV_001_without_the_agreement_or_the_container_an_upload_reads_nothing_and_keeps_no_key`.
+- `ImportAdmissionTests` (5 pruebas, SQL Server con reloj controlado; preguntas 9 y 10, y la adjudicación de la ronda 4):
+  - diez al mismo instante → 3600 s; la más antigua a 59 min 59.2 s → 1 s; el instante exacto se admite; otro tenant no espera;
+  - reservas escalonadas, y el límite que baja de 10 a 6 con 10 en la ventana → la quinta más antigua;
+  - abortada (adjudicada y con su limpieza registrada) y vencida: liberan la concurrencia y siguen contando en la hora; renovar no cambia `StartedAtUtc`; un rechazo no escribe;
+  - (A) y (B) como compare-and-set: no se aborta una reserva `Completed` con trabajo, no se aborta dos veces, otro tenant no la ve, y la constancia cae solo sobre `Aborted` sin trabajo y una sola vez;
+  - dos instancias a la vez: solo se admite el límite, y los demás reciben la misma espera.
+- `StructureEndpointsTests.Imports.cs` también prueba, por HTTP:
+  - el 429 de la hora con un cuerpo que ni siquiera es multipart: no se lee (leído, sería 400) y no se reserva nada;
+  - las cabeceras de ventana y de concurrencia;
+  - el *replay* como una sola admisión;
+  - el 400 de `ScheduleAssignments` en el campo `kind`, con los tipos admitidos y sin trabajo.
+- Arreglos de la última ronda de revisión:
+  - `StructureEndpointsTests.RF_ADM_007_uploads_are_off_by_default_and_then_an_upload_reads_nothing_reserves_nothing_and_counts_no_admission` (interruptor apagado: 503 sin reserva, *blob*, trabajo ni clave);
+  - `StructureEndpointsTests.ImportsAbandon.cs` (resolución 8067920878; Azurite y SQL Server, con *wrappers* donde el emulador no puede fallar a pedido):
+    - `…_a_completion_committed_in_sql_whose_answer_is_lost_keeps_its_job_its_file_and_its_answer`: el commit de SQL se aplica y luego lanza. Quedan el trabajo, la reserva `Completed`, el CSV y sus bloques, sin ninguna llamada de limpieza, y la misma clave repite el 202 con el mismo id.
+    - `…_a_completion_that_never_reached_sql_is_aborted_and_its_file_cleaned_verified_and_recorded`: sin trabajo, limpieza verificada, constancia y clave libre.
+    - `…_an_abort_without_its_answer_makes_no_destructive_call_and_keeps_the_reference_and_the_key`: el aborto falla antes o después de llegar a SQL. Ninguna llamada destructiva, los bloques siguen ahí, sin constancia y sin liberar la clave.
+    - `…_a_call_to_storage_applied_without_its_answer_is_cleaned_but_its_deletion_is_never_recorded`: un commit de Storage o un bloque aplicados sin respuesta. La ruta se limpia y no se registra; con la limpieza fallida, el archivo y la referencia quedan.
+    - `…_a_lost_lease_or_a_client_that_leaves_after_a_block_with_content_leaves_nothing_behind`: *lease* perdido (409) y cliente que se va a los 2.5 MiB.
+    - `…_storage_or_the_legal_holds_failing_or_holding_leave_the_file_and_its_reference_without_a_false_record`: Storage falla o vence; el tenant tiene retención, o la consulta falla.
+    - `…_after_the_record_a_late_write_is_refused_and_a_second_cleanup_recreates_nothing`: escritura tardía rechazada, dos limpiezas más que no recrean nada, constancia una sola vez.
+  - `ImportBlobStoreTests` (Azurite con la semántica de Delete Blob de Azure, mediante una política del *pipeline*): la limpieza descarta los bloques que Delete Blob no alcanza, borra y verifica, en ese orden y de forma idempotente; si el borrado no surte efecto, la verificación lanza; un *blob* confirmado nunca se sobrescribe;
+  - `LegalHoldQueriesTests.D28_a_tenant_has_a_hold_while_any_hold_of_its_own_is_not_released_whatever_it_covers`;
+  - `ImportFileDeleted` (comentario 5055671054), probado en tres lugares:
+    - `ImportAdmissionTests.RF_ADM_007_the_abort_adjudicates_…`: una sola entrada, con la entidad `ImportUpload`, el id y sin alcance ni cambios; ninguna cuando el compare-and-set no afecta filas (antes de adjudicar, `Completed`, otro tenant o una segunda constancia); y una auditoría que falla revierte la constancia. El tenant B se prueba con la reserva todavía en `Streaming`, antes de la adjudicación del tenant A, que sigue dando `true` (MINOR 5055667895).
+    - `StructureEndpointsTests.ImportsAbandon.cs`: exactamente una entrada después de una limpieza verificada; ninguna cuando no hay constancia (el trabajo, un aborto incierto, una llamada en duda, una retención o un fallo de Storage); y una sola aunque haya limpiezas repetidas.
+    - `RF_ADM_007_an_upload_over_its_limits_or_malformed_…`: 15 entradas para 15 constancias, 12 con `nothingStored`, sin datos personales.
+  - prueba roja del comentario 5055351625: con el código de `69ec0887`, `RF_ADM_007_an_upload_over_its_limits_or_malformed_…` con el listado de `BlobStates.Uncommitted` falla (cuenta 4 rutas donde espera 1: el 413 de 20 MB + 1 y los dos 400 de 3 MiB dejaban bloques sin confirmar); con el arreglo pasa;
+  - `ImportSchemaTests.SEC_005_a_receipt_is_append_only_and_only_a_signed_procedure_of_retention_deletes_it_in_the_retention_mode` (comentario 5055208026: `UPDATE` y `DELETE` negados a la aplicación, el trigger para el dueño, y el modo `Retention` desde un procedimiento firmado de prueba; esto último es estructural y no acredita la purga real).
+- `ImportSchemaTests` (4 pruebas): los CHECK, los índices únicos, la llave foránea y el aislamiento (`SEC_002_the_imports_of_a_tenant_are_invisible_and_closed_to_another`).
+- `IdempotencyStoreTests.RF_ADM_007_the_key_of_an_upload_is_reserved_without_a_hash_and_only_its_own_reservation_renews_confirms_or_releases_it`.
+- TST-050: `Imports_Create` e `Imports_Get` en las compuertas de cada operación, y `Imports_Get` en la de aislamiento entre tenants.
+- Unitarias: `ImportMultipartTests` (15 pruebas: frontera, orden de las partes, mal formados, límites de archivo y de cuerpo, progreso, `RequestHash` y rutas del *blob*) e `ImportsRateLimitTests` (3 pruebas).
+
+### Cambios a docs propuestos (parte 9f-2a)
+
+- 06: describir `org.ImportUpload`, `org.ImportReceipt` y `org.ImportAdmissionCounter`, y `api.IdempotencyRecord.LeaseUntilUtc` con su `RequestHash` nulo mientras la clave está reservada.
+- 07 §1.7 y §1.11: la resolución de las preguntas 9 y 10 (comentario 8066714140): la reserva como admisión, la fórmula de `Retry-After` de la hora, los 30 s de concurrencia como estimación configurable, y las cabeceras de ventana y de concurrencia.
+- 06 ENT-ImportJob (Reserva de subida): la limpieza no borra una reserva cuya admisión siga dentro de la ventana.
+- 07 §1.11 y la plantilla de importación: los tres valores de `kind` del contrato frente a los habilitados, y el 400 con los tipos admitidos (pregunta 8).
+- 06 ENT-ImportJob (Reserva de subida) y 07 §1.11, paso 3, y §1.4 (resolución 8067920878): una subida abortada no "intenta borrar su *blob* en el acto" sin más.
+  - Primero se adjudica con el compare-and-set `Streaming → Aborted` bajo el *applock*, en una unidad de trabajo propia.
+  - Solo limpia una transición confirmada sin trabajo, previa consulta de la retención a nivel tenant.
+  - `FileDeletedAtUtc` se fija solo con una limpieza verificada (B).
+  - Una reserva `Completed` con trabajo conserva su CSV y su respuesta aunque la petición haya visto un error.
+- 06 ENT-ImportJob (Archivo temporal, paso 2): el borrado de una ruta descarta antes los bloques sin confirmar (commit de lista vacía con `If-None-Match: *`) y verifica con `Get Block List (All)`; ninguna regla confirma bloques con datos para borrarlos. También el riesgo de los 7 días de Storage para los bloques sin confirmar bajo retención legal.
+- 05 §3.4 o 06 ENT-LegalHold: `ILegalHoldQueries.HasAnyHoldAsync`, la consulta a nivel tenant que usa la regla de huérfanos.
+
+### Rollback (parte 9f-2a)
+
+- Revertir el PR. Las dos migraciones son solo de expansión y se pueden dejar aplicadas: el código anterior no lee las tablas nuevas ni `LeaseUntilUtc`. Antes de desplegar el código anterior, no debe quedar ningún registro de `api.IdempotencyRecord` con `RequestHash` nulo, porque ese código espera un hash en cada registro. Una reserva abandonada se queda hasta que vence (24 h), así que hay que esperar o borrar esos registros.
+- Si se quiere quitarlas: primero el código, y luego `Down` de `Imports` y de `UploadIdempotencyLease`, con las tablas vacías y sin claves reservadas.
+- Los archivos del contenedor `imports` de subidas ya hechas se borran a mano hasta que llegue 9f-2c.
+- Las clases de `table-classes.json` las aplica el migrador en cada corrida, con sus permisos y triggers. Si se revierte el código pero se dejan las tablas, hay que conservar su clasificación (incluido `org.ImportReceipt` como `AppendOnly`, con su trigger `TR_ImportReceipt_AppendOnly`), o quitar antes las tablas con el `Down` de `Imports`; si no, la compuerta del migrador falla por tablas sin clasificar. Cambiar la clase de una tabla en una base ya migrada hace que el migrador regenere sus permisos y su trigger en la siguiente corrida.
+- El interruptor `Imports:Enabled` no tiene estado: apagado, nada cambia.
+- La ronda 4 no tiene migraciones. `ILegalHoldQueries.HasAnyHoldAsync` es aditiva y de solo lectura, y nadie más la usa. Revertir la ronda deja intactas las reservas ya adjudicadas y sus constancias, y las referencias sin constancia siguen esperando a 9f-2c.
+
+## 16. La validación asíncrona y el turno por tenant (parte 9f-2b-1)
+
+Primera de las dos partes de 9f-2b (§ plan, punto 6). 9f-2b se dividió porque, completa, juntaba el turno, la validación, el encolado, un endpoint nuevo con su contrato OpenAPI y el cliente de la web. Esta parte deja el trabajo en `Validated` o en `Failed`, con sus filas en `org.ImportJobRow`. `GET /imports/{id}/errors`, su fragmento OpenAPI y el cliente de la web quedan para **9f-2b-2**.
+
+`Imports:Enabled` sigue apagado en todos los ambientes: ninguna subida llega a la validación fuera de las pruebas. Esta parte no acredita la compuerta de encendido de §15 ni la disponibilidad para piloto, y RF-ADM-007 sigue sin acreditarse.
+
+### Qué se construyó
+
+- **El encolado** (07 §1.11, paso 4; 05 §9.2):
+  - `CompleteImportUploadHandler` añade `ImportValidationRequestedV1(ImportJobId)` al *outbox* en la misma transacción que crea el trabajo en `Uploaded`.
+  - En el *worker*, `ImportValidationRequestedConsumer` encola `ImportValidationJob.RunAsync(TenantId, ImportJobId)` en la cola `imports` de Hangfire. `TenantJobFilter` abre el contexto del tenant desde ese argumento, así que cada job fija su `SESSION_CONTEXT`.
+  - La cola `imports` (`JornadaQueues.Imports`) tiene su propio servidor de Hangfire, con 2 trabajadores por instancia como máximo (`ImportWorkerCount`). El servidor principal ya no la atiende, igual que `exports`.
+  - Reintentos de Hangfire: 3, a los 60, 300 y 900 s, como respaldo y no como mecanismo de retoma (corregido en 9f-2b-2, MINOR 5056958801): la retoma normal la programa el propio job (abajo, "El intento interrumpido"), y un reintento de Hangfire solo ocurre cuando una ejecución lanzó. No todo reintento es una retoma:
+    - **falló el abandono** (el compare-and-set que cede el turno no respondió o no afectó la fila): la ejecución lanza `ImportValidationNotFinishedException` sin programar nada. El reintento encuentra el intento `InProgress` dentro de su plazo y se programa para el vencimiento observado (`LastProgressAtUtc` + plazo + margen); la retoma, con `RetakeCount` + 1, llega solo a esa hora;
+    - **falló `Schedule` después de un abandono que sí se aplicó**: el intento ya declaró su caída (`LastProgressAtUtc` nulo), así que el reintento lo retoma en el acto, con `RetakeCount` + 1, sin esperar el plazo.
+- **El turno por tenant** (06 ENT-ImportJob, Turno por tenant y Orden de toma), en `ImportTurn`, puro:
+  - En curso: `Validating`, o `Committing` sin alto, con `AttemptId` y `LastProgressAtUtc` dentro del plazo de la fase.
+  - En espera: `Uploaded`; `Committing` sin alto y sin `AttemptId`; o uno tomado cuyo plazo venció.
+  - Orden: por (`QueuedAtUtc`, `Id`). Las confirmaciones nunca tomadas compiten como conjunto con su `QueuedAtUtc` mínimo, y dentro del conjunto gana el `AdmissionSequence` menor (decisión del dueño del 22-dic-2026).
+  - `ImportTurnOptions` (sección `Imports:Turn`, validada al arrancar): `PhaseTimeoutSeconds` 600 (10 min), `RetakeLimit` 3 y `RowsPerBatch` 500.
+- **La toma** (`TakeImportValidationTurnCommand`), en una transacción bajo el *applock* `imports:{TenantId}`:
+  - Si el trabajo no espera una validación (otro tenant, terminado o una confirmación), termina sin efectos (`NothingToDo`). Si su validación está en curso con un intento dentro del plazo (`InProgress`), no la toma —una entrega repetida nunca corre dos validaciones del mismo trabajo— pero tampoco termina en silencio ni cuenta una retoma: el job se programa en Hangfire (duradero, en SQL) para el vencimiento observado de ese intento (`LastProgressAtUtc` + plazo de la fase + 5 s de margen entre relojes). Al despertar vuelve a leer todo bajo `imports:{TenantId}`: si el intento renovó su progreso, se programa otra vez para el nuevo vencimiento sin robar el turno; si terminó, acaba sin efectos; si venció, lo retoma con el compare-and-set por estado, `AttemptId` y plazo, borra las filas parciales y cuenta la retoma solo al tomar el nuevo intento. Así un intento que cayó sin ceder el turno (el *worker* detenido, o el abandono que no respondió) no deja el trabajo en `Validating` ni el turno del tenant tomado (MAJOR 5056835429 de la revisión de #535 y resolución del dueño 5056844821). Si programar falla, la excepción hace que Hangfire reintente.
+  - Si hay otra importación del tenant en curso, espera (`NotItsTurn`). Si no hay ninguna en curso y le toca a otra, pide la validación de esa por el *outbox* y termina.
+  - `Uploaded` → `Validating`: compare-and-set sobre `Status`, con un `AttemptId` nuevo, `LastProgressAtUtc = now` y `RetakeCount = 0`.
+  - Retoma (06, Retomas acotadas): compare-and-set sobre el `AttemptId` que encontró y su plazo vencido, con un `AttemptId` nuevo y `RetakeCount + 1`. En la misma transacción borra las filas parciales del intento caído (06, Validación interrumpida).
+  - Pasado el límite: no toma el turno. El trabajo pasa a `Failed` (con `AppliedRows = 0` en el mismo compare-and-set), se borran sus filas, se audita `ImportValidationFailed` con `{"reason": "RetriesExhausted"}`, se cuenta `retries_exhausted` en la métrica (la alerta de operación), se escribe el aviso 3912 y se pide la siguiente.
+- **La validación** (`ImportValidationJob`):
+  - Lee el archivo con `IImportBlobStore.ReadAsync` (nuevo, acotado a 20 MB) y comprueba que su SHA-256 sea el `FileSha256` del trabajo. Si no está (`ImportFileMissing`), si no coincide (`ImportFileChanged`) o si pasa de 20 MB (`ImportFileTooLarge`), el trabajo falla.
+  - Lo lee con el lector de 9f-1. Un problema del archivo entero (codificación, encabezado, demasiadas filas) hace fallar el trabajo con el código del lector.
+  - Resuelve las claves contra la organización (`ImportKeysQuery`, `ImportRowResolver`):
+    - la razón social por RFC: existe y está activa;
+    - el centro por clave: existe, está activo y la razón social opera ahí hoy (O-3, `WorkSiteEmployer` vigente en la zona del centro);
+    - el área por clave: existe y está activa;
+    - el jefe por número: vigente en la misma razón social, o en otra fila del archivo con la misma razón social que termine válida (sin errores propios después de resolver sus claves y con su propio jefe encontrado; se recalcula hasta que nada cambia, revisión de #535). Una fila que se nombra a sí misma ya es un error del lector.
+  - Cada error va en su columna, sin el valor de la celda.
+  - La clave de negocio `BusinessKeySha256` es el SHA-256 del JCS de `import-key/v1` (06, punto 2), con la razón social y el número. Se fija cuando ambos se conocen y el número no repite una fila anterior. El hash lo calcula `ImportKeyHash` en `Jornada.Infrastructure`, con el JCS de `Jornada.Verifier`, como `ImportRequestHash`: un módulo no puede referenciar `Jornada.Verifier` (05 §3.4, regla 1).
+  - Escribe las filas por lotes de 500 (`WriteImportRowsCommand`). Cada lote es un compare-and-set sobre `Status = 'Validating' AND AttemptId = <el suyo>` que renueva `LastProgressAtUtc`. Si el intento perdió el turno, no escribe nada y termina sin efectos.
+- **El cierre**:
+  - `CompleteImportValidationCommand`: `Validated` con sus conteos (total, válidas, con error), `AttemptId` a nulo, auditoría `ImportValidated` con los conteos y, en la misma transacción bajo el *applock*, la petición de la siguiente importación que espera.
+  - `FailImportValidationCommand`: `Failed` con `AppliedRows = 0` en el compare-and-set, sus filas borradas, el problema como errores de la fila 1 (el encabezado: `[{"column": null, "code", "message"}]`), auditoría `ImportValidationFailed` con el código y la petición de la siguiente. El mismo archivo se puede volver a subir (07 §1.11). **Sustituido en 9f-2b-2** (§17): el código va en `FailureCode`, en el mismo compare-and-set, y no se escribe ninguna fila.
+- **El intento interrumpido**: cualquier otra excepción (Storage, SQL, el *worker* que se detiene) da el turno al instante (`AbandonImportValidationCommand`: compare-and-set sobre el intento que deja `LastProgressAtUtc` en nulo) y el job programa su retoma (duradera) tras una pausa que crece con sus retomas (1, 5 y 15 minutos, y de ahí 15). Esa ejecución lo retoma sin esperar el plazo, con un `RetakeCount` más, y pasado el límite lo lleva a `Failed` con `RetriesExhausted` y pide la siguiente, sea cual sea el límite configurado. Antes el job relanzaba y confiaba en los 3 reintentos de Hangfire, que se agotaban con `RetakeCount` 3 sin llegar a la toma que agota el límite (MINOR 5056912117 de la revisión de #535). Si el abandono o la programación no responden, se relanza y Hangfire reintenta, con dos casos distintos (corregido en 9f-2b-2, MINOR 5056958801): si falló el abandono, el reintento lo encuentra `InProgress` y se programa para su vencimiento; si el abandono se aplicó y falló la programación, el reintento lo retoma en el acto con `RetakeCount` + 1.
+- **Registros y métricas**: la métrica `imports.validation` cuenta cada resultado por estado (`taken`, `retaken`, `not_its_turn`, `nothing_to_do`, `in_progress`, `validated`, `failed`, `retries_exhausted`, `attempt_lost`, `abandoned`). `in_progress` es la señal de que una entrega encontró la validación en curso y se programó para su vencimiento (también con el EventId 3913): repetida en un mismo trabajo, indica un intento que cayó sin ceder el turno. Los registros (EventId 3912 a 3917) llevan resultados, conteos, códigos y el tipo de excepción; nunca un valor del archivo, su ruta ni una fila.
+- **MINOR 5055889464 de #533**: en `AbortImportUploadHandler`, un *applock* no concedido devolvía `false`, igual que un compare-and-set sin filas, y salía como `NotAdjudicated`, sin aviso y con la métrica de "nada pendiente". Ahora devuelve el fallo `ImportUploadRules.Lost()`, y `ImportUploadCleanup` lo cuenta como `AdjudicationUncertain`, con la métrica `adjudication_uncertain` y el aviso 3911, sin ninguna llamada destructiva.
+- **Infraestructura**: el *worker* recibe la configuración del contenedor `imports` (`readsImports: true` en `infra/modules/appservice.bicep`) y registra el almacén con `AddJornadaImportFiles`. Su rol en el contenedor ya era Contributor (`blobWriters` en `infra/main.bicep`); esta parte solo lee. `bicep` no está instalado en este equipo, así que el cambio no se pudo compilar.
+- **Sin migraciones**: el esquema de 9f-2a ya traía todas las columnas e índices (`AttemptId`, `LastProgressAtUtc`, `RetakeCount`, `IX_ImportJob_TenantId_Status_QueuedAtUtc` y el índice filtrado de las confirmaciones nunca tomadas).
+
+### Supuestos y preguntas abiertas (parte 9f-2b-1)
+
+- `SUPUESTO:` `ImportValidationRequestedV1` no está en el catálogo de eventos de 07 §5.2. Es interno de Organization (lo publica y lo consume el mismo módulo) y solo lleva el id del trabajo.
+- `SUPUESTO:` un intento que sabe que cayó lo declara (deja `LastProgressAtUtc` en nulo) para que el reintento lo retome al instante; 06 solo cuenta la caída por su plazo.
+- `SUPUESTO:` cuando se agotan los reintentos de Hangfire de una ejecución que no pudo ceder el turno ni programarse (o se pierde una ejecución programada), el trabajo se queda en `Validating` con el plazo vencido, y lo vuelve a encolar `ImportMaintenanceJob` (9f-2c), que lo retomará o lo hará fallar por el límite con la misma semántica (releer bajo el candado, compare-and-set por estado, `AttemptId` y plazo) y liberará al siguiente. La retoma programada no sustituye esa garantía: el mantenimiento sigue siendo requisito de la compuerta de encendido, y la prueba (iv) de la resolución del dueño 5056844821 (se agotan los reintentos y el mantenimiento encuentra el trabajo vencido) es deuda de 9f-2c. RF-ADM-007 no se acredita e `Imports:Enabled` sigue apagado.
+- `SUPUESTO:` cuando la siguiente en el turno es una confirmación, no se encola nada: `ImportCommitJob` llega con 9g, y hasta entonces ningún trabajo llega a `Committing`.
+- `SUPUESTO:` (temporal, deuda de 9f-2b-2) el problema de un archivo entero se guarda como errores de la fila 1 (el encabezado), con `column` nulo y su `code`, porque 06 todavía no tiene la columna `FailureCode`. El dueño resolvió añadirla (abajo); 9f-2b-2 la añade y deja de escribir la fila 1 antes de publicar `/errors`. **Hecho en 9f-2b-2** (§17).
+- `SUPUESTO:` `NormalizedJson` queda nulo en esta parte. La confirmación (9g) volverá a leer el archivo del `FileSha256` y a normalizarlo, para no guardar CURP, RFC ni NSS en claro fuera del cifrado por sobre.
+- `SUPUESTO:` una razón social, un centro o un área inactivos son errores de la fila: nadie nuevo entra ni se adscribe a ellos.
+- `SUPUESTO:` el "hoy" de la lectura (fechas futuras, edad) es el más temprano entre las zonas de los centros del tenant, o la fecha UTC si no hay centros. Para el centro de cada fila se usa el hoy de su zona.
+- `SUPUESTO:` los permisos del dominio (alcance de quien confirma), la CURP ya usada por otra persona y si cada fila es alta o actualización se revalidan en la confirmación (9g), que es donde surten efecto.
+- `SUPUESTO:` 2 trabajadores por instancia para la cola `imports`, como en `exports`, hasta medir.
+- ~~`PREGUNTA ABIERTA:` ¿qué debe guardar `NormalizedJson` (06)?~~ Resuelta por el dueño (abajo): sigue nulo en este corte; después, solo la evidencia mínima versionada y protegida.
+- ~~`PREGUNTA ABIERTA:` ¿se añade a 06 `FailureCode`?~~ Resuelta por el dueño (abajo): sí, en 9f-2b-2, antes de `/errors`.
+
+### Resolución del dueño sobre `NormalizedJson` y `FailureCode` (comentario 8073872451 del PR #535)
+
+**`NormalizedJson`:** sigue nulo en este corte mientras no haya una representación protegida y verificable. Nunca será una segunda copia del CSV ni guardará CURP, RFC o NSS en claro (08 §4.7, SEC-034: TDE no sustituye el cifrado de columna o por sobre). Para 9f-2b-2, 9g y 9f-2c hay que precisar en 06:
+- `FileSha256` identifica el archivo fuente, que se relee y revalida en cada confirmación y en cada retoma.
+- `NormalizedJson`, o campos tipados equivalentes por ADR o docs, guarda solo la evidencia mínima versionada que se necesita después de borrar el CSV: las referencias verificadas de trabajador, razón social y centro; el periodo o la fecha; la clave de negocio según `Kind`; el estado; y los motivos codificados. Un alcance desconocido o parcial se marca así, sin inventar ids.
+- Esos ids y hashes también vinculan personas: se clasifican como DP o SUP, solo se leen dentro del propio tenant y nunca van a logs ni a mensajes de error.
+- No hay una política de conservación distinta de R-OPS.
+- Dejar todas las filas nulas para siempre perdería la evaluación de holds por persona, centro, razón social o periodo después de borrar el CSV, y el hash de la clave no se puede invertir.
+- **9g:** al confirmar, la clave se recalcula con `import-key/v1` y se compara con la de la validación. Si cambió, la fila se rechaza o se revalida explícitamente; el hash nunca se reescribe en silencio. Todo va con compare-and-set del intento y el efecto en una sola transacción. La referencia del trabajador creado se captura al aplicarlo.
+- **9f-2c:** si las filas no demuestran un alcance, se aplica la regla conservadora de tenant al archivo, al trabajo y a sus filas. Ante cualquier hold aplicable o duda, se retiene y se alerta. Nunca se declara cobertura exhaustiva porque `NormalizedJson` falte.
+- RF-ADM-007 no se acredita, y un `NormalizedJson` nulo nunca cuenta como evidencia suficiente.
+
+**`FailureCode`:** sí. Se añade a `org.ImportJob` una columna nula y acotada (por ejemplo `varchar(64)`) con una lista cerrada de códigos estables (`ImportFileMissing`, `ImportFileChanged`, `ImportFileTooLarge`, `ImportUnknownColumn`, `RetriesExhausted`…), nunca texto libre ni valores.
+- **Migración:** expand compatible con N-1, sin `NOT NULL` para los `Failed` históricos ni reconstrucción de la fila 1. El legado se documenta como nulo o `Unknown`. El CHECK de estados y códigos llega solo cuando se retiren los productores anteriores.
+- **Al fallar:** el paso a `Failed` fija el código en el mismo compare-and-set, con cero efectos, la auditoría, el borrado de las filas parciales y la petición del siguiente turno, todo en una sola transacción.
+- **`HaltReason`:** sigue siendo distinto (la detención recuperable en `Committing`). No se usa para `Failed`, y un `KeyConflict` no pasa a `Failed`.
+- **La fila 1:** no se usa como marcador de un error del archivo entero. `RowNumber` 1 es una posición real y no debe contaminar los conteos, el CSV de errores por fila ni el alcance de retención.
+- **Lectura:** `GET /imports/{id}` muestra `failureCode` con un mensaje genérico localizado; los errores por fila siguen en `/errors`, y un fallo del archivo vuelve como un problema a nivel archivo, sin una fila inventada.
+- **Auditoría y conteos:** la auditoría es la prueba de la transición y del código, no la única fuente del estado visible. No se afirman `TotalRows` ni `ErrorRows` de una validación que no terminó.
+- **Pruebas:** archivo faltante, cambiado e ilegible; retomas agotadas; entrega duplicada; retoma vieja; compare-and-set y rollback; falla de la auditoría; otro tenant (404); y `Validated` con errores reales por fila frente a `Failed` por archivo sin filas.
+
+**Deuda declarada de 9f-2b-1, que se corrige en 9f-2b-2 antes de publicar `/errors`:** la migración de `FailureCode` no entra en este corte. Hasta entonces, el fallo de un archivo se escribe como errores de la fila 1 (`SUPUESTO` de arriba), y `FailImportValidationCommand` deja los conteos en cero. `Imports:Enabled` sigue apagado, `/errors` no existe y la fila 1 artificial no entra en ningún contrato v1. 9f-2b-2 añade la columna, deja de escribir la fila 1, expone `failureCode` en `GET /imports/{id}` y lleva las pruebas de arriba. **Aplicada en 9f-2b-2** (§17): la parte de `FailureCode` de la resolución, completa; `NormalizedJson` sigue nulo como pide.
+
+### Trazabilidad (parte 9f-2b-1)
+
+- RF-ADM-007, **sin acreditarlo**: faltan `GET /imports/{id}/errors` (9f-2b-2), el mantenimiento (9f-2c), la confirmación (9g) y la página (9h). No entra en `tools/gates/implemented-rf.txt`.
+- `ImportValidationTests` (11 pruebas, SQL Server con reloj controlado, *outbox*, auditoría real y dos instancias):
+  - `…_an_upload_is_validated_in_its_turn_…`: la posterior entregada primero no toma el turno y pide la anterior; `Validated` con 3/2/1, las filas, la clave `import-key/v1`, el error en su columna sin el valor, `ImportValidated` con sus conteos y la petición de la siguiente; una entrega repetida del trabajo ya validado no hace nada.
+  - `…_a_file_missing_changed_or_unreadable_fails_…`: `ImportFileMissing`, `ImportFileChanged` y un encabezado ajeno (`ImportUnknownColumn`), cada uno con la fila 1 en `Error` y su código, su auditoría con ese motivo, los conteos en cero y la liberación del turno.
+  - `…_two_instances_never_hold_the_turn_…`: cuatro tomas simultáneas desde dos instancias sobre dos trabajos, y exactamente una tiene el turno; una entrega durante la validación nunca la toma (`InProgress`) y la toma sola no programa nada.
+  - `…_an_attempt_that_fell_without_giving_its_turn_up_…` ((i) de la resolución 5056844821): el intento escribe un lote y muere sin `Abandon`; la entrega antes del plazo queda `Validating`, programa la retoma para el vencimiento observado y no cuenta retoma; a esa hora la retoma borra la fila parcial, valida y el intento viejo ya no escribe.
+  - `…_when_the_abandon_did_not_reach_the_database_…` ((ii)): falla la lectura y el abandono no llega a la base; el reintento de los 60 s programa la retoma para el plazo y a esa hora valida.
+  - `…_a_delivery_repeated_while_the_attempt_lives_…` ((iii)): el intento vivo renueva su progreso, la ejecución programada no le roba el turno y se reprograma para el nuevo vencimiento; al terminar, la siguiente acaba sin efectos, sin retomas ni más programaciones.
+  - (v), el intento viejo que escribe o cierra después de la retoma, lo cubre `…_a_fallen_attempt_is_taken_back_…`.
+  - `…_a_fallen_attempt_is_taken_back_…`: las escrituras renuevan el plazo; a los 10 min sin progreso otra instancia lo retoma con `RetakeCount` 1 y sin filas parciales; el intento viejo ya no escribe ni termina.
+  - `…_past_the_limit_of_retakes_…`: tres retomas y la cuarta caída falla con `RetriesExhausted` auditado, sin filas, y pide la siguiente.
+  - `…_a_failure_that_may_heal_gives_the_turn_up_…`: Storage falla, el intento cede el turno y programa su retoma un minuto después; esa ejecución lo retoma en la otra instancia y valida.
+  - `…_a_failure_that_repeats_ends_in_failed_by_the_limit_…` (MINOR 5056912117): con Storage caído, solo las ejecuciones del job (`Taken` y tres `Retaken`, con pausas de 1, 5 y 15 minutos) llegan a `RetriesExhausted`, auditan el motivo y piden la siguiente.
+  - `…_another_tenant_neither_sees_…`: el trabajo de A, mientras espera (sin RLS, B lo tomaría), no existe en B ni deja filas; y la validación en curso de A no detiene la de B.
+- `ImportAdmissionTests.RF_ADM_007_an_abort_whose_lock_of_the_tenant_does_not_come_in_time_…` (MINOR): otra transacción retiene el *applock*; la adjudicación falla con `UploadLeaseLost`, la reserva sigue en `Streaming` y, con el candado libre, se adjudica.
+- Unitarias:
+  - `ImportUploadCleanupTests` (MINOR): una adjudicación fallida da `AdjudicationUncertain`, con la métrica y el aviso, y sin llamadas al almacén; una que responde `false` sigue en `NotAdjudicated` sin aviso.
+  - `ImportTurnTests` (4): uno en curso detiene a los demás; el plazo vencido o cedido vuelve a esperar; el orden entre clases, con el `Id` para desempatar; y las confirmaciones nunca tomadas por `AdmissionSequence`.
+  - `ImportRowResolverTests` (6): cada clave y cada error en su columna, sin los valores; el jefe del archivo solo si su fila termina válida, también en cadena; un ciclo de jefes dentro del archivo (de dos y de tres filas) es error de sus filas y de las que cuelgan de ellas; O-3; el vector de `import-key/v1`; y el problema de archivo con su código.
+- `ExportGenerationTests`: los servidores de Hangfire con la cola `imports` en el suyo.
+
+### Mutaciones (parte 9f-2b-1)
+
+Una por regla nueva: copia con `cp`, la mutación, la prueba, la restauración y `cmp` contra la copia (idéntico en las diez).
+
+| Regla | Mutación | Prueba que falla |
+|---|---|---|
+| Uno en curso detiene el turno | `Next` ignora los que están en curso | `ImportTurnTests` (1 de 4) |
+| Nunca tomadas por `AdmissionSequence` | se ordenan por `QueuedAtUtc` | `ImportTurnTests` (1 de 4) |
+| La retoma borra las filas parciales | sin el `ExecuteDelete` | `…_a_fallen_attempt_is_taken_back_…` |
+| Límite de retomas | `RetakeCount > RetakeLimit` | `…_past_the_limit_of_retakes_…` |
+| Cada lote, compare-and-set sobre su intento | sin `AttemptId == …` | `…_a_fallen_attempt_is_taken_back_…` |
+| Entrega repetida durante la validación | sin la comprobación de "en curso" del propio trabajo | `…_two_instances_never_hold_the_turn_…` |
+| Un intento caído sin ceder el turno se queda en `Validating` | el job no programa la retoma con `InProgress` | `…_an_attempt_that_fell_…`, `…_when_the_abandon_did_not_reach_…`, `…_a_delivery_repeated_while_the_attempt_lives_…` |
+| La versión exacta (`FileSha256`) | sin comparar el SHA-256 | `…_a_file_missing_changed_or_unreadable_…` |
+| Razón social inactiva | no se comprueba el estado | `ImportRowResolverTests` (1 de 6) |
+| Un ciclo de jefes del archivo queda `Valid` | sin la detección de ciclos | `…_a_cycle_of_managers_inside_the_file_…` |
+| La subida encola su validación | sin `outbox.Add` | `StructureEndpointsTests.RF_ADM_007_an_upload_streams_the_file_…` |
+| MINOR 5055889464 | `return false` | `ImportAdmissionTests.RF_ADM_007_an_abort_whose_lock_…` |
+
+### Cambios a docs propuestos (parte 9f-2b-1)
+
+- 07 §5.2: `ImportValidationRequestedV1` como evento interno de Organization, o una nota de que los eventos internos de un módulo no van en el catálogo.
+- 06 ENT-ImportJob (Retomas acotadas): un intento que sabe que cayó puede declararlo (`LastProgressAtUtc` nulo) para que el reintento lo retome sin esperar el plazo; y quién vuelve a encolar una validación cuyos reintentos de Hangfire se agotaron (`ImportMaintenanceJob`).
+- 06 ENT-ImportJob (resolución del dueño, comentario 8073872451): la columna `FailureCode` (nula, acotada, lista cerrada, sin la fila 1) y lo que guarda `NormalizedJson` (la evidencia mínima versionada y protegida, nunca una copia del CSV); 07 `GET /imports/{id}` con `failureCode`.
+- 05 §9.2: la cola `imports` con su servidor propio y 2 trabajadores por instancia.
+
+### Rollback (parte 9f-2b-1)
+
+- Revertir el PR. No tiene migraciones: el esquema es el de 9f-2a.
+- Los eventos `ImportValidationRequestedV1` que queden en el *outbox* sin consumidor se marcan como fallidos y no tocan datos. Los jobs que queden en la cola `imports` sin su servidor no corren; se borran desde el panel de Hangfire.
+- Los trabajos que hayan quedado en `Validating`, `Validated` o `Failed` no los lee el código anterior, salvo `GET /imports/{id}`, que muestra su estado. Con `Imports:Enabled` apagado no debería haber ninguno fuera de las pruebas.
+- El MINOR se revierte con el resto: el *applock* no concedido volvería a contar como `NotAdjudicated`.
+- En infraestructura, quitar `readsImports` deja al *worker* sin la configuración del contenedor; el rol se queda como estaba.
+
+## 17. El código de falla y los errores por fila (parte 9f-2b-2)
+
+Segunda y última parte de 9f-2b (§ plan, punto 6). Aplica la resolución del dueño sobre `FailureCode` (comentario 8073872451 del PR Eduard0corona/ChecadorDigital#535, registrada en §16) antes de publicar `/errors`, publica `GET /imports/{id}/errors` con su contrato y su cliente, y corrige los MINOR pendientes de la revisión de #535.
+
+`Imports:Enabled` sigue apagado en todos los ambientes. Esta parte no acredita la compuerta de encendido de §15, la disponibilidad para piloto ni RF-ADM-007, y no cambia ningún plazo de retención. `NormalizedJson` sigue nulo (resolución 8073872451).
+
+### Qué se construyó
+
+- **`FailureCode`** (resolución del dueño 8073872451, la parte de `FailureCode`):
+  - Migración `20261225210414_ImportJobFailureCode` de Organización, solo de expansión y compatible con N-1: `org.ImportJob.FailureCode varchar(64) COLLATE Latin1_General_100_BIN2 NULL`. Sin `NOT NULL`, sin valor por defecto y sin CHECK. El código anterior no mapea la columna y la deja nula; `tools/check_expand_contract.py` la acepta.
+  - Lista cerrada de códigos estables (`ImportFailureCodes`): `ImportFileMissing`, `ImportFileChanged`, `ImportFileTooLarge`, `ImportFileNotText`, `ImportFileEmpty`, `ImportFileMalformed`, `ImportMissingColumns`, `ImportRepeatedColumn`, `ImportUnknownColumn`, `ImportTooManyRows`, `ImportKindNotSupported` y `RetriesExhausted`. Nunca texto libre, diagnósticos ni valores del archivo: `FailImportValidationCommand` recibe solo el código y rechaza uno fuera de la lista antes de tocar nada (sin escribir el valor en la excepción). Cada código tiene un mensaje genérico en español, el mismo para todo archivo.
+  - Todo camino a `Failed` fija el código en el mismo compare-and-set de la transición, con `AppliedRows = 0`, el borrado de las filas parciales, la auditoría `ImportValidationFailed` con el código y la petición del siguiente turno, en una sola transacción bajo el *applock*: `FailImportValidationCommand` (archivo faltante, cambiado, demasiado grande, ilegible o de un tipo sin lector) y la toma que agota las retomas (`RetriesExhausted`).
+  - **Sin la fila 1 artificial:** un fallo del archivo ya no escribe ninguna fila (`FileErrorsJson` y `HeaderRow` se retiraron). `RowNumber` 1 sigue siendo una posición real y no contamina los conteos, los errores por fila ni el alcance de retención.
+  - `HaltReason` no cambia: sigue siendo la detención recuperable en `Committing` (9g). No se usa para `Failed`, y `KeyConflict` no está en la lista.
+  - Los conteos de un `Failed` siguen en cero: una validación que no terminó no afirma `TotalRows` ni `ErrorRows`.
+  - **Legado:** un `Failed` de 9f-2b-1 (solo en pruebas, con el interruptor apagado) queda con `FailureCode` nulo; no se reconstruye desde su fila 1. Se lee como una falla sin código, con el mensaje "La importación no se pudo validar: vuelve a subir el archivo.", y su fila 1 nunca se muestra (abajo).
+- **`GET /imports/{id}`** gana `failureCode` y `failureMessage`: con `Failed`, el código (nulo en el legado) y su mensaje genérico; fuera de `Failed`, ambos nulos. Son propiedades nuevas de la respuesta, compatibles con v1. La descripción aclara que los conteos valen desde `Validated` y que en `Failed` son 0 y no son un resultado. La auditoría sigue siendo la prueba de la transición y del código, no la fuente del estado visible.
+- **`GET /imports/{id}/errors`** (`Imports_ListErrors`; 07 §3 API-Admin-Organization, "`/imports/{id}/errors?cursor=`", y §1.5):
+  - Permiso `Organization.Manage` (HR, ADM) y la misma regla de lectura que `GET /imports/{id}` (`ImportUploadRules.MayRead`: quien la subió o quien alcanza todo el tenant). Otro tenant (RLS), un alcance más estrecho que no la subió o un id que no existe: 404, la misma respuesta.
+  - Respuesta `ImportErrorPage`: `{"items": [{"rowNumber", "errors": [{"column", "message"}]}], "nextCursor", "fileProblem"}`. `items` son las filas con `Status = 'Error'` en el orden del archivo (`rowNumber` como la hoja de cálculo: el encabezado es la fila 1); cada error lleva la columna de la plantilla (nula para toda la fila) y el mensaje, nunca el valor de la celda (se leen solo esas dos propiedades de `ErrorsJson`).
+  - Paginación por cursor (07 §1.5): `limit` de 1 a 200, 50 por defecto; `nextCursor` nulo en la última página. El cursor es `NameCursor` con el último `rowNumber` y el id de la importación, ligado al filtro `importId`; un cursor mal formado, de otra importación o con un número que esta lista no escribió responde 400 `ValidationFailed` en `cursor`, igual que un `limit` fuera de rango.
+  - Solo una validación terminada (`Validated`, `Committing` o `Committed`) muestra filas. Mientras no termina (`Uploaded`, `Validating`), `items` viene vacío, porque las filas se escriben por lotes y una retoma las borra.
+  - Con `Failed`, `items` viene vacío y `fileProblem` lleva `{"code", "message"}` (los mismos de `failureCode` y `failureMessage`), sin una fila inventada. La fila 1 de un `Failed` del legado nunca se muestra. Fuera de `Failed`, `fileProblem` es nulo.
+  - Política `read` de 07 §1.7 (por usuario, 600 por minuto), con su 429 en el contrato. Se agregó también a `GET /imports/{id}`.
+  - En TST-050 (las compuertas de cada operación con `ImportAsync` como semilla) y en la suite de aislamiento entre tenants, como `Imports_Get`. `openapi/v1.json` regenerado y el cliente Orval de `packages/api-client` regenerado (`useImportsListErrors`, `ImportErrorPage`, `ImportRowErrorsView`, `ImportCellErrorView`, `ImportFileProblemView` e `ImportsListErrorsParams`).
+- **MINOR de la revisión de #535:**
+  - 5056803578: `BlobImportStore.ReadAsync` responde "no hay archivo" solo con `404 BlobNotFound`. Otro 404 (`ContainerNotFound`: un contenedor que falta o está mal configurado) se relanza, así que el intento cae y se reintenta en vez de hacer fallar la importación con `ImportFileMissing`.
+  - 5056808578: `ImportRowResolverTests` comprueba la clave de negocio de la fila que solo tiene el error del centro (E-001 con GDL-09), y el comentario de la fila repetida ya no dice "still identified" (su número repetido es un error de su columna, así que no lleva clave).
+  - 5056835272: prueba del *applock* de la toma (otra transacción retiene `imports:{TenantId}`; la toma espera y, pasados sus 10 s, falla con `ImportTurnLockNotGranted` sin tocar el trabajo, y el job lanza para que Hangfire reintente). La mutación "sin `LockAsync`" está en la tabla de abajo.
+  - 5056926225 (TST-076): `ImportValidationTests` registra los mensajes de los módulos y del job (un `ILoggerProvider` en cada instancia y el `ILogger` del job en `RunAsync`, nivel `Trace`). En la validación, los archivos faltante, cambiado e ilegible y la falla que puede sanar se comprueba que ningún mensaje contiene Ana, Zamora, los demás nombres, un número de empleado (`E-\d{3}`), el RFC ni la ruta del *blob*, y que algo se registró; las tres pruebas llevan `[Trait("TST", "TST-076")]`.
+  - 5056958801: §16 ya describe los reintentos de Hangfire como respaldo y separa el abandono fallido (el reintento lo encuentra `InProgress` y se programa para el plazo) de la programación fallida después de un abandono que sí se aplicó (el reintento lo retoma en el acto con `RetakeCount` + 1). Este segundo caso tiene ahora su prueba.
+  - 5056959675: la rama `if (!abandoned) throw` tiene su prueba, con un despachador que lanza en `AbandonImportValidationCommand`: `RunAsync` lanza `ImportValidationNotFinishedException`, no programa nada, y la ejecución siguiente lo encuentra `InProgress` y se programa para el plazo. La prueba `…_when_the_abandon_did_not_reach_the_database_…` comprueba el `@@ROWCOUNT` (1). La mutación "`return` sin lanzar" está en la tabla.
+
+### Supuestos y preguntas abiertas (parte 9f-2b-2)
+
+- `SUPUESTO:` el legado se expone con `failureCode` nulo y no con un código inventado como `Unknown`: la base no guarda ninguno, y un nulo dice exactamente eso. El mensaje sí es el genérico de una falla sin código.
+- `SUPUESTO:` un código que esta versión no conoce (escrito por una posterior mientras ambas corren) se lee con el mensaje de una falla sin código, en vez de fallar la lectura.
+- `SUPUESTO:` el CHECK de los códigos y de "`Failed` tiene código" no entra en esta parte, como pide la resolución: llega en una parte posterior, cuando no quede ningún productor de la versión anterior (después de desplegar esta). Hasta entonces la lista cerrada la impone el código y la prueba `ImportFailureCodesTests`.
+- `SUPUESTO:` solo se guarda el código; el mensaje del lector de 9f-1, que puede nombrar una posición o una columna de la plantilla, no se guarda, y la lectura muestra el mensaje genérico del código.
+- `SUPUESTO:` `/errors` de un trabajo en `Expired` viene vacío: puede venir de `Uploaded` o de `Validating` con filas parciales, y 9f-2c decide qué queda de él.
+- `SUPUESTO:` el cursor de `/errors` no está firmado, como el de las demás listas (`NameCursor`, SUPUESTO de BLK-F1-002); un cursor hecho a mano no alcanza nada que la consulta no permita, porque RLS, la regla de lectura y el filtro de la importación aplican a cada página.
+- `SUPUESTO:` la política `read` de 07 §1.7 cubre las dos lecturas de importaciones (`Imports_Get` e `Imports_ListErrors`).
+- `SUPUESTO:` el "CSV de errores protegido contra fórmulas" de 07 §1.11 es la descarga de la página de importación (9h); `/errors` responde JSON y no la implementa.
+- `PREGUNTA ABIERTA:` ¿debe el problema del archivo llevar, además del mensaje genérico, un detalle estable y sin datos del archivo (por ejemplo, los nombres de las columnas de la plantilla que faltan con `ImportMissingColumns`) para UX-079? Hoy no lo lleva, que es lo más conservador; agregarlo es una propiedad nueva compatible con v1.
+
+### Trazabilidad (parte 9f-2b-2)
+
+- RF-ADM-007, **sin acreditarlo**: faltan el mantenimiento (9f-2c), la confirmación (9g) y la página (9h). No entra en `tools/gates/implemented-rf.txt`.
+- `ImportValidationTests` (15 pruebas; antes 11):
+  - `…_an_upload_is_validated_in_its_turn_…` (TST-076): ahora también `Validated` con errores reales por fila en `/errors` (fila 3 en `rfc_razon_social`, sin `fileProblem`) y `GET` sin `failureCode`.
+  - `…_a_file_missing_changed_or_unreadable_fails_with_its_code_in_the_job_…` (TST-076): `ImportFileMissing`, `ImportFileChanged` e `ImportUnknownColumn` en `FailureCode`, sin filas, con la auditoría del código, conteos en cero, `GET` con su código y mensaje, `/errors` con `fileProblem` y sin filas, y la liberación del turno.
+  - `…_the_failure_and_its_code_are_one_compare_and_set_with_the_audit_…` (nueva): la auditoría que falla revierte la transición, el código y el borrado de filas, sin pedir el siguiente; un código fuera de la lista no se escribe; la retoma deja al intento viejo sin poder fallar ni dejar su código; el intento vigente falla una vez y un duplicado no cambia nada.
+  - `…_past_the_limit_of_retakes_…`: `FailureCode` `RetriesExhausted` en el mismo compare-and-set, conteos en cero y `fileProblem`.
+  - `…_a_failure_that_may_heal_…` (TST-076): el tipo de la excepción sí se registra, y nada del archivo.
+  - `…_an_abandon_that_fails_throws_…` (nueva, 5056959675) y `…_when_the_abandon_took_but_the_schedule_failed_…` (nueva, 5056958801).
+  - `…_the_take_waits_for_the_lock_of_the_tenant_…` (nueva, 5056835272).
+  - `…_when_the_abandon_did_not_reach_the_database_…`: el `@@ROWCOUNT` (1).
+  - La retoma vieja, la entrega duplicada y el otro tenant siguen cubiertos por las pruebas de 9f-2b-1.
+- `StructureEndpointsTests.RF_ADM_007_the_errors_of_an_import_are_its_rows_with_errors_by_pages_and_a_failed_file_is_one_problem_without_an_invented_row` (HTTP, nueva): páginas de 1 con su cursor y la última sin él, columna y mensaje de cada error, la fila válida fuera, el `Failed` con `failureCode`, `failureMessage` y `fileProblem` sin filas, el legado con su fila 1 oculta y sin código, `Validating` sin filas, los 400 de `limit` y `cursor` (también el de otra importación) y los 404 de otro tenant, de un alcance más estrecho y de un id que no existe.
+- `ImportSchemaTests.RF_ADM_007_the_failure_code_is_a_nullable_bounded_column_without_a_check_…` (nueva): el `INSERT` del código anterior escribe un `Failed` con el código nulo; la columna es `varchar(64)`, nula, con la intercalación binaria y sin CHECK que la nombre.
+- `ImportBlobStoreTests.RF_ADM_007_a_read_answers_no_file_only_when_the_blob_is_not_found_…` (nueva, Azurite): `BlobNotFound` es nulo y `ContainerNotFound` lanza.
+- TST-050: `Imports_ListErrors` en las compuertas de cada operación y en la de aislamiento entre tenants.
+- Unitarias: `ImportErrorsQueryTests` (1, nueva): `limit` de 1 a 200 y el cursor de esta importación, o 400 en `cursor` (mal formado, otro id con la huella de esta, un número no canónico o la huella de otra); `ImportFailureCodesTests` (2, nuevas): la lista cerrada, su longitud, su mensaje genérico, `KeyConflict` fuera y el legado; `EmployeeImportReaderTests`: todo código del lector está en la lista; `ImportRowResolverTests` (5; se retiró la prueba de `FileErrorsJson`): la clave de la fila con solo el error del centro.
+- `MigrationsModelTests`: el modelo de Organización sin cambios pendientes con la migración nueva.
+
+### Mutaciones (parte 9f-2b-2)
+
+Cada mutación se aplicó sobre el código, se corrió la prueba indicada, se vio en rojo y se restauró el archivo (comparado byte a byte con su copia).
+
+| Mutación | Prueba que la detecta | Resultado |
+|---|---|---|
+| Sin `FailureCode` en el compare-and-set de `FailImportValidationCommand` | `…_a_file_missing_changed_or_unreadable_fails_with_its_code_…` | roja |
+| Sin `FailureCode` en el compare-and-set de `RetriesExhausted` de la toma | `…_past_the_limit_of_retakes_…` | roja |
+| `Fail` sin borrar las filas parciales del intento | `…_the_failure_and_its_code_are_one_compare_and_set_…` | roja (la primera versión de la prueba no tenía fila parcial del intento vigente y quedaba verde; se le agregó) |
+| La lista cerrada solo rechaza el nulo (`IsKnown` → `is null`) | `…_the_failure_and_its_code_are_one_compare_and_set_…` | roja |
+| `/errors` de un `Failed` sin el problema del archivo aparte (cae a las filas) | HTTP `…_the_errors_of_an_import_…` y `…_a_file_missing_changed_or_unreadable_…` | rojas (2) |
+| `/errors` muestra filas de una validación que no terminó | HTTP `…_the_errors_of_an_import_…` | roja |
+| `/errors` sin el filtro `Status = 'Error'` | HTTP `…_the_errors_of_an_import_…` | roja |
+| `/errors` sin `ImportUploadRules.MayRead` | HTTP `…_the_errors_of_an_import_…` | roja |
+| El cursor sin comprobar que su id es la importación de la página | `ImportErrorsQueryTests` (unitaria) | roja (la prueba HTTP sola no la detectaba, porque el cursor de otra importación ya cambia la huella del filtro; se agregó la unitaria con la huella correcta y otro id) |
+| `BlobImportStore` sin exigir `BlobNotFound` en el 404 | `ImportBlobStoreTests.…_a_read_answers_no_file_only_when_the_blob_is_not_found_…` | roja |
+| "Sin `LockAsync`" en la toma (5056835272) | `…_the_take_waits_for_the_lock_of_the_tenant_…` | roja |
+| "`return` sin lanzar" cuando el abandono falla (5056959675) | `…_an_abandon_that_fails_throws_…` | roja |
+
+### Sin acreditar (parte 9f-2b-2)
+
+- RF-ADM-007, la compuerta de encendido de §15 y la disponibilidad para piloto. `Imports:Enabled` sigue apagado.
+- El CHECK de los códigos y de "`Failed` tiene código" (después de desplegar esta parte).
+- `NormalizedJson` (resolución 8073872451): sigue nulo; su evidencia mínima versionada y protegida llega con 9g y 9f-2c.
+- La prueba (iv) de la resolución 5056844821 (el mantenimiento encuentra el trabajo vencido) sigue siendo deuda de 9f-2c.
+- La descarga del CSV de errores protegida contra fórmulas (9h).
+
+### Cambios a docs propuestos (parte 9f-2b-2)
+
+- 06 ENT-ImportJob: `FailureCode` vc(64)? con la lista cerrada de códigos, fijado por el compare-and-set de la transición a `Failed`; nulo fuera de `Failed` y en el legado; sin la fila 1 como marcador de un fallo del archivo; el CHECK cuando no queden productores anteriores.
+- 07 §3 (API-Admin-Organization): `GET /imports/{id}` con `failureCode` y `failureMessage`, y `GET /imports/{id}/errors` con su forma (`items` con `rowNumber` y `errors` de columna y mensaje, `nextCursor` y `fileProblem`), sus filas solo de una validación terminada y el problema del archivo aparte en `Failed`.
+- 07 §1.7: la política `read` en las lecturas de importaciones.
+
+### Comandos (parte 9f-2b-2)
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet format Jornada.slnx --verify-no-changes --include <archivos .cs tocados>`: sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Organization.Tests -c Release`: 779/779.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release` (incluye `OpenApiDocumentTests` contra `openapi/v1.json` regenerado): 319/319.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release`: 241/241.
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release -- --filter-class "*Import*" --filter-class "*Tst050*" --filter-class "*RlsCoverage*" --filter-class "*DatabasePermissions*" --filter-class "*SchemaTests" --filter-class "*MigrationsModel*" --filter-class "*OutboxPermissions*" --filter-class "*ApiOperation*"`: 187/187. `-- --filter-method "*Import*" --filter-method "*RF_ADM_007*"` (incluye las pruebas HTTP de `StructureEndpointsTests`): 42/42. `ImportValidationTests` después de los últimos cambios: 15/15.
+- `pnpm --filter @jornada/api-client generate`; `pnpm -r typecheck`, `pnpm -r lint`, `pnpm --filter @jornada/api-client test` (61/61) y `pnpm run format:check`: en verde.
+- `python3 tools/check_banned_packages.py`, `tools/check_rf_tests.py`, `tools/check_sec_tests.py`, `tools/check_conventional_commits.py --base origin/main --head HEAD` y `tools/check_expand_contract.py --base origin/main --head HEAD`: OK.
+
+### Rollback (parte 9f-2b-2)
+
+- Revertir el PR. La migración `ImportJobFailureCode` es solo de expansión y se puede dejar aplicada: el código anterior no mapea `FailureCode` y la deja nula. Si se quiere quitar, primero el código y luego el `Down` de la migración.
+- Con el código anterior, un fallo del archivo vuelve a escribirse como la fila 1 y `/errors` desaparece del contrato (con el interruptor apagado no hay clientes reales). Los `Failed` escritos por esta parte conservan su `FailureCode`, que el código anterior ignora, y no tienen fila 1.
+- El cliente regenerado se revierte con el resto; la web todavía no usa `/errors` (9h).
+- Los MINOR se revierten con el resto: `ContainerNotFound` volvería a leerse como archivo faltante.

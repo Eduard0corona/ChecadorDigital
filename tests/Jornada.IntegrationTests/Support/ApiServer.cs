@@ -56,14 +56,19 @@ internal sealed class ApiServer : IAsyncDisposable
         // (integ, BLK-F1-003),
         // the exports (rep, BLK-F1-029 part 29e-1), the integration events of the commands (outbox, BLK-F0-005; the first ones, of the assignments of
         // schedule, in BLK-F1-004) and the idempotency keys (api, BLK-F0-005) in the database of the identity host, which the API shares in the tests.
-        await new DatabaseMigrator(
-                [
-                    new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new ComplianceSchemaMigration(), new SchedulingSchemaMigration(),
-                    new TimeTrackingSchemaMigration(), new AttendanceSchemaMigration(), new RequestsSchemaMigration(), new NotificationsSchemaMigration(),
-                    new IntegritySchemaMigration(), new ReportingSchemaMigration(), new OutboxSchemaMigration(), new ApiSchemaMigration(),
-                ],
-                TestDatabase.Classification)
-            .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
+        // Right after IdentityServer.StartAsync, nothing has used the database yet: it becomes the copy of a template with these schemas and those of the
+        // identity (IdentityServer.TryMigrateUnusedAsync). Otherwise the migrator runs on it in place, as a deployment over a database in use does.
+        ISchemaMigration[] migrations =
+        [
+            new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new ComplianceSchemaMigration(), new SchedulingSchemaMigration(),
+            new TimeTrackingSchemaMigration(), new AttendanceSchemaMigration(), new RequestsSchemaMigration(), new NotificationsSchemaMigration(),
+            new IntegritySchemaMigration(), new ReportingSchemaMigration(), new OutboxSchemaMigration(), new ApiSchemaMigration(),
+        ];
+        if (!await identity.TryMigrateUnusedAsync(migrations))
+        {
+            await new DatabaseMigrator(migrations, TestDatabase.Classification).MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
+        }
+
         if (dpaAccepted)
         {
             await AcceptDpaAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
@@ -102,6 +107,10 @@ internal sealed class ApiServer : IAsyncDisposable
             // And for the public verification (07 §1.7: 10 every 15 minutes by address): every request of a test server comes from the same address (none).
             // The tests of the host (PublicVerificationEndpointsTests of Jornada.Api.Tests) see the 429.
             host.UseSetting("RateLimiting:AuthSensitive:Requests", "100000");
+
+            // And for the uploads of the imports (07 §1.7: 10 an hour by tenant): the tests of the uploads send many in a row in one tenant.
+            // StructureEndpointsTests.Imports sets its own limits to see the 429.
+            host.UseSetting("RateLimiting:Imports:UploadsPerHour", "10000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

@@ -675,6 +675,7 @@ export const esMX = {
           at: 'Vence el {{date}} a las {{time}}',
           ago: 'Venció hace {{duration}}',
           passed: 'Venció el {{date}} a las {{time}}',
+          none: 'Sin vencimiento',
         },
         context: {
           label: 'Contexto',

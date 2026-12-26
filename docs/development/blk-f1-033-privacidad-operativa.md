@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (18-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27), y una corrección (PR #474: una sola entrega de acceso a la vez por solicitud ARCO, §26). En este PR: la parte **33i-1e-4** (los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4e-1, las solicitudes y sus eventos, con su acceso, §28).
+> **Estado (25-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19), la parte **33i-1b-1** (PR #456: los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20) la parte **33i-1e-1** (PR #458: los handlers completos de los ocho almacenes de Compliance con actos del titular: el convenio, los consentimientos, el DPA y las solicitudes ARCO, con su acceso, §21), la parte **33i-1b-2** (PR #460: los handlers completos de los cuatro almacenes de las correcciones, las notas y las señales de riesgo de TimeTracking, con su acceso, y el MINOR de la revisión de #456, §22) y la parte **33i-1d-2a** (PR #461: el handler completo del aviso de un faltante escalado de Notifications, con su acceso, §23), y la parte **33i-1e-2a** (PR #463: los handlers completos de los cuatro almacenes de Compliance de la bitácora, su red, el legal hold y la bitácora de purga, con su acceso, y el MINOR de la revisión de #461, §24), y la parte **33i-1e-2b** (PR #464: los handlers completos de los dos almacenes de Requests, los pasos de las aprobaciones y sus notas, con su acceso, §25), y la parte **33i-1e-3** (PR #475: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4b, las delegaciones y los escalamientos de las aprobaciones, con su acceso, §27), y una corrección (PR #474: una sola entrega de acceso a la vez por solicitud ARCO, §26), y la parte **33i-1e-4** (PR #478: los handlers completos de los dos almacenes de Requests que creó BLK-F2-004 parte 4e-1, las solicitudes y sus eventos, con su acceso, §28), y la parte **33g-1a** (PR #515: el cimiento de la supresión privilegiada: el dueño dedicado del esquema `retention`, la firma y la verificación de firmas del DbMigrator con el inventario de ADR-IMP-015, y el primer procedimiento firmado, con el plan de las rebanadas de 33g-1, §29). y la parte **33g-1b** (PR #518: las lecturas de la tubería y de `IsHeld()` por cinco procedimientos firmados más y la composición, deshabilitada, del *host* de retención, con los dos seguimientos de #515 en §29, §30) y la parte **33g-1c** (PR #519: las escrituras de la operación, la bitácora de purga, el resumen de la corrida y la ejecución ARCO, por cuatro procedimientos firmados más, §31). y la parte **33g-1d** (PR #520: la bitácora de auditoría de la tubería, la cabeza, la entrada y su red, por tres procedimientos firmados más, y los dos MINOR de la revisión de #519, §32). y la parte **33g-1e** (PR #522: `Location` y `Network` de TimeTracking: sus handlers, con el acceso, y tres procedimientos firmados de supresión, uno por almacén, que omiten disputas, revisiones abiertas y lo retenido; por la corrección de la revisión 1 fallan cerrados: ninguna corrida y ningún borrado real, solo el acceso y el simulacro de una solicitud, §33). Y la parte **33g-1e2** (PR #523: los legal holds evaluados dentro de los procedimientos de supresión de ubicación y red, con la regla de `LegalHolds.Covers` y pruebas de paridad con el dominio; habilita el borrado de una solicitud ARCO; la corrida y los envíos rechazados sin trabajador siguen diferidos con BLK-F2-001, §34) y la parte **33g-1f-1** (PR #525 y #526: la frontera firmada en fallo cerrado de la red de la bitácora, §35) y la parte **33g-1f-2a** (PR #527 y #528: el retiro de la concesión directa transitoria del rol de retención en nueve de las doce tablas, §36). En este PR: la parte **33g-1f-2b** (el retiro de las tres que quedaban, con la frontera firmada en fallo cerrado de las notificaciones y el bloqueo de las notas de solicitud; el rol ya no tiene DML directo sobre ninguna tabla, §37).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -21,7 +21,16 @@
 > 7. **33e-1 — ARCO, recepción y bandeja:** `POST`/`GET /me/arco-requests`, `POST /arco-requests` (RH, y lo que recibe Jornada), `GET /arco-requests?status=&dueBefore=` y `GET /arco-requests/{id}`; el contacto `privacidad@<dominio-oficial>` configurable (§1). **[docs]**
 > 8. **33e-2 — ARCO, ciclo de vida:** `verify-identity`, `extend` (con motivo), `respond` (la resolución autorizada del responsable), `mark-effected`, `reject` y el reenvío del encargado con constancia; `InvalidStateTransition`, `RequestAlreadyResolved`, `ConflictOfInterest`. **[docs]**
 > 9. **33f — `ArcoDeadlineJob`:** por tenant: reenvío, alerta del día 15, vencida después del día 20 y recordatorio de ejecución; eventos sin datos personales para N-32 (la entrega llega con BLK-F1-021). **[docs]**
-> 10. **33g-1 — supresión privilegiada:** procedimientos `retention.*` firmados con certificado (decisión del dueño del 29-nov-2026, nota de BLK-F0-004 §7, y PR #48) y los handlers de TimeTracking para `Location` y `Network` (omiten disputas, revisiones abiertas y lo retenido), con TST-119 (a)–(g), que #48 propone para 11 y asigna a este bloque. **El dueño del esquema `retention` está pendiente** de la `PREGUNTA ABIERTA` de #48 §4 (§5, pregunta 10): esta parte no se diseña sobre "`retention` propiedad de `jornada_retention_role`" (06 §8). **[#48]**
+> 10. **33g-1 — supresión privilegiada:** procedimientos `retention.*` firmados con certificado (decisión del dueño del 29-nov-2026, nota de BLK-F0-004 §7, y PR #48) y los handlers de TimeTracking para `Location` y `Network` (omiten disputas, revisiones abiertas y lo retenido), con TST-119 (a)–(k) (11, desde #48). El dueño del esquema ya no está pendiente: es `jornada_retention_owner` (resolución del 17-dic-2026; §5, pregunta 10), y el mecanismo lo fijan las del 19 y del 22-dic-2026 y ADR-IMP-015. Partida en seis rebanadas, más una de seguimiento (§29):
+>     - **33g-1a** (§29, PR #515): el dueño del esquema, la firma y la verificación del DbMigrator con el inventario, y el primer procedimiento (la cuenta del trabajador);
+>     - **33g-1b** (§30, PR #518): las lecturas de la tubería y la composición del *host* de retención;
+>     - **33g-1c** (§31, PR #519): las escrituras de la operación (`ArcoCommandRun`, `PurgeLogEntry`, `SummaryJson`);
+>     - **33g-1d** (§32, PR #520): la bitácora (`AuditEntry`, `AuditEntryNetwork`, `AuditChainHead`);
+>     - **33g-1e** (§33, PR #522): `Location` y `Network` de TimeTracking (`time.PunchLocation`, `time.PunchNetwork` y `time.RejectedSubmission`): acceso, autorización y simulacro; la supresión falla cerrada hasta 33g-1e2 y BLK-F2-001;
+>     - **33g-1e2** (§34, PR #523): los legal holds dentro de los procedimientos de borrado, con paridad con el dominio, y el borrado de una solicitud ARCO de ubicación y red; la corrida y la pregunta 110 quedan con BLK-F2-001;
+>     - **33g-1f-1** (§35, PR #525 y su corrección #526): la frontera firmada de la red de la bitácora (`compl.AuditEntryNetwork`) en fallo cerrado: su cancelación ARCO anticipada no procede (08 §4.10, resolución de las preguntas 115 a 117) y la supresión ARCO de `Network` termina por la tubería con la red elegible de los marcajes;
+>     - **33g-1f-2a** (§36, PR #527 y #528): el retiro de la concesión directa transitoria en las nueve tablas sin consumidor del DML directo (`time.PunchLocation` y `time.PunchNetwork`, que ya van por sus procedimientos, y siete cuyos caminos fallan cerrados o no aplican); quedan `notif.Notification`, `notif.NotificationDelivery` y `compl.AuditEntryNetwork` (preguntas 118 y 120);
+>     - **33g-1f-2b** (§37, este PR): el retiro final de la concesión directa (`compl.AuditEntryNetwork`, `notif.Notification` y `notif.NotificationDelivery`), la frontera firmada de las notificaciones, que rechaza las dos ramas, y el bloqueo de la cancelación de las notas de solicitud (preguntas 118 a 122, resueltas). **[#48]** para staging.
 > 11. **33g-2 — TST-073** con un job de supresión de prueba (solo en pruebas) y RF-AUT-008 CA1 en su parte mínima. **[#48]** para repetirla en staging.
 > 12. **33h-1 — herramienta administrativa:** `jornada-admin` como **contenedor privado en Azure** con identidad administrada y permisos mínimos, sin acceso SQL general (D56); `arco suprimir|bloquear` con tenant, alcance, folio, resolución autorizada, `dry-run`, `IsHeld()`, control de concurrencia, idempotencia, `AuditEntry` y resultado verificable (salida canónica con su SHA-256); Bicep del contenedor. **[#48]** **[espera 8c-2b]** (acceso a la red privada, decisión del dueño en BLK-F0-008).
 > 13. **33h-2 — `rectificar` y `oponer`:** la propuesta de corrección de BLK-F1-019 y el cambio del método o la regla de verificación asignada. **[#48]** para staging.
@@ -41,7 +50,7 @@
 >         - **33i-1e-2a** (§24, PR #463): los cuatro almacenes de Compliance (`AuditEntry`, `AuditEntryNetwork`, `LegalHold` y `PurgeLogEntry`); **[#48]** para la supresión de `AuditEntryNetwork`;
 >         - **33i-1e-2b** (§25, PR #464): Requests (`ApprovalStep` y `RequestNote`); **[#48]** para la supresión y la disociación de `RequestNote`;
 >       - **33i-1e-3** (§27, PR #475): Requests, las dos tablas de BLK-F2-004 parte 4b (`ApprovalDelegation` y `ApprovalEscalation`), antes de que sus partes 4c y 4j escriban datos reales;
->       - **33i-1e-4** (§28, este PR): Requests, las dos tablas de BLK-F2-004 parte 4e-1 (`Request` y `RequestEvent`), antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales;
+>       - **33i-1e-4** (§28, PR #478): Requests, las dos tablas de BLK-F2-004 parte 4e-1 (`Request` y `RequestEvent`), antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales;
 >     - **33i-1f:** Identity.
 >
 >     Cada rebanada escribe completos los handlers de sus almacenes (`SUPUESTO` de §16, que responde la `PREGUNTA ABIERTA` 27 sin cerrarla). `Location` y `Network` siguen en 33g-1.
@@ -197,7 +206,7 @@ Solo lo que D56 no responde; entre paréntesis, lo que se asume mientras tanto.
 - un certificado compartido solo entre procedimientos con permisos efectivos idénticos por objeto y operación, la misma finalidad, el mismo ámbito de confianza y el mismo ciclo de rotación, y certificados separados antes de ampliar privilegios si divergen;
 - el inventario procedimiento–certificado–permisos en ADR-IMP-015 (`docs/adr/`), que cada PR de código completa al crear un procedimiento y que el DbMigrator comprueba en su paso de firmas (06 §9.1).
 
-Nada de esto está en `main` todavía: `PersonalDataPipeline`, `LegalHoldQueries`, `AuditTrail` y `AuditChain` leen y escriben con EF Core, y `PermissionScriptBuilder` conserva la concesión directa sobre las Suppressible. Lo hacen los PR de código de 33g-1 y siguientes. La resolución documental no es la habilitación operativa.
+Nada de esto está en `main` todavía: `PersonalDataPipeline`, `LegalHoldQueries`, `AuditTrail` y `AuditChain` leen y escriben con EF Core, y `PermissionScriptBuilder` conserva la concesión directa sobre las Suppressible. Lo hacen los PR de código de 33g-1 y siguientes. La resolución documental no es la habilitación operativa. **Actualización (23-dic-2026):** la parte 33g-1a (§29) pone el dueño, la firma, la verificación y el inventario, con un procedimiento; los consumidores y el retiro de la concesión directa siguen pendientes en 33g-1b a 33g-1f. **Resoluciones del dueño en #515 (23-dic-2026), preguntas 107 a 109 de §29, resueltas:** 107, la concesión transitoria se congela como máximo en las doce tablas de ese día, intersecadas con las que siguen siendo Suppressible, y una tabla nueva no hereda DML directo; 108, la rotación sigue por despliegue y cada despliegue deja evidencia pública de cada certificado (huella, número de serie, versión del inventario y del migrador, procedimientos firmados); 109, códigos de error estables (52000 y 52001) probados por código, sin colisión con el catálogo del repositorio. Además, un `DENY` no cuenta como alcance. El texto de 06 §8 va en el PR normativo aparte.
 
 ## 6. Cambios a docs propuestos del bloque (PR de documentación aparte)
 
@@ -1102,7 +1111,7 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 | **33i-1e-2a — la bitácora, el legal hold y la purga** (§24, PR #463) | `compl.AuditEntry`, `LegalHold`, `PurgeLogEntry` (`Audit`) y `compl.AuditEntryNetwork` (`Network`) | De la bitácora, 08 §4.10 da "la parte que identifica al titular": las entradas donde actuó y las que son sobre él, sin quién más actuó. Del hold, que existe y qué congela. `SUPUESTO:` se partió de 33i-1e-2 porque sus seis almacenes de dos módulos pasaban de 1 500 líneas; va primero la mitad de Compliance, que no cambia referencias ni lockfiles y fija cómo se retiene al actor (§24). **[#48]** para la supresión de `AuditEntryNetwork`. |
 | **33i-1e-2b — Requests** (§25, PR #464) | `req.ApprovalStep`, `req.RequestNote` (`Requests`) | Quién decide o decidió un paso se retiene, como el actor de la bitácora (§24); el resultado y su fecha se entregan. El comentario de quien aprueba se entrega cuando responde a lo que pidió el titular (RN-187, 09 F-11), como `CorrectionResponse` en §22; otro texto ajeno se retiene (`PREGUNTA ABIERTA` 90). Requests referencia la parte de retención de `Compliance.Contracts`. **[#48]** para la supresión y la disociación de `RequestNote`. |
 | **33i-1e-3 — Requests, delegaciones y escalamientos** (§27, PR #475) | `req.ApprovalDelegation`, `req.ApprovalEscalation` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4b (#472), antes de que se escriban con datos reales (D56). De una delegación, el papel del titular y el id de su contraparte; quién la creó o cambió solo si fue él (§24). De un escalamiento, el paso, el nivel y cuándo, sin a dónde escaló (`PREGUNTA ABIERTA` 100). Tipos que no son su texto canónico fallan cerrado. Se conservan como el paso: nada se borra. |
-| **33i-1e-4 — Requests, solicitudes y sus eventos** (§28, este PR) | `req.Request`, `req.RequestEvent` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4e-1 (#477), antes de que el primer subtipo escriba una solicitud con datos reales (D56). El titular es el beneficiario. Quién presentó, creó, cambió o actuó solo si fue él (§24, §27). La ruta congelada, el jefe por cuya delegación se decidió y lo que lleva un acto se retienen con su marca (`PREGUNTA ABIERTA` 102, 103 y 106). Una ruta o una carga que no se leen como JSON fallan cerrado. Se conservan como el paso: nada se borra. |
+| **33i-1e-4 — Requests, solicitudes y sus eventos** (§28, PR #478) | `req.Request`, `req.RequestEvent` (`Requests`) | Las dos tablas que creó BLK-F2-004 parte 4e-1 (#477), antes de que el primer subtipo escriba una solicitud con datos reales (D56). El titular es el beneficiario. Quién presentó, creó, cambió o actuó solo si fue él (§24, §27). La ruta congelada, el jefe por cuya delegación se decidió y lo que lleva un acto se retienen con su marca (`PREGUNTA ABIERTA` 102, 103 y 106). Una ruta o una carga que no se leen como JSON fallan cerrado. Se conservan como el paso: nada se borra. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
 
 `Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork` y `RejectedSubmission`) siguen en 33g-1, con la supresión privilegiada (plan, punto 10). Su handler trae su `DeliverAsync`.
@@ -3340,3 +3349,1198 @@ Revertir los cuatro commits (el de código, el de pruebas y los dos de las notas
 - Las dos líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
 - Ningún handler de esta parte borra ni cambia nada, y las dos tablas siguen sin escritor: no hay datos que restaurar.
 - Si BLK-F2-005 ya escribió solicitudes con datos reales, revertir esta parte las deja sin acceso, contra D56 ("antes de usarse con datos reales"): primero hay que revertir esa escritura.
+
+## 29. Supresión privilegiada: el cimiento de los procedimientos firmados (parte 33g-1a)
+
+**Numeración.** §28 y las preguntas 102 a 106 son de 33i-1e-4 (PR #478). Esta sección es §29 y sus preguntas empiezan en la 107.
+
+**Base.** `main` en `738e9046` (con #517). Fuentes vinculantes: las resoluciones del dueño del 29-nov (ratificada el 12-dic), del 17, del 19 y del 22-dic-2026 en el PR #48 (`registro-de-aprobaciones.md` §3), ADR-IMP-015, 06 §8 y §9.1, y TST-119 de 11. Ninguna deja abierto algo que esta parte necesite: el dueño del esquema está resuelto (§5, pregunta 10) y el retiro de la concesión directa tiene su orden (ADR-IMP-015, punto 3).
+
+### El plan de 33g-1 en rebanadas
+
+33g-1 no cabe en un PR. Se parte en seis rebanadas de unas 1 000 a 1 300 líneas escritas a mano cada una. El orden sigue el punto 3 de ADR-IMP-015: primero el mecanismo, luego los consumidores y al final el retiro de la concesión directa. Ninguna rebanada habilita purgas reales, y el *host* de retención sigue deshabilitado hasta 33g-1f.
+
+| Rebanada | Qué | TST-119 |
+|---|---|---|
+| **33g-1a** (PR #515) | El dueño `jornada_retention_owner` y la propiedad de `retention`. El paso de firma del DbMigrator: crea los procedimientos, genera los certificados en el despliegue, firma, desecha la clave privada y concede `EXECUTE` al rol. El paso de verificación de firmas, permisos e inventario. La copia del inventario (`db/retention/inventory.json`) y la tabla de ADR-IMP-015. El primer procedimiento, `retention.usp_FindEmployeeAccount` (la cuenta del trabajador en `identity.TenantMembership`, `PA-021-19`), todavía sin consumidor. La ayuda `CreateSignedPurgeProceduresAsync` actualizada. | (a) fuera de las Suppressible, (b), (c), (d), (g), (h) e (i) |
+| **33g-1b** (§30) | Las lecturas de la tubería: `RetentionRun`, `ArcoRequest` con `ArcoResolution`, `ArcoCommandRun` (idempotencia), `LegalHold` con `LegalHoldCategory`, y las adscripciones de `org` que necesita `IsHeld()`. La composición del *host* de retención: implementaciones de `IEmployeeAccounts`, `ILegalHoldQueries` y de las adscripciones sobre los procedimientos, que solo se registran ahí. `PersonalDataPipeline` lee por ellas con el rol real. | (i) con el consumidor, (k) para las adscripciones |
+| **33g-1c** | Las escrituras de la operación, en su transacción: `INSERT` en `ArcoCommandRun` y en `PurgeLogEntry` y `UPDATE` de `SummaryJson`. Validan la resolución autorizada, la medida, la operación y el tenant. | (e), (j) |
+| **33g-1d** (§32, PR #520) | La bitácora: `AuditEntry`, `AuditEntryNetwork` y la cabeza `integ.AuditChainHead`. El hash de `jornada-audit/v1` sigue en C#. La lectura de la cabeza con `UPDLOCK, ROWLOCK, HOLDLOCK`, la entrada y el avance van en una transacción. Migran `AuditTrail` y `AuditChain` bajo el rol. | (k): carreras, reversión y acceso cruzado |
+| **33g-1e** (§33, PR #522) | Los handlers de TimeTracking para `Location` y `Network`, con procedimientos firmados de supresión. Omiten disputas, revisiones abiertas y lo retenido (`IsHeld()` antes de suprimir, D28). Por la corrección de la revisión 1 (resolución del dueño del 24-dic-2026) fallan cerrados: la corrida da 52002 en las dos llamadas y el borrado de una solicitud da 52002; queda el acceso y el simulacro de una solicitud. | (b), (e) de autorización; la supresión, no |
+| **33g-1e2** (§34, seguimiento de la revisión 1 de #522) | La cobertura de los legal holds evaluada dentro de los procedimientos de borrado de ubicación y red, bajo el mismo candado y en la misma transacción, con semántica equivalente a `LegalHolds.Covers` (adscripciones, categoría, periodo, titular desconocido, `dataDays: null`) y pruebas de paridad con el dominio, escrita sobre los candidatos para que la corrida la use igual. Habilita el borrado de una solicitud ARCO. La supresión por plazo y los envíos rechazados sin trabajador (pregunta 110, que solo se borran por plazo) esperan la política verificable de BLK-F2-001. | (b), (e) de la supresión por solicitud ARCO de ubicación y red, y las pruebas (1)–(5) de la resolución salvo los casos del corte (BLK-F2-001) |
+| **33g-1f-1** | `compl.AuditEntryNetwork`: su frontera firmada con certificado propio, que hoy rechaza toda llamada, y su *handler* con la cancelación ARCO no aplicable por la retención de seguridad (08 §4.10; resolución del 25-dic-2026, preguntas 115 a 117), con lo que la supresión ARCO de `Network` termina por la tubería con la red de los marcajes (§35). La concesión directa se queda. | (e) del rechazo en la frontera; la cancelación de la red de la bitácora, no |
+| **33g-1f-2** | Las demás Suppressible: `time.PunchNote`, `att.AttendanceNote`, `req.RequestNote`, `notif.Notification` con sus entregas, `org.KioskPairingCode`, `time.EmployeePunchState` y las dos de `notif` de faltantes. Migran a procedimientos firmados y después se retira la concesión directa de `PermissionScriptBuilder`; la verificación deja de esperarla en el mismo PR. Puede partirse otra vez por tamaño. | (a) sobre cualquier tabla, (f), (h) sin la diferencia transitoria |
+| **33g-1f-2a** (§36) | El retiro de la concesión directa en las nueve tablas sin consumidor del DML directo: `time.PunchLocation` y `time.PunchNetwork` (ya por sus procedimientos) y `att.AttendanceNote`, `notif.MissingPunchEscalationNotice`, `notif.MissingPunchReconciliation`, `org.KioskPairingCode`, `req.RequestNote`, `time.EmployeePunchState` y `time.PunchNote` (caminos en fallo cerrado o no aplicables). Ningún procedimiento nuevo: los candidatos esperan las preguntas 116, 120 y 121 o BLK-F2-001. | (a) y (h) sobre las nueve tablas, (g) de una concesión devuelta |
+| **33g-1f-2b** (§37) | El retiro final: `compl.AuditEntryNetwork` (pregunta 118), y `notif.Notification` y `notif.NotificationDelivery` con su frontera firmada `retention.usp_SuppressNotifications`, que autoriza y después rechaza las dos ramas (pregunta 120); la cancelación de `req.RequestNote` responde el bloqueo (pregunta 121). La lista queda vacía. | (a) sobre las doce tablas y (h) sin la diferencia, en parte; (e) de la frontera de las notificaciones; (f) y la supresión de las notificaciones, no |
+
+Después siguen 33g-2 (TST-073) y las partes de §0.
+
+### Todos los caminos a `retention` (revisión del PR)
+
+La verificación no se limita a las concesiones sobre el esquema: revisa cada camino del catálogo por el que alguien podría ejecutar los procedimientos, cambiarlos o volver a firmarlos, o tomar su dueño, sus certificados o el rol. La misma lista está en los comentarios de `RetentionSignatureReader`.
+
+**El cierre de principales** (revisión del PR, hilo 5029210727): los principales cuyos derechos incluyen ejecutar o cambiar `retention` son el rol, cada miembro efectivo del rol (los de `sys.database_role_members` en el momento de verificar, no solo los que declara la IaC), el dueño y los usuarios de los certificados. Cada forma de actuar como un principal o de obtener sus derechos (una concesión de clase 4 sobre él, ser su dueño, un módulo que corre como él, una clave o un certificado asociado a él, una pertenencia) se comprueba para cada principal del cierre, y también lo que poseen, porque un módulo `EXECUTE AS OWNER` podría correr como ellos. Antes, el conjunto dejaba fuera a los miembros: `IMPERSONATE`, `CONTROL` o `ALTER` sobre un miembro, o un módulo `EXECUTE AS` el miembro, no se detectaban.
+
+**El contexto privilegiado** (revisión del PR, hilo 5029985238): `dbo`, los roles fijos de la lista (`db_owner`, `db_ddladmin`, `db_securityadmin` y `db_accessadmin`) y todos sus miembros, con los roles anidados y quien despliega, alcanzan `retention` por lo que son. Nadie puede actuar como ellos: ningún módulo corre como uno de ellos (por nombre, como `SELF` o como un `OWNER` que lo sea), ninguna clave o certificado está asociado a uno de ellos y nadie tiene una concesión de clase 4 sobre uno de ellos. Antes, un módulo de `dbo` con `EXECUTE AS OWNER` que llama al procedimiento, con `EXECUTE` a `jornada_app_role`, pasaba la verificación. Regla elegida: la pertenencia efectiva (recursiva) a los roles fijos en el momento de verificar, y no «todo `EXECUTE AS` fuera de `retention`», porque un módulo que corre como un usuario sin alcance no llega a `retention` y la verificación ya revisa lo que alcanza cualquier otro principal; los demás caminos a un contexto privilegiado (un rol anidado, un usuario de certificado o de clave en `db_owner`, un permiso de base) ya son hallazgos de la regla de pertenencia o de permisos de base. Ningún módulo del producto usa `EXECUTE AS` (revisado en `db/**` y `src/**`). Las demás clases de `sys.database_permissions` (tipos, ensamblados, colecciones de esquemas XML, Service Broker, texto completo, claves simétricas y asimétricas) no alcanzan ninguno de esos objetos. Fuera de alcance, porque no están en la base: los inicios de sesión, los permisos de servidor (en Azure SQL Database el administrador del servidor es `dbo`) y la IaC que agrega las identidades a los roles.
+
+| Camino | Por qué llega a `retention` | Qué exige la verificación |
+|---|---|---|
+| Clase 0 (base) | Un permiso de la lista (`EXECUTE`, `CONTROL`, `ALTER`, `TAKE OWNERSHIP`, `ALTER ANY SCHEMA`, `ALTER ANY USER`, `ALTER ANY ROLE`, `ALTER ANY APPLICATION ROLE`, `IMPERSONATE ANY USER`, `ALTER ANY CERTIFICATE`) cubre todo objeto, esquema, principal o certificado; los que crean módulos que pueden correr como otro principal (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE ASSEMBLY`, `CREATE QUEUE`, `ALTER ANY DATABASE DDL TRIGGER`) dejan crear uno con `EXECUTE AS OWNER` en un esquema de `dbo`. | Ninguno, salvo a `dbo`. |
+| Roles fijos | `db_owner`, `db_ddladmin`, `db_securityadmin` y `db_accessadmin` tienen permisos de la lista. | Nadie, salvo `dbo` y quien despliega. |
+| Clase 1 (objeto) y 3 (esquema) | Una concesión sobre un procedimiento o sobre `retention` lo ejecuta o lo cambia. Fuera de `retention`, `ALTER`, `CONTROL` o `TAKE OWNERSHIP` sobre un esquema o un objeto cuyo dueño efectivo alcanza `retention` dejan crear o alterar un módulo que corre como ese dueño (y mover objetos a ese esquema). | Solo el `EXECUTE` del rol, procedimiento por procedimiento, nunca con `WITH GRANT OPTION`; y ninguna de esas tres concesiones, salvo a `dbo` y a quien despliega. |
+| Clase 4 (principal) | `ALTER`, `CONTROL` o `TAKE OWNERSHIP` sobre el rol permiten agregarse a él; `IMPERSONATE`, `CONTROL` o `ALTER` sobre un miembro del rol, el dueño, el usuario de un certificado, `dbo` o un miembro de un rol fijo permiten actuar como ellos o cambiarlos. | Ninguna concesión sobre ningún principal del cierre ni del contexto privilegiado. (SQL Server no deja conceder `IMPERSONATE` sobre el usuario de un certificado; `CONTROL` sí.) |
+| Clase 25 (certificado) | `CONTROL` o `ALTER` sobre un certificado `retention_sign_*` lo cambian o lo borran. | Ninguna concesión sobre ellos. |
+| Miembros del rol | Un miembro ejecuta los procedimientos. | Solo usuarios (SQL, Windows o Entra; la identidad del *host* de retención, que agrega la IaC) que no pertenecen a ningún otro rol. Ni roles (anidados), ni roles de aplicación, grupos o usuarios de certificado, ni la identidad de otro *host*. Hoy el producto no agrega ninguno. |
+| Dueños | Quien es dueño de algo lo controla. | El esquema es de `jornada_retention_owner` y ningún procedimiento tiene dueño propio; el rol y cada certificado del prefijo son de `dbo`. |
+| Lo que poseen los principales del cierre | Un esquema o un módulo del dueño en otro lado encadena propiedad con los procedimientos sin permiso sobre ellos, y un módulo `EXECUTE AS OWNER` en un esquema o con dueño de un miembro corre como el miembro. | Ninguno posee esquemas, objetos, principales, certificados ni claves, salvo `retention`, que es del dueño. |
+| Claves y certificados asociados a un principal | Un módulo firmado con una clave o un certificado asociado a un principal recibe sus permisos. | Ninguno asociado a un principal del cierre o del contexto privilegiado, salvo cada certificado del prefijo a su propio usuario. |
+| Firmas de un certificado del prefijo fuera de `retention` | Un módulo firmado recibe los permisos del usuario del certificado. | Ninguna fuera de `retention`, y ninguna contrafirma. |
+| `EXECUTE AS` | Un módulo (T-SQL, CLR o la activación de una cola) que corre como un principal del cierre o del contexto privilegiado, por nombre, como `SELF` o como `OWNER`, alcanza lo que él alcanza. | Ninguno, en ningún esquema (y en `retention` ninguno en absoluto). |
+| El rol y los usuarios de certificado como receptores | Lo que tienen es lo que alcanzan. | Iguales al inventario en todas las clases, y sin roles. |
+
+**Ni crear después un módulo que corra como el contexto privilegiado** (revisión del PR, hilo 5030814516): la regla de `EXECUTE AS` solo ve los módulos que ya existen. Por eso también es hallazgo, para cualquiera salvo `dbo` y quien despliega, `ALTER`, `CONTROL` o `TAKE OWNERSHIP` (`GRANT` o `WITH GRANT OPTION`) sobre un esquema o un objeto fuera de `retention` cuyo dueño efectivo (el del objeto o, si no tiene, el de su esquema) está en el cierre o en el contexto privilegiado, y cualquier permiso de base que cree un módulo capaz de `EXECUTE AS`. La lista de creación es la de los módulos que pueden correr como otro principal: procedimientos, funciones, ensamblados CLR, colas con activación y disparadores DDL de base; los disparadores DML necesitan `ALTER` sobre la tabla, que ya cubre la regla de clase 1. Vistas, sinónimos, tipos, valores predeterminados y reglas no corren como otro principal, así que no están. `ALTER ANY SCHEMA` ya estaba en la lista. Los roles del producto no tienen ninguno de estos permisos (revisado en `db/security/**` y `PermissionScriptBuilder`).
+
+**La firma respeta los mismos caminos** (hilo 5029513832): antes de quitar un certificado, el paso de firma mira las concesiones sobre el certificado y sobre su usuario, su dueño y su clave privada, además de sus firmas y los permisos y roles de su usuario. Si hay algo, no lo quita y el despliegue falla con la evidencia en su lugar.
+
+**Un `DENY` no es un alcance** (resolución del dueño del 23-dic-2026 en #515): todas las comprobaciones sobre principales que no son el rol ni los usuarios de certificado cuentan solo `GRANT` y `GRANT_WITH_GRANT_OPTION`. El rol y los usuarios de certificado se comparan con el inventario incluido el estado, así que un `DENY` a ellos es una diferencia (rompería un procedimiento), no un alcance.
+
+El paso de firma crea cada certificado con `AUTHORIZATION dbo`. Sin eso, en producción el dueño sería `jornada_migrator`, que es `db_owner` pero no `dbo`, y la verificación lo marcaría. Las pruebas corren como `dbo`, así que ese caso no se puede mutar aquí. Sobre una base migrada por el proceso real del DbMigrator, la verificación queda limpia.
+
+### Qué construye 33g-1a
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Dueño del esquema | `db/security/080_retention.sql` (nuevo) | Crea `jornada_retention_owner` `WITHOUT LOGIN` y le quita `CONNECT`: así ni el dueño de la base puede actuar como él (`EXECUTE AS USER` falla con 916), y sus procedimientos siguen corriendo. Crea `retention` a su nombre, o se lo transfiere. Corre en la transacción de los scripts de seguridad. |
+| Primer procedimiento | `db/retention/usp_FindEmployeeAccount.sql` (nuevo) | `@TenantId` y `@EmployeeId` son obligatorios (52001). Coteja `SESSION_CONTEXT(N'TenantId')` con `@TenantId` y, si falta o es otro, falla antes de leer (52000). Filtra por los dos en SQL y devuelve `TenantId`, `EmployeeId` y `UserId`. Sin `EXECUTE AS`. |
+| Inventario | `db/retention/inventory.json` (nuevo), `RetentionInventory.cs` (nuevo) | Certificados con finalidad, ámbito de confianza, rotación y permisos (por columna cuando aplica), y procedimientos con su certificado. Los permisos son del certificado, así que los procedimientos que lo comparten comparten todo por construcción (punto 4 de ADR-IMP-015). Antes de cualquier SQL se validan los nombres contra un patrón cerrado, las operaciones (solo DML; por columna solo `SELECT` o `UPDATE`), que cada procedimiento tenga su texto y un certificado listado, y que cada certificado firme algo. |
+| Paso de firma | `RetentionProceduresReader.cs` (nuevo) | Es una transacción. Por cada certificado: quita sus firmas, su usuario y el certificado anterior; crea o altera los procedimientos; genera un certificado nuevo, de `dbo`, con una contraseña de `CRYPT_GEN_RANDOM` que vive solo en una variable del lote; crea su usuario sin `CONNECT`; concede exactamente los permisos del inventario; firma; quita la clave privada; concede `EXECUTE` al rol procedimiento por procedimiento. Antes de quitar un certificado mira qué se llevaría consigo (sus firmas y su usuario con sus permisos) y solo lo quita si no hay nada ajeno: uno del inventario, si firma solo procedimientos del inventario (los suyos, o uno que el inventario pasó a otro de sus certificados, que se vuelve a crear y firmar en el mismo paso) y su usuario no tiene roles ni más que los permisos de su fila o los que una fila podría conceder (DML sobre tablas, por columna solo `SELECT` o `UPDATE`, nunca `UPDATE` ni `DELETE` sobre una AppendOnly) sobre una tabla que alguna fila del inventario todavía nombra. Así una fila puede achicarse (una columna o una operación menos), pasar de columnas a la tabla entera o partirse en dos certificados sin bloquear la rotación, que vuelve a crear el usuario con exactamente la fila nueva; un permiso sobre una tabla que ninguna fila nombra es una manipulación y lo deja en su lugar (revisión del PR, hilo 5031149070). Por eso quitar una tabla entera del inventario (que ninguna fila la nombre ya) exige, antes de desplegar, quitar a mano el certificado que la tenía, en este orden: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE`. Su permiso residual no se distingue de una manipulación, así que el paso no lo quita y la verificación detiene el despliegue (seguimiento de #515, parte 33g-1b). Un certificado del inventario que no se rota deja sus procedimientos sin volver a crear, así que podrían quedar con un texto anterior bajo una firma todavía válida: el paso lo informa (`NotRotated`, solo el nombre) y eso solo ya hace fallar el despliegue; uno con el prefijo `retention_sign_` que el inventario ya no lista, si firma solo en `retention` y su usuario no tiene roles, permisos de base ni `WITH GRANT OPTION`, y solo tiene lo que una fila del inventario podría conceder (DML sobre tablas, por columna solo `SELECT` o `UPDATE`), nunca `UPDATE` ni `DELETE` sobre una AppendOnly. Cada retiro queda en `MigrationReport` con el nombre del certificado; el log solo los cuenta (la regla R8 de SEC-047 no deja registrar texto sin clasificar). Tampoco quita un certificado, del inventario o retirado, si alguien tiene una concesión sobre él o sobre su usuario (`GRANT` o `WITH GRANT OPTION`), si su dueño no es `dbo` o si conserva la clave privada (revisión del PR, hilo 5029513832). Un certificado manipulado no se toca, y tampoco nada ajeno al inventario: eso lo encuentra la verificación. |
+| Verificación | `RetentionSignatureReader.cs` y `RetentionSignatureException.cs` (nuevos) | Corre al final, después de la firma. Revisa el dueño: es un usuario sin inicio de sesión, no `dbo`, sin roles, sin permisos propios, y nadie tiene permisos sobre él. Revisa que `retention` solo tenga procedimientos del inventario, del dueño del esquema y sin `EXECUTE AS`. Revisa que cada uno tenga una sola firma, la de su certificado, vigente (`IS_OBJECTSIGNED`), y que no quede clave privada. Compara los permisos del usuario de cada certificado y los del rol con lo esperado (`EXECUTE` por procedimiento más la diferencia transitoria congelada en `TransitionalRetentionTables` ∩ Suppressible, pregunta 107), y revisa que ninguno de los dos pertenezca a un rol. Compara el texto de cada procedimiento desplegado (`OBJECT_DEFINITION`) con el que despliega el paso, con una normalización documentada y mínima: fin de línea, espacios al final de cada línea, líneas vacías al final y la cabecera, que SQL Server guarda como `CREATE   PROCEDURE <nombre>` (borra `OR ALTER`). Una firma válida sobre otro texto es un hallazgo. Busca concesiones sobre `retention` a otros principales o con `WITH GRANT OPTION` y certificados residuales. También busca lo que llega a `retention` desde el nivel de base sin nombrarlo (revisión del PR): un permiso de base concedido a cualquiera salvo `dbo` de una lista explícita de quince (`EXECUTE`, `CONTROL`, `ALTER`, `TAKE OWNERSHIP`, `ALTER ANY SCHEMA`, `ALTER ANY USER`, `ALTER ANY ROLE`, `ALTER ANY APPLICATION ROLE`, `IMPERSONATE ANY USER`, `ALTER ANY CERTIFICATE`, `CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE ASSEMBLY`, `CREATE QUEUE` y `ALTER ANY DATABASE DDL TRIGGER`), y la pertenencia a `db_owner`, `db_ddladmin`, `db_securityadmin` o `db_accessadmin` de cualquiera salvo `dbo` y quien despliega. El producto no concede ninguno: sus únicos permisos de base son los predeterminados de SQL Server (`CONNECT` de cada usuario y los dos `VIEW ANY COLUMN … KEY DEFINITION` de `public`), y sus únicas pertenencias son `jornada_worker_role` en `jornada_app_role` y `dbo` en `db_owner` (comprobado sobre una base migrada por el DbMigrator real). Cualquier hallazgo lanza la excepción y el proceso termina con código distinto de cero. |
+| Orden del DbMigrator | `DatabaseMigrator.cs`, `MigrationRunner.cs` | Después de las semillas: firma y luego verificación (06 §9.1); la verificación suma un hallazgo por cada certificado del inventario que la firma no rotó. `MigrationReport` cuenta los procedimientos firmados, nombra los certificados retirados y trae la evidencia de cada certificado (pregunta 108); el log cuenta los dos y emite la evidencia, un evento por certificado. |
+| Recursos | `Jornada.DbMigrator.csproj` | Incrusta `db/retention/*.sql` e `inventory.json`. |
+| Concesión transitoria y documentación | `PermissionScriptBuilder.cs` (`TransitionalRetentionTables` y `HasTransitionalGrant`), ADR-IMP-015 (fila del inventario, consecuencias, estado) | La concesión directa del rol queda congelada en `TransitionalRetentionTables` ∩ Suppressible (pregunta 107, desde `e7bf2a3b`): una tabla Suppressible nueva no hereda DML directo y una reclasificada lo pierde. |
+| Ayuda de prueba | `AppendOnlyTests.CreateSignedPurgeProceduresAsync` | Ya no crea el esquema a nombre del rol: comprueba que es de `jornada_retention_owner` y concede `EXECUTE` procedimiento por procedimiento. Antes, al ser dueño, el rol los ejecutaba todos. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni referencias. `table-classes.json` y los `packages.lock.json` no cambian. Lo único nuevo en la base es el usuario, el esquema, el procedimiento, un certificado y su usuario, todo idempotente y expandido.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La concesión directa sobre las Suppressible se queda en esta parte, congelada** (punto siguiente). La retiran las resoluciones del 19 y del 22-dic-2026, pero «antes se migran consumidores y permisos» (ADR-IMP-015, punto 3). Hoy la usan los handlers que suprimen con DML directo, por ejemplo el de `notif.Notification`. Retirarla aquí los rompería sin reemplazo, así que va en 33g-1f. Mientras dure, la verificación la espera exactamente (06 §8 y §9.1): no se puede ampliar a otra tabla sin que el despliegue falle (mutación 12).
+- **Concesión transitoria congelada (resuelto, pregunta 107, resolución del dueño del 23-dic-2026 en #515).** `PermissionScriptBuilder.TransitionalRetentionTables` es la lista explícita y revisada de las doce tablas de ese día; el rol recibe `SELECT`, `UPDATE` y `DELETE` directos solo en su intersección con las que siguen siendo Suppressible (`HasTransitionalGrant`). Una tabla Suppressible nueva no hereda DML directo. Una tabla que deja de ser Suppressible lo pierde, porque cada tabla clasificada primero le quita al rol todo permiso. La verificación espera exactamente esa intersección: un permiso residual en otra tabla es un hallazgo y el siguiente despliegue lo revoca. La lista solo se achica. Las purgas reales siguen sin habilitarse: nada en `src/` ni en `db/` fija `Jornada.PurgeMode`, solo el trigger lo lee.
+- `SUPUESTO:` **Certificados generados en el despliegue y rotados en cada uno (`PerDeployment`).** 06 §8 dice: «la clave privada vive en Key Vault o se desecha tras firmar». Se elige desecharla. Así ninguna clave ni contraseña existe fuera del lote que firma: ni en el proceso, ni en logs, ni en el *pipeline*, ni en el repositorio, ni en Key Vault. Como sin clave no se puede volver a firmar, cada despliegue hace un certificado nuevo. Eso cumple «el despliegue vuelve a firmar cada procedimiento que cambió» sin decidir qué cambió, y no deja permisos de un certificado anterior. SQL Server oculta la contraseña de `CREATE CERTIFICATE` y de `ADD SIGNATURE` en las trazas. Aunque se filtrara, ya no protege nada (`pvt_key_encryption_type = 'NA'`). **Resuelto (pregunta 108, 23-dic-2026):** la rotación sigue por despliegue, y cada despliegue deja evidencia de cada certificado en `MigrationReport.Retention` y en la salida del migrador (evento 3): nombre, huella pública (`thumbprint`), número de serie (`cert_serial_number`), los procedimientos que firmó, el SHA-256 del inventario (`RetentionInventory.Sha256`) y la versión del migrador. Sin datos personales ni material privado. La verificación corre antes de declarar listo el despliegue.
+- `SUPUESTO:` **La copia del inventario** (el `SUPUESTO` de ADR-IMP-015) es `db/retention/inventory.json`, más un `db/retention/<procedimiento>.sql` por procedimiento, incrustados en el DbMigrator. La tabla del ADR sigue siendo la que se revisa, y `RetentionInventoryTests` exige que las dos digan lo mismo, fila por fila.
+- `SUPUESTO:` **Un procedimiento se despliega solo si existen los objetos y columnas de su certificado,** como una tabla de `table-classes.json` listada antes que su bloque. En un despliegue el DbMigrator registra todos los módulos, así que existen. La verificación solo espera los desplegados. Las bases de prueba sin `identity` no lo tienen.
+- `SUPUESTO:` **La firma no repara lo ajeno al inventario:** procedimientos de más, concesiones a otros principales, delegaciones, certificados residuales manipulados o permisos de más. Así un despliegue sobre una base manipulada falla, con la evidencia en su lugar, en lugar de esconderlo (TST-119 (g)). Quitar un certificado borra sus firmas en cualquier módulo y su usuario con todo lo que tenía, así que el paso solo quita uno cuando eso no borra nada que el inventario no pudiera haber dado (fila de «Paso de firma»). Un certificado con el prefijo que firma algo fuera de `retention`, o cuyo usuario tiene un rol, un permiso de base, `WITH GRANT OPTION`, un permiso que ninguna fila podría conceder o `UPDATE`/`DELETE` sobre una AppendOnly, se queda y la verificación lo nombra. Lo mismo un certificado del inventario con una firma de más, o con un permiso que ninguna fila podría conceder o sobre una tabla que ninguna fila nombra (una fila que se achica o se parte no lo bloquea; hilo 5031149070). Quitar del inventario una tabla entera sí lo bloquea: el permiso que queda no se distingue de una manipulación, así que se quita a mano antes de desplegar (`DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE`, en ese orden). Y lo mismo cualquiera de los dos si alguien tiene una concesión sobre el certificado (clase 25) o sobre su usuario (clase 4), solo `GRANT` o `WITH GRANT OPTION`, si su dueño no es `dbo` o si conserva la clave privada: quitarlo borraría esa manipulación y el despliegue terminaría en 0 (revisión del PR, hilo 5029513832). Nada más que el paso quite puede llevar una manipulación: nunca quita procedimientos (`CREATE OR ALTER` conserva sus concesiones y su dueño, así que una concesión sobre un procedimiento sobrevive y la verificación la encuentra), ni claves asimétricas, ni firmas que no sean del certificado que rota (una firma de más en otro módulo ya impide rotarlo). El usuario se busca por el `sid` del certificado, nunca por el nombre, así que un principal que solo comparte el nombre no se toca. Hay una excepción inevitable: una firma ajena sobre un procedimiento del inventario desaparece al recrearlo, porque `ALTER` borra las firmas. La verificación la encuentra si corre sola.
+- `SUPUESTO:` **Los permisos de base que cuentan son una lista explícita** (fila de «Verificación»), no todos: `CONNECT`, `SHOWPLAN` o `VIEW DEFINITION` no ejecutan, cambian ni toman nada de `retention`, y los da SQL Server o la IaC. Un `DENY` no cuenta. `IMPERSONATE ANY USER` solo existe en Azure SQL Database (el destino del producto); SQL Server 2022, el de las pruebas, no lo reconoce, así que su prueba usa `CONTROL`. Las pertenencias se miran solo directas y solo en los cuatro roles fijos que implican lo mismo (`db_owner`, `db_ddladmin`, `db_securityadmin` y `db_accessadmin`); un rol propio con un permiso de la lista ya sale como concesión. **Quien despliega queda fuera** de la regla de pertenencia: `jornada_migrator` es `db_owner` durante la ventana de despliegue (`020_roles.sql`, BLK-F0-008) y es quien corre la verificación. Queda fuera solo de esa regla: como miembro de `db_owner` está en el contexto privilegiado, así que ningún módulo puede correr como él y nadie puede tener `IMPERSONATE`, `CONTROL` ni `ALTER` sobre él (hilo 5029985238).
+- `SUPUESTO:` **El dueño no conserva `CONNECT`.** Esto es más estricto que «ningún principal recibe `IMPERSONATE`» (06 §8): cierra también la suplantación por quien tiene `CONTROL` de la base. No cambia nada para los procedimientos.
+- `SUPUESTO:` **El primer procedimiento es la cuenta del trabajador.** Es de lectura, así que no consulta el legal hold ni deja `PurgeLogEntry` (06 §8, condición 1). Además, es el caso donde la firma sola no aísla filas (tabla sin RLS), que es lo que TST-119 (i) prueba. Su consumidor (`IEmployeeAccounts` en el *host* de retención) llega en 33g-1b; hasta entonces nadie lo llama. **`IsHeld()` no aplica en esta parte:** ningún procedimiento suprime.
+- `SUPUESTO:` **«De solo lectura» no se comprueba en SQL:** SQL Server no expone si una clave de `SESSION_CONTEXT` es de solo lectura. Lo garantiza el *host* (05 §4.3), y ya lo prueban las pruebas de RLS.
+- `SUPUESTO:` **Los errores de los procedimientos de `retention`** empiezan en 52000. Son textos fijos en español, sin datos. **Resuelto (pregunta 109, 23-dic-2026):** códigos estables, probados por código (52000 y 52001). El catálogo de números propios del repositorio (`THROW` en `db/` y `src/`) no choca con ellos: 50000 (canje de identidad, dos usos), 50001 a 50004 (semillas de `plat`), 51000 a 51006 (triggers append-only y de contenido inmutable, y los de `plat` y `org`; 51001 tiene dos significados desde antes de este PR: un set publicado de `plat` y las columnas de estado de una tabla de contenido inmutable) y 52000 a 52001 (`retention`).
+- `SUPUESTO:` **El usuario del certificado lee tres columnas, no la tabla:** `TenantId` y `EmployeeId` para el filtro y `UserId` para la respuesta (06 §8: «Devuelve solo las columnas que la tubería usa»).
+- Los certificados se llaman `retention_sign_<finalidad>` y su usuario se llama igual. Un certificado con ese prefijo que el inventario no lista es residual.
+
+### `PREGUNTA ABIERTA`
+
+107. **¿La concesión transitoria sigue a `table-classes.json` o se congela?** 06 §8 la describe «sobre cada tabla que `db/security/table-classes.json` clasifica como Suppressible» y dice que «no se extiende a otras tablas». Con la primera lectura, una tabla Suppressible nueva de otro bloque recibiría DML directo del rol durante la transición. (Se sigue la clasificación, como dice 06 y como espera TST-119 (h). Lo más conservador sería congelarla en las doce de hoy: las nuevas nacerían con procedimientos firmados. Recomendación: congelarla en 33g-1b con un PR de documentación a 06 §8.) **Resuelta por el dueño (23-dic-2026, #515):** «Congelar como máximo las doce tablas actuales de la concesión transitoria. Usar la intersección de la lista explícita revisada y las que siguen siendo Suppressible. Una nueva tabla no hereda DML directo. Retirar permisos residuales y probar altas y reclasificaciones en TST-119.» Hecho en esta parte (SUPUESTO de la concesión congelada).
+108. **Rotación por despliegue o certificado en Key Vault.** Las dos caben en 06 §8. Con rotación por despliegue no hay secreto que custodiar, pero tampoco una huella estable que un auditor pueda anotar entre despliegues; el inventario solo nombra el certificado. (Rotación por despliegue. Si el dueño quiere huella estable, el paso lee la clave de Key Vault con la identidad del *pipeline* y no la desecha. Sería un cambio de 33g-1a, no del mecanismo.) **Resuelta por el dueño (23-dic-2026, #515):** rotación por despliegue, con la evidencia de cada certificado en el despliegue. Hecho en esta parte.
+109. **Números y textos de error de los procedimientos.** 06 no los define. ¿Se documentan en 06 §8, por ejemplo «52000: contexto de tenant ausente o distinto», o basta con el código? (Basta con el código; se proponen en §29 para el PR de documentación.) **Resuelta por el dueño (23-dic-2026, #515):** códigos estables, probados por código; el texto de 06 §8 va en el PR normativo. Sin colisión con el catálogo del repositorio.
+
+### Pruebas
+
+- **`tests/Jornada.IntegrationTests/RetentionSignatureTests.cs`** (nueva, `TST-119`, 39 casos). Usan SQL Server en Testcontainers, la base migrada por el DbMigrator real y un miembro de `jornada_retention_role` con los permisos que da el despliegue:
+  - **(h)** El catálogo muestra a `jornada_retention_owner` como dueño: tipo `S`, sin autenticación, no `dbo`, sin roles, sin permisos y sin nadie con permisos sobre él. Todos los objetos de `retention` son suyos. El rol tiene `EXECUTE` sobre el procedimiento más `SELECT`, `UPDATE` y `DELETE` sobre las Suppressible presentes, y nada sobre los objetos de `PA-021-19`, la bitácora ni `org`. El usuario del certificado tiene exactamente las tres columnas, sin `CONNECT`. La clave privada no está y la firma es vigente. La verificación no encuentra nada.
+  - **(i) y (b)** La lectura directa de `identity.TenantMembership` da 229. Con el contexto de A, el procedimiento devuelve solo la fila de A; con `@TenantId` de B falla con 52000; sin contexto falla con 52000; sin tenant falla con 52001. Con el contexto de B y el mismo id de trabajador, solo sale la cuenta de B. Otro rol de la aplicación no lo ejecuta (229).
+  - **(c) y (g)** El procedimiento alterado después de firmar (mismo texto, por la identidad de despliegue) da 229 y la verificación lo encuentra. Un procedimiento sin firma creado en `retention` y concedido al rol da 229. El DbMigrator vuelve a firmar el suyo, pero falla por el procedimiento y la concesión de más. Al quitarlos, el despliegue vuelve a pasar.
+  - **(d)** El rol intenta 17 cosas y todas fallan, cada una con el número de error exacto que da SQL Server sin el permiso (15151, 3701, 262, 15517, 33268 o 1088, comprobados en SQL Server 2022; revisión del PR): delegar (`GRANT EXECUTE`, con y sin `WITH GRANT OPTION`), crear, alterar y borrar procedimientos, `DROP SIGNATURE` y `ADD SIGNATURE` (este con un certificado de prueba que conserva su clave privada y sobre el que el rol tiene `CONTROL`, así que falla por el procedimiento; como control, con `ALTER` sobre el procedimiento el mismo certificado firma), `ALTER AUTHORIZATION` del esquema y del procedimiento, `EXECUTE AS USER` del dueño, darle a su rol `CONTROL` del esquema, `SELECT` de la tabla o `IMPERSONATE` del dueño, entrar a `db_owner` o a otro rol, apagar la política de RLS y deshabilitar un trigger. Nada cambia. Concederse algo a sí mismo solo da un mensaje de SQL Server y no cambia nada, por eso los intentos van al rol.
+  - **(a)** El rol no hace `UPDATE` ni `DELETE` directos en una tabla Mutable, AppendOnly, ContentImmutable ni en `identity`, con `Jornada.PurgeMode` y sin ella.
+  - **(g)** Treinta y cuatro manipulaciones; cada una produce su hallazgo exacto y, al revertirla, la verificación queda limpia:
+    - un permiso de más y uno de menos en el usuario del certificado;
+    - el usuario del certificado en un rol;
+    - un permiso de más en el rol;
+    - `EXECUTE` delegado a otro rol;
+    - `WITH GRANT OPTION`;
+    - un permiso sobre el esquema;
+    - `IMPERSONATE` sobre el dueño;
+    - el dueño en un rol;
+    - un certificado residual con el prefijo;
+    - una firma con otro certificado;
+    - `EXECUTE` de base a `jornada_app_role` (con él la aplicación ejecuta el procedimiento sin concesión sobre él; la prueba lo comprueba);
+    - `CONTROL` de base a otro rol;
+    - `ALTER ANY SCHEMA` con `WITH GRANT OPTION` al rol de retención;
+    - `jornada_app_role` en `db_ddladmin`;
+    - `ALTER` sobre `ROLE::jornada_retention_role` a `jornada_app_role`;
+    - `CONTROL` sobre el certificado y `CONTROL` sobre su usuario;
+    - `jornada_app_role` como miembro del rol, y un usuario que también está en `jornada_app_role`;
+    - el rol de otro dueño, el certificado de otro dueño y el procedimiento con dueño propio;
+    - un esquema, un procedimiento, un rol y un certificado que poseen el dueño o el rol;
+    - un procedimiento de `dbo` con `EXECUTE AS` el dueño;
+    - sobre un miembro del rol (hilo 5029210727): `IMPERSONATE` y `CONTROL` a `jornada_app_role`, un procedimiento de `dbo` con `EXECUTE AS` el miembro, otro `EXECUTE AS OWNER` cuyo dueño es el miembro, un esquema del miembro y un certificado cuyo usuario se agrega al rol.
+
+    Ocho `DENY` sobre esos mismos caminos (el procedimiento, el esquema, la base, el rol, el dueño, el certificado, su usuario y un miembro del rol) dejan la verificación limpia.
+
+    Un inventario más estrecho que la base tampoco pasa, y una delegación hace fallar a `MigrateAsync`.
+  - **(g) por el camino real** (`MigrateAsync`, revisión del PR): tres certificados manipulados. Uno residual que firma un procedimiento de `dbo`, uno residual cuyo usuario puede borrar de una AppendOnly (`sample.SampleEvent`) y el del inventario con un permiso de más. En los tres el despliegue falla con un hallazgo que nombra el certificado, y después siguen el certificado y su firma o su permiso.
+  - **El contexto privilegiado** (hilo 5029985238), ocho casos, cada uno revertido: el procedimiento de la revisión (`dbo.usp_Bridge`, `EXECUTE AS OWNER`, llama al procedimiento y tiene `EXECUTE` a `jornada_app_role`; la prueba comprueba que la aplicación obtiene la fila por él), `EXECUTE AS 'dbo'`, `EXECUTE AS SELF` creado por `dbo`, `EXECUTE AS` un miembro de `db_ddladmin`, `IMPERSONATE` sobre un miembro de `db_owner`, `CONTROL` sobre un usuario de un rol anidado en `db_owner` y un usuario de certificado en `db_owner`; un `DENY IMPERSONATE` sobre un miembro de `db_owner` no da el hallazgo de la concesión.
+  - **Lo que lleva el certificado mismo** (`MigrateAsync`, hilo 5029513832), cinco casos: `CONTROL` sobre el certificado del inventario, `CONTROL` sobre su usuario, el certificado de otro dueño, el certificado reconstruido con la clave privada conservada y `CONTROL` sobre un certificado retirado por lo demás limpio. En los cinco el despliegue falla, la manipulación sigue después, y al deshacerla el siguiente despliegue pasa limpio (y el retirado se retira).
+  - **Un certificado del inventario reconstruido** con su nombre, su usuario y sus permisos, que además firma un procedimiento de `dbo` y luego desecha la clave: la verificación lo encuentra solo por su firma fuera de `retention`, y el despliegue falla además porque la firma no lo rota (revisión del PR).
+  - **Filas que se achican o se parten** (`MigrateAsync`, hilo 5031149070): una fila que pierde una columna, una que pierde una operación, una que pasa de columnas a la tabla entera y una que se parte en dos certificados rotan sin intervención, y el usuario queda con exactamente la fila nueva; un `UPDATE` residual sobre una AppendOnly que una fila todavía nombra sigue impidiendo la rotación y el despliegue falla.
+  - **Procedimiento movido de certificado** (revisión del PR): con el inventario v1, `retention_sign_a` firma `usp_X` y `usp_Y`; con el v2, `usp_Y` pasa a `retention_sign_b` y cambia el texto de `usp_X`. Por `MigrateAsync`, el v2 despliega limpio: `usp_X` tiene el texto nuevo firmado por `a`, `usp_Y` está firmado por `b` y la verificación no encuentra nada.
+  - **Texto comparado:** con el mismo despliegue, un inventario que solo cambia fines de línea, espacios finales y líneas vacías no da hallazgos; uno con un comentario de más en el texto da exactamente el hallazgo del texto. (Volver a firmar un texto alterado con el certificado del inventario no es posible: su clave privada ya no existe.)
+  - **Crear o alterar después un módulo del contexto privilegiado** (hilo 5030814516), seis casos, cada uno revertido: `CREATE PROCEDURE` con `ALTER` sobre `SCHEMA::dbo`, `CREATE PROCEDURE` solo, `CONTROL` sobre `SCHEMA::dbo`, `ALTER` sobre un procedimiento de `dbo`, `TAKE OWNERSHIP` sobre `SCHEMA::dbo`, y un `DENY ALTER` sobre `SCHEMA::dbo` que deja la verificación limpia.
+  - **Altas y reclasificaciones** (pregunta 107, por el DbMigrator, en `TransitionalRetentionGrantTests`, que no depende de la verificación de firmas y lee `sys.database_permissions`): una tabla Suppressible nueva (`sample.SampleRecord` reclasificada) no recibe DML directo del rol; `time.PunchNote` reclasificada como Mutable lo pierde y lo recupera al volver a la clasificación del producto; un `DELETE` residual en otra tabla no sobrevive al siguiente despliegue.
+  - **Evidencia del despliegue** (pregunta 108): `MigrationReport.Retention` trae el SHA-256 del inventario usado, la versión del migrador y, por certificado, la huella y el número de serie que muestra `sys.certificates` y los procedimientos que firmó. La salida del proceso real lo dice con la huella nueva (cada despliegue rota) y sin clave privada.
+  - **Retiro limpio:** un certificado de una fila anterior del inventario, que solo firmaba un procedimiento de `retention` (el procedimiento pasa a otro certificado), se quita con su usuario, el procedimiento queda firmado por el nuevo y `MigrationReport` lo nombra.
+  - **Firma imposible:** con un texto de procedimiento inválido, el despliegue falla y la transacción revierte; la firma anterior sigue intacta.
+  - **Proceso real:** el DbMigrator como proceso, con el inventario y la clasificación del producto, termina en 0 y deja el procedimiento firmado y la verificación limpia. Después de una delegación termina con código distinto de cero y lo dice en su salida.
+- **`tests/Jornada.IntegrationTests/TransitionalRetentionGrantTests.cs`** (nueva, `TST-119`, 1 caso): la concesión transitoria congelada (pregunta 107), con el DbMigrator y `sys.database_permissions`, sin la verificación de firmas, para que sobreviva a un rollback de la firma (hilo 5030816644).
+- **`tests/Jornada.IntegrationTests/RetentionInventoryTests.cs`** (nueva, sin SQL, 11 casos): el inventario del DbMigrator y la tabla de ADR-IMP-015 coinciden fila por fila. Cada procedimiento tiene su texto, sin `EXECUTE AS`, y un certificado con permisos. Nueve inventarios mal formados se rechazan antes de cualquier SQL; entre ellos, un nombre que intenta salirse de sus corchetes y una operación que no es DML.
+- `AppendOnlyTests`: la ayuda actualizada. Siguen en verde las seis clases que la usan.
+
+No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.txt`): TST-119 no está completo, y SEC-002, SEC-004 y SEC-005 tampoco se cierran aquí. Ningún nombre de prueba lleva un id de CA.
+
+**Mutaciones**, sesenta y tres. Cada una se aplicó, corrió con `RetentionSignatureTests` y se revirtió con `git checkout`, comprobando `git status` limpio. Las doce primeras se corrieron con las 8 pruebas de entonces, la 13 a la 19 con 12 casos y la 20 a la 55 con los casos del código final (15, 16 desde la 39, 21 desde la 45, 29 desde la 51, 34 desde la 56 y 39 desde la 61; la 39 y la 40 detectadas por la prueba que ahora vive en `TransitionalRetentionGrantTests`):
+
+1. **Sin firma** (el paso no ejecuta `ADD SIGNATURE`): fallan las 8.
+2. **El esquema vuelve a ser del rol** (`080_retention.sql` con `AUTHORIZATION jornada_retention_role`): fallan las 8, porque la verificación detiene cada migración.
+3. **Concesión directa restaurada** (el paso concede al rol `SELECT` sobre `identity.TenantMembership`): fallan las 8, por la misma razón.
+4. **Sin la comprobación del tenant** en el procedimiento: falla la de (i) y (b) (devuelve filas sin contexto y con el tenant de B).
+5. **Sin el filtro por tenant** en el procedimiento: fallan 4 (con el contexto de A sale también la cuenta de B).
+6. **Sin desechar la clave privada:** fallan las 8.
+7. **El dueño conserva `CONNECT`:** fallan las 8.
+8. **La verificación no busca concesiones ajenas:** fallan 2, la de las manipulaciones y la del proceso real (termina en 0 con la delegación).
+9. **La verificación no revisa firmas:** fallan 2, la del procedimiento alterado y la de las manipulaciones.
+10. **La verificación no compara los permisos del rol:** fallan 2.
+11. **Sin rotación** (no se borra el certificado anterior): fallan 3; el segundo despliegue choca con el certificado que ya existe.
+12. **DML directo del rol en las tablas Mutable** (en `PermissionScriptBuilder`): fallan las 8, porque la verificación detiene cada migración (el rol tiene permisos fuera de lo esperado).
+13. **Sin la guarda del retiro** (se quita todo certificado con el prefijo que el inventario no lista): fallan 2, el residual que firma en `dbo` y el que borra de una AppendOnly; el despliegue pasa limpio y la evidencia desaparece.
+14. **Sin la guarda de la rotación** (se rota el certificado del inventario aunque tenga un permiso de más): falla 1, el permiso de más desaparece sin hallazgo.
+15. **Sin la regla de AppendOnly en el retiro:** falla 1, el residual que borra de `sample.SampleEvent`.
+16. **La verificación no mira los permisos de base** (la cláusula `class = 0` no encuentra nada): falla 1, la de las manipulaciones.
+17. **Sin `db_ddladmin` en los roles fijos:** falla 1, la de las manipulaciones.
+18. **El rol con `ALTER` sobre `SCHEMA::retention`** (concedido en la prueba antes de los intentos): falla 1, la de los intentos (`ALTER` y `DROP PROCEDURE` pasan). Concedido desde `PermissionScriptBuilder` lo detiene además la verificación (fallan 2).
+19. **El rol con `CONTROL` sobre el procedimiento:** falla 1, la de los intentos.
+20. **Rotación estricta** (un certificado del inventario solo se rota si firma únicamente sus propios procedimientos): falla 1, el procedimiento movido; el despliegue falla porque `retention_sign_a` no se rota.
+21. **Sin el hallazgo de los certificados no rotados:** falla 1, el certificado reconstruido; el despliegue pasa limpio.
+22. **Sin la comparación del texto:** falla 1, la del texto comparado.
+23. **Rotación estricta y sin el hallazgo de no rotados:** fallan 2. El procedimiento movido lo detiene la comparación del texto (`usp_X` con el texto de v1).
+24. **Las tres a la vez** (el código antes de esta revisión): fallan 3. El despliegue del v2 termina sin error y `usp_X` conserva el texto de v1, que es el escenario de la revisión.
+25 a 36. **Cada cláusula de «todos los caminos» quitada:** concesiones de clase 4, de clase 25, el tipo de los miembros del rol, los miembros que están en otro rol, el dueño del rol, el dueño de los certificados, los esquemas, objetos, principales y claves que poseen, las firmas fuera de `retention` y `EXECUTE AS`. Cada una hace fallar la prueba de manipulaciones o la del certificado reconstruido.
+39. **Concesión transitoria sin congelar** (todas las Suppressible): falla la de altas y reclasificaciones.
+40. **Concesión transitoria sin exigir Suppressible** (solo la lista): falla la de altas y reclasificaciones.
+37 y 38. **Un `DENY` cuenta como alcance** (sin el filtro de estado en las concesiones sobre `retention` y sobre sus principales): falla la prueba de manipulaciones, en sus casos `DENY`.
+41. **El cierre sin los miembros del rol** (el conjunto de principales vuelve a ser el rol, el dueño y los usuarios de certificado; hilo 5029210727): falla la de manipulaciones (`IMPERSONATE` sobre el miembro no da hallazgo).
+42. **`EXECUTE AS OWNER` sin resolver al dueño del módulo:** falla la de manipulaciones (el procedimiento cuyo dueño es el miembro no da hallazgo).
+43. **Sin la cláusula de claves y certificados asociados a un principal del cierre:** falla la de manipulaciones.
+44. **La regla de miembros compara contra el cierre completo** (en lugar del rol, el dueño y los usuarios de certificado): fallan 10 de las 16, todas las que verifican una base limpia, porque cada miembro sería un hallazgo.
+45. **El paso de firma no mira las concesiones sobre el certificado** (clase 25; hilo 5029513832): fallan 2, la concesión sobre el certificado del inventario y sobre el retirado; el despliegue termina en 0 y la concesión desaparece.
+46. **No mira las concesiones sobre el usuario del certificado** (clase 4): falla 1.
+47. **No mira el dueño del certificado:** falla 1.
+48. **No mira la clave privada:** falla 1, el certificado reconstruido con la clave.
+49. **`IsRetirable` sin esas comprobaciones:** falla 1, el retirado con una concesión.
+50. **`IsRotatable` sin esas comprobaciones:** fallan 4, los del certificado del inventario.
+51. **El contexto privilegiado sin los miembros de los roles fijos** (solo `dbo` y los roles; hilo 5029985238): fallan 4, `IMPERSONATE` sobre un miembro de `db_owner`, `CONTROL` sobre el usuario del rol anidado, `EXECUTE AS` un miembro de `db_ddladmin` y el usuario de certificado en `db_owner`.
+52. **Sin la recursión** (solo los miembros directos): falla 1, el usuario del rol anidado.
+53. **Sin la cláusula de clase 4 sobre el contexto privilegiado:** fallan 2.
+54. **`EXECUTE AS` solo sobre el cierre, sin el contexto privilegiado:** fallan 4, el procedimiento de la revisión, `EXECUTE AS 'dbo'`, `SELF` y el miembro de `db_ddladmin`.
+55. **Claves asociadas solo al cierre:** falla 1, el usuario de certificado en `db_owner`.
+
+56. **Sin la regla de clase 1 y 3 sobre los dueños que alcanzan `retention`** (hilo 5030814516): fallan 4, `ALTER` y `CONTROL` sobre `SCHEMA::dbo`, `ALTER` sobre el procedimiento de `dbo` y `TAKE OWNERSHIP`.
+57. **Solo la clase 3:** falla 1, `ALTER` sobre el procedimiento de `dbo`.
+58. **Sin `CREATE PROCEDURE` en los permisos de base:** falla 1.
+59. **Un `DENY` cuenta en la regla nueva:** falla 1, el caso `DENY`.
+60. **Sin `TAKE OWNERSHIP` en la regla nueva:** falla 1.
+
+61. **Rotación estricta otra vez** (solo los permisos de la fila nueva; hilo 5031149070): fallan 4, las filas que se achican o se parten.
+62. **Sin exigir que alguna fila nombre la tabla:** falla 1, el certificado del inventario con un permiso de más sobre `identity.User`, que se rota y lo borra sin hallazgo.
+63. **Sin la regla de AppendOnly en lo que una fila puede conceder:** fallan 2, el `UPDATE` residual de la rotación y el residual del retiro que borra de `sample.SampleEvent`. Al correrla se vio que los dos certificados retirados de la prueba (g) conservaban su clave privada, así que desde el hilo 5029513832 los detenía esa regla y no la suya; ahora la desechan, y la 63 y quitar la guarda del retiro vuelven a fallar por su propia regla.
+
+`dbo` se agrega al contexto aunque SQL Server ya lo lista como miembro de `db_owner`: no depende de esa fila. Por eso quitarlo no es una mutación detectable.
+
+Las mutaciones que pide la parte son: firma quitada (1), concesión restaurada (2, 3 y 12) y comprobación del tenant quitada (4 y 5). `IsHeld()` omitido no aplica: ningún procedimiento de esta parte suprime.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet restore Jornada.slnx --locked-mode`: sin cambios en los `packages.lock.json`.
+- `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`:
+  - `Jornada.ArchitectureTests`: 241;
+  - `Jornada.Api.Tests`: 315 (con el gate del inventario de datos personales);
+  - `Jornada.Repo.Tests`: 42;
+  - `Jornada.Modules.Compliance.Tests`: 503.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `RetentionSignatureTests` (39), `TransitionalRetentionGrantTests` (1) y `RetentionInventoryTests` (11), en verde sobre el código final;
+  - las clases que usan la ayuda o el rol de retención, o que corren el DbMigrator completo: `AppendOnlyTests`, `DatabasePermissionsTests`, `RlsCoverageTests`, `ArcoSchemaTests`, `AuditTrailTests`, `PunchSchemaTests`, `RetentionSchemaTests`, `ExportSchemaTests`, `RiskSignalSchemaTests` (68 junto con `RetentionInventoryTests`), y `AttendanceEventSchemaTests`, `CorrectionExportQueriesTests`, `KioskSchemaTests`, `NotificationRetentionTests`, `NotificationSchemaTests`, `PublicVerificationRecordTests`, `RequestNoteSchemaTests`, `TenantIsolationTests`, `IdentitySchemaTests`, `SchedulingRetentionTests`, `MissingPunchEscalationNoticeTests`, `ArcoAccessExportTests` y `JobsTests` (105). Todo en verde.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 13 archivos C# tocados: sin cambios.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Procedimientos firmados de retención: dueño, firma y verificación (33g-1a)"`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py --base origin/main --head HEAD`: los cinco en OK.
+
+La suite completa de integración no se corrió aquí; la corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:**
+  - el dueño sin `CONNECT`;
+  - el nombre de los certificados (`retention_sign_<finalidad>`, usuario del mismo nombre) y la rotación `PerDeployment`, con la clave privada desechada en el despliegue (pregunta 108);
+  - la copia del inventario en `db/retention/inventory.json`;
+  - `retention.usp_FindEmployeeAccount(@TenantId, @EmployeeId)` con sus errores estables 52000 y 52001 (pregunta 109, resuelta);
+  - la concesión transitoria congelada en las doce tablas del 23-dic-2026, intersecadas con las Suppressible, sin herencia para las tablas nuevas (pregunta 107, resuelta);
+  - la evidencia de cada despliegue: huella, número de serie, versión del inventario y del migrador, y procedimientos firmados (pregunta 108, resuelta);
+  - que un `DENY` no cuenta como alcance, y la tabla de todos los caminos a `retention`.
+- **06 §9.1:** el paso de firma, antes de la verificación, los dos después de las semillas; la verificación incluye que no quede clave privada, que no haya `EXECUTE AS` y que el usuario del certificado y el rol no pertenezcan a un rol.
+- **11 TST-119 (h):** agregar que la clave privada no está y que el dueño no tiene `CONNECT`.
+- **05 §4.4:** nombrar a `jornada_retention_owner` entre los principales.
+
+### Rollback
+
+Revertir solo los commits de la firma y la verificación (ver abajo); no hay migraciones de EF. Lo que dejó el DbMigrator en una base ya desplegada es el usuario `jornada_retention_owner`, el esquema `retention`, el procedimiento, el certificado `retention_sign_account_read` con su usuario y el `EXECUTE` del rol. Con el código anterior, un despliegue no lo toca ni lo verifica, y nadie llama al procedimiento. Se puede dejar (expandido, sin datos) o limpiar a mano en este orden: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de `retention_sign_account_read`, luego `DROP PROCEDURE retention.usp_FindEmployeeAccount`. El esquema y su dueño pueden quedarse: el código anterior no los usa.
+
+**La lista congelada se conserva siempre** (resolución del dueño en #515, hilo 5029210727). Esta parte congeló la concesión directa del rol en `TransitionalRetentionTables` ∩ Suppressible (pregunta 107). Revertirla entera la descongelaría: con el `PermissionScriptBuilder` anterior, una tabla que después se clasifique Suppressible volvería a recibir DML directo, contra la pregunta 107. Por eso un rollback revierte solo la firma y la verificación (`080_retention.sql`, `db/retention/`, `RetentionProceduresReader`, `RetentionSignatureReader`, `RetentionInventory` y su paso en `DatabaseMigrator`) y conserva `TransitionalRetentionTables`, `HasTransitionalGrant` y la intersección en `PermissionScriptBuilder`, con su prueba: `TransitionalRetentionGrantTests.cs` se queda, porque no usa `RetentionSignatureReader` ni el inventario, y `RetentionSignatureTests.cs` se revierte con la firma (hilo 5030816644). Revertir la firma nunca amplía permisos.
+
+## 30. Supresión privilegiada: las lecturas de la tubería y el *host* de retención (parte 33g-1b)
+
+Segunda rebanada de 33g-1 (§29, «El plan de 33g-1 en rebanadas»). La tubería de datos personales y `IsHeld()` leen la corrida, la solicitud ARCO con su resolución autorizada, lo ya ejecutado de una medida, los legal holds con sus categorías y las adscripciones de `org` por procedimientos firmados de `retention`, cada uno con su certificado. La composición del *host* de retención registra esas lecturas y la cuenta del trabajador por `retention.usp_FindEmployeeAccount`, y solo ella. Ese *host* sigue deshabilitado: ningún *host* desplegado la llama y no se habilita ninguna purga real (ADR-IMP-015, punto 3; resolución del dueño del 22-dic-2026). Las escrituras de la operación (33g-1c) y la bitácora (33g-1d) siguen por el contexto del módulo, así que con el rol real la tubería todavía no puede terminar una operación que escriba.
+
+Trae también los dos seguimientos de #515 en §29: el rollback empieza por «Revertir solo los commits de la firma y la verificación» (MINOR 5031488037), y la fila «Paso de firma» y el `SUPUESTO` «La firma no repara lo ajeno al inventario» dicen que quitar una tabla entera del inventario exige quitar a mano el certificado antes de desplegar, y por qué (hilo 5031149070).
+
+### Qué construye 33g-1b
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Cinco procedimientos de lectura | `db/retention/usp_GetRetentionRun.sql`, `usp_GetArcoResolution.sql`, `usp_FindArcoCommandRun.sql`, `usp_ListLegalHolds.sql`, `usp_GetHoldPlacements.sql` (nuevos) | Cada uno coteja el `SESSION_CONTEXT` con su `@TenantId` (52000) y exige sus parámetros (52001), como el de 33g-1a, y filtra por el tenant además de la RLS, que aplica también al usuario del certificado. Devuelven solo las columnas que se leen: el estado y el resumen de la corrida; el estado, el titular, la forma canónica y el SHA-256 de la resolución (una fila por solicitud); los totales y el SHA-256 de la ejecución real, nunca la de un simulacro; los holds no levantados con sus categorías, en una instrucción, sin el expediente ni el motivo; y, de `org`, si el trabajador es del tenant, sus relaciones laborales (empleador y fechas) y sus adscripciones (centro y fechas). |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Cinco filas y cinco certificados nuevos, `PerDeployment`, uno por procedimiento: cada uno lee tablas distintas, así que no comparten permisos efectivos y no comparten certificado (punto 4 del ADR). Permisos por columna: `SELECT` de las columnas que su procedimiento lee y de las que filtra. |
+| Lecturas del módulo | `Retention/RetentionReads.cs` (nuevo), `PersonalDataPipeline.cs`, `LegalHoldQueries.cs` | `IRetentionReads` es lo que la tubería e `IsHeld()` leen. `ContextRetentionReads` lo hace con el contexto del módulo y las adscripciones de Organization, como antes, en todos los *hosts*. La tubería ya no lee la corrida con seguimiento: escribe solo su resumen, por su llave, en la transacción del comando (hasta 33g-1c, por el contexto). Si un comando anterior del mismo *scope* dejó la corrida seguida, reutiliza esa entrada y marca solo `SummaryJson` (revisión de #518, 5032655836). |
+| Lecturas firmadas | `Retention/SignedRetentionReader.cs`, `Infrastructure/Persistence/RetentionProcedureReader.cs`, `Infrastructure/Identity/Accounts/SignedEmployeeAccountReader.cs` (nuevos) | Llaman a los procedimientos en la conexión y la transacción del comando, cuya sesión ya tiene el tenant; fuera de un comando fallan en lugar de abrir una conexión sin tenant. `SignedEmployeeAccountReader` contesta solo el usuario de un trabajador; el estado de una membresía y las cuentas activas, que el *host* de retención no lee, fallan cerrado. |
+| Composición del *host* | `ComplianceModule.AddComplianceRetentionHost`, `AddSignedEmployeeAccounts`, `Jornada.Worker/RetentionHost.cs` (nuevo) | `RetentionHost.AddRetentionReads` reemplaza las dos lecturas sobre los módulos del Worker (05 §4.4: `jornada_retention` en el Worker, con conexión propia). `WorkerHost` no la llama. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las adscripciones estrictamente necesarias** (resolución del 22-dic-2026) son las que `LegalHolds.Covers` mira: las relaciones laborales para un hold de razón social y las adscripciones para uno de centro, más saber si el trabajador es del tenant. No se leen la zona ni el departamento del centro, los equipos, los grupos ni los jefes. Por eso las adscripciones que devuelve `SignedRetentionReader` llevan la zona vacía, y esas adscripciones solo sirven para `IsHeld()`.
+- `SUPUESTO:` **Un certificado por procedimiento.** Los cinco leen tablas distintas. Compartir uno daría a cada procedimiento las tablas de los otros, contra el punto 4 de ADR-IMP-015.
+- `SUPUESTO:` **Los mismos errores que el de 33g-1a** (52000 sin contexto o con otro tenant, 52001 sin parámetros; pregunta 109). Cada mensaje nombra su procedimiento.
+- `SUPUESTO:` **La conexión propia del *host* llega con su habilitación.** La composición fija qué se registra; la cadena de conexión de `jornada_retention`, sus jobs y el arranque son de 33g-1f, cuando ya no quede DML directo. Así esta parte no deja nada que pueda correr con el rol.
+- `SUPUESTO:` **El filtro explícito por tenant es defensa en profundidad.** Las tablas de estos procedimientos tienen RLS. Quitar solo el filtro no cambia ninguna prueba: la RLS ya aísla, y la comprobación del contexto falla antes.
+
+### `PREGUNTA ABIERTA`
+
+Ninguna nueva.
+
+### Pruebas
+
+`tests/Jornada.IntegrationTests/RetentionReadsTests.cs` (nuevo, `[Trait("TST", "TST-119")]`, 4 casos), con los permisos que da el DbMigrator:
+
+- **Certificados e inventario:** cada uno de los seis procedimientos está firmado por su certificado, sin clave privada, y el usuario de cada certificado tiene exactamente las columnas del inventario; el rol, solo `EXECUTE` sobre cada uno y nada sobre las nueve tablas; la verificación del migrador no encuentra nada.
+- **TST-119 (b) y (k) de lectura:** como miembro del rol, la lectura directa de las nueve tablas y la escritura directa de `compl.RetentionRun` y de las tres de `org` dan 229; con el contexto de A, los ids de B no devuelven filas, el `@TenantId` de B da 52000 y la falta de parámetros 52001; sin contexto, 52000; otra identidad de la aplicación no los ejecuta (229). Las filas son las columnas esperadas, sin el hold levantado.
+- **TST-119 (i) con su consumidor y `IsHeld()` con el rol real:** un inicio de sesión de `jornada_retention_role` detrás de la composición del *host*. `IsHeld()` retiene por la adscripción, no retiene fuera de ella, retiene un día sin adscripción, y no resuelve a un trabajador de B ni a uno desconocido. `IEmployeeAccounts` da el usuario del trabajador de A y no el de B; lo que no lee falla. Fuera de un comando, la lectura firmada falla. Control: con las lecturas de los demás *hosts*, el mismo rol recibe 229.
+- **`IsHeld()` por lo que solo leen ciertos holds** (revisión de #518, 5032646856): un hold de razón social sobre Alfa retiene a Ana por su relación laboral y uno de otra razón social no; un hold con periodo del 10 al 20 de marzo retiene marzo y no del 1 al 9 ni del 21 al 31; un hold sin categorías retiene cualquier categoría.
+- **La tubería con el rol real:** corrida desconocida, de B, ya registrada (`AlreadyDone`), con resumen ilegible y cerrada; solicitud desconocida, de B, con otra resolución, con una medida que no ordena, no respondida (un simulacro no es ejecución) y ya ejecutada (`AlreadyDone`, aunque ya no esté respondida). Control: con las lecturas de los demás *hosts*, 229.
+- `PersonalDataPipelineTests`: dos operaciones reales de la misma corrida (otra medida) por el despachador de un mismo *scope* registran las dos en el resumen (revisión de #518, 5032655836). El handler falso de prueba ahora responde a la medida (`Dissociated` para disociar).
+- `HostsSmokeTests` (Api.Tests): el Worker registra las lecturas del contexto; con `RetentionHost.AddRetentionReads`, las firmadas, y el contenedor se valida.
+
+Se ajustan dos casos de `RetentionSignatureTests` que armaban un inventario con solo el primer certificado o el primer texto: ahora parten del inventario completo.
+
+**Mutaciones** (cada una revertida; la clase de la prueba falla con el cambio y pasa sin él):
+
+1. `usp_GetRetentionRun` sin la comprobación del contexto: falla 1 (SEC_002).
+2. `usp_ListLegalHolds` sin `Status <> 'Released'`: falla 1.
+3. `usp_FindArcoCommandRun` sin `IsDryRun = 0`: falla 1 (D56: el simulacro contaría como ejecución).
+4. El certificado de la corrida sin la columna `SummaryJson`: fallan 2 (SEC_002 y D56: el procedimiento da 229).
+5. `AddComplianceRetentionHost` sin el reemplazo: fallan 2 (D28 y D56 con 229).
+6. `SignedRetentionReader` sin las adscripciones: falla 1 (D28: Bruno quedaría retenido).
+7. `SignedRetentionReader` que da placements a un trabajador que no es del tenant: falla 1 (D28).
+8. `SignedEmployeeAccountReader` que lee la columna del tenant en lugar del usuario: falla 1 (D28).
+9. La tubería sin escribir el resumen de la corrida: falla 1 de `PersonalDataPipelineTests`.
+10. `SignedRetentionReader` sin las categorías de los holds: falla 1 (D28).
+11. `SignedRetentionReader` que no lee el resumen de la corrida: falla 1 (D56).
+12. `SignedRetentionReader` con `EmploymentId` y `EmployerId` cruzados: falla 1 (D28).
+13. `SignedRetentionReader` con `PeriodFrom` y `PeriodTo` cruzados: falla 1 (D28).
+14. `SignedRetentionReader` sin `PeriodTo`: falla 1 (D28).
+15. `usp_ListLegalHolds` con `JOIN` en lugar de `LEFT JOIN` (el hold sin categorías desaparece): falla 1 (D28).
+16. La tubería sin reutilizar la corrida seguida: falla 1 de `PersonalDataPipelineTests` («another instance with the same key value … is already being tracked»).
+
+### La corrida de CI cancelada de #518
+
+La primera corrida del *backend* (`f67eb673`) se canceló al llegar a los 90 minutos del *job*, con una prueba fallida. Dos causas, ninguna de esta parte:
+
+- **`ArcoAccessExportTests.PRV_018_the_access_delivers_…`** afirmaba que el paquete no contenía `c3c3` ni `b2b2`, las huellas falsas de los cambios de un colega. Son cuatro dígitos hexadecimales, y el paquete trae unos 110 GUID y SHA-256 (unas 900 posiciones de cuatro dígitos): la probabilidad de que aparezcan por azar es de 1.4 % por corrida para `c3c3` y 2.7 % para cualquiera de las dos, igual en `main`, que tiene la misma prueba y los mismos datos. No era una fuga: la prueba falló en la línea 113, después de comprobar que el paquete trae exactamente las entradas 1001, 1002, 1003, 1007 y 1008 (la de los cambios del colega, 1004, no) y que la entrada sobre el colega no lleva sus cambios. Ahora las huellas falsas llevan letras que no son hexadecimales (`huella-sobre-colega`, `huella-de-colega`), y la prueba sigue afirmando que no aparecen.
+- **La cancelación.** No hubo una prueba colgada: las pruebas que pasan no escriben nada en el log de CI, y el *runner* de esa corrida era entre 1.4 y 4.5 veces más lento que el de `main` en proyectos que esta parte no toca (`Jornada.Modules.Compliance.Tests` 16 s contra 3.6 s, `Attendance` 65 s contra 24 s, `Verifier.Cli` 47 s contra 21 s, `Repo` 12 min 33 s contra 7 min 25 s, la compilación 2 min 30 s contra 1 min 48 s). Las pruebas de integración tardan de 40 a 44 minutos en `main`; a ese ritmo no caben en el resto del *job*. Aquí la suite entera de integración corrió dos veces con detección de pruebas largas (`-longRunning 300`): ninguna pasó de 5 minutos y todas pasaron.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316, `Jornada.Repo.Tests` 42 y `Jornada.Modules.Compliance.Tests` 503.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `RetentionReadsTests`, `RetentionSignatureTests`, `RetentionInventoryTests`, `TransitionalRetentionGrantTests`, `PersonalDataPipelineTests`, `LegalHoldQueriesTests`, `OrganizationRetentionTests`, `AppendOnlyTests`, `DatabasePermissionsTests`, `RlsCoverageTests`, `ArcoSchemaTests`, `AuditTrailTests`, `PunchSchemaTests`, `RetentionSchemaTests`, `ExportSchemaTests` y `RiskSignalSchemaTests`: 121, en verde sobre el código final;
+  - `AttendanceEventSchemaTests`, `CorrectionExportQueriesTests`, `KioskSchemaTests`, `NotificationRetentionTests`, `NotificationSchemaTests`, `PublicVerificationRecordTests`, `RequestNoteSchemaTests`, `TenantIsolationTests`, `IdentitySchemaTests`, `SchedulingRetentionTests`, `MissingPunchEscalationNoticeTests`, `ArcoAccessExportTests`, `JobsTests`, `ApprovalDelegationEndpointsTests`, `TimesheetCaseTransitionTests` y `CorrectionNotificationsTests`: 121.
+- La suite entera de `tests/Jornada.IntegrationTests` con el *runner* de xUnit y detección de pruebas largas (`./Jornada.IntegrationTests -longRunning 300`): 1461 en 53 minutos sobre `f67eb673` con el arreglo de `PRV_018`, y 1462 en 60 minutos sobre el código final de la segunda vuelta; ninguna falló ni pasó de 5 minutos.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 15 archivos C# tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:** los cinco procedimientos de lectura con sus parámetros, las columnas que devuelven y los errores 52000 y 52001; que las adscripciones que lee `IsHeld()` son las relaciones laborales y las adscripciones (sin zona, departamento, equipos, grupos ni jefes).
+- **05 §4.4:** que la composición del *host* de retención en el Worker registra las lecturas firmadas, y que su conexión llega con la habilitación.
+- **11 TST-119 (k):** precisar que, para las adscripciones, la parte de lectura se prueba aquí, y la de escritura con la bitácora (33g-1d).
+
+### Rollback
+
+Revertir los commits de esta parte; no hay migraciones de EF. En una base ya desplegada quedan los cinco procedimientos, sus certificados con sus usuarios y el `EXECUTE` del rol. Con el código anterior, nadie los llama. Pero el inventario anterior ya no los lista: el paso de firma retira, y nombra en `MigrationReport`, un certificado limpio con el prefijo que ya no está en el inventario. Los procedimientos sin firma se quedan y la verificación los encuentra como procedimientos de más. Por eso, antes de desplegar el código anterior, se quitan a mano en este orden, por cada uno: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de su certificado, y luego `DROP PROCEDURE`. Revertir esta parte nunca amplía permisos, y no toca la lista congelada de la pregunta 107.
+
+## 31. Supresión privilegiada: las escrituras de la operación (parte 33g-1c)
+
+Tercera rebanada de 33g-1 (§29, «El plan de 33g-1 en rebanadas»). La tubería de datos personales escribe la bitácora de purga de una medida, su entrada en el resumen de la corrida y el registro de la ejecución de una medida ARCO por cuatro procedimientos firmados de `retention`, en la transacción de la operación, la que guarda el candado de los legal holds del tenant (06 §8, escrituras de la tubería; TST-119 (e) y (j)). Cada procedimiento comprueba otra vez lo que la tubería ya comprobó antes de ejecutar (el tenant, la corrida abierta o la resolución autorizada, la medida, sus acciones y que la medida no se haya registrado) y escribe solo las filas de esa operación. La composición del *host* de retención registra esas escrituras, y solo ella. Ese *host* sigue deshabilitado: ningún *host* desplegado la llama y no se habilita ninguna purga real (ADR-IMP-015, punto 3). La bitácora de auditoría (33g-1d) sigue por el contexto del módulo, así que con el rol real la tubería llega ya hasta la bitácora y ahí falla (229), y la operación entera se revierte.
+
+### Qué construye 33g-1c
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Cuatro procedimientos de escritura | `db/retention/usp_RecordRunPurgeLog.sql`, `usp_RecordRunSummary.sql`, `usp_RecordArcoPurgeLog.sql`, `usp_RecordArcoCommandRun.sql` (nuevos) | Cada uno coteja el contexto (52000) y sus parámetros (52001), como los de 33g-1a y 33g-1b, y exige que su transacción tenga el candado `compl.LegalHold/{tenant}` en modo exclusivo (`APPLOCK_MODE`, 52002). Los de la corrida exigen que siga en `Running`, que la medida sea de una corrida (`Delete`, `Dissociate`, `Block`) y que su entrada no esté en el resumen (52003). Los de ARCO exigen la solicitud respondida, la resolución con el SHA-256 guardado y el `requestId` de la solicitud, una sola decisión de la categoría con esa medida, y que la medida no se haya ejecutado de verdad (52003); no registran una entrega real, y una entrega no deja bitácora de purga. Las bitácoras validan cada acción contra la medida (`HeldSkipped` y lo que la medida ordena) y ponen la corrida o la solicitud, la categoría y la fecha; las filas solo traen el almacén, la acción, el seudónimo, la cuenta y el SHA-256. El resumen se compone en el procedimiento con `JSON_MODIFY` sobre la fila leída con `UPDLOCK`: agrega la medida y no toca nada más. |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Cuatro filas y cuatro certificados nuevos, `PerDeployment`, uno por procedimiento: cada uno tiene una operación distinta (`INSERT` en `PurgeLogEntry` con lecturas de la corrida, `UPDATE (SummaryJson)` de la corrida, `INSERT` en `ArcoCommandRun` o en `PurgeLogEntry` con lecturas de ARCO), así que no comparten permisos efectivos (punto 4 del ADR). `INSERT` es por tabla; `SELECT` y `UPDATE`, por columna. El rol no recibe nada sobre las tablas. |
+| Escrituras del módulo | `Retention/RetentionWrites.cs` (nuevo), `PersonalDataPipeline.cs`, `ComplianceModule.cs` | `IRetentionWrites` es lo que la tubería escribe. `ContextRetentionWrites` lo hace con el contexto del módulo, como antes, en todos los *hosts*, y la tubería guarda el contexto. La tubería arma las líneas de la bitácora (`PurgeLogLine`) y la entrada del resumen; ya no agrega filas al contexto por su cuenta. |
+| Escrituras firmadas | `Retention/SignedRetentionReader.Writes.cs` (nuevo) | Llaman a los procedimientos en la conexión y la transacción del comando; fuera de un comando fallan. La bitácora va primero: una vez registrado el resumen o la ejecución, su procedimiento rechaza volver a escribir la bitácora de la medida. Sin líneas no se llama al de la bitácora; un simulacro de la corrida no escribe nada y uno de ARCO escribe solo su ejecución. |
+| Composición del *host* | `ComplianceModule.AddComplianceRetentionHost`, `Jornada.Worker/RetentionHost.cs` | `AddRetentionReads` reemplaza también las escrituras. `WorkerHost` no la llama. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Cuatro procedimientos y no uno por tabla.** La bitácora de una corrida y la de una solicitud leen tablas distintas para validar (la corrida o la solicitud con su resolución). Un solo procedimiento por tabla tendría que leer las dos y daría a cada operación los permisos de la otra.
+- `SUPUESTO:` **Un error más, 52002, para «fuera de la operación»**: sin el candado, otra corrida o cerrada, solicitud no respondida, resolución no autorizada, medida que no ordena, acción que la medida no ordena. Y **52003 para «ya registrada»**, la idempotencia. Siguen la serie de la pregunta 109 (desde 52000). La tubería ya contesta antes con sus propios códigos; estos solo aparecen si alguien llama al procedimiento fuera de ella.
+- `SUPUESTO:` **El procedimiento no recalcula el SHA-256 de la forma canónica.** Lo hace la tubería al ejecutar (33c-2a). El procedimiento ata la escritura a la resolución autorizada por el SHA-256 guardado, el `requestId` de la forma canónica y la llave foránea de `ArcoCommandRun`. Recalcular JCS en T-SQL duplicaría la forma canónica.
+- `SUPUESTO:` **El vocabulario de acciones se repite en SQL.** Una prueba lo contrasta, acción por acción, con `PersonalDataOperations.Allowed` para las cinco operaciones que purgan.
+- `SUPUESTO:` **El candado se comprueba, no se toma.** El procedimiento exige que su transacción ya lo tenga; tomarlo dentro ocultaría una operación que no lo pidió antes de leer los holds (D28).
+- `SUPUESTO:` **La entrega del paquete de acceso sigue por el contexto.** `ArcoAccessPackages.RecordDeliveredAsync` registra la ejecución de `Deliver` desde la exportación (Worker y Reporting), no desde el *host* de retención, y el procedimiento de ARCO rechaza una entrega real.
+
+### `PREGUNTA ABIERTA`
+
+Ninguna nueva.
+
+### Pruebas
+
+`tests/Jornada.IntegrationTests/RetentionWritesTests.cs` (nuevo, `[Trait("TST", "TST-119")]`, 5 casos), con los permisos que da el DbMigrator. Cada llamada va como miembro del rol suplantado, en una transacción propia con el candado del tenant, como la hace la tubería:
+
+- **TST-119 (j), escritura directa:** el rol no inserta en `compl.ArcoCommandRun` ni en `compl.PurgeLogEntry`, ni cambia `SummaryJson` (229); otra identidad de la aplicación no ejecuta los procedimientos (229).
+- **TST-119 (e) y (j), ARCO:** sin el candado; con otra resolución o la de otra solicitud; con una medida o una categoría que no ordena; con dos decisiones de la categoría; una entrega real; una entrega en la bitácora; una solicitud ya no respondida; una solicitud desconocida; una acción que la medida no ordena; sin líneas; el tenant de B con el contexto de A; sin contexto; sin tenant. Nada se escribe. Una operación revertida no deja filas. Un simulacro y luego la ejecución real con su bitácora: las filas llevan la solicitud, la categoría y la fecha del procedimiento. Ya ejecutada, ni el registro ni la bitácora se repiten (52003); un simulacro sí.
+- **La corrida:** sin el candado, cerrada, desconocida, una medida o una categoría que no son de una corrida, una acción que la medida no ordena, un truncado, una entrada que no es objeto, líneas que no son arreglo, el tenant de B, sin contexto. Revertida no deja nada. La bitácora y luego la entrada; registrada, no se repite ninguna (52003); otra medida y otra categoría se agregan sin cambiar lo demás, ni la otra corrida. Un resumen con una categoría escalar no se compone.
+- **Las acciones:** cada procedimiento de bitácora acepta exactamente las acciones de `PersonalDataOperations.Allowed` para su operación (expirar con sus tres medidas, suprimir, bloquear).
+- **La tubería en el *host* de retención:** sobre una conexión que todavía puede escribir la bitácora, la supresión ARCO y la expiración escriben las mismas filas, la misma ejecución y el mismo resumen que por el contexto, y la segunda expiración contesta `AlreadyDone`. Con un inicio de sesión real del rol, una expiración y un simulacro ARCO llegan a la bitácora de auditoría (por eso sus escrituras pasaron por los procedimientos: por el contexto, habrían fallado antes) y fallan ahí con 229; no queda nada de ninguna. Fuera de un comando, la escritura firmada falla.
+- `RetentionReadsTests`: el inventario tiene diez procedimientos, y el usuario de cada certificado tiene exactamente sus columnas y sus operaciones por tabla.
+- `HostsSmokeTests` (Api.Tests): el Worker registra las escrituras del contexto; con `RetentionHost.AddRetentionReads`, las firmadas.
+
+**Mutaciones** (cada una revertida; la clase de la prueba falla con el cambio y pasa sin él):
+
+1. `usp_RecordArcoCommandRun` sin la comprobación del candado: falla 1 (D56 de ARCO).
+2. `usp_RecordRunSummary` sin la comprobación del candado: falla 1 (D28 de la corrida).
+3. `usp_RecordArcoPurgeLog` sin comparar el SHA-256 de la resolución: falla 1.
+4. `usp_RecordArcoCommandRun` sin comparar la medida resuelta: falla 1.
+5. `usp_RecordArcoCommandRun` que acepta dos decisiones de la categoría: falla 1.
+6. `usp_RecordRunSummary` sin la idempotencia: falla 1.
+7. `usp_RecordRunPurgeLog` sin la idempotencia: falla 1.
+8. `usp_RecordArcoCommandRun` sin la idempotencia: falla 1.
+9. `usp_RecordRunPurgeLog` que acepta cualquier acción de purga: fallan 2 (la corrida y las acciones).
+10. `usp_RecordArcoPurgeLog` que no acepta `Dissociated` al suprimir: fallan 2 (ARCO y las acciones).
+11. `usp_RecordArcoCommandRun` que registra una entrega real: falla 1.
+12. `usp_RecordArcoPurgeLog` sin exigir la solicitud respondida: falla 1.
+13. `usp_RecordRunPurgeLog` sin exigir la corrida en `Running`: falla 1.
+14. `usp_RecordRunSummary` que compone sobre una categoría escalar: falla 1.
+15. `usp_RecordRunPurgeLog` que escribe otra categoría que la de la operación: fallan 2 (la corrida y la tubería).
+16. `usp_RecordArcoCommandRun` sin la comprobación del contexto: falla 1.
+17. `AddComplianceRetentionHost` sin el reemplazo de las escrituras: falla 1 (la tubería: las escrituras por el contexto fallan antes de la bitácora de auditoría), además de `HostsSmokeTests`.
+18. `SignedRetentionReader` que nunca escribe la bitácora de la corrida: falla 1 (la tubería).
+19. `SignedRetentionReader` que registra la ejecución ARCO antes que su bitácora: falla 1 (la tubería: el procedimiento de la bitácora ve la medida ejecutada y da 52003).
+20. El certificado de la bitácora de la corrida sin `INSERT` en `PurgeLogEntry`: fallan 3.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316, `Jornada.Repo.Tests` 42 y `Jornada.Modules.Compliance.Tests` 503.
+- `RetentionWritesTests`, `RetentionReadsTests` y `RetentionInventoryTests` por clase: 20, en verde; las 20 mutaciones corrieron sobre `RetentionWritesTests` y `RetentionReadsTests`.
+- La suite entera de `tests/Jornada.IntegrationTests` con el *runner* de xUnit y detección de pruebas largas (`./Jornada.IntegrationTests -longRunning 300`): 1467 en 70 minutos; ninguna falló ni pasó de 5 minutos.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 10 archivos C# tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:** los cuatro procedimientos de escritura con sus parámetros, sus comprobaciones y los errores 52002 (fuera de la operación) y 52003 (ya registrada); que el procedimiento exige el candado del tenant en su transacción y no lo toma.
+- **11 TST-119 (j):** precisar que «otra operación» incluye una acción que la medida no ordena y una entrega real.
+
+### Rollback
+
+Revertir los commits de esta parte; no hay migraciones de EF. En una base ya desplegada quedan los cuatro procedimientos, sus certificados con sus usuarios y el `EXECUTE` del rol; con el código anterior nadie los llama. Como en §30, antes de desplegar el código anterior se quitan a mano, por cada uno: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de su certificado, y luego `DROP PROCEDURE`. Revertir esta parte nunca amplía permisos: el rol nunca recibió nada sobre las tablas.
+
+## 32. Supresión privilegiada: la bitácora de auditoría de la tubería (parte 33g-1d)
+
+Cuarta rebanada de 33g-1 (§29, «El plan de 33g-1 en rebanadas»). En el *host* de retención, la bitácora de auditoría de la tubería de datos personales ya no pasa por los contextos de los módulos: el rol `jornada_retention_role` no puede usarlos. Tres procedimientos firmados de `retention` hacen ese trabajo, en la transacción de la operación (06 §8, escrituras de la tubería; TST-119 (k)):
+
+- uno bloquea y lee la cabeza del tenant (`integ.AuditChainHead`);
+- otro la avanza a la entrada siguiente;
+- el tercero escribe esa entrada con su red.
+
+El hash de `jornada-audit/v1` sigue en C#. Los procedimientos solo aceptan la entrada que sigue a la cabeza.
+
+Con un inicio de sesión real del rol, la tubería termina ya una operación completa: sus lecturas, sus escrituras y su bitácora. Una operación que falla después de su entrada se revierte entera.
+
+La composición del *host* de retención registra esto, y solo ella. Ese *host* sigue deshabilitado: ningún *host* desplegado la llama y no se habilita ninguna purga real (ADR-IMP-015, punto 3).
+
+El PR lleva también los dos MINOR de la revisión de #519.
+
+### Qué construye 33g-1d
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Tres procedimientos | `db/retention/usp_LockAuditChainHead.sql`, `usp_AdvanceAuditChainHead.sql`, `usp_RecordAuditEntry.sql` (nuevos) | Los tres cotejan el contexto (52000) y sus parámetros (52001), como los anteriores. Fuera de una transacción dan 52002: sin ella, el candado de la cabeza no duraría. Los tres leen la cabeza con `UPDLOCK, ROWLOCK, HOLDLOCK`; `HOLDLOCK` bloquea también la llave mientras no existe. `usp_LockAuditChainHead` devuelve la posición, el hash y el instante de la cabeza, o nada antes de la primera entrada. `usp_AdvanceAuditChainHead` mueve la cabeza solo a la entrada que la sigue: la posición siguiente, el hash anterior igual al de la cabeza y un instante que no retrocede. La primera entrada crea la cabeza con la posición 1, y su hash anterior debe ser la génesis del tenant: SHA-256 de `jornada-audit/v1\|genesis\|<tenant>`, calculada en T-SQL. `usp_RecordAuditEntry` solo escribe la entrada a la que la cabeza acaba de avanzar (misma posición, mismo hash, mismo instante). Su hash anterior debe ser la génesis, o el hash de la entrada anterior si la retención no la ha borrado. La red va completa con su compromiso, o no va. El procedimiento devuelve el id de la entrada. |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Tres filas y tres certificados nuevos, `PerDeployment`, uno por procedimiento, cada uno con permisos efectivos distintos (punto 4 del ADR). Lectura de la cabeza: `SELECT` de sus columnas. Avance: lo mismo, más `INSERT` y `UPDATE (LastSeq, LastEntryHash, UpdatedAtUtc)`. Entrada: `SELECT` de la cabeza y de `TenantId, Seq, EntryHash` de la bitácora, más `INSERT` en `AuditEntry` y en `AuditEntryNetwork`. El rol no recibe nada sobre esas tablas. |
+| La cabeza, en Integrity | `Ledger/AuditChainHeads.cs` y `Ledger/SignedAuditChainHeadReader.cs` (nuevos), `Ledger/AuditChain.cs`, `IntegrityModule.cs` | La cadena bloquea y mueve la cabeza a través de `IAuditChainHeads`. `ContextAuditChainHeads` lo hace con el contexto del módulo, como antes, en todos los *hosts*. `SignedAuditChainHeadReader` llama a los dos procedimientos de la cabeza. `IntegrityModule.AddIntegrityRetentionHost` (pública y nueva) hace el reemplazo. La cadena canonicaliza, calcula el hash y entrega el recibo igual que antes. |
+| La entrada, en Compliance | `Auditing/AuditEntryWrites.cs` y `Retention/SignedRetentionReader.Audit.cs` (nuevos), `Auditing/AuditTrail.cs`, `ComplianceModule.cs` | `AuditTrail` escribe la entrada y su red a través de `IAuditEntryWrites`. `ContextAuditEntryWrites` lo hace con el contexto, como antes, y no deja filas seguidas. La versión firmada escribe las dos en una sola llamada. `AddComplianceRetentionHost` la registra. |
+| Composición del *host* | `Jornada.Worker/RetentionHost.cs` | `AddRetentionReads` agrega `AddIntegrityRetentionHost`. `WorkerHost` no la llama. |
+
+### Los dos MINOR de la revisión de #519
+
+- **Hilo 5041384277, el tenant en las comprobaciones** (commit `6941a4ff`). Los casos «de B, para A» de `RetentionWritesTests` usaban ids que no existían. Ahora B tiene filas reales: una solicitud respondida con su resolución y una corrida en `Running`. Los cuatro `usp_Record*` se llaman con sus ids, con el tenant y el contexto de A. Cada uno da 52002, y B no gana ninguna fila. Las llamadas corren con RLS encendida y apagada, así que el filtro `TenantId = @TenantId` de las consultas de validación queda probado por sí solo. Los casos de ids desconocidos siguen como «una solicitud desconocida» y «una corrida desconocida».
+- **Hilo 5041388669, comparaciones binarias** (commit `a62d88af`). Los cuatro `usp_Record*` comparan la categoría, la medida y la acción con `COLLATE Latin1_General_100_BIN2`:
+  - los `IN` de `usp_RecordRunSummary` y `usp_RecordRunPurgeLog`;
+  - los filtros `d.category = @DataCategory` y `@resolved <> @Measure` de los dos de ARCO;
+  - la comprobación de la acción.
+
+  Una grafía en minúsculas da el 52002 estable, nunca un 547 ni una fila. Hay un caso en minúsculas por procedimiento.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Tres procedimientos y no uno.** La cabeza es de Integrity y la entrada es de Compliance. Cada módulo llama al suyo, y la regla de que un módulo no ve las tablas de otro se mantiene. Además, la lectura de la cabeza no necesita escribir. Con un solo procedimiento, cada parte tendría los permisos de las otras.
+- `SUPUESTO:` **La entrada repite la comprobación de la cabeza.** Si `usp_RecordAuditEntry` confiara en el avance, cualquiera que pudiera ejecutarlo escribiría una entrada que no está en la cadena. Al exigir que la cabeza ya apunte a esa posición, hash e instante, la cabeza y la bitácora no pueden divergir. Al exigir también que el hash anterior sea el de la entrada previa, una cabeza movida fuera de la cadena tampoco cuela una entrada.
+- `SUPUESTO:` **La génesis se comprueba en T-SQL.** Es un SHA-256 de un texto fijo con el tenant en minúsculas (`AuditV1.Genesis`). Sin esa comprobación, la primera entrada podría empezar otra cadena. El resto del hash, la forma canónica de `jornada-audit/v1`, no se recalcula en SQL, por la misma razón que en §31.
+- `SUPUESTO:` **52002 para toda entrada que no sigue a la cabeza.** Cubre otra posición, otro hash anterior, otra génesis, un instante anterior, una red incompleta y la falta de transacción. La cadena en C# nunca los provoca, porque lee la cabeza bajo el mismo candado.
+- `SUPUESTO:` **`AuditEntryNetwork` se inserta por el procedimiento.** La concesión directa transitoria del rol sobre esa tabla (`SELECT`, `UPDATE`, `DELETE`, para la supresión de 33g-1e y 33g-1f) no incluye `INSERT`, y no se amplía.
+- `SUPUESTO:` **`UPDLOCK` dentro del procedimiento firmado solo necesita `SELECT`.** Las pruebas de carrera con el inicio de sesión real lo confirman.
+
+### `PREGUNTA ABIERTA`
+
+Ninguna nueva.
+
+### Pruebas
+
+`tests/Jornada.IntegrationTests/RetentionAuditTests.cs` (nuevo, `[Trait("TST", "TST-119")]`, 4 casos), con los permisos que da el DbMigrator:
+
+- **Acceso directo:** el rol, con el contexto de su tenant, no lee, no crea ni mueve la cabeza, y no inserta en `AuditEntry` ni en `AuditEntryNetwork` (229). Otra identidad de la aplicación no ejecuta los tres procedimientos (229).
+- **TST-119 (k), la cadena:** se rechazan:
+  - las llamadas fuera de una transacción, sin contexto, con el tenant de B o con un parámetro nulo;
+  - una primera entrada en la posición 2 o con la génesis de B;
+  - una entrada sin su cabeza, o con otro hash o instante que la cabeza;
+  - una red sin su compromiso, o un compromiso sin su red;
+  - una posición saltada, otro hash anterior, un instante anterior o una segunda primera entrada;
+  - una entrada cuyo hash anterior no es el de la entrada previa, cuando el dueño movió la cabeza.
+
+  Revertida, la operación no deja nada. Confirmada, la entrada lleva su red, y la cabeza avanza.
+- **TST-119 (k), acceso cruzado:** la cabeza de B existe. Con el tenant y el contexto de A, con RLS encendida y apagada, la lectura no la ve, el avance no la sigue y la entrada de B no es cabeza de A. Nada de B cambia.
+- **TST-119 (k), carreras:** cien operaciones simultáneas de dos tenants con un inicio de sesión real del rol, por la composición del *host* de retención, con *read committed snapshot*. La mitad lleva IP. Cada tenant tiene posiciones continuas del 1 al 50, instantes que crecen y 25 redes, y su bitácora se verifica con `AuditChainVerifier` contra su cabeza.
+- `RetentionWritesTests`, la tubería en el *host* de retención: con el inicio de sesión real del rol, una expiración y un simulacro ARCO terminan. Una expiración que falla después de su entrada no deja nada: ni bitácora, ni resumen, ni entrada, ni avance de la cabeza. La siguiente vuelve a tomar esa posición. La bitácora entera se verifica.
+- `RetentionReadsTests`: el inventario tiene 13 procedimientos. El usuario de cada certificado tiene exactamente sus columnas y sus operaciones.
+- `HostsSmokeTests` (Api.Tests): el Worker registra la cabeza y la entrada del contexto; con `RetentionHost.AddRetentionReads`, las firmadas.
+
+**Mutaciones** (cada una revertida; la clase falla con el cambio y pasa sin él):
+
+1. `usp_RecordArcoCommandRun` sin `TenantId = @TenantId` en sus consultas de validación: falla 1 (SEC-002 de #519, con RLS apagada).
+2. `usp_RecordArcoPurgeLog`, lo mismo: falla 1.
+3. `usp_RecordRunPurgeLog`, lo mismo: falla 1.
+4. `usp_RecordRunSummary`, lo mismo: falla 1.
+5. `usp_RecordRunSummary` sin el `COLLATE` de la categoría y la medida: falla 1 (D28 de la corrida, el caso en minúsculas).
+6. `usp_LockAuditChainHead` sin exigir la transacción: falla 1.
+7. `usp_LockAuditChainHead` sin filtrar la cabeza por `@TenantId`: falla 1 (acceso cruzado, con RLS apagada).
+8. `usp_AdvanceAuditChainHead` sin exigir la transacción: falla 1.
+9. `usp_AdvanceAuditChainHead` sin filtrar la cabeza por `@TenantId`: falla 1 (acceso cruzado).
+10. `usp_AdvanceAuditChainHead` sin comprobar la génesis: falla 1.
+11. `usp_AdvanceAuditChainHead` sin exigir la posición 1 en la primera entrada: falla 1.
+12. `usp_AdvanceAuditChainHead` sin exigir la posición siguiente: falla 1.
+13. `usp_AdvanceAuditChainHead` sin comparar el hash anterior: falla 1.
+14. `usp_AdvanceAuditChainHead` sin impedir un instante anterior: falla 1.
+15. `usp_RecordAuditEntry` sin exigir la transacción: falla 1.
+16. `usp_RecordAuditEntry` sin comprobar la cabeza: falla 1.
+17. `usp_RecordAuditEntry` sin comparar el hash de la cabeza: falla 1.
+18. `usp_RecordAuditEntry` sin comparar el instante de la cabeza: falla 1.
+19. `usp_RecordAuditEntry` sin la coherencia de la red: falla 1.
+20. `usp_RecordAuditEntry` sin el enlace con la entrada anterior: falla 1.
+21. `usp_RecordAuditEntry` sin filtrar la cabeza por `@TenantId`: falla 1 (acceso cruzado).
+22. `AddIntegrityRetentionHost` sin el reemplazo: fallan 2 (las carreras y la tubería con el rol real), además de `HostsSmokeTests`.
+23. `AddComplianceRetentionHost` sin el reemplazo de la entrada: fallan 2, además de `HostsSmokeTests`.
+
+Las mutaciones 15 y 21 sobrevivieron en la primera pasada, porque otra comprobación rechazaba antes las mismas llamadas. El commit `3e2f4371` agrega los casos que aíslan cada comprobación, y con él ambas se detectan.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316, `Jornada.Repo.Tests` 42 y `Jornada.Modules.Compliance.Tests` 503.
+- `RetentionAuditTests`, `RetentionWritesTests`, `RetentionReadsTests`, `AuditTrailTests`, `AuditChainTests` y `AuditLogEndpointTests` por clase: en verde. Las 23 mutaciones corrieron sobre `RetentionAuditTests` y `RetentionWritesTests`.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1472 en 113 minutos, sin fallos; ninguna prueba pasó de 5 minutos.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 13 archivos C# tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:** agregar los tres procedimientos de la bitácora, con sus parámetros, sus comprobaciones (la entrada que sigue a la cabeza, la génesis, la red completa) y el 52002.
+- **06 ENT-AuditChainHead:** fuera de la API, la cabeza también se mueve por `retention.usp_AdvanceAuditChainHead`.
+- **11 TST-119 (k):** las carreras se prueban con un inicio de sesión real del rol, y la reversión incluye la cabeza.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF. En una base ya desplegada quedan los tres procedimientos, sus certificados con sus usuarios y el `EXECUTE` del rol; con el código anterior nadie los llama. Como en §30, antes de desplegar el código anterior se quitan a mano, uno por uno: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` del certificado, y luego `DROP PROCEDURE`. El `COLLATE` de los cuatro `usp_Record*` se revierte con su commit. Revertir esta parte nunca amplía permisos.
+
+## 33. Supresión privilegiada: `Location` y `Network` de TimeTracking (parte 33g-1e)
+
+Quinta rebanada de 33g-1 (§29, «El plan de 33g-1 en rebanadas»). TimeTracking registra los *handlers* de sus tres almacenes de `Location` y `Network` del inventario: `time.PunchLocation` (`Location`), `time.PunchNetwork` y `time.RejectedSubmission` (`Network`). Cada uno entrega su acceso por el contexto del módulo, como los demás de `time` (§16). Su supresión y su retención por plazo borran filas solo por un procedimiento firmado de `retention`, uno por almacén, cada uno con su certificado `PerDeployment` (ADR-IMP-015, punto 4):
+
+- `retention.usp_SuppressPunchLocations`: las coordenadas de los marcajes (06 ENT-PunchLocation: `DELETE` de la fila a los 90 días de R-GEO o por la cancelación ARCO, D34, «salvo disputa, revisión abierta o legal hold»);
+- `retention.usp_SuppressPunchNetworks`: la dirección y el *user-agent* de los marcajes web (06 ENT-PunchNetwork: `DELETE` al año de R-IP, o por la cancelación);
+- `retention.usp_DeleteRejectedSubmissions`: los envíos rechazados (06 ENT-RejectedSubmission: R-IP, `DELETE` de retención de una tabla append-only, que exige `Jornada.PurgeMode`).
+
+El marcaje nunca se toca: `time.Punch` conserva sus compromisos, el resultado de la geocerca, la distancia a 100 m y el municipio (append-only). Sin la sal, los compromisos ya no se pueden cotejar con nada.
+
+**Corrección de la revisión 1 (resolución del dueño del 24-dic-2026 en el PR #522): la supresión falla cerrada.** La revisión encontró que, en una corrida, el procedimiento solo comprobaba que existiera en `Running`: el corte `@RecordedBefore` lo daba quien llama, sin acotar (`compl.RetentionRun` no guarda ningún corte). También, que un candado y una lista de ids del llamador no acreditan que se preguntó `IsHeld()`. Ninguna de las dos cosas se puede garantizar todavía en la frontera privilegiada: la base no tiene una política de retención verificable (`compl.RetentionPolicy` llega con BLK-F2-001; ningún `RegulatoryParameterSet` ni catálogo de políticas guarda R-GEO ni R-IP, y `RetainUntilUtc` se llena con un valor por defecto informativo en `PunchLocations.cs` y `PunchNetworks.cs`), y los procedimientos no evalúan los legal holds. Por eso:
+
+- **Corrida (los tres procedimientos):** 52002 en las dos llamadas, la lista y el borrado, con cualquier corte, en cuanto la corrida resulta válida (del tenant, en `Running`). Los *handlers* fallan cerrados antes de llamar (`SignedSuppression.TermDeferred`), simulacro incluido.
+- **Solicitud ARCO (ubicación y red):** la lista sigue igual (el titular lo lee el procedimiento; el simulacro la cuenta y pregunta `IsHeld()` por trabajador). El borrado (con `@PunchIds`) da 52002 después de autorizar la solicitud y antes de leer los ids. El *handler* falla cerrado después de listar y preguntar, antes de borrar (`SignedSuppression.SuppressionDeferred`), aun cuando no hay nada libre: un éxito real con cero filas registraría la medida como ejecutada.
+- El código posterior a esos `THROW` (la selección por corte, el borrado y `Jornada.PurgeMode`) se queda para 33g-1e2 y BLK-F2-001 y hoy no se alcanza con un borrado. Los permisos del inventario y de ADR-IMP-015 no cambian: siguen siendo exactamente las columnas que el texto de cada procedimiento referencia.
+- **Desde la parte 33g-1e2 (§34)** el borrado de una solicitud ARCO de ubicación y red ya no falla cerrado: el procedimiento evalúa los legal holds antes de borrar. La corrida sigue igual.
+- **El inventario no acredita la supresión.** `PersonalDataStoreStatus` no tiene un valor para «acceso hecho, supresión pendiente»: `Handled` nombra el *handler* registrado (que entrega el acceso y simula), no una supresión terminada, igual que `compl.AuditEntryNetwork` desde 33i-1e-2a. El comentario de `PersonalDataInventory` lo dice. TST-119 (b) y (e) de supresión y TST-073 no se acreditan con esta parte.
+
+No se habilita ninguna purga (y, desde la corrección de la revisión 1, ni siquiera los procedimientos borran): el *host* de retención sigue sin arrancar, `WorkerHost` no lo compone, y la concesión directa transitoria del rol sobre `time.PunchLocation` y `time.PunchNetwork` se queda hasta 33g-1f (ADR-IMP-015, punto 3). `Network` sigue fallando cerrado en la tubería por `compl.AuditEntryNetwork`, cuyo *handler* espera a 33g-1f.
+
+### Qué construye 33g-1e
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Tres procedimientos | `db/retention/usp_SuppressPunchLocations.sql`, `usp_SuppressPunchNetworks.sql`, `usp_DeleteRejectedSubmissions.sql` (nuevos) | Cotejan sus parámetros (52001) y el contexto (52000), y exigen la transacción con el candado de los legal holds del tenant (52002), como los anteriores. **Fallan cerrados** (corrección de la revisión 1, arriba): toda corrida y todo borrado de una solicitud dan 52002. **Autorizan la operación** (06 §8, condición 1; TST-119 (e)): una corrida del tenant en `Running`, con su fecha de corte, o una solicitud ARCO del tenant respondida cuya resolución autorizada ordena una sola vez `Suppress` para la categoría del procedimiento (52002); el titular lo lee el procedimiento de la solicitud. Una medida ya registrada (el resumen de la corrida, o una ejecución real de la medida) da 52003 al borrar. Se llaman dos veces: sin ids devuelven los candidatos (la fila y su trabajador); con ids (`@PunchIds` o `@Ids`, un arreglo JSON) borran exactamente esas filas, que deben seguir siendo candidatas (si no, 52002 y no se borra nada). **Candidata** es una fila del tenant cuyo marcaje tiene su proyección (`time.PunchView`), sin disputa (`IsDisputed = 0`), sin corrección abierta (`OpenCorrectionId IS NULL`) y con estado vigente `Valid` o `Invalidated`; un estado desconocido también la conserva. La corrida filtra por `CapturedAtUtc` antes del corte; la solicitud, por el trabajador de la proyección. Un envío rechazado es candidato si se recibió antes del corte y nombra a un trabajador (`ClaimedEmployeeId`). Fijan `Jornada.PurgeMode = 'Retention'` solo mientras borran y lo limpian aunque falle. Las comparaciones de la categoría, la medida y los estados son binarias. Cada consulta filtra por `@TenantId`, además de la RLS. |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Tres filas y tres certificados nuevos, uno por procedimiento, cada uno con permisos efectivos distintos. Ubicación y red: `SELECT` de las columnas de la corrida, de la solicitud, de la resolución, de las ejecuciones ARCO y de la proyección que leen, `SELECT (TenantId, PunchId, CapturedAtUtc)` y `DELETE` de su tabla. Envíos rechazados: `SELECT` de la corrida, `SELECT (Id, TenantId, ReceivedAtUtc, ClaimedEmployeeId)` y `DELETE` de la tabla. El rol solo recibe `EXECUTE`. |
+| La llamada, en TimeTracking | `Retention/SignedPunchSuppressionReader.cs` (nuevo) | Llama a los procedimientos en la transacción del comando en curso (`RetentionProcedureReader`), y falla fuera de un comando. No hay camino alterno por el contexto: en cualquier *host* que no sea el de retención, la identidad no tiene `EXECUTE` (229) y la tubería revierte. |
+| Los *handlers* | `Retention/TimeTrackingSuppressionHandlers.cs` (nuevo), `Retention/TimeTrackingAccess.cs`, `TimeTrackingModule.cs` | `PunchLocationHandler`, `PunchNetworkHandler` y `RejectedSubmissionHandler`. La retención por plazo (`Delete` por antigüedad) falla cerrada antes de llamar a nada, simulacro incluido. La supresión de una solicitud pide los candidatos y pregunta `IsHeld()` una vez por trabajador (D28); el simulacro reporta `Deleted` (lo que borraría) y `HeldSkipped`, y la supresión real falla cerrada antes de borrar, sin acreditar nada. El bloqueo por plazo es de BLK-F2-001 y la disociación no aplica (06 §8 borra la fila entera): ambos fallan cerrados, como la selección por personas de una corrida. El acceso entrega las coordenadas descifradas (el texto que cubre el compromiso), la dirección como texto, el *user-agent* y las marcas; nunca una sal. Rectificar no aplica: es un dato técnico capturado (`CapturedTechnicalDatum`), o una bitácora de seguridad para los envíos rechazados (`SecurityAndIntegrity`). |
+| Inventario de categorías | `Compliance/Retention/PersonalDataInventory.cs` | Los tres pares pasan de `HandlerPending 33g-1` a `Handled`. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni referencias. `table-classes.json`, `PermissionScriptBuilder` y los `packages.lock.json` no cambian.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Tres almacenes en esta parte, no dos.** El plan dice «`Location` y `Network` de TimeTracking»; el inventario empareja `Network` con `time.PunchNetwork` y `time.RejectedSubmission`, y la nota los dejaba juntos en 33g-1 (§16). `Jornada.PurgeMode` solo decide algo en `time.RejectedSubmission` (append-only con borrado de retención); en las dos Suppressible se fija igual, por la condición 1 de 06 §8.
+- **`IsHeld()` en C#, para el plan y el simulacro.** La tubería y los *handlers* preguntan `IsHeld()` por trabajador bajo el candado de los legal holds del tenant. La resolución del dueño (pregunta 111) dice que eso no basta para borrar: un principal que ejecuta el procedimiento y toma el candado podría omitir el filtro. Por eso el borrado falla cerrado hasta que el procedimiento evalúe la cobertura (33g-1e2).
+- `SUPUESTO:` **Se pregunta sin los días del dato** (`dataDays: null`): cualquier periodo de un hold del trabajador conserva todas sus filas de la categoría. Falla cerrado, como las notificaciones y las invitaciones.
+- `SUPUESTO:` **Disputa y revisión abierta se leen de `time.PunchView`**: `IsDisputed`, `OpenCorrectionId` y el estado vigente `UnderReview`. Un marcaje sin proyección no es candidato. La red sigue la regla de la ubicación, la más conservadora: 08 §4.10 dice para las dos «procede salvo disputa o legal hold», y 06 solo nombra la revisión abierta para la ubicación.
+- `SUPUESTO:` **`RetainUntilUtc` es informativo** (lo confirma la resolución del dueño): se llena con un valor por defecto al capturar y no acota nada. El máximo corte autorizado debe salir de una fecha de corrida confiable y de la política vigente por tenant y categoría (06 §8), o de una autorización inmutable por medida que el rol no pueda fabricar. Como la base todavía no tiene esa política, la corrida falla cerrada (corrección de la revisión 1); nada en el procedimiento confía en el corte que da quien llama.
+- `SUPUESTO:` **La cancelación ARCO de un envío rechazado no aplica** (`NotApplicable`, `SecurityAndIntegrity`): es una bitácora de seguridad (08 §4.10, las bitácoras de auditoría y seguridad), y borrarla borraría la evidencia de un intento contra el trabajador. El año de R-IP la borra. Por eso su procedimiento no tiene parámetro de solicitud.
+- **Un envío rechazado sin trabajador no se borra** por ahora: ningún envío rechazado se borra (la corrida falla cerrada). La resolución del dueño (pregunta 110) aplica R-IP también a estos, con la regla conservadora de 06 ENT-ImportJob, en 33g-1e2.
+- `SUPUESTO:` **El procedimiento lee las tablas de `compl` para autorizar** (06 §8, condición 1; TST-119 (e)): `Jornada.PurgeMode` sola no autoriza nada, y quien llama no le dice al procedimiento qué titular vale sin que lo coteje. El corte no lo puede cotejar todavía, y por eso la corrida falla cerrada.
+- `SUPUESTO:` **El borrado vuelve a validar cada id.** La lista y el borrado son dos llamadas para que el *handler* pregunte `IsHeld()` en medio. El borrado no confía en quien llama: cada id debe seguir siendo candidato de la misma operación, y un id ajeno falla la llamada entera.
+
+### `PREGUNTA ABIERTA`
+
+110. **Los envíos rechazados sin trabajador.** Resuelta por el dueño el 24-dic-2026 (PR #522): R-IP también aplica; al vencer, se borran si se acredita que ningún hold puede cubrirlos, se omiten con un hold de alcance tenant, y se posponen con alerta si un hold más estrecho podría aplicar y su alcance no se puede resolver; nunca un `EmployeeId` inventado. Mientras se implementa (33g-1e2), falla cerrado: nada se borra.
+111. **`IsHeld()` dentro o fuera del procedimiento.** Resuelta por el dueño el 24-dic-2026 (PR #522): el candado y la lista de ids del llamador no bastan; la cobertura se comprueba dentro del procedimiento de borrado, bajo el mismo candado y en la misma transacción, con semántica equivalente a `LegalHolds.Covers` y pruebas de paridad. Hasta 33g-1e2 el borrado falla cerrado.
+112. **El corte máximo de una corrida.** Resuelta por el dueño el 24-dic-2026 (PR #522): debe derivarse de una fecha de corrida confiable y de la política vigente por tenant y categoría, o de una autorización inmutable por medida, y validarse en las dos llamadas (52002 si se excede). Sin una política verificable en la base, la corrida falla cerrada hasta BLK-F2-001.
+
+### Pruebas
+
+`tests/Jornada.IntegrationTests/RetentionSuppressionTests.cs` (nuevo, `[Trait("TST", "TST-119")]`, 8 casos), con los permisos que da el DbMigrator. Tras la corrección de la revisión 1:
+
+- **Acceso directo:** el rol, con el contexto de su tenant, no lee `time.PunchView`, `time.RejectedSubmission`, `time.Punch`, `compl.RetentionRun` ni `compl.ArcoResolution`, no borra un envío rechazado ni un marcaje, ni inserta una ubicación (229). La identidad de la API no ejecuta los tres procedimientos (229).
+- **TST-119 (e):** sin tenant, sin corte o con corrida y solicitud a la vez (52001); sin contexto o con el de B (52000); sin el candado o fuera de una transacción (52002); una corrida que no existe o terminó; una solicitud que no existe, que no ordena `Suppress`, con la categoría o la medida en minúsculas, o con `Location` dos veces (52002); una ejecución real ya registrada (52003). Toda corrida válida, con su medida registrada o no, y todo borrado de una solicitud: 52002. El procedimiento de los envíos rechazados no acepta una solicitud.
+- **D34, la corrida falla cerrada:** llamados directamente por el rol, en la transacción y con el candado (sin *handler* ni `IsHeld()` antes), los tres procedimientos dan 52002 al listar y al borrar con el corte de los casos, con uno generoso y con `9999-12-31`; no se borra nada, ni de A ni de B. Con `Jornada.PurgeMode` fijado a mano, el rol sigue sin borrar un envío rechazado.
+- **D56, la cancelación:** la lista trae todos los marcajes libres de Ana, de cualquier fecha. Borrar uno libre de Ana, o uno de Bruno, llamando directamente con el candado: 52002. Registrada la ejecución real de `Location`, borrar da 52003; la red, su propia medida, da 52002. No se borra nada.
+- **SEC-002:** B tiene filas reales, una corrida y una solicitud. Con el tenant y el contexto de A, con RLS encendida y apagada, la corrida y la solicitud de B dan 52002, la lista de una solicitud de A no trae nada de B y un id de B da 52002. Nada de B cambia.
+- **La tubería en el *host* de retención**, con un inicio de sesión real del rol y TimeTracking registrado: la corrida de `Location` y de `Network`, real o simulada, falla cerrada. El simulacro de la cancelación de Ana, con sus tres marcajes libres presentes, cuenta (3, 0) y no cambia nada; el de Bruno, retenido, cuenta (0, 1). La cancelación real de Ana falla cerrada: sin bitácora de purga, sin ejecución real registrada, con el resumen de la corrida intacto; solo los dos simulacros llegan a la bitácora de auditoría, que se verifica con `AuditChainVerifier`. (Esto sustituye el simulacro que corría cuando ya no quedaba nada libre: MINOR de la revisión 1.)
+- **Los *handlers* de `Network`**, llamados como la tubería, con el candado, en la transacción y con el inicio de sesión real: la corrida falla cerrada en los dos antes de llamar; el simulacro de la red de una solicitud de Bruno pregunta `IsHeld()` una vez y lo reporta retenido; la supresión real falla cerrada sin borrar. Fuera de un comando no llegan al procedimiento.
+- **PRV-018, el acceso:** las coordenadas descifradas, la dirección como texto y el *user-agent* de los marcajes de Ana y sus envíos rechazados; nunca una sal ni algo de Bruno.
+- `RetentionReadsTests`: el inventario tiene 16 procedimientos, y su base incluye TimeTracking para que el DbMigrator los firme todos.
+- `ArcoAccessExportTests`: el paquete con `Location` y el de la bitácora con `Network` ya están completos; los almacenes de `time` se entregan vacíos.
+- `TimeTrackingHandlersTests`: trece pares, sus rectificaciones, la supresión que no lee nada fuera de un comando y la cancelación que no aplica a los envíos rechazados. `PersonalDataInventoryTests` y `PersonalDataInventoryGateTests`: los tres pares, `Handled`.
+
+**Mutaciones** (cada una revertida; la clase falla con el cambio y pasa sin él):
+
+1. `usp_SuppressPunchLocations` sin el filtro `TenantId = @TenantId` de los candidatos: falla 1 (SEC-002, con RLS apagada).
+2. `SignedSuppression` sin omitir lo retenido: fallan 2 (la tubería, que lo rechaza por contrato, y los *handlers* de `Network`).
+3. `usp_SuppressPunchLocations` sin `IsDisputed = 0`: fallan 3.
+4. `usp_SuppressPunchLocations` sin el `COLLATE` de la categoría de la resolución: falla 1 (la categoría en minúsculas).
+
+Las mutaciones 1 a 3 corrieron sobre el diseño anterior a la corrección de la revisión 1. **Mutaciones de la corrección** (cada una revertida):
+
+5. Los tres procedimientos sin el `THROW 52002` de la corrida: fallan 2 (la corrida que falla cerrada y la de los parámetros).
+6. Ubicación y red sin el `THROW 52002` del borrado de una solicitud: fallan 2 (la cancelación y la de los parámetros).
+7. `SignedSuppression` sin fallar cerrado en la supresión real (`if (!dryRun)`): fallan 2 (la tubería y los *handlers* de `Network`).
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316, `Jornada.Repo.Tests` 42, `Jornada.Modules.Compliance.Tests` 503 y `Jornada.Modules.TimeTracking.Tests` 539.
+- `RetentionSuppressionTests` y `RetentionReadsTests` por clase: en verde. Las cuatro mutaciones corrieron sobre `RetentionSuppressionTests`.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1480 en 43 minutos, 2 fallos, los dos de `ArcoAccessExportTests` que esperaban `Location` y `Network` de `time` pendientes (`complete: false`). Corregidos (el paquete ahora está completo y esos almacenes se entregan vacíos), la clase corrió entera en verde (38).
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 13 archivos C# tocados: sin cambios.
+- `check_conventional_commits.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py` y `check_expand_contract.py`: los cinco en OK.
+
+Corrección de la revisión 1 (24-dic-2026):
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `dotnet format` (`whitespace`, `style` y `analyzers`) `--verify-no-changes --include` con los archivos C# tocados: sin cambios.
+- `Jornada.Modules.TimeTracking.Tests` 539, `Jornada.ArchitectureTests` 241, `Jornada.Modules.Compliance.Tests` 503, `Jornada.Api.Tests` 316 y `Jornada.Repo.Tests` 42: en verde.
+- Por clase: `RetentionSuppressionTests` 8, `RetentionReadsTests` 4, `RetentionWritesTests` 6, `RetentionAuditTests` 4, `ArcoAccessExportTests` 38 y `PunchAttemptTests` 2: en verde. Las mutaciones 5 a 7 corrieron sobre `RetentionSuppressionTests`.
+- Los cinco gates de `tools/`: en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:** agregar los tres procedimientos de supresión de `time`, con sus parámetros, la autorización de la operación, la definición de candidato, las dos llamadas y sus errores; que fallan cerrados hasta la política verificable (BLK-F2-001) y la evaluación de los legal holds en el procedimiento (33g-1e2), y la regla resuelta de las preguntas 110, 111 y 112.
+- **06 ENT-PunchNetwork:** la supresión omite también la revisión abierta, como la ubicación.
+- **06 ENT-RejectedSubmission:** R-IP aplica también a los envíos sin trabajador, con la regla conservadora de la pregunta 110; la cancelación ARCO no aplica.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF. En una base ya desplegada quedan los tres procedimientos, sus certificados con sus usuarios y el `EXECUTE` del rol; con el código anterior nadie los llama. Como en §30, antes de desplegar el código anterior se quitan a mano, uno por uno: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` del certificado, y luego `DROP PROCEDURE`. Revertir esta parte nunca amplía permisos.
+
+## 34. Supresión privilegiada: los legal holds dentro de los procedimientos de borrado de `time` (parte 33g-1e2)
+
+Seguimiento de la revisión 1 de #522 (§33, «Corrección de la revisión 1») y de la recomendación técnica delegada del 24-dic-2026 sobre las preguntas 110 y 111. `retention.usp_SuppressPunchLocations` y `retention.usp_SuppressPunchNetworks` ya no confían en la lista de ids de quien llama: antes de cada `DELETE`, en la misma transacción y bajo el mismo candado `compl.LegalHold/<tenant>`, evalúan la cobertura de los legal holds de los candidatos con la semántica de `LegalHolds.Covers` y `dataDays: null`. Un id de un trabajador retenido da 52002 y la llamada entera se revierte. Con eso se habilita el borrado de una solicitud ARCO de ubicación y red: los *handlers* siguen preguntando `IsHeld()` por trabajador para el plan, y borran lo libre por el procedimiento.
+
+Lo que **no** cambia:
+
+- **La corrida sigue fallando cerrada** (pregunta 112): 52002 en las dos llamadas de los tres procedimientos, y los *handlers* lanzan antes de llamar (`SignedSuppression.TermDeferred`). Ningún borrado por antigüedad se habilita. La evaluación de los holds se escribió sobre los candidatos, no sobre la operación, para que la corrida la use igual cuando BLK-F2-001 la habilite.
+- **Los envíos rechazados** (`retention.usp_DeleteRejectedSubmissions`) no cambian: solo se borran por antigüedad, así que todo queda diferido (abajo, «La pregunta 110»).
+- `Network` sigue fallando cerrado en la tubería por `compl.AuditEntryNetwork`, cuyo *handler* espera a 33g-1f; el borrado de la red se ejerce por el *handler* y por el procedimiento, no por la tubería.
+- No se habilita ninguna purga real: el *host* de retención sigue sin arrancar, `WorkerHost` no lo compone y la concesión directa transitoria del rol sobre `time.PunchLocation` y `time.PunchNetwork` se queda hasta 33g-1f (ADR-IMP-015, punto 3).
+
+### Qué construye 33g-1e2
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Evaluación de los holds | `db/retention/usp_SuppressPunchLocations.sql`, `usp_SuppressPunchNetworks.sql` | Quitan el `THROW 52002` del borrado de una solicitud. Después de validar que cada id elegido es candidato, calculan `@holds` (los holds del tenant en vigor para la categoría) y `@held` (los trabajadores de los candidatos que alguno alcanza, o que Organization no conoce), y si un id elegido es de un trabajador de `@held` dan 52002 sin borrar. Fijan `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` al entrar: aunque quien llama abra su transacción en `SNAPSHOT`, cada lectura ve lo confirmado al empezar la instrucción (un hold colocado o un marcaje disputado antes del borrado nunca quedan fuera). |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Los certificados `retention_sign_location_delete` y `retention_sign_network_delete` reciben, cada uno, `SELECT` de las columnas que la evaluación lee: `compl.LegalHold` (`Id`, `TenantId`, `ScopeType`, `ScopeId`, `PeriodFrom`, `PeriodTo`, `Status`), `compl.LegalHoldCategory` (`TenantId`, `LegalHoldId`, `DataCategory`), `org.Employee` (`Id`, `TenantId`), `org.Employment` (`TenantId`, `EmployeeId`, `EmployerId`, `HireDate`, `TerminationDate`) y `org.EmployeeAssignment` (`TenantId`, `EmployeeId`, `WorkSiteId`, `ValidFrom`, `ValidTo`). Ni `PlacedAtUtc` ni `PlacedByUserId` (abajo). El ámbito de confianza dice que evalúan los legal holds de los candidatos antes de borrar. El rol sigue recibiendo solo `EXECUTE`. |
+| Los *handlers* | `Retention/TimeTrackingSuppressionHandlers.cs`, `SignedPunchSuppressionReader.cs` (comentarios), `Compliance/Retention/PersonalDataInventory.cs` (comentario) | `SignedSuppression.RunAsync`: en una supresión real con filas libres llama a `DeleteAsync` con esas filas; con ninguna libre no llama. Se quita `SuppressionDeferred`. El simulacro no cambia. Si el procedimiento rechaza la llamada, la `SqlException` (52002) llega a la tubería, que revierte la operación. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni referencias. `table-classes.json`, `PermissionScriptBuilder` y los `packages.lock.json` no cambian.
+
+### La regla, cotejada con el C#
+
+La resolución pide «semántica equivalente a `LegalHolds.Covers` con `dataDays: null`». Se cotejó con el código (`LegalHolds.Covers`, `LegalHoldVerdicts.Evaluate`, `LegalHoldQueries`, `LegalHoldFilter`, `usp_ListLegalHolds`, `usp_GetHoldPlacements`), no con un resumen:
+
+- **En vigor:** el hold no está levantado (`Status <> 'Released'`, binario, el mismo filtro de `usp_ListLegalHolds`). Un estado desconocido cuenta como en vigor (`LegalHoldAnomaly.StatusUnknown`). No se compara `PlacedAtUtc`: `LegalHoldVerdicts` evalúa en `max(ahora, la colocación más reciente leída)`, así que todo hold no levantado que lee ya está en vigor. Por eso el certificado no recibe esa columna.
+- **Categoría:** el hold nombra la categoría del procedimiento, o no nombra ninguna (`HoldWithoutCategories`), o nombra una desconocida (`CategoryUnknown`); las dos últimas cubren todas las categorías. Las comparaciones son binarias, como el `Ordinal` del C#. La lista de categorías conocidas repite los nombres de `DataCategory`, y una prueba la compara con el `enum`.
+- **Periodo:** no vacío (`PeriodTo >= PeriodFrom` cuando hay los dos). Con `dataDays: null` cualquier periodo no vacío alcanza al dato.
+- **Alcance:** `Employee`, si `ScopeId` es el trabajador. `WorkSite`: si el trabajador no tiene ninguna adscripción no vacía (`ValidTo` nulo o mayor que `ValidFrom`), o si tuvo una en ese centro que cruza el periodo (`ValidTo` exclusivo, como el `ValidTo?.PlusDays(-1)` del C#). `Employer`: igual con sus relaciones laborales (`TerminationDate` inclusivo). `Tenant`, o un tipo desconocido: siempre (`ScopeTypeUnknown`; `Tenant` no mira `ScopeId`, como el C#).
+- **Titular desconocido:** un trabajador que no está en `org.Employee` del tenant queda retenido aunque no haya ningún hold (`LegalHoldVerdict.Unresolved`).
+- **Falla de evaluación:** en C#, `LegalHoldFilter` retiene (`Unevaluated`); en SQL, un error en la evaluación (por ejemplo, un permiso que falta) falla la llamada, que se revierte entera.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La evaluación va en línea en cada procedimiento, no en un objeto compartido.** `retention` es de `jornada_retention_owner`. Una función en `retention` quedaría en la cadena de propiedad del procedimiento, pero sus lecturas de `compl` y de `org` la rompen (otro dueño). Los permisos de un certificado valen solo dentro del módulo firmado, no en los módulos que este llama. Así, la función tendría que firmarse o contrafirmarse por su cuenta. Eso es un tipo de objeto nuevo para el paso de firma y de verificación del DbMigrator, filas nuevas en el inventario y un certificado cuyos permisos sumarían los de todos sus consumidores. En línea, cada firma sigue aportando solo los permisos de su procedimiento (ADR-IMP-015, punto 4) y el inventario no cambia de forma. Contra la divergencia entre los dos textos: la prueba de paridad corre sobre los dos procedimientos, y otra prueba compara su lista de categorías con `DataCategory`.
+- `SUPUESTO:` **Se evalúa por trabajador, con `dataDays: null`**, como preguntan los *handlers* (SUPUESTO de 33g-1e): cualquier periodo de un hold del trabajador retiene todas sus filas de la categoría. Para la corrida (BLK-F2-001) el C# podría preguntar con los días de cada fila; la resolución de la pregunta 114 lo pide para BLK-F2-001 y mantiene `dataDays: null` aquí y para ARCO.
+- `SUPUESTO:` **El nivel de aislamiento lo fija el procedimiento.** Quien llama puede abrir su transacción en `SNAPSHOT`, y entonces una lectura vería la base de antes de un hold colocado entre la lista y el borrado. `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` (con `READ_COMMITTED_SNAPSHOT` de la base) hace que cada instrucción vea lo confirmado al empezar, y se restablece al volver. Se probó también `READCOMMITTEDLOCK` en las lecturas de los holds: la mutación mostró que las dos cosas se cubrían una a la otra, así que se quitó la pista y quedó el nivel, que además cubre la lectura de los candidatos.
+- `SUPUESTO:` **Una supresión real sin nada libre no llama al borrado y se registra como ejecutada** con lo retenido (`HeldSkipped`). La corrección de la revisión 1 lo impedía porque nada verificaba los holds en la frontera privilegiada; ahora no se borra nada y lo retenido se conserva. La medida queda ejecutada y no se repite (pregunta 17 de §5), así que lo retenido no se suprime al levantarse el hold por esta misma medida (pregunta 113, resuelta así: una sola ejecución).
+- `SUPUESTO:` **El *handler* no coteja el conteo del borrado.** El procedimiento borra cada id que recibe o ninguno (valida que todos sean candidatos y comprueba que no quede ninguno antes de responder). Un cotejo en C# no tendría prueba que lo hiciera fallar.
+
+### La pregunta 110 (envíos rechazados sin trabajador): diferida con BLK-F2-001
+
+La regla del dueño (24-dic-2026) se registra tal cual, para implementarla con la corrida:
+
+- R-IP (un año) aplica también al envío sin trabajador (`ClaimedEmployeeId` nulo), y al que reclama un id desconocido o inexistente: el id reclamado no es una identidad verificada.
+- Al vencer, **se borra** si se acredita que ningún hold en vigor puede cubrir `Network` de ese envío.
+- **Se omite** (`HeldSkipped`, sin referencia de titular) si hay un hold en vigor de alcance `Tenant` que cubre `Network` (o sin categorías, o con una desconocida).
+- **Se pospone** si hay un hold en vigor más estrecho (`Employee`, `WorkSite`, `Employer` o un tipo desconocido) que podría cubrirlo y cuyo alcance no se puede resolver sin un trabajador verificado. Se pospone con un código de motivo sin datos personales (p. ej. `scope_unresolved`), con recuento verificable y alerta para revisión operativa, y se reintenta en la corrida siguiente. Nunca se inventa un `EmployeeId` ni se pasa un GUID ficticio por `PersonalDataSubject`, que exige persona o usuario: hace falta un camino explícito de alcance desconocido.
+- Un hold de otra categoría no bloquea. Si sus categorías o su cobertura no se pueden determinar, falla cerrado. No hay clase de retención perpetua, ni efecto sobre `time.Punch` ni sobre la cancelación ARCO.
+
+**Por qué no se implementa aquí:** un envío rechazado solo se borra por antigüedad, en una corrida, y la corrida falla cerrada en el procedimiento y en el *handler* hasta que BLK-F2-001 dé una política verificable (pregunta 112). La clasificación en SQL y el resultado en C# no se podrían ejercer sin habilitar el borrado por antigüedad: serían código muerto. Quedan para BLK-F2-001, junto con sus pruebas: borrar sin hold, omitir con uno de tenant y posponer con uno más estrecho, con el motivo y el recuento. Mientras tanto, nada se borra.
+
+### Preguntas 113 y 114 (resueltas por el dueño el 24-dic-2026 en el PR #523)
+
+113. **Volver a ejecutar una medida ARCO cuando termina la excepción.** Resuelta: **una sola ejecución por solicitud, medida y categoría; sin número de intento.** Se conserva lo que hace este PR (pregunta 17 de §5; 06 §8 y TST-119 (j)): un reenvío de la misma ejecución responde `AlreadyDone` con los mismos conteos y el mismo digest, también después de `Effected`; un intento cuya transacción revierte sí se reintenta, porque no hay ejecución consumada. Levantar un hold o resolver una disputa no autoriza por sí solo otra cancelación ARCO (la orden la emite el responsable, D56, 08 §4.10). Agregar `AttemptNumber` al UQ de `ArcoCommandRun` permitiría repetir una resolución vieja sobre datos nuevos y rompería `FindExecutionAsync`, los procedimientos de escritura y de supresión y las repeticiones; una continuación dentro del mismo folio sería una evolución normativa aparte, validada con los responsables de privacidad. La restauración PITR (PRV-026) nunca es un mecanismo de nueva supresión.
+114. **Los días del dato en la corrida.** Resuelta: **para BLK-F2-001, evaluar los días de cada dato cuando su fecha y su alcance se puedan determinar; `dataDays: null` queda como respaldo que falla cerrado, no como regla permanente.** En esta parte, y para ARCO, se mantiene `dataDays: null` por trabajador mientras no haya definición, proyección y pruebas equivalentes en las dos fronteras (C# y SQL).
+
+### Pendientes que deja la resolución de las preguntas 113 y 114 (ninguno bloquea esta parte)
+
+- **Ejecución terminada no es supresión total.** Si todo estaba retenido, o solo se borró lo libre, la respuesta al titular y la evidencia dicen qué quedó excluido y por qué. `AlreadyDone`, `ItemCount = 0` o `HeldCount = 0` no son constancia de que todos los datos desaparecieron: los marcajes en disputa, en revisión o con una corrección abierta se excluyen al elegir los candidatos en SQL, antes del filtro de los holds, y no cuentan en `HeldCount`. Hace falta evidencia diferenciada de esos motivos y alcances, sin datos personales en los logs, **antes de acreditar la efectividad en 33h y TST-098**. Esta parte no la acredita.
+- **El fin de la excepción deja un pendiente operativo.** Al levantarse el hold o terminar la disputa, el responsable tiene un pendiente que puede evaluar; si la cancelación sigue procediendo antes del plazo, se documenta una instrucción nueva, autorizada y vinculada al folio anterior, sin obligar al titular a empezar de cero y sin modificar la resolución ni los eventos anteriores. Para 33h.
+- **BLK-F2-001, los días de cada dato.** La especificación fija el día o el intervalo de **cada** dato con una fuente confiable y la zona histórica aplicable (no la hora que reclama el dispositivo, ni la zona actual de una adscripción, ni una conversión de UTC a fecha sin contrato), separado del instante confiable (`CapturedAtUtc`/`ReceivedAtUtc`) y del corte autorizado (pregunta 112); si la evidencia se refiere a un día de jornada distinto del de su recepción, el día protegido no se pierde. Sin proyección, adscripción, fecha confiable o zona, se conserva con motivo y alerta verificables; un envío rechazado sin trabajador sigue la pregunta 110. El C# agrupa por trabajador **y** por intervalo real; SQL vuelve a validar por fila bajo el mismo candado y la misma transacción, sin confiar en fechas ni ids del llamador.
+- **Pruebas de continuación** (de la resolución; cubiertas aquí solo en parte):
+  - (a) un reenvío, también concurrente y tras levantar el hold, da el mismo digest sin otra escritura. Aquí: la repetición con el mismo `OutputSha256`; lo concurrente y tras levantar el hold quedan para 33h.
+  - (b) un intento fallido que revierte se reintenta. Aquí: los ids mezclados que revierten todo; el reintento por la tubería, para 33h.
+  - (c) todo retenido, parcial y bloqueo por disputa o revisión: la salida y la efectividad no afirman un borrado total. Para 33h.
+  - (d) un hold por periodo, persona, centro o razón social que cruza un alta, una baja o un cambio de adscripción, la medianoche, cambios de zona, límites inclusivos, datos sin fecha o sin sujeto, con la RLS apagada. Aquí: cada alcance por trabajador y la RLS apagada; lo que depende de los días del dato, con BLK-F2-001.
+  - (e) paridad SQL–dominio en los dos procedimientos y, cuando se incorporen, en los de `RejectedSubmission`; la carrera de un hold antes del `DELETE`. Aquí: los dos procedimientos y la carrera.
+  - (f) tras levantar el hold, la siguiente corrida **autorizada por la política vigente**, si venció, borra solo lo elegible y no toca la evidencia original de ARCO. Con BLK-F2-001.
+- TST-119 y TST-073 siguen abiertos y el *host* sigue deshabilitado hasta completar las compuertas de 06 §8 y de ADR-IMP-015. Esta parte acredita solo (b) y (e) de TST-119 en la frontera de los dos procedimientos para una solicitud ARCO; `Network` por la tubería sigue fallando cerrada hasta 33g-1f.
+
+### Pruebas
+
+Todas con SQL Server en Testcontainers, la base migrada y firmada por el DbMigrator real, e inicios de sesión reales de `jornada_retention_role` (`RetentionReadsTests.LoginAsync`), salvo `RetentionSuppressionTests`, que conserva su miembro sin inicio de sesión para los casos de 33g-1e.
+
+- **`tests/Jornada.IntegrationTests/RetentionHoldParityTests.cs`** (nueva, `TST-119`, 2 casos):
+  - **Paridad, por tabla:** 208 holds: 8 alcances (`Employee` de dos trabajadores, `WorkSite` de dos centros, `Employer` de dos razones sociales, `Tenant` y un tipo desconocido) × 5 juegos de categorías (`Location`, `Network`, `TimeRecord`, ninguna, una desconocida) × 5 periodos (sin periodo, el primer trimestre de 2025, desde septiembre de 2025, hasta 2024, el 1 de julio de 2025), más uno levantado por alcance. Cada uno se evalúa sobre 6 trabajadores (adscrito y empleado; otro en otro centro; uno que cambió de centro y de razón social el 1-jul-2025; uno sin adscripciones ni relaciones; uno con periodos vacíos; uno que Organization no conoce). El borrado directo de cada procedimiento (con el candado, revertido) debe rechazar como retenido exactamente cuando `ILegalHoldQueries.IsHeldAsync` (el C# del *host* de retención) dice retenido: 2 496 comparaciones, ninguna divergencia. Además, cada tipo de alcance retiene a alguien y deja libre a alguien, y 20 veredictos a mano en los bordes (`ValidTo` exclusivo, `TerminationDate` inclusivo, sin adscripciones, sin categorías, tipo desconocido, levantado).
+  - **Las categorías conocidas** de cada procedimiento son exactamente las de `DataCategory`.
+- **`tests/Jornada.IntegrationTests/RetentionHoldCoverageTests.cs`** (nueva, `TST-119`, 6 casos): las pruebas (1)–(5) de la resolución. `SuppressionAnswer.Held` reconoce solo el texto del `THROW` de D28 («retenido por un legal hold (D28)»), no el 52002 sin candado ni el de un id que no es candidato, que también nombran los legal holds; la prueba de los ids mezclados lo comprueba en los dos casos (MINOR de la revisión de #523). La carrera de un hold entre el listado y el borrado (también en `SNAPSHOT`) y la evaluación que falla cerrada por `DENY SELECT` recorren los dos procedimientos: quitar el `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` solo de `usp_SuppressPunchNetworks` hace fallar la carrera en `SNAPSHOT` (segundo MINOR de la revisión de #523, corregido en un PR posterior).
+  - (1) y (2): llamado directo con el candado y sin `IsHeld()`, un hold de `Employee`, `WorkSite`, `Employer` o `Tenant` rechaza el marcaje de Ana, solo o con otro libre, en los dos procedimientos, y no se borra nada. Además: otra categoría no retiene, un periodo en que no estaba no retiene, un tipo de alcance desconocido y un hold sin categorías retienen, y tras levantarlo el reintento borra.
+  - (2), la falla de evaluación: con `DENY SELECT (DataCategory)` al usuario del certificado, el borrado falla (230) sin borrar nada, la lista sigue respondiendo, y al restituir el permiso el reintento borra.
+  - (3) aislamiento: con RLS encendida y apagada, un hold de tenant de B y uno de B sobre el id de Ana no retienen nada de A, y un trabajador que solo es de B queda retenido en A (Organization no lo ubica). Nada de B cambia.
+  - (5) ids mezclados: libres de Ana con uno de Bruno retenido, uno en disputa, uno de B o uno desconocido: 52002 y nada borrado. La solicitud de Bruno con su marcaje retenido: rechazada.
+  - (5) carrera: la lista en la transacción con el candado, un hold escrito y confirmado por otra conexión sin el candado (el peor caso: la API lo toma y esperaría), y el borrado de lo listado en la misma transacción: retenido, también con la transacción de quien llama en `SNAPSHOT`.
+  - (4) y (5) por la tubería, en el *host* de retención con TimeTracking: los simulacros de Ana (retenida por su centro, y libre tras levantarlo) y de Bruno (retenido) cuentan (0, 3), (3, 0) y (0, 1) sin cambiar nada; la supresión real borra las tres ubicaciones libres de Ana (nunca la disputada, un marcaje ni una red) y conserva la de Bruno como retenida. La repetición responde `AlreadyDone` con los mismos totales y el mismo `OutputSha256`, y una llamada directa da 52003. La bitácora de purga tiene una línea `Deleted` (3, con el SHA-256 de los ids) y una `HeldSkipped` (1); hay dos ejecuciones reales (3/0 y 0/1); la bitácora de auditoría tiene cinco entradas, sin la repetición, y verifica con `AuditChainVerifier`.
+  - Lo de la prueba (3) que es del corte (corte de hoy o futuro, fila antes, en o después del vencimiento, política más larga o más corta) y el simulacro de una corrida son del camino por plazo: diferidos con BLK-F2-001.
+- **`RetentionSuppressionTests`** (8 casos, ajustados):
+  - el borrado de una solicitud con una lista vacía da 52001;
+  - la cancelación borra un marcaje libre de la titular (y deja el modo de purga limpio), rechaza entero uno de otro titular, uno en disputa, en revisión o con una corrección abierta, solo o con uno libre, y da 52003 con la ejecución real registrada;
+  - la tubería borra las tres ubicaciones libres de Ana con su bitácora y su ejecución real;
+  - los *handlers* de `Network`: con un filtro que responde «libre» para Bruno retenido en la base, el procedimiento rechaza la llamada (52002) y no se borra nada; con la respuesta verdadera se reporta `HeldSkipped` sin llamar al borrado;
+  - **MINOR de #522 (hilo 5049614270):** SEC-002 agrega un marcaje de B (con su proyección) con el `EmployeeId` de Ana de A; con RLS apagada, la lista de la solicitud de A no lo trae y borrarlo da 52002 (no es candidato).
+- `RetentionReadsTests`, `RetentionWritesTests`, `RetentionAuditTests`, `ArcoAccessExportTests` y `RetentionInventoryTests`: sin cambios; en verde con el inventario ampliado.
+
+No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.txt`). Ningún nombre de prueba lleva un id de CA.
+
+**Mutaciones** (cada una revertida; las pruebas fallan con el cambio y pasan sin él). Sobre `usp_SuppressPunchLocations` salvo donde se indica; corrieron `RetentionHoldParityTests` y `RetentionHoldCoverageTests` (y `RetentionSuppressionTests` donde se indica):
+
+1. Sin el `THROW` del hold: fallan 5 (la paridad y cuatro de cobertura).
+2. `WorkSite` sin la rama de «sin adscripciones»: falla la paridad.
+3. `WorkSite` sin cruzar el periodo: fallan 2.
+4. `WorkSite` con `ValidTo` inclusivo: falla la paridad (el 1-jul-2025).
+5. Sin la rama `Employer`: fallan 2.
+6. `Employer` sin la rama de «sin relaciones»: falla la paridad.
+7. Sin `Tenant` ni tipo desconocido: fallan 2.
+8. Sin el titular desconocido: fallan 2 (la paridad y SEC-002 de cobertura).
+9. `org.Employee` sin el filtro de tenant: falla SEC-002 de cobertura (RLS apagada).
+10. Los holds sin el filtro de tenant: falla SEC-002 de cobertura.
+11. Sin la categoría desconocida: falla la paridad.
+12. Sin el hold sin categorías: falla la paridad.
+13. Sin el filtro de estado (levantado): fallan 3.
+14. Sin `SET TRANSACTION ISOLATION LEVEL READ COMMITTED`: falla la carrera en `SNAPSHOT`. (Con `READCOMMITTEDLOCK` en los holds, esta mutación y la de quitar la pista sobrevivían cada una: eran redundantes, y se quitó la pista.)
+15. Sin `Account` en la lista de categorías conocidas: falla la prueba de las categorías.
+16. `usp_SuppressPunchNetworks` sin el `THROW` del hold: fallan 5, entre ellos los *handlers* de `Network` de `RetentionSuppressionTests`.
+17. `usp_SuppressPunchNetworks`, `WorkSite` sin la rama de «sin adscripciones»: falla la paridad.
+18. Los candidatos sin el filtro `TenantId = @TenantId` (MINOR de #522): falla SEC-002 de `RetentionSuppressionTests`.
+19. `SignedSuppression` sin la llamada al borrado: fallan 3 (las dos tuberías y los *handlers* de `Network`).
+20. `SignedSuppression` sin omitir lo retenido: fallan 3.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker (24-dic-2026):
+
+- `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet format` (`whitespace`, `style` y `analyzers`) `--verify-no-changes --include` con los 7 archivos C# tocados: sin cambios.
+- `dotnet test --project tests/<proyecto> -c Release --no-build`: `Jornada.Modules.TimeTracking.Tests` 539, `Jornada.Modules.Compliance.Tests` 503, `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316 y `Jornada.Repo.Tests` 42, en verde.
+- Por clase: `RetentionHoldParityTests` 2, `RetentionHoldCoverageTests` 6, `RetentionSuppressionTests` 8, `RetentionReadsTests` e `RetentionInventoryTests` (15 juntas), en verde. Las mutaciones corrieron sobre esas clases.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1488 en 39 minutos, 0 fallos (incluye `RetentionWritesTests`, `RetentionAuditTests` y `ArcoAccessExportTests`).
+- `check_banned_packages.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_expand_contract.py` y `check_conventional_commits.py` (con el título del PR): los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8:** los procedimientos de supresión de `time` evalúan los legal holds de los candidatos antes de borrar, con la regla de esta sección (en vigor, categoría, periodo, alcance, titular desconocido, `dataDays: null`), bajo el candado y en la transacción de la operación, en `READ COMMITTED`; la solicitud ARCO borra y la corrida falla cerrada hasta BLK-F2-001; los permisos de lectura de `compl.LegalHold`, `compl.LegalHoldCategory` y las adscripciones de `org` de sus certificados.
+- **06 ENT-RejectedSubmission:** la regla de la pregunta 110 (arriba), para BLK-F2-001.
+- **11 TST-119 / TST-073:** la paridad SQL–dominio de la evaluación de los holds como caso explícito de las pruebas negativas, y las pruebas de continuación (a)–(f) de la resolución de las preguntas 113 y 114.
+- **06 §8 y 11 TST-098:** una ejecución terminada no es una supresión total; la evidencia diferenciada de lo excluido por hold, disputa, revisión o corrección abierta, y el pendiente operativo al terminar la excepción (pregunta 113).
+- **06 ENT-LegalHold y la especificación de BLK-F2-001:** los días de cada dato con fuente y zona confiables, y `dataDays: null` como respaldo que falla cerrado (pregunta 114).
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF. Con el código anterior, los dos procedimientos vuelven a fallar cerrados en el borrado. Pero el inventario anterior quita tablas enteras (`compl.LegalHold`, `compl.LegalHoldCategory`, `org.Employee`, `org.Employment` y `org.EmployeeAssignment`) de `retention_sign_location_delete` y `retention_sign_network_delete`, y la verificación del DbMigrator lo trata como manipulación y detiene el despliegue (§29, SUPUESTO de la firma). En una base ya desplegada, antes de desplegar el código anterior se quitan a mano, por cada uno de los dos certificados: `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE`. El DbMigrator los vuelve a crear con el inventario anterior. Revertir esta parte nunca amplía permisos.
+
+## 35. Supresión privilegiada: la red de la bitácora de auditoría (parte 33g-1f-1)
+
+Primera mitad de 33g-1f (§29, tabla de rebanadas). `compl.AuditEntryNetwork` (la dirección IP, su sal y el user-agent de una entrada de `compl.AuditEntry`) recibe su procedimiento firmado con certificado propio, `retention.usp_SuppressAuditEntryNetworks`, pero **como frontera en fallo cerrado: hoy rechaza toda llamada y no borra nada**. La primera versión de este PR (`6bb1f40c`…`61b720ab`) borraba esa red por una cancelación ARCO de `Network`; la resolución del dueño del 25-dic-2026 en el PR #525 (preguntas 115 a 117, abajo) la rechazó, y esta parte quedó así:
+
+- **La cancelación ARCO anticipada de la red de la bitácora no procede** durante su retención de seguridad. `AuditEntryNetworkHandler.SuppressAsync` responde no aplicable con `SecurityAndIntegrity` (como `time.RejectedSubmission`, `compl.AuditEntry` y `compl.PurgeLogEntry`), no llama al procedimiento, no pregunta `IsHeld()` y no afirma ningún borrado.
+- **El bloqueo está en la frontera SQL, no solo en el *handler*.** El procedimiento valida el contexto de tenant (52000), los parámetros (52001) y la transacción con el candado `compl.LegalHold/<tenant>` (52002) y después da **52002 a cualquier solicitud ARCO** antes de leer la solicitud o su resolución, aunque la resolución autorizada ordene `Suppress` de `Network` y el titular no esté retenido. El mensaje cita 08 §4.10 y no lleva datos personales ni ids. Una corrida sigue dando 52002 (preguntas 112 y 117), después de leer solo su estado.
+- **El certificado no puede borrar.** Su usuario recibe solo `SELECT` de `Id`, `TenantId` y `Status` de `compl.RetentionRun`: ningún `DELETE` sobre la red, ni lectura de identity, la bitácora, las solicitudes o los holds. Cambiar el texto del procedimiento borra su firma (el DbMigrator la exige), y aun firmado no tendría con qué borrar. Una prueba concede un `DELETE` residual al usuario del certificado y comprueba que el procedimiento sigue rechazando: el rechazo es el código, no solo la falta de permiso.
+- **La supresión ARCO de `Network` sí termina por la tubería** (antes de esta parte fallaba cerrada por este almacén): la red elegible de los marcajes (`time.PunchNetwork`) se borra por su propio procedimiento en la misma operación, la de un marcaje en disputa, en revisión o retenido se conserva, y la red de la bitácora y los envíos rechazados se conservan como no aplicables. La salida canónica y el reporte separan la evidencia por almacén (`notApplicable: SecurityAndIntegrity` en los dos almacenes de seguridad, `Deleted` o `HeldSkipped` en la red de los marcajes), sin datos personales en los motivos. No es una supresión total (pregunta 113).
+- **La entrada, `IpCommitment`, la cadena y el anclaje nunca se tocan**, en ningún escenario.
+
+### Resolución del dueño (25-dic-2026, PR #525): preguntas 115 a 117, resueltas como se recomendó
+
+Recomendación técnica delegada por el dueño, vinculante para este PR, con la validación jurídica de D56 pendiente y sin habilitar tratamiento con datos reales.
+
+- **115 — la disputa de un marcaje no se extiende a la red de la bitácora, y la red de la bitácora no se cancela antes de tiempo.** `time.PunchNetwork` es evidencia de verificación y conserva las excepciones de disputa, revisión y corrección abierta; `compl.AuditEntryNetwork` es la IP y el agente de una acción auditada (R-IP). Una disputa no congela por sí sola toda la actividad del actor; un legal hold explícito de `Network` y alcance pertinente sí la conserva. **Discrepancia normativa:** 08 §4.10 distingue la fila «Evidencia de verificación: coordenadas e IP» (cancelación «Procede salvo disputa o legal hold») de «Bitácoras de auditoría y seguridad», cuya cancelación no procede durante su retención de seguridad; ENT-AuditEntryNetwork y 06 §8 clasifican esta tabla como R-IP, no como evidencia de un marcaje. Que la fila esté separada de la cadena y sea Suppressible autoriza su borrado por plazo, pero no que una resolución genérica `Network/Suppress` quite IP de auditoría antes del año. Se conserva el tratamiento de seguridad (analogía `RejectedSubmission`), el almacén queda no aplicable a la cancelación anticipada y el borrado se bloquea en la frontera SQL. Una excepción explícita tendría que quedar resuelta por categoría y almacén, finalidad, alcance, plazo y excepciones en 08/06 y en la resolución firmada, con validación del responsable antes del piloto.
+- **116 — hace falta una atribución histórica verificable** (o una invariante igual de fuerte que impida cambiar la asociación). El vínculo actual de `identity.TenantMembership` no acredita a qué persona pertenecía el `ActorUserId` en `AuditEntry.OccurredAtUtc`: da falsos negativos y, peor, si un usuario vinculado a A pasa a B, consultar o borrar por el vínculo actual entregaría o destruiría datos de A en una solicitud de B. La paridad entre dos lecturas del vínculo actual no lo resuelve. Propuesta del dueño: un `UserId` personal no reciclable, evidencia mínima y versionada del vínculo autorizado (tenant, persona/trabajador, usuario, vigencia, sin solapamientos), la misma asociación para acceso, supresión autorizada y evaluación de holds, y para los datos ya existentes sin atribución demostrable, omitir o retener con motivo auditable, sin reconstruir relaciones ni acreditar un paquete `complete:true` porque no se encontró una cuenta. No en este PR: la dependencia queda registrada para 33h/TST-098 y la especificación de identidad antes de activar; los casos ambiguos siguen en fallo cerrado.
+- **117 — R-IP aplica a toda la red de la bitácora, no solo a actores con ficha.** La corrida (preguntas 112 y 114) debe partir de las filas de red del tenant, no de un `INNER JOIN` con el trabajador del actor; los actores con vínculo histórico verificable se evalúan con los holds que cubran el dato; el sistema, administradores o RH sin ficha, usuarios antiguos o relación desconocida van por un camino explícito de alcance con la regla de la pregunta 110 (omitir con un hold de tenant aplicable, posponer y alertar si uno más estrecho podría cubrir el dato y no se puede demostrar, borrar si se acredita que ninguno lo cubre), sin inventar un `EmployeeId` ni usar al trabajador sobre el que versa la acción como actor. La corrida sigue en 52002 hasta BLK-F2-001 y no se acreditan TST-073 ni TST-119 de la retención por plazo.
+
+### Qué construye 33g-1f-1 (después de la resolución)
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| Frontera firmada | `db/retention/usp_SuppressAuditEntryNetworks.sql` | Conserva la firma de parámetros (`@TenantId`, `@RetentionRunId` con `@RecordedBefore`, o `@ArcoRequestId`, y `@AuditEntryIds`) para el camino futuro. 52001, 52000 y 52002 de candado como los demás; luego 52002 a toda solicitud ARCO (08 §4.10, sin leer nada) y a toda corrida (52002 «no existe o terminó», o 52002 de BLK-F2-001). Lee en `READ COMMITTED`. No tiene candidatos, evaluación de holds ni `DELETE`: el código de la primera versión (candidatos por `TenantMembership`, holds en SQL y borrado) se quitó, porque codificaba la atribución por vínculo actual y el `INNER JOIN` que las preguntas 116 y 117 rechazan. |
+| Inventario | `db/retention/inventory.json`, tabla de ADR-IMP-015 | Certificado `retention_sign_audit_network_guard` (renombrado desde `…_delete`, que ya no describe lo que hace), `PerDeployment`, con solo `SELECT` (`Id`, `TenantId`, `Status`) de `compl.RetentionRun`. El inventario exige al menos un permiso por certificado («un procedimiento que no necesita ninguno no necesita firma»); este es el que usa el rechazo de la corrida. El rol recibe solo `EXECUTE`. |
+| El *handler* | `Compliance/Retention/ComplianceAuditHandlers.cs`, `ComplianceModule.cs`, `PersonalDataInventory.cs` (comentarios) | `AuditEntryNetworkHandler.SuppressAsync` devuelve `NotApplicable(SecurityAndIntegrity)`. El acceso (exportación) no cambia. `ExpireAsync` sigue fallando cerrado por medida (por plazo, BLK-F2-001; por personas, nunca; otra medida, no aplica). Se quitan `SignedAuditNetworkSuppressionReader` y su registro (nadie llama al procedimiento) y, como en la primera versión, `SuppressionPending` de Compliance, que ya no usa nadie. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas nuevas, paquetes ni referencias. `table-classes.json`, `PermissionScriptBuilder` y los `packages.lock.json` no cambian; ningún permiso se amplía (el certificado nuevo tiene menos que el de la primera versión).
+
+### La concesión directa transitoria
+
+`jornada_retention_role` conserva sobre `compl.AuditEntryNetwork` el `SELECT`, `UPDATE` y `DELETE` directos de la diferencia transitoria (PA-107, `TransitionalRetentionTables`), como las demás tablas de la lista, hasta el retiro coordinado de 33g-1f-2. Dicho sin rodeos: **un principal con ese rol podría borrar filas de la red con DML directo**, sin pasar por el procedimiento. Lo que lo impide hoy es que ningún código de `src/` lo hace (el *handler* no borra, el contexto de EF nunca quita estas filas, el *host* de retención no arranca y `WorkerHost` no lo compone) y que la identidad de la aplicación (`jornada_app_role`) no tiene `UPDATE` ni `DELETE` sobre la tabla (229, `AuditTrailTests`). La prueba de la tubería lo deja escrito: con un inicio de sesión real del rol, que tiene ese `DELETE`, la supresión ARCO de `Network` conserva cada fila de la red de la bitácora.
+
+No se retira aquí, y no por comodidad:
+
+- `AuditTrailTests` y la purga de R-AUD (`retention.usp_PurgeAuditOlderThan`, futura) borran la red antes que su entrada, por la clave foránea; quitar el `DELETE` del rol sin un camino firmado para R-AUD rompería ese orden, y ese camino es de otra parte;
+- la verificación del migrador espera exactamente `TransitionalRetentionTables` ∩ Suppressible, y ADR-IMP-015 (punto 3) manda retirar la concesión en bloque al final de 33g-1f-2, con su prueba (h) sin la diferencia;
+- la resolución del dueño pide «sin habilitar host ni retirar los gates pendientes de ADR-IMP-015».
+
+Pregunta 118 (abajo) propone adelantar el retiro del `UPDATE` y `DELETE` directos de esta tabla.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Frontera firmada sin `DELETE`, en vez de conservar el procedimiento completo con un `THROW` antes del borrado.** Las dos formas impiden borrar hoy; quitar el permiso deja dos barreras (el código y la falta de permiso), quita la lectura sin RLS de `identity.TenantMembership` (pregunta 116) y no deja código muerto con la atribución por vínculo actual y el `INNER JOIN` rechazados (preguntas 116 y 117). El camino futuro, cuando 08/06, identidad y BLK-F2-001 lo permitan, se escribe de nuevo con su prueba de paridad.
+- `SUPUESTO:` **Se conserva el procedimiento** (en vez de quitarlo con su certificado): la resolución lo permite («se puede completar la infraestructura firmada»), deja estable el nombre, los parámetros y los códigos, y su verificación de firma y de permisos corre en cada despliegue.
+- `SUPUESTO:` **La solicitud se rechaza antes de leerla.** No hay ninguna solicitud ARCO que autorice este borrado, así que no hace falta leer ni la solicitud ni su resolución, y el mensaje no puede filtrar nada de ellas.
+- `SUPUESTO:` **La ejecución de `Network/Suppress` queda registrada** (`ArcoCommandRun`) con la red de la bitácora como no aplicable. Si un día se aprueba la excepción explícita, se ejecuta con su propia resolución firmada; esta ejecución no se reabre.
+- `SUPUESTO:` **`PunchNote` y `AttendanceNote` se difieren a 33g-1f-2** (sin cambios desde la primera versión).
+- Se retiran los `SUPUESTO` de la primera versión sobre los holds del actor, la bitácora sin disputa y la vinculación vigente: la resolución los reemplaza.
+
+### Preguntas abiertas
+
+115, 116 y 117 quedan **resueltas** por el dueño (arriba). Nuevas:
+
+118. `PREGUNTA ABIERTA:` **¿Se adelanta el retiro del `UPDATE` y `DELETE` directos del rol sobre `compl.AuditEntryNetwork`?** Hoy es la única vía SQL por la que un principal de retención podría borrar esa red (ningún código la usa). Retirarla antes de 33g-1f-2 exige un camino firmado para la purga de R-AUD, que borra la red antes que la entrada. Propuesta: retirarla junto con la purga firmada de la bitácora o en 33g-1f-2, lo que llegue primero, conservando el `SELECT` que necesite el acceso.
+119. `PREGUNTA ABIERTA:` **¿Una ejecución de `Network/Suppress` con la red de la bitácora no aplicable debe impedir una ejecución posterior de la misma solicitud si se aprueba la excepción?** Hoy la ejecución queda registrada y su repetición responde `AlreadyDone`. Propuesta: sí; la excepción, si llega, va con su propia resolución firmada y su propio comando.
+
+### Pendientes (ninguno bloquea esta parte)
+
+- **Identidad y 33h/TST-098:** la atribución histórica verificable del actor (pregunta 116) antes de cualquier supresión o acceso que dependa de ella; los casos ambiguos siguen en fallo cerrado. El acceso de la bitácora (§24) sigue usando el vínculo actual, con la misma limitación, hasta entonces.
+- **BLK-F2-001:** la corrida de R-IP de la red de la bitácora desde sus filas, con el camino explícito de los actores sin ficha (preguntas 110 y 117), su prueba (4) del dueño y TST-119 (b) y (e) de la corrida.
+- **PR de documentación:** la discrepancia de 08 §4.10 y la excepción explícita, si el responsable la quiere (abajo).
+- **33g-1f-2:** el retiro coordinado de la concesión directa (pregunta 118).
+
+### Pruebas
+
+Todas con SQL Server en Testcontainers, la base migrada y firmada por el DbMigrator real.
+
+- **`tests/Jornada.IntegrationTests/RetentionAuditNetworkSuppressionTests.cs`** (reescrita, `TST-119`, 2 casos; los 6 de la primera versión, que afirmaban el borrado, se quitaron). El mundo es el de la primera versión: en A, Ana y Bruno con cuenta, sus entradas con red, una sin red, la de RH sobre Ana, la de la cuenta de una trabajadora que solo es de B, la de otra cuenta y la de un usuario cuya única cuenta, en B, lleva el id de Ana; en B, una entrada con red; marcajes libre y en disputa de Ana y uno de Bruno; solicitudes respondidas cuya resolución ordena `Network/Suppress`.
+  - **(3) y (5) en la frontera SQL, con un miembro del rol:** la identidad de la API recibe 229; el rol no lee `compl.AuditEntry`, `identity.TenantMembership`, `compl.ArcoResolution` ni `compl.LegalHold`, no borra la entrada ni inserta red (229); 52001 por cada combinación inválida; 52000 sin contexto o con el de B; 52002 sin candado o fuera de transacción. **La solicitud de Ana, respondida, con su resolución autorizada `Network/Suppress` y sin holds: 52002 en la lista y en el borrado**, y lo mismo la de Bruno, una solo de `Location`, una de acceso, una de B y una desconocida; cada mensaje cita 08 §4.10 y no contiene los ids de los trabajadores ni de la solicitud, la dirección ni el user-agent. La corrida en curso (con corte viejo o futuro) da 52002 con BLK-F2-001 en las dos llamadas; terminada o inexistente, 52002. El usuario del certificado tiene exactamente `SELECT` de `Id`, `Status` y `TenantId` de `compl.RetentionRun`; con un `DELETE` residual concedido a mano sobre la red, la solicitud autorizada sigue en 52002. Nada borrado en A ni en B, y las entradas sembradas byte a byte.
+  - **(3) por la tubería, con un inicio de sesión real del rol** en el *host* de retención con Scheduling y TimeTracking: el rol tiene el `DELETE` transitorio sobre la red (se afirma, para que el retiro de 33g-1f-2 tenga que tocar esta prueba); el simulacro y la ejecución real de Ana cuentan (1, 0), con la red de su marcaje libre `Deleted` y `compl.AuditEntryNetwork` y `time.RejectedSubmission` no aplicables con `SecurityAndIntegrity`, cada uno en su almacén; Bruno, retenido, (0, 1) con la red de la bitácora no aplicable; la repetición responde `AlreadyDone`. Quedan las siete redes de la bitácora de A y la de B (las entradas propias de Ana incluidas), la red del marcaje en disputa de Ana y la de Bruno; la bitácora de purga tiene solo las dos líneas de los marcajes; dos ejecuciones reales (1/0 y 0/1); tres entradas nuevas de auditoría que verifican con `AuditChainVerifier`; las sembradas no cambian.
+- **`RetentionHoldParityTests` y `Support/SuppressionSession.cs`**: vuelven a su versión de `main` (el procedimiento ya no evalúa holds, no hay nada que comparar).
+- **`ArcoAccessExportTests`** (ajustada): la supresión de `compl.AuditEntryNetwork` es no aplicable con `SecurityAndIntegrity`, como las demás bitácoras, y no pregunta holds; el vencimiento por plazo sigue fallando cerrado con su mensaje.
+- **`RetentionReadsTests`** (ajustada en la primera versión, sin cambios): el inventario tiene 17 procedimientos.
+- **`ComplianceHandlersTests`** (unitarias): la supresión de la red de la bitácora es no aplicable con `SecurityAndIntegrity` y no pregunta holds; los mensajes del vencimiento por medida.
+
+No se registran requisitos en los gates (`implemented-rf.txt`, `implemented-sec.txt`). **Crédito:** solo TST-119 (e) del rechazo en la frontera firmada de este almacén (rol real, contexto, candado y rechazo de toda solicitud y corrida). Nada de la cancelación de la red de la bitácora (no existe), ni TST-119 (b) de este almacén, ni TST-073, ni TST-098, ni las pruebas (1), (2) y (4) del dueño, que necesitan la atribución histórica o la corrida.
+
+**Mutaciones** (cada una con copia de respaldo con `cp` y revertida con `cp`; las pruebas fallan con el cambio y pasan sin él):
+
+1. El `THROW` de la solicitud ARCO cambiado por `RETURN` en el procedimiento (la guarda clave de la frontera): falla `TST_119_e_…`.
+2. `DELETE` sobre `compl.AuditEntryNetwork` agregado al certificado en el inventario: falla `TST_119_e_…` (permisos del certificado).
+3. El *handler* borra la red por EF con el `DELETE` transitorio del rol y responde no aplicable: falla `PA_115_…` (quedan menos redes de la bitácora). Prueba que la concesión transitoria sí permitiría borrar y que la prueba lo detecta.
+4. El *handler* «aplica» sin resultados en vez de no aplicable: fallan `PA_115_…`, `ArcoAccessExportTests.D28_…` y `ComplianceHandlersTests.PRV_020_…`.
+
+- **Corrección del MINOR 5052049477 de la revisión de #525 (PR siguiente):** las llamadas sin el candado o fuera de una transacción, y las de una corrida que terminó o no existe, comparaban solo el 52002, que también dan el rechazo de toda solicitud (08 §4.10) y el diferimiento de BLK-F2-001. Ahora `TST_119_e_…` comprueba el mensaje de cada rama y que no sea el de la rama siguiente. Mutaciones: sin la verificación del candado y la transacción, o sin la del estado de la corrida, la prueba falla. Con esto el crédito de TST-119 (e) de este almacén cubre el candado y el estado de la corrida, como dice el párrafo del crédito.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker (25-dic-2026):
+
+- `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet format Jornada.slnx --verify-no-changes --include` con los 8 archivos C# tocados: sin cambios.
+- `dotnet test tests/<proyecto> -c Release --no-build`: `Jornada.Modules.Compliance.Tests` 503, `Jornada.Modules.TimeTracking.Tests` 539, `Jornada.ArchitectureTests` 241, `Jornada.Api.Tests` 316 y `Jornada.Repo.Tests` 42, en verde.
+- Por clase (`-class Retention*`, `ArcoAccessExport*`, `PersonalData*`, `AuditTrailTests`, `TransitionalRetentionGrantTests`, `DatabasePermissionsTests`): 143, en verde; `RetentionAuditNetworkSuppressionTests` 2.
+- La suite entera de `tests/Jornada.IntegrationTests` (`./Jornada.IntegrationTests -longRunning 300`): 1490 en 34 minutos, 0 fallos.
+- `check_banned_packages.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_expand_contract.py --base 18f93725` y `check_conventional_commits.py` (con el título nuevo del PR): los cinco en OK.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10:** aclarar que la fila «Evidencia de verificación: coordenadas e IP» es la red de los marcajes (`time.PunchNetwork`) y que la red de la bitácora (`compl.AuditEntryNetwork`) y los envíos rechazados son «Bitácoras de auditoría y seguridad»: su cancelación no procede durante su retención; o, si el responsable quiere una excepción para cancelar antes la red separada de la bitácora, escribirla por categoría y almacén, finalidad, alcance, plazo y excepciones, con su resolución firmada y su validación antes del piloto.
+- **06 ENT-AuditEntryNetwork y §8:** R-IP por plazo desde las filas de red, con el camino explícito de los actores sin ficha (preguntas 110 y 117); la cancelación anticipada no aplica salvo la excepción de 08; su procedimiento firmado hoy rechaza toda llamada.
+- **06 ENT-TenantMembership y la especificación de identidad:** `UserId` personal no reciclable y evidencia versionada del vínculo autorizado por tenant, persona/trabajador, usuario y vigencia (pregunta 116), y la regla de los datos sin atribución demostrable.
+- **11 TST-119 y TST-098:** el rechazo de la frontera en (e); la atribución histórica como precondición de TST-098 para la bitácora.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF. Con el código de `main`, el *handler* vuelve a fallar cerrado y la supresión ARCO de `Network` vuelve a fallar por `compl.AuditEntryNetwork`. En una base ya desplegada quedan el procedimiento, su certificado con su usuario y el `EXECUTE` del rol; con el código anterior nadie lo llama, pero el inventario anterior ya no lo lista. Como en §30, antes de desplegar el código anterior se quitan a mano `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de `retention_sign_audit_network_guard`, y luego `DROP PROCEDURE retention.usp_SuppressAuditEntryNetworks`. Volver a la primera versión de este PR (que borraba) no es un rollback válido: contradice la resolución del 25-dic-2026. La concesión directa transitoria no cambió: revertir esta parte nunca amplía permisos.
+
+## 36. Supresión privilegiada: el retiro parcial de la concesión directa transitoria (parte 33g-1f-2a)
+
+**Numeración.** §35 y las preguntas 115 a 119 son de 33g-1f-1 (PR #525, con la corrección de #526). Esta sección es §36 y sus preguntas empiezan en la 120.
+
+**Base.** `main` en `bbef0dc3` (con #526). Fuentes: la resolución del dueño del 23-dic-2026 en #515 (PA-107: la lista de `TransitionalRetentionTables` solo se achica), ADR-IMP-015 (punto 3: antes de habilitar purgas reales se migran consumidores y permisos y se retiran las concesiones residuales), 06 §8 (la diferencia transitoria), 08 §4.4 y §4.10, TST-119 de 11, y las resoluciones del 24-dic-2026 (preguntas 110 a 114) y del 25-dic-2026 (preguntas 115 a 117).
+
+Primera rebanada de 33g-1f-2. `jornada_retention_role` tenía `SELECT`, `UPDATE` y `DELETE` directos sobre las doce tablas de la lista congelada. **Esta parte retira nueve y deja tres**: las que todavía tienen un consumidor del DML directo. No crea procedimientos ni cambia *handlers*, y el *host* de retención sigue deshabilitado.
+
+### Inventario de los consumidores (revisado en `src/` y `tests/` sobre `bbef0dc3`)
+
+«Consumidor» es código que usa el DML directo del rol sobre la tabla: un *handler* que borra o actualiza con el contexto de EF bajo una conexión del rol, un procedimiento que dependa del permiso de quien llama, o la verificación del migrador. El acceso (exportación) no cuenta: corre con la identidad de la aplicación, y con el rol fallaría de todos modos, porque el rol no lee `time.Punch` ni las demás tablas append-only con las que se une.
+
+| Tabla | Camino de retención en `src/` | Uso en `tests/` antes de esta parte | Decisión |
+|---|---|---|---|
+| `att.AttendanceNote` | `AttendanceNoteHandler`: la cancelación no aplica (la nota es parte del acto, como el resto del registro); la disociación por plazo lanza (vía privilegiada pendiente); el bloqueo es de BLK-F2-001. No escribe. | `AttendanceEventSchemaTests` mostraba el `UPDATE` directo del rol | **Se retira** |
+| `compl.AuditEntryNetwork` | `AuditEntryNetworkHandler` no borra (33g-1f-1); la frontera firmada rechaza todo. La purga de R-AUD (futura) borra la red antes que la entrada. | `AuditTrailTests` (la purga de R-AUD con el rol), `RetentionAuditNetworkSuppressionTests` (afirma el `DELETE`) | **Se queda** (pregunta 118, sin resolver) |
+| `notif.MissingPunchEscalationNotice` | `MissingPunchEscalationNoticeHandler`: la cancelación no aplica (obligación legal); la disociación no toca nada (solo ids); el bloqueo lanza. No escribe. | `NotificationSchemaTests` mostraba el `DELETE` directo | **Se retira** |
+| `notif.MissingPunchReconciliation` | Sin *handler* (almacén operativo sin datos personales); la borra `retention.usp_PurgeTenant`, que no existe (`PA-021-33`). | `NotificationSchemaTests` mostraba el `DELETE` directo | **Se retira** |
+| `notif.Notification` | `NotificationRecordsHandler.EraseAsync` borra con `ExecuteDeleteAsync` en la supresión y en el plazo | `NotificationRetentionTests` (con un inicio de sesión real del rol, la supresión por usuario y por plazo borran) | **Se queda** (pregunta 120) |
+| `notif.NotificationDelivery` | El mismo *handler* borra las entregas antes que su notificación (FK) | Igual que la anterior | **Se queda** (pregunta 120) |
+| `org.KioskPairingCode` | Sin *handler* (sin datos del titular, `PersonalDataInventory`); ningún job quita los códigos (R-OPS, 7 días). | `KioskSchemaTests` mostraba el `DELETE` directo | **Se retira** |
+| `req.RequestNote` | `RequestNoteHandler`: la cancelación y la disociación lanzan (vía privilegiada pendiente); el bloqueo es de BLK-F2-001. No escribe. | `RequestNoteSchemaTests` mostraba el `UPDATE` directo | **Se retira** |
+| `time.EmployeePunchState` | `EmployeePunchStateHandler`: la cancelación no aplica; la disociación lanza; el bloqueo es de BLK-F2-001. No escribe. | `PunchSchemaTests` mostraba el `DELETE` directo | **Se retira** |
+| `time.PunchLocation` | `PunchLocationHandler` borra solo por `retention.usp_SuppressPunchLocations`, cuyo certificado trae el `SELECT` y el `DELETE` (33g-1e, 33g-1e2). | `PunchSchemaTests` mostraba el `DELETE` directo | **Se retira** |
+| `time.PunchNetwork` | `PunchNetworkHandler` borra solo por `retention.usp_SuppressPunchNetworks` (33g-1e, 33g-1e2). | `PunchSchemaTests` mostraba el `DELETE` directo | **Se retira** |
+| `time.PunchNote` | `PunchNoteHandler`: la cancelación no aplica; la disociación lanza; el bloqueo es de BLK-F2-001. No escribe. | `PunchSchemaTests` no; `CorrectionExportQueriesTests` usaba el `UPDATE` del rol para simular la supresión | **Se retira** |
+
+La verificación del migrador (`RetentionSignatureReader`) no lista tablas: deriva lo que espera del rol de `PermissionScriptBuilder.HasTransitionalGrant` (lista ∩ Suppressible). Por eso deja de esperar las nueve en el mismo cambio, sin tocar su código, y una concesión retirada que alguien devuelva a mano es un hallazgo que detiene el despliegue (probado).
+
+Ningún camino habilitado se rompe. Los de las tablas retiradas o fallan cerrados hoy (y siguen igual) o van por procedimientos firmados, que no dependen de la concesión del rol: la firma rompe la cadena de propiedad y el certificado trae sus permisos. `RetentionSuppressionTests` y `RetentionHoldCoverageTests` lo comprueban con un inicio de sesión real del rol.
+
+### Qué construye 33g-1f-2a
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| La lista | `src/Hosts/Jornada.DbMigrator/PermissionScriptBuilder.cs` | `TransitionalRetentionTables` queda en `compl.AuditEntryNetwork`, `notif.Notification` y `notif.NotificationDelivery`, con el motivo de cada salida en sus comentarios. Como cada despliegue revoca antes todo lo del rol sobre cada tabla clasificada, el siguiente despliegue quita las nueve concesiones. |
+| La prueba del retiro | `tests/Jornada.IntegrationTests/TransitionalRetentionGrantTests.cs` | Caso nuevo (abajo) y el caso de PA-107 movido a `notif.Notification` como tabla de control. |
+| Las pruebas de esquema | `PunchSchemaTests`, `KioskSchemaTests`, `NotificationSchemaTests`, `AttendanceEventSchemaTests`, `RequestNoteSchemaTests`, `CorrectionExportQueriesTests`, `RetentionSignatureTests`, `RetentionSuppressionTests` | Donde mostraban el DML directo del rol, ahora muestran 229 en `SELECT`, `UPDATE` y `DELETE` y que nada cambió. La forma de la supresión (la restricción `CK_*_Suppression`, el texto y la sal juntos, el compromiso que se queda) se sigue probando con el dueño de la base, como la escribirá un procedimiento firmado. `CorrectionExportQueriesTests` simula la supresión de las notas igual. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, procedimientos, certificados, tablas nuevas, paquetes ni referencias. `table-classes.json`, `db/retention/inventory.json` y los `packages.lock.json` no cambian. Solo se quitan permisos.
+
+### Por qué no se movió otro grupo a procedimientos firmados (punto 3 del encargo)
+
+Se revisaron los candidatos con la clasificación de 06 §8 y 08 §4.10:
+
+- **`notif.Notification` con sus entregas** (cancelación «Procede», 08 §4.10). Es el único grupo con un consumidor del DML directo. Pero su supresión por solicitud ARCO encuentra las notificaciones del trabajador por el usuario de su cuenta **actual** (`IRecipientQueries.FindUserOfWorkerAsync` sobre `identity.TenantMembership`), y pregunta los holds por esa misma atribución. Eso es lo que la resolución de la pregunta 116 prohíbe: no se atribuyen datos históricos por el vínculo actual. La rama por plazo espera BLK-F2-001 (preguntas 112 y 117). Un procedimiento firmado hoy fallaría cerrado en las dos ramas, como la frontera de 33g-1f-1, y dejaría de borrar en un camino que ahora sí borra con el rol, aunque ese camino no esté habilitado. Ese cambio de comportamiento se le pregunta al dueño (pregunta 120); no se infiere aquí.
+- **`req.RequestNote`**: 08 §4.10, «Solicitudes», dice «Bloqueo mientras sirvan de soporte laboral; luego se suprimen». No dice que la cancelación anticipada borre el texto, que es lo que supone el *handler* desde 33i-1e-2b. No se construye un camino que borre por una lectura genérica («no inferir una excepción de una decisión genérica», resolución del 25-dic-2026). Queda en la pregunta 121.
+- **`time.PunchNote`, `att.AttendanceNote`, `time.EmployeePunchState`**: la cancelación no aplica (forman parte del registro, LFT art. 804). Su único camino es la disociación por plazo (R-LAB), que espera BLK-F2-001 y `retention.usp_DissociateEmployee`.
+- **`org.KioskPairingCode`, `notif.MissingPunchReconciliation`, `notif.MissingPunchEscalationNotice`**: no tienen camino ARCO que borre (sin datos del titular, o con la cancelación improcedente); sus purgas (R-OPS, la del tenant) no tienen job.
+
+Ninguno sirve para una rebanada coherente sin una resolución del dueño, así que esta parte se queda en el retiro.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Una tabla sin consumidor del DML directo sale de la lista sin esperar su procedimiento firmado.** PA-107 dice que la lista solo se achica y pone como ejemplo de salida que el consumidor pase a un procedimiento firmado; ADR-IMP-015 (punto 3) pide retirar las concesiones residuales antes de habilitar. Quitar un permiso que nadie usa es la opción más conservadora: el camino futuro de cada tabla se escribe firmado y con su certificado (pregunta 122).
+- `SUPUESTO:` **Se retira también el `SELECT`**, no solo `UPDATE` y `DELETE`. Ningún código lee esas tablas con el rol: el acceso corre con la identidad de la aplicación, y los procedimientos leen con su certificado.
+- `SUPUESTO:` **Las pruebas de esquema que mostraban el DML directo del rol pasan a mostrar 229.** La forma de la supresión se sigue probando con el dueño de la base. Esas pruebas no acreditaban ningún camino del producto: eran la demostración de la concesión.
+- **Nombres de las pruebas (corregido tras #527, hilo 5052989002).** En #527 se mantuvieron, con el `SUPUESTO` de que seguían siendo ciertos porque el rol actúa por sus procedimientos firmados. Eso solo vale para `time.PunchLocation` y `time.PunchNetwork`. En cinco tablas sin procedimiento, el nombre prometía un camino de supresión del rol que no existe (11, TST-090), y esas cinco pruebas se renombraron a la forma `…_the_retention_role_has_no_direct_dml_…`: `AttendanceEventSchemaTests.SEC_005_…`, `RequestNoteSchemaTests.SEC_005_…`, `KioskSchemaTests.The_application_writes_kiosks_…` y las dos de `NotificationSchemaTests` (aviso escalado y reconciliación). Se conserva el prefijo `SEC_005_` que leen los gates. `NotificationSchemaTests.SEC_005_of_a_notification_…_only_the_retention_role_deletes` no cambia, porque `notif.Notification` conserva la concesión. Las tablas de trazabilidad de las notas de BLK-F1-019 y BLK-F1-024 citan los nombres nuevos.
+- **`compl.AuditEntryNetwork` se queda** hasta que el dueño resuelva la pregunta 118 (sin cambios desde §35).
+
+### Preguntas abiertas
+
+118 y 119 siguen abiertas (§35). Nuevas:
+
+120. `PREGUNTA ABIERTA:` **¿Se pasan `notif.Notification` y `notif.NotificationDelivery` a una frontera firmada en fallo cerrado, aunque hoy el *handler* borre con el rol?** La supresión por solicitud ARCO atribuye las notificaciones al trabajador por el vínculo actual de `identity.TenantMembership`, que la resolución de la pregunta 116 rechaza, y la rama por plazo espera BLK-F2-001. Propuesta: en 33g-1f-2b, un procedimiento firmado con certificado propio que valide el tenant, los parámetros, el candado y la transacción y rechace con 52002 las dos ramas (la ARCO hasta la atribución histórica de identidad y 33h/TST-098; la corrida hasta BLK-F2-001). El *handler* fallaría cerrado en vez de borrar, y con eso se retiran las dos concesiones. Mientras tanto se quedan, documentadas aquí.
+121. `PREGUNTA ABIERTA:` **¿La cancelación ARCO de `req.RequestNote` borra el texto de inmediato o bloquea hasta que deje de servir de soporte laboral?** 08 §4.10 («Solicitudes») dice «Bloqueo mientras sirvan de soporte laboral; luego se suprimen»; el *handler* de 33i-1e-2b supone que la cancelación borra el texto, y hoy falla cerrado. Propuesta: bloqueo mientras sirva de soporte (la supresión llega con el plazo de BLK-F2-001); el *handler* respondería el bloqueo y el procedimiento firmado de la nota sería el de la disociación por plazo.
+122. `PREGUNTA ABIERTA:` **¿Se confirma que una tabla sin consumidor del DML directo puede salir de `TransitionalRetentionTables` antes de que exista su procedimiento firmado?** Es la lectura de esta parte (`SUPUESTO` de arriba). Si el dueño la rechaza, revertir esta parte devuelve las concesiones; ningún camino habilitado depende de ellas.
+
+### Pendientes
+
+- **33g-1f-2b:** las dos de `notif` (pregunta 120) y `compl.AuditEntryNetwork` (pregunta 118), y con ellas el retiro de lo que queda de la concesión directa; después, TST-119 (a), (f) y (h) sin la diferencia transitoria.
+- **BLK-F2-001:** la disociación por plazo de las notas y del estado del marcaje (`retention.usp_DissociateEmployee`), la purga de los códigos de emparejamiento (R-OPS) y la del tenant (`PA-021-33`), cada una firmada.
+- **Identidad y 33h/TST-098:** la atribución histórica de las notificaciones (pregunta 116), antes de su supresión por solicitud.
+
+### Pruebas
+
+Todas con SQL Server en Testcontainers, la base migrada por el DbMigrator real.
+
+- **`TransitionalRetentionGrantTests.SEC_004_the_retired_transitional_grants_are_gone_for_a_real_login_of_the_role_and_its_signed_procedures_still_run`** (nueva, `TST-119`). En una base con todos los módulos de las doce tablas:
+  - la lista es exactamente las tres;
+  - el catálogo da al rol, fuera de `EXECUTE`, exactamente los nueve permisos de esas tres;
+  - con la base como la dejó el migrador, la verificación no tiene hallazgos; con un `GRANT DELETE ON time.PunchLocation` devuelto a mano, tiene el hallazgo del rol;
+  - con un inicio de sesión real del rol y el contexto del tenant, `SELECT`, `UPDATE` y `DELETE` sobre cada una de las nueve tablas retiradas dan 229;
+  - el `DELETE` de control sobre las tres que se quedan funciona, y `retention.usp_FindEmployeeAccount` corre para el mismo inicio de sesión.
+- **`TransitionalRetentionGrantTests.SEC_004_a_new_suppressible_table_…`** (ajustada): la tabla de control es `notif.Notification`, y `time.PunchNote`, Suppressible y fuera de la lista, no tiene DML directo.
+- **`RetentionSignatureTests.SEC_004_retention_belongs_…`** (ajustada): en su base, las Suppressible con concesión son las dos de `notif`, y el rol no tiene nada sobre `time.PunchLocation`, `time.PunchNetwork`, `time.PunchNote`, `time.EmployeePunchState` ni `notif.MissingPunchEscalationNotice`.
+- **`RetentionSuppressionTests.SEC_004_the_role_reaches_…`** (ajustada, TST-119 (j)): el rol recibe 229 en `SELECT`, `UPDATE` y `DELETE` directos de `time.PunchLocation` y `time.PunchNetwork`. Los procedimientos son el único camino.
+- **Pruebas de esquema** (ajustadas, arriba): 229 para el rol y nada borrado.
+
+No se registran requisitos en los gates. **Crédito, parcial y por tabla:**
+
+- TST-119 (a), solo para las nueve Suppressible retiradas: con un inicio de sesión real, el `UPDATE` y el `DELETE` directos del rol (y su `SELECT`) dan 229;
+- TST-119 (g), para una concesión retirada que se devuelve a mano: la verificación del migrador la encuentra;
+- TST-119 (h), con la diferencia transitoria reducida a tres tablas: el catálogo muestra exactamente esos nueve permisos además de `EXECUTE`.
+
+**No** se acreditan (a) «sobre cualquiera», (f) ni (h) sin la diferencia transitoria, porque quedan tres tablas con DML directo. Tampoco la supresión de ningún almacén nuevo, TST-073 ni TST-098.
+
+**Mutaciones** (copia de respaldo con `cp`, reversión con `cp` y verificación con `cmp`; cada una se compila y se corre contra las clases indicadas):
+
+| # | Mutación en `PermissionScriptBuilder` | Resultado |
+|---|---|---|
+| 1 | `time.PunchLocation` vuelve a la lista | Fallan `TransitionalRetentionGrantTests.SEC_004_the_retired_…`, `PunchSchemaTests.D34_the_location_…` y `RetentionSuppressionTests.SEC_004_the_role_reaches_…` (3 de 18) |
+| 2 | `org.KioskPairingCode` vuelve a la lista | Fallan `TransitionalRetentionGrantTests.SEC_004_the_retired_…` y `KioskSchemaTests.The_application_writes_kiosks_…` (2 de 10) |
+| 3 | `notif.Notification` sale de la lista (un retiro de más, que rompería un camino que borra) | Fallan los dos casos de `TransitionalRetentionGrantTests` y `NotificationRetentionTests.Under_the_retention_role_…` (3 de 7): retirar de más rompe el camino que borra con el rol, y las pruebas lo detectan |
+| 4 | `HasTransitionalGrant` ignora la lista (toda Suppressible recibe la concesión) | Fallan los dos casos de `TransitionalRetentionGrantTests` y `RetentionSignatureTests.SEC_004_retention_belongs_…` (3 de 41) |
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker (25-dic-2026):
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                -> Build succeeded, 0 Warning(s), 0 Error(s)
+dotnet format Jornada.slnx --verify-no-changes --include <10 archivos C# tocados> -> sin cambios
+dotnet test tests/Jornada.Modules.Compliance.Tests -c Release --no-build  -> 503/503
+dotnet test tests/Jornada.ArchitectureTests -c Release --no-build         -> 241/241
+dotnet test tests/Jornada.Repo.Tests -c Release --no-build                -> 42/42
+Jornada.IntegrationTests -class TransitionalRetentionGrantTests           -> Total: 2, Failed: 0
+Jornada.IntegrationTests -class Retention* -class DatabasePermissions* -class AuditTrail* -class PersonalData*
+  -class ArcoAccessExport* -class NotificationRetention* -class AppendOnly* -class RlsCoverage*
+  -class PunchSchemaTests -class KioskSchemaTests -class NotificationSchemaTests -class AttendanceEventSchemaTests
+  -class RequestNoteSchemaTests -class CorrectionExportQueriesTests -class TransitionalRetentionGrantTests
+  -class OrganizationRetentionTests -class SchedulingRetentionTests      -> Total: 205, Failed: 0
+./Jornada.IntegrationTests -longRunning 300 (suite entera de integración) -> Total: 1491, Failed: 0 (2474 s)
+python3 tools/check_banned_packages.py     -> OK (279 archivos de dependencias)
+python3 tools/check_rf_tests.py            -> OK (TST-090, 25 RF)
+python3 tools/check_sec_tests.py           -> OK (TST-093, 24 requisitos)
+python3 tools/check_expand_contract.py --base origin/main --head HEAD -> OK (0 migraciones)
+python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "<título>" -> OK
+```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8 (diferencia transitoria):** que la concesión directa del rol queda en `compl.AuditEntryNetwork`, `notif.Notification` y `notif.NotificationDelivery` y por qué; que una tabla sin consumidor la pierde (pregunta 122).
+- **08 §4.10, «Solicitudes»:** aclarar si la cancelación de las notas de una solicitud es un bloqueo hasta el plazo o una supresión inmediata (pregunta 121).
+- **08 §4.10, «Notificaciones e in-app»:** que la supresión por solicitud exige la atribución histórica del destinatario (pregunta 116), no el vínculo actual de la cuenta.
+- **11 TST-119:** (a) y (h) sobre las tablas retiradas con un inicio de sesión real; (a) «sobre cualquiera», (f) y (h) sin la diferencia solo cuando la lista quede vacía.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF ni objetos nuevos. El siguiente despliegue con el código anterior vuelve a conceder `SELECT`, `UPDATE` y `DELETE` al rol sobre las nueve tablas, y su verificación los vuelve a esperar. Revertir amplía permisos, así que solo se hace si el dueño rechaza la pregunta 122. Desplegar el código nuevo sobre una base con las concesiones las quita en el mismo despliegue. Una base desplegada con este código y migrada después por el código anterior queda igual que antes de esta parte.
+
+## 37. Supresión privilegiada: el retiro final de la concesión directa transitoria (parte 33g-1f-2b)
+
+**Numeración.** §36 y las preguntas 120 a 122 son de 33g-1f-2a (PR #527, con el seguimiento de #528). Esta sección es §37; no abre preguntas nuevas (la siguiente sería la 123).
+
+**Base.** `main` en `f2acf0a9` (con #528). Fuentes: las recomendaciones técnicas delegadas del 25-dic-2026 que resuelven las preguntas 118 y 119 ([#525](https://github.com/Eduard0corona/ChecadorDigital/pull/525#issuecomment-8055122155)) y 120 a 122 ([#527](https://github.com/Eduard0corona/ChecadorDigital/pull/527#issuecomment-8058880566)), y la nota de trazabilidad del dueño en #529. Además: PA-107 (#515), ADR-IMP-015 (punto 3), 06 §8, 08 §4.4 y §4.10, TST-046 y TST-119 de 11, y las resoluciones de las preguntas 110 a 117.
+
+**Estado implementado frente a la recomendación.** Lo que sigue es lo que hace el código de esta parte. La recomendación pide además cosas que esta parte **no** construye, porque dependen de lo que todavía no existe: el borrado firmado de las notificaciones (la atribución histórica de identidad y 33h/TST-098; la política de BLK-F2-001; los holds dentro del procedimiento, preguntas 111 y 114), la purga de R-AUD y la validación legal de D56, que sigue pendiente. Ningún *host* se habilita y no se tocan los documentos normativos.
+
+Segunda y última rebanada de 33g-1f-2. `jornada_retention_role` tenía `SELECT`, `UPDATE` y `DELETE` directos sobre tres tablas. **Esta parte las retira y deja vacía la lista congelada**: el rol solo tiene `EXECUTE`, procedimiento por procedimiento.
+
+### Inventario de los consumidores (revisado en `src/` y `tests/` sobre `f2acf0a9`)
+
+| Tabla | Consumidor del DML directo antes de esta parte | Qué pasa ahora | Decisión |
+|---|---|---|---|
+| `compl.AuditEntryNetwork` | Ninguno en `src/`: `AuditEntryNetworkHandler` no borra y la frontera de 33g-1f-1 rechaza todo. En `tests/`, `AuditTrailTests` (TST-046) borraba la red con el rol antes de la ayuda firmada de purga, y `RetentionAuditNetworkSuppressionTests` afirmaba el `DELETE`. | TST-046 prueba el 229 del rol y la llave foránea y la cabeza con dos procedimientos firmados **de prueba**, marcados como estructurales. | **Se retira** (pregunta 118) |
+| `notif.Notification` | `NotificationRecordsHandler.EraseAsync` borraba entregas y notificaciones con `ExecuteDeleteAsync`, tras encontrar al usuario por el vínculo actual de la cuenta. | Los dos *handlers* llaman a `retention.usp_SuppressNotifications` antes de leer nada, que rechaza. Se quitó el borrado de EF. | **Se retira** (pregunta 120) |
+| `notif.NotificationDelivery` | El mismo *handler*; el de las entregas devolvía un resultado vacío. | El *handler* de las entregas llama él mismo a la frontera: ningún resultado vacío oculta el rechazo de la otra tabla. | **Se retira** (pregunta 120) |
+
+La verificación del migrador (`RetentionSignatureReader`) sigue derivando lo que espera de `PermissionScriptBuilder.HasTransitionalGrant`, así que con la lista vacía no espera DML directo sobre ninguna tabla. Se conservó la lista como conjunto vacío congelado y el verificador estricto: una concesión devuelta a mano sobre cualquier tabla es un hallazgo que detiene el despliegue, y el siguiente despliegue la revoca (probado con el estado N-1 y un segundo despliegue idempotente).
+
+### Qué construye 33g-1f-2b
+
+| Pieza | Archivos | Qué hace |
+|---|---|---|
+| La frontera de las notificaciones | `db/retention/usp_SuppressNotifications.sql`, `db/retention/inventory.json`, ADR-IMP-015 | Procedimiento firmado con su certificado `retention_sign_notification_guard` (`PerDeployment`): `SELECT` por columnas de `compl.RetentionRun` (`Id`, `TenantId`, `Status`), `compl.ArcoRequest` (`Id`, `TenantId`, `Status`) y `compl.ArcoResolution` (`TenantId`, `ArcoRequestId`, `CanonicalJson`). Nada sobre `notif`, identity, la bitácora ni los holds. Orden: parámetros (52001), contexto de tenant (52000), transacción y candado de los legal holds del tenant (52002). La rama ARCO valida que la solicitud exista en el tenant con su resolución autorizada, que la resolución ordene una sola vez `Notifications`/`Suppress` y que la solicitud esté respondida, y después rechaza hasta la atribución histórica del destinatario. La rama de la corrida valida que exista y esté en curso, y después rechaza hasta BLK-F2-001. Cada caso tiene su 52002 con su mensaje, sin datos personales ni ids. |
+| La lectura de la frontera | `src/Modules/Notifications/.../Retention/SignedNotificationSuppressionReader.cs`, `NotificationsModule.cs` | Llama al procedimiento en la transacción del comando (`RetentionProcedureReader.Command`) y nunca devuelve: si el procedimiento terminara sin rechazar, lanza, de modo que ningún camino responde `Deleted`, `AlreadyDone`, un conteo ni un resultado vacío. |
+| Los *handlers* | `NotificationStoreHandler.cs`, `NotificationHandlers.cs` | `SuppressAsync` y `ExpireAsync` de los dos almacenes llaman a la frontera primero, simulacro incluido, antes de cualquier lectura de EF, del vínculo actual (`IRecipientQueries`) o de los holds. La medida distinta de `Delete` sigue rechazándose antes. El acceso y la entrega no cambian. |
+| La concesión | `PermissionScriptBuilder.cs`, `RetentionSignatureReader.cs` (comentarios) | `TransitionalRetentionTables` queda vacía. |
+| La nota de solicitud | `RequestsHandlers.cs`, `RequestsStoreHandler.cs` | `RequestNoteHandler.SuppressAsync` responde `NotApplicable(LegalObligation)`, el contrato que ya usan los demás almacenes de solicitudes: la cancelación no procede mientras la nota sirva de soporte laboral y el bloqueo de la resolución lo registra. Sin lecturas ni holds. Se quitó el `SuppressionPending` que ya nadie usaba. |
+| Comentarios | `usp_SuppressAuditEntryNetworks.sql`, `Notification.cs`, `NotificationDelivery.cs` | Ya no dicen que el rol borra directamente. |
+
+Sin migraciones de EF, endpoints, cambios al OpenAPI, tablas, paquetes ni referencias. `table-classes.json` y los `packages.lock.json` no cambian. El inventario crece de 17 a 18 procedimientos.
+
+### Decisiones y `SUPUESTO:`
+
+- **Pregunta 118, aplicada.** El rol real recibe 229 en `UPDATE` y `DELETE` de la red, con y sin `Jornada.PurgeMode`, y también en `SELECT`. TST-046 prueba la llave foránea (547 al purgar una entrada con red) y la cabeza que queda con dos procedimientos firmados que solo crea la prueba (`AppendOnlyTests.CreateSignedPurgeProceduresAsync`, uno por tabla). Su comentario dice que son estructurales y no acreditan la purga de R-AUD. `RetentionAuditNetworkSuppressionTests` afirma que el rol no tiene nada sobre la tabla; el `DELETE` que concede a mano al usuario del certificado en su caso negativo no es un permiso del despliegue. R-AUD no se habilita.
+- **Pregunta 119, sin cambio de código.** La ejecución original sigue inmutable e idempotente (PA 113, 33g-1f-1): `PA_115_…` ya prueba que repetir `Network/Suppress` devuelve `AlreadyDone` con el mismo resultado. Una excepción futura será otra operación con su propia autorización.
+- **Pregunta 120, aplicada.** `SUPUESTO:` **la frontera autoriza antes de diferir.** Así «operación sin autorización» se distingue de «diferida», y la solicitud válida tiene su propio 52002, como pide la resolución.
+- `SUPUESTO:` **una corrida se acepta con o sin fecha de corte.** La selección por personas (`OfSubjects`) no trae corte, y también debe llegar a la frontera en vez de dar un 52001 engañoso. Una solicitud con fecha de corte sí es 52001.
+- `SUPUESTO:` **el parámetro `@NotificationIds` existe y no se usa.** Fija la firma del procedimiento para cuando borre; hoy, con ids o sin ellos, la respuesta es la misma.
+- `SUPUESTO:` **la frontera no lee `compl.ArcoCommandRun` ni coteja el SHA-256 de la resolución.** Lo hace la tubería antes de llamar a los *handlers*; leerlo aquí daría más privilegio al certificado sin cambiar la respuesta, que es un rechazo.
+- `SUPUESTO:` **se quitó el borrado con EF** en vez de dejarlo inalcanzable, como en 33g-1f-1. Cuando la supresión se habilite, irá dentro del procedimiento firmado (entregas antes que su notificación, misma transacción, holds bajo el candado).
+- `SUPUESTO:` **el acceso sigue usando el vínculo actual de la cuenta**, con la identidad de la aplicación, y no se acredita exhaustivo (pregunta 116). La pregunta 120 pide mantenerlo aparte.
+- **Pregunta 121, aplicada.** `SUPUESTO:` **el bloqueo se responde con `NotApplicable(LegalObligation)`**, el contrato existente de «la cancelación no procede; el bloqueo de la resolución lo registra». No hay un valor nuevo de contrato ni un bloqueo simulado: hoy la única capacidad es registrar la resolución. El texto, la sal y el compromiso se conservan; la supresión llega con la disociación firmada por plazo (BLK-F2-001), y una excepción para una nota sin soporte laboral exige una norma verificable.
+- **Pregunta 122, aplicada.** Se mantiene #527, y la lista llega a vacía en esta parte. No se registran requisitos nuevos en los *gates*.
+- **Nombres de las pruebas.** Se renombraron las que el retiro vuelve falsas y se conservaron los prefijos que leen los *gates*:
+  - `AuditTrailTests.SEC_005_an_audit_entry_is_append_only_and_the_retention_role_has_no_direct_dml_on_its_network`;
+  - `NotificationSchemaTests.SEC_005_of_a_notification_only_its_read_mark_and_the_status_of_its_deliveries_change_and_the_retention_role_has_no_direct_dml_on_them`;
+  - `RequestsHandlersTests.PRV_020_the_cancellation_of_a_step_a_note_a_delegation_an_escalation_a_request_or_its_event_does_not_apply_while_it_supports_the_record_and_none_asks_a_hold`;
+  - `TransitionalRetentionGrantTests.SEC_004_no_suppressible_table_gets_direct_dml_and_a_grant_given_back_by_hand_is_revoked_by_the_next_deployment`;
+  - `MissingPunchEscalationNoticeTests.When_the_notifications_go_at_their_term_the_notice_stays_so_the_event_again_gives_no_second_notice_and_the_handler_deletes_nothing_without_its_boundary`.
+
+  Los mensajes «only the retention role deletes …» de `KioskSchemaTests`, `NotificationSchemaTests`, `PunchSchemaTests`, `AppendOnlyTests` y los comentarios de `AttendanceEventSchemaTests` dicen ahora que el rol no tiene DML directo. Las tablas de trazabilidad de las notas de BLK-F1-003 y BLK-F1-021 citan los nombres nuevos.
+
+### Preguntas abiertas
+
+Ninguna nueva. Las preguntas 118 a 122 quedan resueltas por las recomendaciones delegadas citadas arriba. Siguen abiertas fuera de esta parte la atribución histórica (pregunta 116, identidad y 33h/TST-098) y la política de BLK-F2-001 (preguntas 110, 112 y 117).
+
+### Pendientes
+
+- **Identidad, 33h/TST-098 y BLK-F2-001:** el borrado firmado de las notificaciones y sus entregas. Necesita la atribución histórica, el corte autorizado, los holds revalidados dentro del procedimiento bajo el mismo candado (preguntas 111 y 114) y resultados por almacén sin doble conteo.
+- **BLK-F2-001:** la purga de R-AUD por su camino firmado (la red antes que la entrada), la disociación por plazo de las notas y del estado del marcaje, la purga de los códigos de emparejamiento y la del tenant.
+- **33g-2:** TST-073. **Validación legal de D56:** pendiente.
+
+### Pruebas
+
+Todas las de integración corren con SQL Server en Testcontainers, sobre la base migrada por el DbMigrator real.
+
+- **`NotificationRetentionTests`** (reescrita, `TST-119`), con un inicio de sesión real del rol:
+  - `TST_119_e_the_signed_boundary_refuses_both_branches_…`:
+    - 229 para la identidad de la aplicación;
+    - 52001 en cada combinación inválida y 52000 sin contexto o con el de B;
+    - 52002 de candado sin el candado o sin transacción;
+    - 52002 de autorización para una solicitud desconocida, una de B, una que solo ordena `Location`, un acceso y una solicitud cerrada;
+    - 52002 diferido para la solicitud válida, con ids y sin ellos, y sin ids ni datos personales en el mensaje;
+    - 52002 diferido para la corrida en curso (con corte, sin corte, con ids y con un corte lejano) y 52002 de estado para una corrida terminada o inexistente.
+
+    Cada respuesta contiene su mensaje y ninguno de los otros. El catálogo del certificado tiene exactamente sus nueve columnas. Con un `DELETE` residual concedido a mano al certificado, la frontera rechaza igual. Las filas de A y B quedan intactas.
+  - `SEC_004_a_real_login_of_the_retention_role_has_no_direct_dml_on_the_notifications_…`: 229 en `SELECT`, `UPDATE` y `DELETE` de las dos tablas, con y sin `Jornada.PurgeMode`.
+  - `PA_120_through_the_pipeline_with_a_real_login_…`: por la tubería (`ExecuteArcoMeasureCommand` y `ExpirePersonalDataCommand`), simulacro y real, con los *recipients* reales de Organization. La respuesta es el 52002 de la frontera, no el 229 de `identity.TenantMembership`, así que el vínculo actual nunca se alcanza. Un reintento tras la reversión responde igual. No quedan ejecución, `PurgeLogEntry`, entrada de bitácora ni cambio del resumen de la corrida, y las filas de A y B quedan intactas.
+  - `PA_120_each_store_asks_the_boundary_itself_…`: cada *handler*, en la unidad de trabajo con el candado, con un `IRecipientQueries` y unos holds que registran lo que se les pregunta. Supresión, plazo por edad y por personas, simulacro y real: el 52002 de su rama. Sin el candado, el de candado. Nunca se pregunta por la cuenta ni por un hold.
+  - `The_access_still_delivers_…`: el acceso de las dos tablas sigue entregando, con un hold incluido.
+- **`NotificationHandlersTests`** (Notifications): fuera de un comando, la supresión y el plazo de los dos almacenes (simulacro y real, por trabajador, por usuario y por edad) fallan antes de preguntar la cuenta o un hold. El acceso y la entrega de un trabajador sin cuenta siguen vacíos.
+- **`AuditTrailTests.SEC_005_…_no_direct_dml_on_its_network`** (TST-046, arriba) y **`RetentionAuditNetworkSuppressionTests.PA_115_…`** (el rol sin nada sobre la tabla).
+- **`TransitionalRetentionGrantTests`**: la lista vacía; ninguna Suppressible, nueva o reclasificada, recibe DML directo; el estado N-1 (los tres permisos en las dos tablas de `notif`) y una concesión residual en otra tabla desaparecen con el despliegue, y un segundo despliegue es idempotente; el catálogo del rol no tiene nada fuera de `EXECUTE`; la verificación encuentra una concesión devuelta en `time.PunchLocation`, `compl.AuditEntryNetwork`, `notif.Notification` o `notif.NotificationDelivery`; 229 en las doce tablas para un inicio de sesión real, y `usp_FindEmployeeAccount` sigue corriendo.
+- **`RetentionSignatureTests`**, **`RetentionReadsTests`** (18 procedimientos, cada certificado con sus columnas exactas), **`NotificationSchemaTests`**, **`KioskSchemaTests`** (229 y mensajes).
+- **`MissingPunchEscalationNoticeTests.When_the_notifications_go_at_their_term_the_notice_stays_…`** (renombrada de `The_term_of_90_days_deletes_…`, que dependía del borrado con EF): el *handler* falla cerrado y la notificación queda; el borrado al plazo lo escribe el dueño de la base en la prueba, no un camino del producto, y el aviso se queda sin un segundo aviso.
+- **`RequestsHandlersTests.PRV_020_…`** (Requests) y **`ArcoAccessExportTests.Requests`**: la cancelación de la nota responde `NotApplicable(LegalObligation)`, simulacro o real, con hold o sin él, sin leer filas ni preguntar holds.
+
+**Crédito, solo en parte:**
+
+- TST-119 (a) sobre las doce tablas de PA-107, con un inicio de sesión real;
+- TST-119 (h) sin la diferencia transitoria: el catálogo del rol sin nada fuera de `EXECUTE`;
+- TST-119 (e) de la frontera de las notificaciones: el rechazo con el 52002 de cada rama.
+
+**No** se acreditan:
+
+- TST-119 (f), ni (a) y (h) para tablas futuras;
+- la supresión de las notificaciones ni la purga de R-AUD;
+- TST-073 ni TST-098;
+- TST-046 como purga real.
+
+**Mutaciones** (copia de respaldo con `cp`, reversión con `cp` y verificación con `cmp`; cada una se compila con `-warnaserror` y se corre contra las clases indicadas):
+
+| # | Mutación | Resultado |
+|---|---|---|
+| 1 | La rama ARCO de `usp_SuppressNotifications` devuelve (`RETURN`) en vez de lanzar el diferido | Fallan `TST_119_e_…` y los dos `PA_120_…` (3 de 5) |
+| 2 | La rama de la corrida no lanza su diferido | Fallan `TST_119_e_…` y los dos `PA_120_…` (3 de 5) |
+| 3 | Se quita la comprobación del candado y la transacción | Fallan `TST_119_e_…` y `PA_120_each_store_…` (2 de 5) |
+| 4 | Se quita la autorización de la resolución (la orden única de `Notifications`/`Suppress`) | Falla `TST_119_e_…` (1 de 5) |
+| 5 | El certificado recibe `DELETE` sobre `notif.Notification` en el inventario | Falla `TST_119_e_…` (catálogo exacto) |
+| 6 | `notif.Notification` vuelve a la lista | Fallan `NotificationSchemaTests.SEC_005_…`, `RetentionSignatureTests.SEC_004_retention_belongs_…`, `NotificationRetentionTests.SEC_004_…` y los dos de `TransitionalRetentionGrantTests` (5 de 55) |
+| 7 | `compl.AuditEntryNetwork` vuelve a la lista | Fallan `AuditTrailTests.SEC_005_…`, `RetentionAuditNetworkSuppressionTests.PA_115_…` y los dos de `TransitionalRetentionGrantTests` (4 de 11) |
+| 8 | La supresión del *handler* no llama a la frontera y devuelve un resultado vacío | Fallan 2 de `NotificationHandlersTests` y los dos `PA_120_…` |
+| 9 | La cancelación de la nota devuelve `PersonalDataResult.Of()` (vacío) | Fallan `RequestsHandlersTests.PRV_020_…` y `ArcoAccessExportTests.D28_under_a_legal_hold_…` |
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10 y Docker (25-dic-2026):
+
+```text
+dotnet restore Jornada.slnx --locked-mode                                   -> OK
+dotnet build Jornada.slnx -c Release --no-restore -warnaserror              -> Build succeeded, 0 Warning(s), 0 Error(s)
+dotnet format Jornada.slnx --verify-no-changes --include <25 archivos C# tocados> -> sin cambios
+dotnet test --project tests/<proyecto> -c Release --no-build (todas las suites unitarias):
+  Notifications 443/443, Requests 232/232, Compliance 503/503, Architecture 241/241, Repo 42/42, Api 316/316,
+  Application 97, Attendance 656, Organization 750, Platform 477, Reporting 606, Scheduling 655, TimeTracking 539,
+  ServiceDefaults 479, SharedKernel 425, Verifier 122, Verifier.Cli 178                            -> 0 fallas
+Jornada.IntegrationTests -class NotificationRetentionTests                 -> Total: 5, Failed: 0
+Jornada.IntegrationTests -class NotificationRetentionTests -class AuditTrailTests -class RetentionAuditNetworkSuppressionTests
+  -class TransitionalRetentionGrantTests -class RetentionSignatureTests -class RetentionReadsTests -class KioskSchemaTests
+  -class NotificationSchemaTests -class ArcoAccessExportTests                -> Total: 114, Failed: 0
+./Jornada.IntegrationTests -longRunning 300 (suite entera de integración)  -> Total: 1491, Failed: 1 (2015 s): MissingPunchEscalationNoticeTests.The_term_of_90_days_deletes_…,
+  que dependía del borrado por plazo con EF; reescrita y vuelta a correr:
+Jornada.IntegrationTests -class MissingPunchEscalationNoticeTests -class TransitionalRetentionGrantTests -class PunchSchemaTests
+  -class AttendanceEventSchemaTests -class AppendOnlyTests                    -> Total: 35, Failed: 0
+python3 tools/check_banned_packages.py     -> OK (279 archivos de dependencias)
+python3 tools/check_rf_tests.py            -> OK (TST-090, 25 RF)
+python3 tools/check_sec_tests.py           -> OK (TST-093, 24 requisitos)
+python3 tools/check_expand_contract.py --base origin/main --head HEAD -> OK (0 migraciones)
+python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "<título>" -> OK
+```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §8 (diferencia transitoria):** que terminó; el rol solo tiene `EXECUTE` y cada capacidad nueva entra por el inventario de procedimientos con permisos mínimos por columna y operación.
+- **08 §4.10, «Notificaciones e in-app»:** que la supresión por solicitud exige la atribución histórica del destinatario, no el vínculo actual, y que hoy falla cerrada.
+- **08 §4.10, «Solicitudes»:** que la cancelación de una nota es un bloqueo mientras sirva de soporte laboral (pregunta 121).
+- **11 TST-046:** que la purga de R-AUD irá por un camino firmado y que el rol no tiene DML directo sobre la red. **11 TST-119:** (a) y (h) sin la diferencia ya se pueden probar sobre la lista vacía.
+
+### Rollback
+
+Revertir los commits de esta parte. No hay migraciones de EF.
+
+- **Antes de desplegar el código anterior en una base ya desplegada:** el migrador nunca quita lo que no está en su inventario, y la verificación detendría el despliegue por el procedimiento que sobra. Como en §30 y §35, se quitan a mano `DROP SIGNATURE`, `DROP USER` y `DROP CERTIFICATE` de `retention_sign_notification_guard`, y luego `DROP PROCEDURE retention.usp_SuppressNotifications`.
+- **Qué deja el despliegue con el código anterior:** vuelve a conceder al rol `SELECT`, `UPDATE` y `DELETE` sobre las tres tablas, que su verificación vuelve a esperar. Los *handlers* vuelven a borrar con EF, aunque el *host* siga apagado.
+- **Por qué no conviene:** revertir amplía permisos, y la pregunta 122 pide no ampliar permisos como rollback.
+- **Alternativa recomendada:** corregir hacia adelante. Si la frontera misma fallara, basta con quitarla del inventario (y de la base, a mano, como arriba) y dejar la lista vacía: los *handlers* seguirían fallando cerrados, porque no encontrarían el procedimiento.
+- **Despliegues mezclados:** desplegar el código nuevo sobre una base con las concesiones las quita en el mismo despliegue.

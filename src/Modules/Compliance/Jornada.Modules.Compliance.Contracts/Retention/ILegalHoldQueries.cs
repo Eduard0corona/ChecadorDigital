@@ -26,6 +26,16 @@ public interface ILegalHoldQueries
     /// <exception cref="InvalidOperationException">The caller runs in the scope of another tenant.</exception>
     ValueTask<LegalHoldVerdict> IsHeldAsync(
         TenantId tenant, PersonalDataSubject subject, DataCategory category, DateInterval? dataDays, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="tenant"/> has any legal hold that is not released, whatever it covers: the rule of tenant level of 06 ENT-ImportJob for a
+    /// datum whose scope cannot be determined (the CSV of an import that was never validated): with none it may be deleted; with any, it is put off and
+    /// operations is alerted (D28). A hold placed for a later instant counts too: it fails closed.
+    /// </summary>
+    /// <param name="tenant">The tenant: the query runs under its row-level security, and an ambient tenant that is another one is refused.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <exception cref="InvalidOperationException">The caller runs in the scope of another tenant.</exception>
+    ValueTask<bool> HasAnyHoldAsync(TenantId tenant, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -18,7 +18,7 @@ namespace Jornada.Infrastructure.Idempotency.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("api")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -39,8 +39,11 @@ namespace Jornada.Infrastructure.Idempotency.Migrations
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<byte[]>("RequestHash")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("binary(32)")
                         .IsFixedLength();
@@ -61,7 +64,10 @@ namespace Jornada.Infrastructure.Idempotency.Migrations
 
                     b.HasIndex("ExpiresAtUtc");
 
-                    b.ToTable("IdempotencyRecord", "api");
+                    b.ToTable("IdempotencyRecord", "api", t =>
+                        {
+                            t.HasCheckConstraint("CK_IdempotencyRecord_RequestHash", "[RequestHash] IS NOT NULL OR [Status] = 0");
+                        });
                 });
 #pragma warning restore 612, 618
         }

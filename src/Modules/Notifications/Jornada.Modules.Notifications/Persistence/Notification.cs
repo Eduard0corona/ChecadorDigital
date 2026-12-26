@@ -15,7 +15,8 @@ namespace Jornada.Modules.Notifications.Persistence;
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (part 21b): <c>Suppressible</c> in db/security, not one of the classes 06 §5.1 lists for <c>notif</c> (none): the application inserts
-/// and reads a notification and only marks it read (<see cref="ReadAtUtc"/> and the <c>[C]</c> update columns); only the retention role deletes it.
+/// and reads a notification and only marks it read (<see cref="ReadAtUtc"/> and the <c>[C]</c> update columns). The retention role has no direct DML on it
+/// since BLK-F1-033 part 33g-1f-2b: its suppression goes only by the signed boundary <c>retention.usp_SuppressNotifications</c>, which refuses it today.
 /// </para>
 /// </remarks>
 internal sealed class Notification : ITenantOwned
