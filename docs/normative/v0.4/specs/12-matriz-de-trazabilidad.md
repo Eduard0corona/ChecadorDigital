@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-23 00:39 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-26 12:52 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1104 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D63. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
@@ -22,7 +22,7 @@
 | NRM-002 | MVP | RF-TUR-013 | RN-044, RN-241 | ENT-RegistrationExemption, ENT-WorkdayRecord · API-Admin-Organization | BLK-F1-001, BLK-F1-004, BLK-F1-016, BLK-F3-005, BLK-F3-012 | TST-037 |
 | NRM-003 | MVP | RF-MAR-003, RF-MAR-009, RF-TUR-006 | RN-022, RN-026, RN-027 | ENT-Punch, ENT-WorkSchedule, ENT-WorkScheduleVersion, ENT-WorkdayRecord · API-Admin-Policies, API-Punches | BLK-F1-004, BLK-F1-006, BLK-F1-012, BLK-F1-016, BLK-F1-017 | TST-001, TST-031, TST-038, TST-099 |
 | NRM-004 | MVP | RF-ADM-003, RF-MAR-001, RF-MAR-002, RF-MAR-006, RF-MAR-007, RF-MOD-009 | RN-001, RN-007, RN-008 | ENT-EmployeeDevice, ENT-Punch, ENT-PunchAttempt, ENT-WorkSite · API-Admin-Organization, API-Devices, API-Notices (+3) | BLK-F1-002, BLK-F1-004, BLK-F1-006, BLK-F1-008, BLK-F1-010, BLK-F1-012 (+3) | TST-028, TST-030, TST-056, TST-057, TST-058, TST-078 (+2) |
-| NRM-005 | MVP | RF-INT-008, RF-MAR-001, RF-MAR-015, RF-MAR-016, RF-MAR-018, RF-VER-002 (+2) | RN-001 | ENT-Punch, ENT-PunchAttempt, ENT-PunchNetwork, ENT-VerificationRule · API-Admin-Policies, API-Geofences, API-Me (+1) | BLK-F1-005, BLK-F1-006, BLK-F1-007, BLK-F1-010, BLK-F1-012, BLK-F1-016 (+3) | TST-062, TST-078, TST-090 |
+| NRM-005 | MVP | RF-INT-008, RF-MAR-001, RF-MAR-015, RF-MAR-016, RF-MAR-018, RF-VER-002 (+2) | RN-001 | ENT-Punch, ENT-PunchAttempt, ENT-PunchNetwork, ENT-VerificationRule · API-Admin-Policies, API-Geofences, API-Me (+1) | BLK-F1-005, BLK-F1-006, BLK-F1-007, BLK-F1-010, BLK-F1-012, BLK-F1-013 (+4) | TST-062, TST-078, TST-090 |
 | NRM-006 | MVP | RF-MAR-008 | RN-004 | ENT-Punch, ENT-PunchView, ENT-WorkdayRecord · — | BLK-F1-016, BLK-F1-017 | TST-001, TST-078 |
 | NRM-007 | MVP | RF-AUS-006, RF-COR-004, RF-MAR-004, RF-MAR-010 | RN-022, RN-025 | ENT-MissingPunch, ENT-MissingPunchEscalationNotice, ENT-MissingPunchReconciliation, ENT-Punch, ENT-WorkdayRecord · API-Corrections | BLK-F1-006, BLK-F1-012, BLK-F1-016, BLK-F1-017, BLK-F1-019, BLK-F1-021 (+2) | TST-031, TST-099 |
 | NRM-008 | MVP | RF-MAR-012, RF-MAR-013, RF-MAR-014 | — | ENT-ExportFile, ENT-ExportJob, ENT-Punch · API-Exports, API-Me, API-Metrics (+2) | BLK-F1-006, BLK-F1-027, BLK-F1-031 | TST-090 |
