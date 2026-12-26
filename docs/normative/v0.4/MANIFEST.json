@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 65460,
-      "sha256": "1029d19365dba78368e63b2bcc299d7be6f39881d71af35cfd5b083bbcb382f6"
+      "bytes": 66379,
+      "sha256": "2e59f1b92cff87ec9c139ee24ca3d9d093d701d1f959e4c95954f44d590c4992"
     },
     {
       "path": "README.md",
-      "bytes": 69016,
-      "sha256": "dbc1635607ab4a56f18721d0c8c9b1a12e5f1202639a8f453ec95ee8be0ef27e"
+      "bytes": 69073,
+      "sha256": "e6118b654b9e8ec45e266ed17f091a7291566ac35130011b00b32c370514c580"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 181803,
-      "sha256": "a5123e8ebd84b6c4a8a6b15e306e8c452162d081efa692968a26b5244c2aa100"
+      "bytes": 182585,
+      "sha256": "815b204153fc4c699819cbf1a21fb1431b54f9495c151c1cdff8fcfa97f4f211"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
