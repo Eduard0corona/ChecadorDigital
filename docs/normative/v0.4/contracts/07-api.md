@@ -453,7 +453,7 @@ Respuestas:
 
 **`PUT /punches/{clientPunchId}/selfie`** (propuesta del 26-dic-2026 de BLK-F1-023, partes 23a y 23b; la confirma la fusión de su PR de documentación, sin `D##`): cuerpo binario `image/jpeg`; cabecera `Content-Digest: sha-256=:<base64>:` (RFC 9530; solo esta forma: un algoritmo y base64 canónico de 32 bytes). `Content-Digest` verifica el **transporte**, no la identidad: la foto la identifica el `selfieSha256` firmado (`DeclaredSha256`, 06). Orden de las comprobaciones:
 1. **Identidad, autorización y tenant**, antes de leer el estado de la evidencia o su `DeclaredSha256`. Un marcaje de otro tenant o fuera del alcance del actor es siempre `404` (§1.3); también `404` si el marcaje aún no se sincroniza (reintentar después del `Accepted`).
-2. **La petición, sin mirar la evidencia:** `413 PayloadTooLarge` antes de consumir más de 2 MB (por `Content-Length` o en cuanto la lectura lo pasa); `400 ValidationFailed` si el cuerpo está vacío o `Content-Digest` falta, está mal formado o no corresponde a los bytes recibidos: no cambia la evidencia, nunca es `HashMismatch` y el dispositivo puede reintentar.
+2. **La petición, sin mirar la evidencia:** `413 PayloadTooLarge` antes de consumir más de 2 MB (por `Content-Length` o en cuanto la lectura lo pasa); `400 ValidationFailed` si el cuerpo está vacío o `Content-Digest` falta, está mal formado o no corresponde a los bytes recibidos: no cambia la evidencia y nunca es `HashMismatch`. El `400` no es una falla temporal: el dispositivo corrige la cabecera o la transferencia y reenvía **los mismos bytes firmados**, con un número acotado de intentos, y no repite indefinidamente una petición idéntica que ya recibió `400`; `429` y `503` se repiten después de `Retry-After` y dentro del plazo vigente (03 RN-143).
 3. **Retención terminada:** evidencia `Deleted`, o con vencimiento efectivo verificado (también la que nunca se recibió) → `409 SelfieRetentionEnded`, terminal: nada se guarda para borrarlo después, y un `PUT` no resucita la evidencia ni amplía el plazo. Un plazo nominal vencido no prueba que no haya una retención (D28, BLK-F2-001): si el estado o la política no se pueden verificar, `503`.
 4. **Ya guardada** (`Stored` o `Reencoded`): `204` idempotente si coinciden el `DeclaredSha256` (no el hash de lo guardado) y el digest validado, dentro de la ventana efectiva y con la autorización vigente, sin volver a guardar, cifrar ni señalar y sin repetir fecha ni retención; con otros bytes válidos, `409 SelfieAlreadyStored`, sin sobrescribir ni decir qué hay guardado.
 5. **Pendiente** (`AwaitingUpload` o `HashMismatch`): `422 SelfieHashMismatch` **solo** si el digest de transporte es correcto y el SHA-256 difiere del `selfieSha256` firmado (`AwaitingUpload` → `HashMismatch`; en `HashMismatch` no cambia); `415 UnsupportedMediaType`, sin cambio de estado, si los bytes firmados no son `image/jpeg`, están fuera del perfil cerrado o no se pueden guardar sin cambiar cómo se ven (05 §7.5): la evidencia sigue esperando y la persigue el *watchdog*. Si no, se quitan los metadatos sin recodificar, se cifra, se escribe y responde `204` (`Stored`, o `Reencoded` con `EvidenceReencoded` encadenada como `PunchSignalAdded`, 06 §3.6.1).
@@ -999,7 +999,7 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 - **Disparadores:** tras cada marcaje, al volver a primer plano, al recuperar red, cada 60 s con la app abierta y pendientes; tareas en segundo plano solo como oportunidad (RF-MAR-007).
 - **Backoff** exponencial con *jitter* completo de 1 s a 5 min; respeta `Retry-After`; un solo envío en curso por dispositivo.
 - **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada; huecos de `deviceSeq` → `SequenceGap` (`Low`).
-- **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días contados desde la hora confiable de captura (03 RN-143); los `400`, `429` y `503` se reintentan con los mismos bytes, y `409` y `422` son finales para esos bytes (§3, `Punches_UploadSelfie`). Si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
+- **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días contados desde la hora confiable de captura (03 RN-143); `429` y `503` se repiten con los mismos bytes después de `Retry-After` y dentro del plazo; tras un `400` el dispositivo corrige la cabecera o la transferencia y reenvía los mismos bytes firmados con un límite de intentos, sin repetir una petición idéntica; `409` y `422` son finales para esos bytes (§3, `Punches_UploadSelfie`). Si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
 - **Dispositivo revocado o reemplazado:** si el trabajador inicia sesión de nuevo en el mismo teléfono, la cola se envía y los marcajes capturados antes de la revocación se aceptan con `DeviceRevokedAfterCapture` (SEC-018). Un **kiosco revocado** puede pedir tokens con alcance restringido `kiosk:drain` durante 7 días, que solo permiten `/sync/punches` con capturas anteriores a la revocación (RF-ADM-016: "su cola pendiente se sincroniza aunque haya sido desactivado después"); **no** si el motivo de la revocación es `Compromised` (05 §7.4), porque un kiosco robado podría fabricar capturas con fecha anterior.
 
 ### 4.7 Relojes y hora confiable
@@ -1309,13 +1309,29 @@ paths:
           description: >-
             Evidencia guardada (Stored, o Reencoded si se quitaron metadatos sin recodificar), o la misma foto
             firmada que ya estaba guardada (idempotente).
-        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '400':
+          description: >-
+            ValidationFailed: cuerpo vacío o Content-Digest ausente, mal formado o que no corresponde a los bytes.
+            No cambia la evidencia ni es HashMismatch; no es una falla temporal: se corrige la cabecera o la
+            transferencia y se reenvían los mismos bytes firmados, con un límite de intentos.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example: { type: 'https://errors.jornada.mx/ValidationFailed', title: Content-Digest inválido, status: 400, code: ValidationFailed, traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
-        '422': { $ref: '#/components/responses/ValidationFailedUnprocessable' }
+        '422':
+          description: >-
+            SelfieHashMismatch: el Content-Digest es correcto y el SHA-256 de los bytes difiere del selfieSha256
+            firmado, con la evidencia en AwaitingUpload o HashMismatch. Final para esos bytes en el dispositivo; el
+            marcaje no cambia (D18).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example: { type: 'https://errors.jornada.mx/SelfieHashMismatch', title: La foto no es la firmada, status: 422, code: SelfieHashMismatch, traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503':
           description: >-
@@ -1451,7 +1467,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     ValidationFailedUnprocessable:
-      description: Regla de negocio incumplida (p. ej. SelfieHashMismatch).
+      description: Regla de negocio incumplida (422, con el code del catálogo de 07 §1.3).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
