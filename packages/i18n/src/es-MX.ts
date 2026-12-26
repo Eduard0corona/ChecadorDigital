@@ -648,6 +648,19 @@ export const esMX = {
         dueSoon: 'Vencen hoy',
         dueSoonHelp:
           '«Vencen hoy»: las que escalan en las próximas 24 horas y las que ya vencieron.',
+        // The filter of scope of HR (part 4f-3b-2, PA-F2-004-61): by the work site the worker is assigned to today, never widened by itself.
+        site: 'Centro actual del trabajador',
+        allSites: 'Todo mi alcance',
+        siteHelp:
+          'Por el centro al que está adscrita hoy cada persona, no el del día de la solicitud. No cambia quién decide.',
+        sitesFailed: 'No pudimos cargar los centros. Puedes ver todo tu alcance.',
+        siteReading: 'Leyendo las personas del centro…',
+        siteFailed:
+          'No pudimos leer las personas de ese centro, así que no mostramos solicitudes con este filtro.',
+        siteRetry: 'Leer otra vez',
+        siteWhole: 'Ver todo mi alcance',
+        partial: 'Todavía leemos más solicitudes; los números pueden cambiar.',
+        counting: 'contando',
       },
       types: {
         PunchCorrection: 'Corrección de registro',
@@ -690,9 +703,9 @@ export const esMX = {
         moreLabel: 'Ver más de la corrección de {{name}} del {{day}}',
         moreOther: 'Ver más de la solicitud de {{name}}',
       },
-      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1, 4f-3a-2 and 4f-3b-1; 07 GET /approvals/{stepId}): its person, type and status, its
-      // data and, while it waits, "Aprobar", "Aprobar con otro valor" (a correction) and "Rechazar". The context panel by type and the timeline come in
-      // part 4f-3b-2.
+      // UX-052, the page of one step (BLK-F2-004 parts 4f-3a-1, 4f-3a-2, 4f-3b-1 and 4f-3b-2; 07 GET /approvals/{stepId}): its person, type and
+      // status, its data, the panel of context by type, the timeline and, while it waits, "Aprobar", "Aprobar con otro valor" (a correction),
+      // "Rechazar" and, for HR, "Reasignar".
       detail: {
         back: 'Volver a la bandeja',
         dataTitle: 'Datos de la solicitud',
@@ -753,6 +766,74 @@ export const esMX = {
             'La jornada de la persona no tiene registros ni horario de ese día, así que no sabemos su zona horaria y desde aquí no puedes proponer otra hora. Puedes aprobarla como está o rechazarla.',
           submit: 'Aprobar con este valor',
           cancel: 'Cancelar',
+        },
+        // The panel of context by type of UX-052 (part 4f-3b-2).
+        context: {
+          title: 'Contexto',
+          otherType: 'Esta web aún no muestra el contexto de este tipo de solicitud.',
+          noAccess:
+            'No tienes acceso a las correcciones de otras personas, así que aquí solo ves los datos de la solicitud.',
+          loading: 'Leyendo la corrección…',
+          notFound: 'La corrección de esta solicitud no está a tu alcance.',
+          failed: 'No pudimos leer la corrección de esta solicitud.',
+          retry: 'Leer otra vez',
+          reason: 'Motivo: {{reason}}. {{text}}',
+          whole: 'Ver la corrección completa',
+        },
+        timeline: {
+          title: 'Línea de tiempo',
+          opened: 'Empezó a esperar una decisión (nivel {{level}})',
+          escalated: 'Se escaló',
+          noTime: 'La hora del escalamiento todavía no se muestra.',
+          you: 'Tú',
+          resolved: {
+            Approved: 'Se aprobó',
+            Rejected: 'Se rechazó',
+            Superseded: 'Pasó a otra persona',
+            Cancelled: 'Se canceló',
+            Skipped: 'Se omitió',
+            other: 'Dejó de esperar una decisión',
+          },
+          loading: 'Leyendo los pasos de la corrección…',
+        },
+        // "Reasignar" (A-4, RN-205; part 4f-3b-2): the step goes to HR of the scope of the person, with a reason of the catalog.
+        reassign: {
+          action: 'Reasignar',
+          actionLabel: 'Reasignar la solicitud de {{name}}',
+          title: 'Reasignar',
+          target: 'La solicitud de {{name}} pasará a RH del alcance de la persona.',
+          intro:
+            'Reasignar no decide la solicitud: la decide quien la reciba. Quien la esperaba ya no podrá decidirla.',
+          reason: 'Motivo',
+          reasons: {
+            ApproverUnavailable: 'Quien la decide no está disponible',
+            WrongApprover: 'No le corresponde decidirla',
+            ApproverConflict: 'Quien la decide tiene un conflicto',
+            Other: 'Otro motivo',
+          },
+          reasonMissing: 'Elige un motivo.',
+          submit: 'Pasar a RH',
+          cancel: 'Cancelar',
+          resultLabel: 'Resultado de la reasignación',
+          sending: 'Registrando la reasignación…',
+          done: 'Reasignada: la solicitud de {{name}} ahora espera a RH del alcance de la persona.',
+          applied: 'La reasignación ya se había registrado. La solicitud está actualizada.',
+          newStep: 'Ver la solicitud reasignada',
+          refused: {
+            ownRecord:
+              'No se reasignó: no puedes reasignar una solicitud tuya ni pasarla a la persona de la que trata.',
+            forbidden: 'No tienes permiso para reasignar esta solicitud.',
+            gone: 'No se reasignó: esta solicitud ya no está a tu alcance o se canceló. Ya está actualizada.',
+            notAllowed:
+              'No se reasignó: la solicitud ya no espera una decisión o ya espera a RH del alcance. Ya está actualizada.',
+            changed:
+              'La solicitud cambió mientras la veías. Ya está actualizada: revísala y vuelve a reasignarla.',
+            running: 'La reasignación se sigue registrando. Intenta de nuevo en unos segundos.',
+            unknown:
+              'No sabemos si se registró la reasignación porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
+            invalid: 'No se pudo registrar la reasignación.',
+            other: 'No se pudo registrar la reasignación.',
+          },
         },
       },
       reject: {
