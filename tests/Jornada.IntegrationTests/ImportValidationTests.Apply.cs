@@ -78,11 +78,13 @@ public sealed partial class ImportValidationTests
         (await world.TextOfAsync(TestDatabase.TenantA, $"SELECT STRING_AGG(NormalizedJson, '') FROM org.ImportJobRow WHERE ImportJobId = '{job}';"))
             .ShouldNotContain("HEGG");
 
-        // SEC-034 (MINOR 5065289530 of #559): the CURP of the file is kept sealed (cipher and blind index), never in clear.
+        // SEC-034 (MINOR 5065289530 of #559, 5065617574 of #560): the CURP of this row of the file is kept sealed, never in clear; it decrypts to that
+        // value and its blind index is the one of that value (not any CURP, nor another column of the row).
         (await world.ScalarAsync(
                 TestDatabase.TenantA,
-                $"SELECT COUNT(*) FROM org.Employee WHERE Id = '{evidence.GetProperty("employeeId").GetGuid()}' AND CurpBlindIndex IS NOT NULL AND CurpCipher IS NOT NULL AND CHARINDEX(CAST('HEGG560427MVZRRL04' AS varbinary(max)), CurpCipher) = 0;"))
+                $"SELECT COUNT(*) FROM org.Employee WHERE Id = '{evidence.GetProperty("employeeId").GetGuid()}' AND CHARINDEX(CAST('HEGG560427MVZRRL04' AS varbinary(max)), CurpCipher) = 0;"))
             .ShouldBe(1);
+        (await world.CurpAsync(world.One, TestDatabase.TenantA, evidence.GetProperty("employeeId").GetGuid())).ShouldBe(("HEGG560427MVZRRL04", true));
 
         // The receipt and ImportCommitted: mode and rows applied, nothing of the file; each worker audited as created.
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{job}' AND Kind = 'Employees' AND CommitMode = 'ValidOnly' AND AppliedRows = 2 AND CommittedAtUtc = '{world.Clock.Now.UtcDateTime:yyyy-MM-ddTHH:mm:ss}';"))
