@@ -1,9 +1,13 @@
+using System.Text;
 using System.Text.Json;
 using Jornada.Application;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Importing;
 using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Shouldly;
@@ -12,14 +16,15 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The consumer of the confirmation, <c>ImportCommitJob</c>, against SQL Server with a controlled clock (06 ENT-ImportJob: Turno por tenant, Orden de toma,
-/// Retomas acotadas, Detención en <c>Committing</c>; 05 §9.2; BLK-F1-009 part 9g-3a):
+/// Retomas acotadas, Detención en <c>Committing</c>; 05 §9.2; BLK-F1-009 parts 9g-3a and 9g-3b-1):
 /// <list type="bullet">
 ///   <item>it takes the turn in the order of 06: what waits since earlier across kinds and resumptions, and among the confirmations never taken the lowest
 ///   <c>AdmissionSequence</c>, whatever their clocks; when it is another's turn it asks for that job;</item>
-///   <item>in this cut it applies no row: it halts the confirmation with <c>ApplyNotAvailable</c>, audited by the system, with the turn released and the next
-///   import asked for; never <c>Committed</c>, <c>Failed</c> nor a receipt;</item>
+///   <item>a row it cannot apply in this cut (here, one that names a direct manager; 9g-3b-1) halts the confirmation with <c>ApplyNotAvailable</c> before
+///   any effect, audited by the system, with the turn released and the next import asked for; never <c>Failed</c> nor a receipt (the application itself is
+///   in <c>ImportValidationTests.Apply.cs</c>);</item>
 ///   <item>a fallen attempt is taken back with its count, the stale attempt changes nothing, and past the limit the confirmation halts with
-///   <c>RetriesExhausted</c> (never <c>Failed</c>: the proof of zero effects is part 9g-3b);</item>
+///   <c>RetriesExhausted</c> (never <c>Failed</c>: the proof of zero effects is part 9g-3b-2);</item>
 ///   <item>the halt is one transaction with its audit and the request of the next; a failure gives the turn up and schedules the take back;</item>
 ///   <item>two instances never hold the turn at once, another tenant neither sees nor waits, and the maintenance asks again for a fallen confirmation;</item>
 ///   <item>no log carries a value of the file nor its path (TST-076).</item>
@@ -53,8 +58,8 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c2)).ShouldBe(new CommitState("Committing", null, false, 0, 0));
         (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c1, c1]);
 
-        // c1 takes it and, the application of the rows not being built (9g-3b), halts: no row applied, its rows as they were, the turn released, one
-        // ImportCommitHalted by the system, and the next asked for.
+        // c1 takes it and, its row naming a direct manager (not applied by 9g-3b-1), halts before any effect: no row applied, its rows as they were, the
+        // turn released, one ImportCommitHalted by the system, and the next asked for.
         world.Clock.Now = T0.AddMinutes(20);
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 0));
         (await world.HaltedAtAsync(TestDatabase.TenantA, c1)).ShouldBe(world.Clock.Now.UtcDateTime);
@@ -141,7 +146,7 @@ public sealed partial class ImportValidationTests
         (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
 
         // The fourth fall goes past the limit (3): the take does not take it; the confirmation halts with RetriesExhausted, audited, keeps everything, lets
-        // the turn go and asks for the next. Never Failed: the proof of zero effects is part 9g-3b (06: "si no se puede hacer, queda detenida").
+        // the turn go and asks for the next. Never Failed: the proof of zero effects is part 9g-3b-2 (06: "si no se puede hacer, queda detenida").
         world.Clock.Now = T0.AddMinutes(40);
         (await World.TakeCommitAsync(world.Two, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.Halted);
         (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "RetriesExhausted", false, 3, 0));
@@ -198,6 +203,26 @@ public sealed partial class ImportValidationTests
     }
 
     [Fact]
+    public async Task RF_ADM_007_a_halt_keeps_the_rows_applied_and_the_last_progress_and_audits_the_rows_applied()
+    {
+        // Review of #557 (MINOR 5064535517): a halt after progress keeps AppliedRows and LastProgressAtUtc (06: "conserva ... los efectos y el progreso") and
+        // its audit carries the rows applied, not 0.
+        await using var world = await WorldAsync();
+        var job = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0, "E-101");
+        var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+        var progress = new DateTime(2026, 12, 25, 18, 3, 7, DateTimeKind.Utc);
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AppliedRows = 1, LastProgressAtUtc = '2026-12-25T18:03:07' WHERE Id = '{job}';");
+
+        world.Clock.Now = T0.AddMinutes(5);
+        (await World.HaltAsync(world.One, TestDatabase.TenantA, job, taken.AttemptId!.Value, ImportHaltReasons.ApplyNotAvailable)).Value.ShouldBeTrue();
+        (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 1));
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND LastProgressAtUtc = '{progress:yyyy-MM-ddTHH:mm:ss}';"))
+            .ShouldBe(1, "the halt keeps the last progress");
+        var payload = JsonDocument.Parse((await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem().Scope).RootElement;
+        (payload.GetProperty("reason").GetString(), payload.GetProperty("appliedRows").GetInt32()).ShouldBe(("ApplyNotAvailable", 1));
+    }
+
+    [Fact]
     public async Task RF_ADM_007_two_instances_never_hold_the_turn_for_two_confirmations_and_another_tenant_neither_sees_nor_waits_and_maintenance_asks_again()
     {
         await using var world = await WorldAsync();
@@ -219,8 +244,10 @@ public sealed partial class ImportValidationTests
         takes.Take(2).Count(static take => take.Holds).ShouldBe(1, "c1 has the lowest AdmissionSequence");
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE AttemptId IS NOT NULL;")).ShouldBe(1);
 
-        // The confirmation of A in progress does not hold the turn of B.
-        (await world.RunCommitAsync(world.Two, TestDatabase.TenantB, ofB)).HaltReason.ShouldBe("ApplyNotAvailable");
+        // The confirmation of A in progress does not hold the turn of B. B has no employer with that RFC: revalidated against B, its row is no longer valid
+        // and no row applies (never a row of A, never Failed in this cut).
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantB, ofB)).HaltReason.ShouldBe("NoRowApplied");
+        (await world.RowsAsync(TestDatabase.TenantB, ofB)).Select(static row => row.Status).ShouldBe(["Error", "Error"]);
         (await world.CommitRequestedAsync(TestDatabase.TenantB)).ShouldBeEmpty();
 
         // The worker of c1 falls and its runs are lost. Within the deadline the maintenance asks for nothing; past it, it asks for the job of the turn (06:
@@ -244,22 +271,49 @@ public sealed partial class ImportValidationTests
     {
         public CommitJobs CommitJobs { get; } = new();
 
+        /// <summary>The applications of a row sent by the commit jobs.</summary>
+        public int RowsSent { get; set; }
+
+        /// <summary>The application of a row (counted by <see cref="RowsSent"/>) that fails; 0 for none.</summary>
+        public int FailApplyAt { get; set; }
+
         /// <summary>
-        /// A confirmation admitted at <paramref name="queuedAt"/> with its position (as <c>POST /imports/{id}/commit</c> leaves it, 9g-1), with two rows of
-        /// its validation (one valid, one with an error); <paramref name="resumed"/> as a resumption leaves it (9g-2).
+        /// A confirmation admitted at <paramref name="queuedAt"/> with its position (as <c>POST /imports/{id}/commit</c> leaves it, 9g-1), with the two rows
+        /// of its validation: row 2 valid with its key (<c>import-key/v1</c>), whose worker names the direct manager J-001, so the confirmation halts with
+        /// <c>ApplyNotAvailable</c> before any effect (9g-3b-1 does not apply managers), and row 3 with an error (an RFC the organization does not have);
+        /// <paramref name="resumed"/> as a resumption leaves it (9g-2).
         /// </summary>
         public async Task<Guid> CommittingAsync(TenantId tenant, long sequence, DateTimeOffset queuedAt, string number, bool resumed = false)
         {
-            var job = await UploadAsync(tenant, queuedAt, File($"{number},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+            var job = await UploadAsync(
+                tenant, queuedAt, File($"{number},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,J-001", $"X{number},ZZZ990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,"));
+            var key = Convert.ToHexString(ImportBusinessKey.Employees(tenant, Alfa, number));
             await ExecuteAsync(tenant, $"""
                 UPDATE org.ImportJob SET Status = 'Committing', TotalRows = 2, ValidRows = 1, ErrorRows = 1, CommitMode = 'ValidOnly',
                     CommitRequestedByUserId = NEWID(), CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence},
                     CommitResumedByUserId = {(resumed ? "NEWID()" : "NULL")}
                 WHERE Id = '{job}';
-                INSERT INTO org.ImportJobRow (TenantId, ImportJobId, RowNumber, Status) VALUES ('{tenant.Value}', '{job}', 2, 'Valid'), ('{tenant.Value}', '{job}', 3, 'Error');
+                INSERT INTO org.ImportJobRow (TenantId, ImportJobId, RowNumber, Status, BusinessKeySha256, ErrorsJson)
+                VALUES ('{tenant.Value}', '{job}', 2, 'Valid', 0x{key}, NULL), ('{tenant.Value}', '{job}', 3, 'Error', NULL, NULL);
                 """);
             return job;
         }
+
+        /// <summary>A job of <paramref name="lines"/> (over <paramref name="header"/>) uploaded at <paramref name="queuedAt"/> and validated by the real job.</summary>
+        public async Task<Guid> ValidatedAsync(TenantId tenant, DateTimeOffset queuedAt, string header, params string[] lines)
+        {
+            var job = await UploadAsync(tenant, queuedAt, Encoding.UTF8.GetBytes(header + "\n" + string.Join('\n', lines) + "\n"));
+            (await RunAsync(One, tenant, job)).ShouldBe("Validated");
+            return job;
+        }
+
+        /// <summary>A validated job admitted with <paramref name="mode"/> and its position, as <c>POST /imports/{id}/commit</c> leaves it (9g-1).</summary>
+        public Task AdmitAsync(TenantId tenant, Guid job, long sequence, string mode) =>
+            ExecuteAsync(tenant, $"""
+                UPDATE org.ImportJob SET Status = 'Committing', CommitMode = '{mode}', CommitRequestedByUserId = NEWID(),
+                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}
+                WHERE Id = '{job}' AND Status = 'Validated';
+                """);
 
         // ImportCommitJob as the worker runs it, inside its tenant (TenantJobFilter); what it leaves.
         public async Task<CommitState> RunCommitAsync(ServiceProvider instance, TenantId tenant, Guid job)
@@ -270,6 +324,7 @@ public sealed partial class ImportValidationTests
                 var services = scope.ServiceProvider;
                 await new ImportCommitJob(
                         new CommitAbandons(services.GetRequiredService<IDispatcher>(), this),
+                        services,
                         CommitJobs,
                         Clock,
                         services.GetRequiredService<ILogger<ImportCommitJob>>())
@@ -311,15 +366,35 @@ public sealed partial class ImportValidationTests
             ];
     }
 
-    /// <summary>The dispatcher of the commit job, whose abandon fails while <see cref="World.FailAbandon"/>.</summary>
+    /// <summary>
+    /// The dispatcher of the commit job, whose abandon fails while <see cref="World.FailAbandon"/>, and whose application of a row fails once its count
+    /// reaches <see cref="World.FailApplyAt"/> (a worker that falls in the middle of the rows).
+    /// </summary>
     private sealed class CommitAbandons(IDispatcher inner, World world) : IDispatcher
     {
         public Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken) =>
-            world.FailAbandon && command is AbandonImportCommitCommand
+            (world.FailAbandon && command is AbandonImportCommitCommand) || (command is ApplyImportRowCommand && ++world.RowsSent == world.FailApplyAt)
                 ? throw new InvalidOperationException("SQL is not available.")
                 : inner.Send(command, cancellationToken);
 
         public Task<Result<TResult>> Query<TResult>(IQuery<TResult> query, CancellationToken cancellationToken) => inner.Query(query, cancellationToken);
+    }
+
+    /// <summary>
+    /// Who confirms, as the membership and the roles of that person now (<see cref="IPersonAccess"/>; by default an active member with HR over the whole
+    /// tenant), and whether the tenant accepted the agreement in force (<see cref="IDpaStatus"/>; by default yes).
+    /// </summary>
+    private sealed class Authors : IPersonAccess, IDpaStatus
+    {
+        public static readonly PersonAccess WholeTenant = new(TenantMemberStatus.Active, null, [new AssignedRole(Roles.HrGeneralist, AssignmentScope.Tenant, null)]);
+
+        public PersonAccess Access { get; set; } = WholeTenant;
+
+        public bool DpaAccepted { get; set; } = true;
+
+        public ValueTask<PersonAccess> ReadAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult(Access);
+
+        public ValueTask<bool> IsAcceptedAsync(CancellationToken cancellationToken) => ValueTask.FromResult(DpaAccepted);
     }
 
     /// <summary>The jobs of the confirmations, recorded instead of given to Hangfire: what each run scheduled and for when.</summary>

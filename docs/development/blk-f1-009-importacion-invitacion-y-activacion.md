@@ -1591,3 +1591,133 @@ Van en un PR de documentación aparte:
 - La alerta recurrente y el escalamiento a las 24 h y a las 72 h de las confirmaciones detenidas.
 - La prueba de 6,500 filas (20 MB) con `punch-online` dentro de sus objetivos (05 §20, 07 S-09).
 - Después: 9f-2c-2, la página (9h) y la compuerta de encendido de §15.
+
+## 22. La aplicación de las altas: revalidación, conflicto de claves, reconciliación y recibo (parte 9g-3b-1)
+
+Primera mitad de 9g-3b. `ImportCommitJob`, al tomar el turno, **aplica las filas** de una importación de `Employees` en vez de detenerse siempre con `ApplyNotAvailable` (06 ENT-ImportJob: Confirmación y reanudación, Turno liberado y conflicto de claves, Efectos parciales o inciertos y Recibo de aplicación). Revalida al ejecutar, da de alta a los trabajadores con las reglas de `POST /employees`, aísla las filas en conflicto, reconcilia y cierra en `Committed` con su `ImportReceipt`. Lo que este corte no puede aplicar sin inventar (actualizaciones, jefe directo, `Failed`) **detiene** la confirmación con un motivo de la lista cerrada. `Imports:Enabled` sigue apagado.
+
+### El corte y por qué
+
+De las piezas (2) a (4) de §21 quedan dos cortes:
+
+- **9g-3b-1 (este PR)**: la revalidación al ejecutar, las **altas** en `ValidOnly` y `AllOrNothing` con su progreso, el conflicto de claves (`Isolated` y `KeyConflict`), la reconciliación y `Committed` con `ImportReceipt` e `ImportCommitted` en la misma transacción.
+- **9g-3b-2**: la prueba de cero efectos de la condición 2 de 8093441960 antes de `Failed` (por `SourceId` y filas `Applied`/`Isolated`, en la misma barrera), la alerta recurrente con su escalamiento y la prueba de 6,500 filas.
+
+El corte se cierra sin estados a medias:
+
+- **Nunca `Committed` sin todos sus efectos y su recibo**: el cierre reconcilia las filas `Applied` con sus efectos (la relación laboral que cada una creó existe) y `AppliedRows` con ambas, bajo el candado del tenant y sobre el intento, y solo entonces escribe `Committed`, el `ImportReceipt` y `ImportCommitted` en la misma transacción.
+- **Nunca `Failed`**: donde 06 manda a `Failed` (un `AllOrNothing` con una fila no válida; un `ValidOnly` que no aplicó ninguna), la confirmación se **detiene** (`RowsNotValid`, `NoRowApplied`), porque sin la prueba de cero efectos 06 pide detener ("si la comprobación no pasa o no se puede hacer, queda detenida").
+- **Nunca se descarta una fila**: una fila que deja de ser válida queda como `Error` con sus errores (06), una en conflicto queda `Isolated`, y todo lo demás se conserva para la reanudación.
+- **Lo que 06 no define no se inventa**: qué cambia una actualización de un trabajador vigente y desde cuándo, y desde cuándo rige el jefe directo del archivo, son decisiones del dueño (PREGUNTAS ABIERTAS). Una fila así detiene la confirmación con `ApplyNotAvailable` **antes de cualquier efecto** del intento, en vez de aplicar la fila a medias o de perder el valor de la columna.
+
+### Qué se construyó
+
+- **El alta compartida** (`Employees/Employees.cs`): el cuerpo de `CreateEmployeeHandler` pasa a `EmployeeRegistration.RegisterAsync`, sin cambiar sus reglas (razón social, alcance, unidades activas y O-3, menores, número tomado, CURP tomada, cifrado con el id en el AAD, `EmployeeCreated`). El *handler* conserva su guarda del DPA y su vista; la importación la llama con el mismo validador (`CreateEmployeeValidator`), así que una fila importada pasa exactamente las reglas de un alta manual (RF-ADM-006).
+- **La revalidación al ejecutar** (06: "se revalidan los permisos y el alcance de quien confirma o reanuda, el archivo ... y las filas"; resoluciones 8102966656 y 8073872451), en `ReadImportCommitQuery` y `ImportCommitJob.PlanAsync`, en cada toma:
+  - Solo `Employees` (otra clase detiene con `ApplyNotAvailable`).
+  - El contrato de encargo vigente del tenant (PRV-001; si no, `DpaNotAccepted`).
+  - Quien confirma (`CommitResumedByUserId`, si no `CommitRequestedByUserId`): miembro activo con `Organization.Manage` ahora, con su alcance resuelto por `PermissionReach` desde sus roles vigentes (`IPersonAccess`, como la exportación de reportes, D54); si no, `AuthorNotAllowed`. El alcance se vuelve a comprobar en cada fila (el alta responde `Forbidden` fuera de alcance), y eso también detiene con `AuthorNotAllowed`: es "la revalidación de los permisos", no un error de la fila.
+  - El archivo de `FileSha256`: ausente, mayor que el límite, con otro hash, ilegible o sin una fila que la validación escribió, detiene con `FileNotVerified`.
+  - Cada fila pendiente (`Valid` o `Isolated`) contra la organización vigente, con el mismo lector y el mismo resolvedor de la validación, y su clave `import-key/v1` **recalculada y comparada** (tiempo constante) con la escrita. Una fila que ahora tiene errores, o cuya clave cambió, queda `Error` con sus errores; **la clave guardada nunca se reescribe**.
+- **Las altas en `ValidOnly`** (`ApplyImportRowCommand`, `Importing/ImportCommitApply.cs`): cada fila en su transacción, con:
+  1. el compare-and-set del intento (`Status = 'Committing' AND HaltedAtUtc IS NULL AND AttemptId = <el suyo>`), que renueva `LastProgressAtUtc`;
+  2. el candado de actualización sobre la clave natural (`UPDLOCK, HOLDLOCK` sobre la relación vigente de ese número en esa razón social; 06, Identidad de negocio duradera);
+  3. el conflicto (06, punto 4): otro trabajo del tenant y de la clase todavía en `Committing`, con menor `AdmissionSequence`, con una fila de la misma clave fuera de `Error` → la fila pasa a `Isolated` sin efectos, en la misma transacción;
+  4. una clave con relación vigente (una actualización) → `ImportRowIsUpdate` → la confirmación se detiene con `ApplyNotAvailable`;
+  5. el alta, y la fila en `Applied` con su evidencia, `AppliedRows + 1`, `RetakeCount = 0` y `LastProgressAtUtc` (06, Retomas acotadas).
+
+  Un rechazo del alta revierte la transacción entera de la fila (y el contexto olvida lo rastreado), y el job marca la fila como `Error` con el mensaje en su columna (`ImportRowResolver.ErrorsJson(Error)`), sin el valor, y sigue con la siguiente. Como cada fila aplicada queda `Applied` en la misma transacción que su efecto, una retoma solo aplica las pendientes: **nunca un alta dos veces**.
+- **Las altas en `AllOrNothing`** (`ApplyAllImportRowsCommand`), en una sola transacción: primero los candados y los conflictos de todas las filas (solo lectura); con alguna en conflicto, solo la evidencia y el control (06, punto 5: las filas `Isolated`, los errores nuevos, la detención `KeyConflict` y su auditoría) y cero efectos; con alguna fila no válida (ahora o desde la validación), los errores y la detención `RowsNotValid`; con una actualización, `ApplyNotAvailable`. Si no, todas las altas; un rechazo lanza `ImportRowRefusedException`, la transacción revierte todas las altas ya guardadas, y el job marca esa fila y detiene con `RowsNotValid` en otra transacción. Las detenciones toman el candado del tenant antes de su primera escritura, en el orden de los demás escritores del turno.
+- **La evidencia de una fila aplicada** (resolución 8073872451: "capturar referencia de trabajador creado al aplicar ... evidencia mínima versionada de identificadores"): `NormalizedJson = {"v":"import-applied/v1","employeeId","employmentId","assignmentId","employerId","workSiteId","departmentId"}`. Solo ids; nunca un nombre, una CURP, un RFC, un NSS ni una celda.
+- **La reconciliación y el cierre** (`CloseImportCommitCommand`), bajo el candado y sobre el intento: con filas `Isolated`, detiene con `KeyConflict` (06: "al terminar ... se detiene con `KeyConflict`"); si las filas `Applied` no coinciden con `AppliedRows`, o alguna no muestra su efecto (evidencia ausente, de otra versión o con una relación que no existe), `EffectsNotReconciled`; sin filas aplicadas, `RowsNotValid` (`AllOrNothing`) o `NoRowApplied` (`ValidOnly`). Si todo cuadra: `Committed` (compare-and-set también sobre `AppliedRows`), `ImportReceipt` (`ImportJobId`, `Kind`, `FileSha256`, `CommitMode`, `AppliedRows`, `CommittedAtUtc`), `ImportCommitted` del sistema con `{ mode, appliedRows }`, la petición del siguiente trabajo y la métrica `imports.commit` con `committed`; aviso 3927.
+- **La lista cerrada `ImportHaltReasons`** suma `FileNotVerified`, `AuthorNotAllowed`, `DpaNotAccepted`, `RowsNotValid`, `NoRowApplied` y `EffectsNotReconciled` (letras, hasta 32, ninguno es un `FailureCode`); `ReviewedLogParameters` actualiza la descripción de `ImportCommitJob.LogHalted.reason`. `ApplyNotAvailable` sigue, ahora solo para lo que este corte no aplica.
+- `OrganizationAudit.Actions.ImportCommitted`; `ImportVocabulary.AppliedRow` e `IsolatedRow`.
+- `Imports_Commit`: la descripción de OpenAPI dice qué hace la confirmación al tomar su turno y que, en este corte, una actualización, un jefe directo, un conflicto o un fallo definitivo la dejan detenida, nunca en `Failed`. `openapi/v1.json` y `packages/api-client/src/generated` regenerados (solo el texto).
+- **MINOR 5064535517 de #557**: `…_a_halt_keeps_the_rows_applied_and_the_last_progress_and_audits_the_rows_applied` siembra `AppliedRows = 1` y un `LastProgressAtUtc` conocido antes de detener con `ApplyNotAvailable`, y comprueba que la detención los conserva y que `ImportCommitHalted` lleva `appliedRows = 1`. Sus mutaciones están en la tabla de abajo.
+- Sin migraciones: el esquema de 9f-2a ya trae `ImportJobRow.NormalizedJson`, `ImportReceipt` y los estados `Applied`/`Isolated`.
+
+### Supuestos y preguntas abiertas (parte 9g-3b-1)
+
+- `PREGUNTA ABIERTA:` **actualizaciones**. 06 (Identidad de negocio duradera) dice "alta o actualización" por la relación vigente, y 02 RF-ADM-007 "altas y actualizaciones por número de empleado", pero nada define qué columnas cambia una actualización ni con qué efecto en el tiempo (¿la adscripción con `ValidFrom` hoy, como un cambio de adscripción?, ¿los datos personales con su versión?, ¿las fechas de ingreso y antigüedad?, ¿una celda vacía borra o conserva?). Hasta decidirlo, una fila con relación vigente detiene con `ApplyNotAvailable` antes de cualquier efecto del intento (el plan lo detecta antes de aplicar; si aparece después, al aplicar, la fila no se toca).
+- `PREGUNTA ABIERTA:` **jefe directo** (`jefe_numero_empleado`). Asignarlo es un evento con `ValidFrom` (`AssignManager`), y 06 no dice desde cuándo rige el del archivo (¿el ingreso?, ¿hoy?) ni qué pasa si el jefe es otra fila del mismo archivo. Mientras tanto, una fila con jefe detiene con `ApplyNotAvailable`; nunca se aplica sin él.
+- `SUPUESTO:` los nuevos códigos de detención (`FileNotVerified`, `AuthorNotAllowed`, `DpaNotAccepted`, `RowsNotValid`, `NoRowApplied`, `EffectsNotReconciled`): 06 nombra las situaciones, no sus códigos.
+- `SUPUESTO:` `RowsNotValid` y `NoRowApplied` sustituyen a `Failed` hasta 9g-3b-2; con la prueba de cero efectos, esas dos rutas pasarán a `Failed` y los códigos se quedarán solo para lo que siga sin poder probarse.
+- `SUPUESTO:` el alcance de quien confirma se resuelve con sus roles como en una sesión con segundo factor (`multiFactor: true`): todos los roles con `Organization.Manage` lo exigen (SEC-024) y la admisión vino de una sesión así; es lo que hace `ReassignApproval` con `Approval.Decide`.
+- `SUPUESTO:` un rechazo por alcance en una fila detiene toda la confirmación (`AuthorNotAllowed`) y no marca la fila: es la revalidación de los permisos (06), y quien confirma puede corregir su alcance y reanudar.
+- `SUPUESTO:` al pasar una fila a `Error` en la confirmación se mueven `ValidRows` y `ErrorRows`, para que `GET /imports/{id}` y `/errors` coincidan con las filas. 06 no dice si conservan las cifras de la validación.
+- `SUPUESTO:` la evidencia `import-applied/v1` (solo ids) es el contenido de `NormalizedJson` de una fila aplicada, y la reconciliación confía en su `employmentId`. 06 clasifica `NormalizedJson` como DP/SUP; aquí no lleva datos personales.
+- `SUPUESTO:` el *payload* de `ImportCommitted` es `{ mode, appliedRows }` y su actor es el sistema; cada alta se audita además como `EmployeeCreated` con el autor de la confirmación como `CreatedByUserId`, igual que un alta manual.
+- `SUPUESTO:` un `AllOrNothing` con filas en `Error` desde la validación no aplica ninguna: 06 admite el modo con errores (9g-1) pero "todas o ninguna" no deja aplicar las válidas.
+- Sin cambio: si 06 pide `Failed` y la prueba de cero efectos no existe, detener; nunca un `Committed` sin todos sus efectos; nunca descartar filas.
+
+### Trazabilidad (parte 9g-3b-1)
+
+- RF-ADM-007, **sin acreditarlo**: faltan actualizaciones y jefe (preguntas abiertas), 9g-3b-2, 9f-2c-2 y la página (9h). Ninguna prueba nueva lleva el prefijo `RF_ADM_007_CA`, y `tools/gates/implemented-rf.txt` no cambia. `Imports:Enabled` sigue apagado. Los cinco puntos de §15 (#533) siguen abiertos, igual que la condición 2 de 8093441960.
+- `ImportValidationTests.Apply.cs` (5 pruebas, nuevas; SQL Server con reloj controlado, validación real, cifrado y auditoría reales):
+  - `…_valid_only_registers_each_row_on_its_own_a_fallen_worker_applies_only_what_was_missing_and_commits_with_its_receipt` (TST-076): el *worker* cae al enviar la segunda fila; la primera queda `Applied` con su progreso. La retoma aplica solo las pendientes (nunca E-201 dos veces), la fila con el número tomado queda `Error` en `numero_empleado` sin el valor, las cifras siguen a las filas, la evidencia nombra la relación y la adscripción creadas sin datos personales, el recibo y `ImportCommitted` (`{ mode, appliedRows }`, del sistema) se escriben una vez, dos `EmployeeCreated`, una entrega repetida no cambia nada, aviso 3927 y ningún registro filtra nada.
+  - `…_all_or_nothing_registers_every_row_or_none_…`: una fila rechazada por el alta revierte la otra (ningún trabajador, ninguna CURP, ningún `EmployeeCreated`) y detiene con `RowsNotValid`; una fila con error desde la validación detiene sin efectos; todas válidas dan `Committed` con su recibo; nunca `Failed`.
+  - `…_a_row_with_the_key_of_an_earlier_confirmation_is_isolated_…`: contra una confirmación de posición 1 detenida en `Committing`, en `ValidOnly` la fila en conflicto queda `Isolated`, la otra se aplica y la confirmación se detiene con `KeyConflict` (`appliedRows = 1`); en `AllOrNothing` la fila en conflicto queda `Isolated` y la otra ni se aplica ni se marca.
+  - `…_each_take_revalidates_the_agreement_the_author_and_their_scope_the_file_and_the_key_of_each_row_before_any_effect`: sin DPA, `DpaNotAccepted`; autor suspendido, `AuthorNotAllowed`; autor de RH de otro centro, `AuthorNotAllowed` con la fila intacta; archivo cambiado, `FileNotVerified`; clave guardada distinta de la recalculada, la fila `Error` con su mensaje, el hash intacto y `RowsNotValid`; ningún efecto.
+  - `…_the_reconciliation_never_commits_an_effect_it_cannot_show_and_a_stale_attempt_writes_nothing`: un intento viejo no marca filas ni cierra (`ImportAttemptLost`); una evidencia que nombra una relación inexistente y un `AppliedRows` que no cuadra detienen con `EffectsNotReconciled`; ningún recibo ni `ImportCommitted`.
+- `ImportValidationTests.Commit.cs`: `CommittingAsync` siembra filas realistas (la válida con su clave `import-key/v1` y un jefe directo, así que las 5 pruebas de 9g-3a siguen deteniéndose con `ApplyNotAvailable`, ahora por el jefe y antes de cualquier efecto); la del tenant B, revalidada contra B, se detiene con `NoRowApplied` y sus filas quedan `Error`; nueva la del MINOR. `World` sustituye `IPersonAccess` e `IDpaStatus` por dobles conmutables (la base de pruebas no tiene el esquema de identidad).
+- Unitarias, `ImportCommitJobTests` (2 nuevas, 1 ampliada): la lista cerrada con los 9 motivos; qué rechazos del alta detienen (`Forbidden`, actualización) y cuáles marcan la fila en su columna (número, CURP, centro, campos del validador); y la evidencia que la reconciliación acepta (versión, `employmentId` válido).
+
+### Mutaciones (parte 9g-3b-1)
+
+Cada mutación se aplicó con un script sobre una copia del árbol (reemplazo exacto, `dotnet build tests/Jornada.IntegrationTests`, las pruebas indicadas y restauración comparada con la copia).
+
+| Mutación | Archivo | Pruebas | Resultado |
+|---|---|---|---|
+| El conflicto con la precedencia invertida (`AdmissionSequence >` la propia) | `ImportCommitApply.cs` | `…_key_of_an_earlier_…` | roja |
+| `AllOrNothing`: una fila rechazada no revierte las demás (sigue en vez de lanzar) | `ImportCommitApply.cs` | `…_all_or_nothing_…` | roja |
+| `AllOrNothing` con conflicto aplica las demás (sin la detención en la misma transacción) | `ImportCommitApply.cs` | `…_key_of_an_earlier_…` | roja |
+| La reconciliación no compara la evidencia con las relaciones | `ImportCommitApply.cs` | `…_reconciliation_never_…` | roja |
+| La reconciliación no compara `AppliedRows` | `ImportCommitApply.cs` | `…_reconciliation_never_…` | roja |
+| `Committed` sin `ImportReceipt` | `ImportCommitApply.cs` | `…_valid_only_…` | roja |
+| `Committed` sin `ImportCommitted` (otra acción) | `ImportCommitApply.cs` | `…_valid_only_…` | roja |
+| El compare-and-set de las escrituras sin `AttemptId` | `ImportCommitApply.cs` | `…_reconciliation_never_…` | roja |
+| Una fila aplicada no reinicia `RetakeCount` | `ImportCommitApply.cs` | `…_valid_only_…` | roja |
+| La clave recalculada no se compara con la guardada | `ImportCommitJob.cs` | `…_each_take_revalidates_…` | roja |
+| El archivo no se compara con `FileSha256` | `ImportCommitJob.cs` | `…_each_take_revalidates_…` | roja |
+| No se revalida el DPA | `ImportCommitJob.cs` | `…_each_take_revalidates_…` | roja |
+| Un rechazo fuera de alcance marca la fila en vez de detener | `ImportCommitApply.cs` | `…_each_take_revalidates_…` | roja |
+| `ValidOnly`: un rechazo de una fila detiene todo en vez de seguir | `ImportCommitApply.cs` | `…_valid_only_…` | roja |
+| Una fila con jefe directo se aplica (sin detener con `ApplyNotAvailable`) | `ImportCommitJob.cs` | `…_takes_its_turn_in_the_order_of_06_…` | roja |
+| MINOR #557: la detención limpia `LastProgressAtUtc` | `ImportCommitTurn.cs` | `…_a_halt_keeps_the_rows_applied_…` | roja |
+| MINOR #557: la detención pone `AppliedRows = 0` | `ImportCommitTurn.cs` | `…_a_halt_keeps_the_rows_applied_…` | roja |
+| Sin `ChangeTracker.Clear()` tras un rechazo en `ValidOnly` | `ImportCommitApply.cs` | las 52 `*Import*` | **verde, no cubierta**: los rechazos probados (número o CURP tomados, alcance) ocurren antes de añadir entidades; solo la carrera con la UQ (`DbUpdateException` al guardar) deja entidades rastreadas. Se conserva como defensa; una prueba de esa carrera queda para 9g-3b-2. |
+
+Todas las restauraciones se compararon con la copia (idénticas).
+
+### Cambios a docs propuestos (parte 9g-3b-1)
+
+Van en un PR de documentación aparte:
+
+- 06 ENT-ImportJob (Detención en `Committing`): la lista cerrada de `HaltReason` con los motivos nuevos, y que `RowsNotValid` y `NoRowApplied` sustituyen a `Failed` mientras no exista la prueba de cero efectos.
+- 06 ENT-ImportJob y el catálogo de auditoría de 07: el *payload* de `ImportCommitted` (`{ mode, appliedRows }`, actor el sistema) y el formato `import-applied/v1` de `NormalizedJson` en una fila aplicada.
+- 06 ENT-ImportJob (Confirmación y reanudación): que las cifras `ValidRows`/`ErrorRows` siguen a las filas que la revalidación pasa a `Error`.
+- Según lo que decida el dueño: qué cambia una actualización por importación y desde cuándo rige el jefe directo del archivo.
+
+### Comandos (parte 9g-3b-1)
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias, 0 errores.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release`: 241/241.
+- `dotnet test --project tests/Jornada.Modules.Organization.Tests -c Release`: 789/789 (incluye las 2 nuevas).
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release -- --filter-method "*Import*" --filter-method "*Tst050*" --filter-method "*ApiOperation*"`: 59/59 (incluye las 5 nuevas de `ImportValidationTests.Apply.cs` y la nueva de `.Commit.cs`).
+- `… -- --filter-class "*StructureEndpointsTests*"`: 187/187 (45 min; cubre el alta manual tras extraer `EmployeeRegistration` y la admisión y reanudación).
+- `pnpm --filter @jornada/api-client generate` (estable al repetirlo) y `typecheck`: sin hallazgos.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes`: ningún hallazgo en los archivos tocados (el SDK local 10.0.404 marca archivos ajenos a este PR, igual que en `main`).
+- `python3 tools/check_rf_tests.py` y `python3 tools/check_sec_tests.py`: OK (`tools/gates/implemented-rf.txt` sin cambios).
+
+### Rollback (parte 9g-3b-1)
+
+- Revertir el PR. Sin migraciones. Con el interruptor apagado no hay confirmaciones reales.
+- Si alguna confirmación de prueba llegó a `Committed`, sus trabajadores, su `ImportReceipt` y su auditoría se quedan (el recibo y la auditoría son append-only; los trabajadores son altas válidas). Las detenidas con los motivos nuevos se quedan detenidas; el código anterior, al reanudarlas, las vuelve a detener con `ApplyNotAvailable`.
+
+### Pendiente (9g-3b-2 y siguientes)
+
+- La prueba de cero efectos de la condición 2 de 8093441960 antes de `Failed` (también en la retoma agotada, en `RowsNotValid` y en `NoRowApplied`), con sus pruebas de concurrencia, *worker* viejo, retoma, *rollback*, RLS y varias instancias.
+- Las actualizaciones y el jefe directo, cuando el dueño decida las preguntas abiertas.
+- La alerta recurrente y el escalamiento a las 24 h y a las 72 h de las detenidas.
+- La prueba de 6,500 filas (20 MB) con `punch-online` dentro de sus objetivos; procesar por lotes (`RowsPerBatch`) en `ValidOnly` si la prueba lo pide.
+- Después: 9f-2c-2, la página (9h) y la compuerta de encendido de §15.

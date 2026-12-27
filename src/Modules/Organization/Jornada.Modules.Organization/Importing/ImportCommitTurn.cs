@@ -22,19 +22,59 @@ internal static class ImportHaltReasons
     /// <summary>The takes back of a fallen attempt went past the limit (06, Retomas acotadas) and the zero effects could not be proven.</summary>
     public const string RetriesExhausted = "RetriesExhausted";
 
-    /// <summary>Rows isolated by a conflict of keys with a confirmation admitted before (06, Turno liberado y conflicto de claves). Written from 9g-3b.</summary>
+    /// <summary>Rows isolated by a conflict of keys with a confirmation admitted before (06, Turno liberado y conflicto de claves). Written from 9g-3b-1.</summary>
     public const string KeyConflict = "KeyConflict";
 
     /// <summary>
-    /// <c>SUPUESTO</c> (BLK-F1-009 part 9g-3a): the application of the rows is not built yet (9g-3b), so the attempt that takes the turn applies nothing and
-    /// stops the confirmation here instead of inventing a state: no row applied, the file, the rows and the deduplication kept, the turn released; a
-    /// resumption with the same mode puts it back to wait, and once the application exists it continues from there. Never a failure: 06 allows
-    /// <c>Failed</c> only with the zero effects proven in the same transaction (resolution of the owner 8093441960, condition 2), also part of 9g-3b.
+    /// <c>SUPUESTO</c> (BLK-F1-009 parts 9g-3a and 9g-3b-1): a row this cut cannot apply. Since 9g-3b-1 the registrations are applied; a row that would
+    /// update a relation in force (06, Identidad de negocio duradera: "alta o actualización") or that names a direct manager waits for a decision of what
+    /// an update changes and from when (PREGUNTA ABIERTA of §22), and an import of another kind has no confirmation. The attempt halts before applying
+    /// that row instead of inventing a state or dropping a value of the row: the file, the rows and the deduplication kept, the turn released; a
+    /// resumption with the same mode continues once it exists. Never a failure.
     /// </summary>
     public const string ApplyNotAvailable = "ApplyNotAvailable";
 
+    /// <summary>
+    /// The file of the job is gone, is not the version validated (<c>FileSha256</c>), cannot be read or no longer has a row the validation wrote (06,
+    /// Confirmación y reanudación: "el archivo (su hash contra FileSha256)"; Detención: "la revalidación del hash ... no pasa"). <c>SUPUESTO</c> of the
+    /// code (9g-3b-1): 06 names the halt, not its code.
+    /// </summary>
+    public const string FileNotVerified = "FileNotVerified";
+
+    /// <summary>
+    /// Who confirms (<c>CommitResumedByUserId</c>, else <c>CommitRequestedByUserId</c>) is no longer an active member with <c>Organization.Manage</c>, or
+    /// their scope does not reach the units of a row (06: "la revalidación ... de los permisos no pasa"). <c>SUPUESTO</c> of the code (9g-3b-1).
+    /// </summary>
+    public const string AuthorNotAllowed = "AuthorNotAllowed";
+
+    /// <summary>
+    /// The tenant no longer has the data processing agreement in force (PRV-001, <c>DpaGuard</c>): no worker enters it. <c>SUPUESTO</c> (9g-3b-1), as the
+    /// admission (resolution of the owner 8102966656: "revalidar autorización ... y política al ejecutar/reanudar").
+    /// </summary>
+    public const string DpaNotAccepted = "DpaNotAccepted";
+
+    /// <summary>
+    /// <c>SUPUESTO</c> (9g-3b-1): an <c>AllOrNothing</c> with a row that is not valid (at the validation or now), so no row applies. 06 sends it to
+    /// <c>Failed</c>, but only with the proof of zero effects in the same transaction (resolution of the owner 8093441960, condition 2), which is part
+    /// 9g-3b-2; until then "si la comprobación ... no se puede hacer, queda detenida".
+    /// </summary>
+    public const string RowsNotValid = "RowsNotValid";
+
+    /// <summary>
+    /// <c>SUPUESTO</c> (9g-3b-1): a <c>ValidOnly</c> that ended its rows without applying any and without isolated rows. 06 sends it to <c>Failed</c>
+    /// with the proof of zero effects (9g-3b-2); until then it halts.
+    /// </summary>
+    public const string NoRowApplied = "NoRowApplied";
+
+    /// <summary>
+    /// The reconciliation before closing does not square (06, Efectos parciales o inciertos: the rows <c>Applied</c> against their effects and
+    /// <c>AppliedRows</c> against both): never <c>Committed</c> without its effects. <c>SUPUESTO</c> of the code (9g-3b-1).
+    /// </summary>
+    public const string EffectsNotReconciled = "EffectsNotReconciled";
+
     /// <summary>Every reason the code writes.</summary>
-    public static readonly string[] All = [RetriesExhausted, KeyConflict, ApplyNotAvailable];
+    public static readonly string[] All =
+        [RetriesExhausted, KeyConflict, ApplyNotAvailable, FileNotVerified, AuthorNotAllowed, DpaNotAccepted, RowsNotValid, NoRowApplied, EffectsNotReconciled];
 
     /// <summary>The longest reason the column keeps (<c>HaltReason</c> vc(32)).</summary>
     public const int MaxLength = 32;
@@ -66,7 +106,7 @@ internal enum ImportCommitTurnOutcome
 
     /// <summary>
     /// The attempts fell more times than the limit: the confirmation halted with <see cref="ImportHaltReasons.RetriesExhausted"/>, audited, with an alert,
-    /// and the next import was asked for. Never <c>Failed</c> in this cut: the proof of zero effects is part 9g-3b (06: "si la comprobación no pasa o no se
+    /// and the next import was asked for. Never <c>Failed</c> in this cut: the proof of zero effects is part 9g-3b-2 (06: "si la comprobación no pasa o no se
     /// puede hacer, queda detenida").
     /// </summary>
     Halted,
@@ -260,7 +300,7 @@ internal sealed partial class TakeImportCommitTurnHandler(
         {
             // Past the limit it does not take the turn. 06 sends a confirmation without effects to Failed, but only with the zero effects proven in this same
             // transaction (AppliedRows, no row Applied or Isolated, no effect by SourceId; resolution of the owner 8093441960, condition 2). That proof is
-            // part 9g-3b, so here it "no se puede hacer": the confirmation halts with RetriesExhausted, keeping everything, and lets the turn go.
+            // part 9g-3b-2, so here it "no se puede hacer": the confirmation halts with RetriesExhausted, keeping everything, and lets the turn go.
             var halted = await ImportCommitTurnRules.HaltAsync(
                     context, outbox, audit, mine.Id, found.Value, deadline, ImportHaltReasons.RetriesExhausted, now, settings.PhaseTimeout, cancellationToken)
                 .ConfigureAwait(false);

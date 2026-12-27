@@ -153,6 +153,14 @@ internal static class OrganizationAudit
         /// action but not its payload.
         /// </summary>
         public const string ImportCommitHalted = nameof(ImportCommitHalted);
+
+        /// <summary>
+        /// A confirmation that reached <c>Committed</c> (06 ENT-ImportJob, Recibo de aplicación: "registra el mismo hecho que la bitácora
+        /// (<c>ImportCommitted</c>)"; BLK-F1-009 part 9g-3b-1): by the system (<c>ImportCommitJob</c>), once, in the transaction of the transition and of the
+        /// <c>ImportReceipt</c>, with the mode and the rows applied; never the content of the file, a row, a key or a personal value. <c>SUPUESTO:</c> 06
+        /// names the action but not its payload.
+        /// </summary>
+        public const string ImportCommitted = nameof(ImportCommitted);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>

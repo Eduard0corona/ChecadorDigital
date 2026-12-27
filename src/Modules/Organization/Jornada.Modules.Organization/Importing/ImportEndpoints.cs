@@ -113,9 +113,11 @@ internal static class ImportEndpoints
                 + "organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén "
                 + "habilitadas en el ambiente, 503 con Retry-After antes de todo; si el turno de las importaciones de la organización no se pudo tomar a "
                 + "tiempo, 503 con Retry-After y la misma clave sirve para reintentar. La admisión y la reanudación encolan la confirmación, que toma el "
-                + "turno de la organización en su orden. En este corte la confirmación en sí (aplicar las filas) todavía no está disponible: al tomar su "
-                + "turno, la importación queda detenida en Committing con haltReason ApplyNotAvailable, sin aplicar ninguna fila, y se puede reanudar "
-                + "con el mismo mode.")
+                + "turno de la organización en su orden. Al tomarlo revalida a quien confirma, el archivo y cada fila contra la organización vigente, da "
+                + "de alta a los trabajadores (ValidOnly: cada fila por separado, y la que dejó de ser válida queda como error; AllOrNothing: todas o "
+                + "ninguna) y termina en Committed con su recibo. En este corte, una fila que actualizaría a un trabajador vigente o que nombra a un jefe "
+                + "directo, una fila en conflicto con una confirmación anterior y cualquier fallo definitivo dejan la importación detenida en Committing "
+                + "con su haltReason, nunca en Failed, y se puede reanudar con el mismo mode.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
             .RequireIdempotencyKey()
             .Produces<ImportView>(StatusCodes.Status202Accepted)
