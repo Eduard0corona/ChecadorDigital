@@ -381,7 +381,7 @@ Todo es código puro dentro del módulo TimeTracking, `internal`, en `Domain/Syn
 
 **11a viene del PR #542** (rama `claude/zen-allen-pvdzkc`, sin fusionar a `main`), fusionado sin cambios en esta rama en `7c1b626d`: `Domain/Devices/{DeviceAttestation,DeviceBinding,DeviceChallenge,DevicePublicKey,DeviceStatusMachine}.cs`, sus pruebas en `Devices/` y la nota `blk-f1-011-vinculacion-de-dispositivo.md`. No son de esta parte y se revisan en #542; si #542 cambia antes de fusionarse, esta rama se vuelve a fusionar con él.
 
-**Tamaño:** 992 líneas de código y pruebas: 415 de código en 2 archivos (`SubmissionOutcome.cs`, 210, con las entradas y los resultados; `SubmissionValidation.cs`, 205, con la validación y RN-144; con sus comentarios de documentación) y 577 de pruebas en `Sync/SubmissionValidationTests.cs`, más esta sección. Medido contra `origin/blk/f1-013-sobre-y-firma` sin los archivos de 11a (1 335 líneas de código y pruebas y 161 de su nota).
+**Tamaño:** 1 006 líneas de código y pruebas: 420 de código en 2 archivos (`SubmissionOutcome.cs`, 215, con las entradas y los resultados; `SubmissionValidation.cs`, 205, con la validación y RN-144; con sus comentarios de documentación) y 586 de pruebas en `Sync/SubmissionValidationTests.cs`, más esta sección. Medido contra `origin/blk/f1-013-sobre-y-firma` sin los archivos de 11a (1 335 líneas de código y pruebas y 161 de su nota).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -462,7 +462,7 @@ La numeración sigue a la de §2.
 
 ### Pruebas
 
-- `Jornada.Modules.TimeTracking.Tests`: una clase nueva, `Sync/SubmissionValidationTests`, con 26 pruebas y 63 casos, todos verdes. El proyecto completo pasa de 1 111 a 1 174.
+- `Jornada.Modules.TimeTracking.Tests`: una clase nueva, `Sync/SubmissionValidationTests`, con 27 pruebas y 64 casos, todos verdes. El proyecto completo pasa de 1 111 a 1 175.
 - **Sobres firmados de verdad:** cada sobre sale de una plantilla JSON, se canonicaliza con `Jcs` como en 13b y se firma en DER con una llave P-256 de `ECDsa` (`TestDeviceKey`); la llave registrada se lee del JWK con `DevicePublicKey` de 11a. El sello del ancla se hace con `TimeToken.Seal`.
 - **Qué cubre:** los cuatro rechazos (y que no llevan nada del sobre, o solo sus ids y su hash); las dos fallas del servidor, con cualquier firma o tenant; el intento con la revocación igual a la captura o 1 ms antes; `NotBoundAtCapture` con el recibo 1 ms antes del vínculo y la revisión forzada con el recibo igual al vínculo; cada señal de los pasos (`DeviceMismatch`, `TimeUnverifiable`, `ClockSkewExceeded`, `DeviceRevokedAfterCapture`, `OfflineDelayExceeded` en 72 h, 168 h, 24 h de la llave de software y una ventana de 12 h, `WeakKeyStorage`, `DeviceIntegrityFailed`, `NewDevice`, `SequenceGap` por hueco, por atraso, por igual y por repetición, con el evento de seguridad); el orden de los pasos (el primero que falla gana) y el de las señales; las anclas (sin `lastSync`, sello nulo, llave retirada, otro dispositivo, sin llave vigente, dos llaves); el desfase medido sin ancla y la acotación al recibo; el `breakType` efectivo; la zona declarada; RN-144 con señales del camino, un empleo no vigente, un QR falso y una regla fallida; los `ToString()`.
 - `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: verdes (ver «Comandos y evidencia»).
@@ -510,7 +510,7 @@ Treinta y tres, cada una aplicada sola sobre `SubmissionValidation.cs`, compilad
 ### Comandos y evidencia
 
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias, 0 errores.
-- `dotnet test` de `Jornada.Modules.TimeTracking.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 1 174, 241 y 42 correctas.
+- `dotnet test` de `Jornada.Modules.TimeTracking.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 1 175, 241 y 42 correctas.
 - `dotnet format Jornada.slnx --verify-no-changes --include` sobre los 3 archivos `.cs` nuevos: sin cambios.
 - `python3 tools/check_banned_packages.py`, `check_rf_tests.py` (25 RF declarados) y `check_sec_tests.py` (24 requisitos declarados): OK. `check_conventional_commits.py --base origin/blk/f1-013-sobre-y-firma` con el título «[BLK-F1-013] Composición pura de la validación del envío (13c)»: OK.
 - Sin pruebas de integración ni migración: la parte no toca SQL. `openapi/v1.json` sin cambios (no hay *endpoints*). Sin paquetes nuevos.

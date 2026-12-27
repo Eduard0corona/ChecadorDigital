@@ -109,6 +109,15 @@ public sealed class SubmissionValidationTests
         decision.Signals.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void The_inputs_and_the_outcomes_write_only_their_name_so_no_tenant_worker_key_or_envelope_reaches_a_log()
+    {
+        Item().ToString().ShouldBe(nameof(SyncItem));
+        Snapshot().ToString().ShouldBe(nameof(DeviceSnapshot));
+        Context().ToString().ShouldBe(nameof(SubmissionContext));
+        Accept(Item()).ToString().ShouldBe(nameof(Candidate));
+    }
+
     // ---- Rejections: only four ------------------------------------------------------------------------------------------------------------------------------
 
     [Theory]

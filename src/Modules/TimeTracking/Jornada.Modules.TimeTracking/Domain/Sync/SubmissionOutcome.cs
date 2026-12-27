@@ -72,7 +72,11 @@ internal sealed record SubmissionContext(
     Guid? TokenEmployeeId,
     Instant ServerReceivedAt,
     IReadOnlyList<ReadOnlyMemory<byte>> TimeTokenKeys,
-    DeviceSequenceFacts Sequence);
+    DeviceSequenceFacts Sequence)
+{
+    /// <summary>Only the name: the tenant, the worker of the token and the keys never reach a log (invariant 9).</summary>
+    public override string ToString() => nameof(SubmissionContext);
+}
 
 /// <summary>The only reasons that reject an item (10 BLK-F1-013 §3: "Ningún otro motivo rechaza"); <c>ClientPunchIdConflict</c> is decided later (13e).</summary>
 internal enum SubmissionRejection
