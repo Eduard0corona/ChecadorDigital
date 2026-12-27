@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Importing;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -682,6 +683,30 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             }
 
             return rows;
+        }
+
+        // The sealed CURP of a worker as SQL keeps it, read back with the keys of the instance that sealed it: what it decrypts to and whether its blind
+        // index is the one of that value (SEC-034; MINOR 5065617574 of #560).
+        public async Task<(string Curp, bool IndexMatches)> CurpAsync(ServiceProvider instance, TenantId tenant, Guid employee)
+        {
+            byte[] cipher, index;
+            await using (var connection = await database.OpenAsync(tenant))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT CurpCipher, CurpBlindIndex FROM org.Employee WHERE Id = '{employee}';";
+                await using var reader = await command.ExecuteReaderAsync(Token);
+                (await reader.ReadAsync(Token)).ShouldBeTrue();
+                (cipher, index) = ((byte[])reader[0], (byte[])reader[1]);
+            }
+
+            using (TenantScope.Begin(tenant))
+            {
+                await using var scope = instance.CreateAsyncScope();
+                var encryptor = scope.ServiceProvider.GetRequiredService<IFieldEncryptor>();
+                var curp = await encryptor.DecryptAsync(Jornada.Modules.Organization.Employees.EmployeeVocabulary.CurpColumn, employee, cipher, Token);
+                var blind = await encryptor.BlindIndexAsync(Jornada.Modules.Organization.Employees.EmployeeVocabulary.CurpIndexColumn, curp, Token);
+                return (curp, CryptographicOperations.FixedTimeEquals(blind, index));
+            }
         }
 
         public async Task<byte[]> KeyAsync(TenantId tenant, Guid job, int row)
