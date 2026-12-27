@@ -1,6 +1,6 @@
 # BLK-F1-013 — Sincronización offline: servidor (TimeTracking)
 
-> **Estado (26-dic-2026):** en curso. La parte **13a** (esta nota con el plan de partes, la hora confiable pura de RN-007 y las señales de tiempo y de secuencia, §1) está en revisión, con las respuestas técnicas recomendadas a sus ocho preguntas aplicadas en el núcleo donde tocan código y **pendientes de formalizar por el dueño** (§1, «Respuestas técnicas recomendadas»). Las partes de servidor siguientes no necesitan teléfonos ni cuentas, pero 13c y 13d esperan a BLK-F1-011. **Nada de este bloque acredita todavía TST-030, TST-056, TST-057, TST-096, RF-MAR-006 CA2, RF-MAR-007 CA1 ni SEC-011 a SEC-014**, y esta parte no agrega nada a `tools/gates/implemented-rf.txt` ni a `implemented-sec.txt`.
+> **Estado (27-dic-2026):** en curso. La parte **13a** (esta nota con el plan de partes, la hora confiable pura de RN-007 y las señales de tiempo y de secuencia, §1) está en revisión, con las respuestas técnicas recomendadas a sus ocho preguntas aplicadas en el núcleo donde tocan código y **pendientes de formalizar por el dueño** (§1, «Respuestas técnicas recomendadas»). La parte **13b** (sobre v1, firma y `timeToken`, §2) está en revisión en el PR #546. La parte **13c** (composición pura de la validación y RN-144, §3) está en revisión sobre la 11a del PR #542, fusionada en su rama y todavía sin fusionar a `main`; 13d espera a 11b. Las partes de servidor no necesitan teléfonos ni cuentas. **13c acredita TST-030** (`[Trait("TST", "TST-030")]`); **nada de este bloque acredita todavía TST-056, TST-057, TST-096, RF-MAR-006 CA2, RF-MAR-007 CA1 ni SEC-011 a SEC-014**, y ninguna parte agrega nada a `tools/gates/implemented-rf.txt` ni a `implemented-sec.txt`.
 >
 > **Qué es** (10 BLK-F1-013 y §4.3): aceptar lotes de marcajes *offline* firmados sin perder ni duplicar ninguno. `POST /api/v1/sync/punches` (≤ 50, FIFO por `deviceSeq`) con verificación ECDSA sobre JCS, identidad por la vinculación del dispositivo a la hora de captura, idempotencia (RN-023), hora confiable (RN-007) como función pura y las señales `ClockSkewExceeded`, `TimeUnverifiable`, `OfflineDelayExceeded`, `SequenceGap` y `DeviceRevokedAfterCapture`. Solo se rechaza por motivos criptográficos o de identidad (`time.RejectedSubmission`); todo lo demás se registra, «en revisión» si hace falta (D18, D25).
 >
@@ -8,7 +8,7 @@
 
 ## Desviación del plan, aprobada por el dueño (26-dic-2026, «Adelantar sin cuentas»)
 
-10 hace depender este bloque de BLK-F1-006 y BLK-F1-010 (fusionados) y de **BLK-F1-011** (vinculación de dispositivo), cuya parte 11a está en revisión en el PR #542 (rama `claude/zen-allen-pvdzkc`) sin fusionar. El dueño autorizó el 26-dic-2026 adelantar sin cuentas el trabajo de servidor. **13a es solo código puro, sale de `main` y no depende del código de 11a**: ni de `DeviceAtCapture` ni de la ventana *offline* de la llave de software, que 13c tomará de 11a cuando se fusione.
+10 hace depender este bloque de BLK-F1-006 y BLK-F1-010 (fusionados) y de **BLK-F1-011** (vinculación de dispositivo), cuya parte 11a está en revisión en el PR #542 (rama `claude/zen-allen-pvdzkc`) sin fusionar. El dueño autorizó el 26-dic-2026 adelantar sin cuentas el trabajo de servidor. **13a es solo código puro, sale de `main` y no depende del código de 11a**: ni de `DeviceAtCapture` ni de la ventana *offline* de la llave de software, que 13c toma de 11a (PR #542, fusionado en la rama de 13c; §3).
 
 **Lo que sigue bloqueado:**
 
@@ -20,7 +20,7 @@
 
 1. **13a — nota y hora confiable pura** (§1, este PR): `TrustedTimeCalculator` (RN-007 literal, con la rama en línea), `OfflineDelayExceeded` contra una ventana recibida como argumento (RN-008, D25) y las señales de `deviceSeq`. Todo `internal` en `Domain/Time` y `Domain/Sync`, sin I/O ni reloj. **Sin bloqueo.**
 2. **13b — sobre v1 y firma:** lectura y validación del `PunchEnvelope` de 07 §7 (`v` = 1, miembros, `monotonicNs` de hasta 20 dígitos a `Int128`, `deviceSeq` de 0 a 2^53 − 1, `MalformedEnvelope`); `ClaimedTimeJcs` y su SHA-256 guardados antes de cualquier cálculo (D50); verificador ECDSA P-256 en DER estricto sobre JCS (ADR-021 §1, propuesto) con los vectores dorados de la rama `blk/f0-002-spike-llaves-dispositivo`; sello y verificación del `timeToken` (HMAC-SHA256 sobre `deviceId ‖ serverInstant`) con la llave como argumento, que entrega el `TimeTokenVerdict` de 13a. **[dueño]** ratificar el formato DER de ADR-021.
-3. **13c — composición pura `ValidateSubmission`:** el orden de 10 §4.3 (sobre → dispositivo → firma → identidad y tenant → hora confiable → revocación → ventana → `deviceSeq`), con `DeviceAtCapture` y la ventana de la llave de software de 11a, y la decisión de RN-144. Acredita TST-030. **[espera 11a]**; **[docs]** el PR que formalice las respuestas recomendadas 1 a 5 antes de exponer nada (§1).
+3. **13c — composición pura `ValidateSubmission`:** el orden de 10 §4.3 (sobre → dispositivo → firma → identidad y tenant → hora confiable → revocación → ventana → `deviceSeq`), con `DeviceAtCapture` y la ventana de la llave de software de 11a, y la decisión de RN-144. Acredita TST-030. **Hecha en §3, en revisión**, sobre la 11a del PR #542 fusionada en su rama (**[espera 11a]** para fusionarse a `main`); **[docs]** el PR que formalice las respuestas recomendadas 1 a 5 y 9 antes de exponer nada (§1, §2), y las preguntas 17 a 26 (§3).
 4. **13d — esquema (*expand*):** en `time.Punch`, las columnas de hora de 06 que faltan (`ClaimedTimeJcs`, `ClaimedTimeJcsSha256`, `TimeUncertaintyReason`, `TimeBoundWidthSeconds`, `LastSyncServerInstantUtc`, `LastSyncTokenVerified`, …), con `CHECK` desde los tipos de 13a (`None` se persiste, respuesta 7; `AnchorDataMissing` solo cuando el PR de docs lo agregue a 06, respuesta 3); en `time.RejectedSubmission`, `ClaimedDeviceId` y `SourceIpHash` (anunciados por BLK-F1-006). **[espera 11b]**; **[docs]** respuesta 3.
 5. **13e — *endpoint*:** `POST /api/v1/sync/punches` con idempotencia por `(TenantId, ClientPunchId)` (RN-023), la transacción del lote, la partición de *rate limiting* de menor prioridad que el marcaje en línea, la exención del `426` (RNF-028), la refactorización de `RecordPunch` a un `PunchSubmission` con `TimeSource` (10 §4.3) y `GET /time` con `timeToken` y la medición de `LastClockOffsetMs`. También: el recibo truncado a milisegundos una sola vez a la entrada; la lectura y escritura de `LastDeviceSeq` serializadas en la transacción del marcaje (respuesta 4); la entrada de auditoría `DeviceSequenceRepeated`, atómica con el marcaje (respuesta 6); `timeUncertaintyReason: null` en línea en la API v1 (respuesta 7). `RecordPunch` pasa al núcleo exacto solo después del PR normativo de la respuesta 1, sin reescribir señales ya emitidas. OpenAPI y cliente. Se partirá en 13e-1 y 13e-2 si pasa de ~1 500 líneas. **[espera 13b, 13c y 13d]**; **[dueño]** la llave en Key Vault.
 6. **13f — *payloads* de contrato (TST-060):** sobres de las versiones N-1 y N-2 aceptados mientras el resto de la API responde `426`; el primero se arma desde el esquema de 07. **[espera 13e]**; **[espera teléfonos]** para los *payloads* de versiones publicadas.
@@ -106,11 +106,11 @@ La cuenta del dueño publicó en el PR #544 (comentario 8091183872, firmado «as
 | RN-007 (2) y su tabla, TST-056 (parte pura), 06 `TrustedTimeSource`, `TimeEvidenceStatus`, `TimeUncertaintyReason`, 07 `TimeBound`, auditoría V3-04 | `TrustedTimeCalculator.Compute`, `TrustedTimeResult`, `TrustedTimeBound` | `Every_row_and_crossing_of_the_decision_table…` (96 combinaciones), `Online_the_receipt…`, `Without_a_usable_anchor_the_offset…`, `The_words_are_the_ones_of_06` |
 | RN-007 (3), D50, TST-096 (e) (parte pura); respuesta recomendada adicional (saturación) | `TrustedTimeCalculator.Finish`, `Plus` | `Only_an_estimate_after_the_receipt…`, `A_clamped_estimate_whose_skew_also_passes…`, `An_anchored_estimate_after_the_receipt…`, `An_unanchored_estimate_after_the_receipt…`, `An_anchor_near_the_end_of_time…` |
 | RN-001 (`ClockSkewSeconds`, `SyncDelaySeconds`), RN-008 (desfase), 06 §3.6.1 `ClockSkewExceeded`, 06 `datetime2(3)`, 07 `Instant`; respuesta recomendada 1 | `Finish`, `Validate`, `ToWholeMilliseconds`, `TrustedTimeResult.ClockSkew` y `SyncDelay` | `The_skew_passes_the_threshold_on_the_exact_duration…`, `The_clock_of_the_device_is_floored…`, `The_estimate_is_floored…`, `A_receipt_finer_than_a_millisecond…`, `A_clock_of_the_device_at_an_end_of_time…` |
-| CP-30, RN-144, TST-030 (sin acreditar) | `Compute` + `InitialStatus.Decide` | `CP_30_without_a_reboot…`, `CP_30_with_a_reboot…` |
+| CP-30, RN-144, TST-030 (sin acreditar aquí; §3) | `Compute` + `InitialStatus.Decide` | `CP_30_without_a_reboot…`, `CP_30_with_a_reboot…` |
 | RN-008 (ventana), D25, D18, TST-057 (parte pura); respuesta recomendada 1 | `OfflineDetectors.OfflineDelayExceeded` | `The_delay_passes_the_window_on_the_exact_duration` (24, 72 y 168 h), `Eighty_hours_pass_a_window_of_72…`, `A_delay_from_a_clock_at_the_start_of_time…` |
 | 05 §6.2, 06 `LastDeviceSeq` y §3.6.1 `SequenceGap`, 07 §4.6 y `deviceSeq`, 08 F08, 10 §4.3; respuestas recomendadas 4 y 5 | `OfflineDetectors.DeviceSequence`, `DeviceSeqCheck` | las ocho pruebas de secuencia, entre ellas `A_late_batch_signals_each_fact_once…` |
 
-**Sin `[Trait("TST", …)]`.** TST-030 no está cubierta por completo: CP-30 espera el resultado de un marcaje sincronizado, y aquí el veredicto del `timeToken` es una entrada supuesta `Valid` (no un sello verificado) y la decisión se arma a mano con `InitialStatus.Decide`, no con la composición de la sincronización. Se acredita en 13c. TST-056 y TST-057 se cubren solo en su parte pura (faltan el sello HMAC, `jornada-verify` y la integración); TST-096, en 13g.
+**Sin `[Trait("TST", …)]`.** TST-030 no está cubierta por completo: CP-30 espera el resultado de un marcaje sincronizado, y aquí el veredicto del `timeToken` es una entrada supuesta `Valid` (no un sello verificado) y la decisión se arma a mano con `InitialStatus.Decide`, no con la composición de la sincronización. Se acredita en 13c (§3): allí CP-30 va por la composición desde un sobre firmado y un sello verdadero, con `[Trait("TST", "TST-030")]`. TST-056 y TST-057 se cubren solo en su parte pura (faltan el sello HMAC, `jornada-verify` y la integración); TST-096, en 13g.
 
 ### Pruebas
 
@@ -294,7 +294,7 @@ Comentario 8092256551 en el PR #546, firmado «asistente autorizado por Eduardo�
 | ADR-021 §12, 07 §4.3 (vectores) | todo lo anterior | las 6 de `EnvelopeVectorTests` |
 | RN-007 (`ValidTimeToken`), 05 §6.5, 07 §4.1, §4.7 y `ServerTime.timeToken` | `TimeToken` | las 11 de `TimeTokenTests` |
 
-**Sin `[Trait("TST", …)]` ni registro en los *gates*.** SEC-011, SEC-012 y SEC-013 se cubren solo en parte (falta la composición de 13c, la llave registrada de 11a y el *endpoint* de 13e). TST-054 espera un `Rejected` (`SignatureInvalid`) por el lote; TST-096 (e) pide también `jornada-verify` y el acotamiento persistido. Se acreditan en 13c a 13g.
+**Sin `[Trait("TST", …)]` ni registro en los *gates*.** SEC-011, SEC-012 y SEC-013 se cubren solo en parte (falta la composición de 13c, la llave registrada de 11a y el *endpoint* de 13e). TST-054 espera un `Rejected` (`SignatureInvalid`) por el lote; TST-096 (e) pide también `jornada-verify` y el acotamiento persistido. 13c (§3) agrega la composición con la llave registrada de 11a; se acreditan en 13e a 13g, con el *endpoint*.
 
 ### Pruebas
 
@@ -374,3 +374,161 @@ Solo propuestas; ninguna se hace en este PR (los cambios a `docs/normative/v0.4/
 ### Rollback
 
 Revertir los *commits* de 13b: son archivos nuevos que nada usa todavía (código en `Domain/Sync`, pruebas en `Sync/`, los vectores en `tests/vectors/envelope-v1/`, el enlace del `.csproj` de pruebas y esta sección). Sin esquema, *endpoints*, configuración ni llaves.
+
+## 3. Composición pura (parte 13c)
+
+Todo es código puro dentro del módulo TimeTracking, `internal`, en `Domain/Sync`: sin EF, sin ASP.NET, sin reloj, *logs*, Key Vault ni base de datos. Los dispositivos, las llaves del `timeToken`, el recibo y los hechos de la secuencia llegan como argumentos, y el canonicalizador también. Nada lo usa ni lo expone todavía: 13e lo llama desde el *endpoint*. Compone sin repetir su lógica 13a (`TrustedTimeCalculator`, `OfflineDetectors`), 13b (`EnvelopeV1Reader`, `EnvelopeSignature`, `TimeToken`, `ToTrustedTimeInput`), 11a (`DeviceStatusMachine.AtCapture`, `DeviceAttestation.OfflineWindow`, `DeviceBinding.Signals`) y BLK-F1-006 (`RiskSignals`, `InitialStatus.Decide`).
+
+**11a viene del PR #542** (rama `claude/zen-allen-pvdzkc`, sin fusionar a `main`), fusionado sin cambios en esta rama en `7c1b626d`: `Domain/Devices/{DeviceAttestation,DeviceBinding,DeviceChallenge,DevicePublicKey,DeviceStatusMachine}.cs`, sus pruebas en `Devices/` y la nota `blk-f1-011-vinculacion-de-dispositivo.md`. No son de esta parte y se revisan en #542; si #542 cambia antes de fusionarse, esta rama se vuelve a fusionar con él.
+
+**Tamaño:** 992 líneas de código y pruebas: 415 de código en 2 archivos (`SubmissionOutcome.cs`, 210, con las entradas y los resultados; `SubmissionValidation.cs`, 205, con la validación y RN-144; con sus comentarios de documentación) y 577 de pruebas en `Sync/SubmissionValidationTests.cs`, más esta sección. Medido contra `origin/blk/f1-013-sobre-y-firma` sin los archivos de 11a (1 335 líneas de código y pruebas y 161 de su nota).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Entradas | `Domain/Sync/SubmissionOutcome.cs` | `SyncItem` (los bytes del sobre como llegaron y la firma); `DeviceSnapshot` (tenant, trabajador vinculado, las dos coordenadas de la llave registrada, `Status`, `RevokedAt`, los `BoundDeviceFacts` de 11a con `BoundAt`, `LastClockOffsetMs` y `SyncPolicy`); `SyncPolicy` (`ClockSkewThreshold`, `OfflineMaxWindowHours`, `ReviewThresholds`); `SubmissionContext` (tenant del canal, trabajador del usuario del *token*, recibo, llaves del `timeToken` y `DeviceSequenceFacts`). El `ToString()` de `SyncItem` y de `DeviceSnapshot` da solo el nombre del tipo. |
+| Resultados | `SubmissionOutcome` | Jerarquía cerrada (constructor privado, como `PunchDecision`): `Rejected` (cuatro motivos), `Attempt` (`DeviceRevokedBeforeCapture`), `NotBoundAtCapture`, `Candidate` y `ServerFault` (`MalformedKey`, `KioskSyncUnavailable`). Su `ToString()` está sellado y da solo el nombre del resultado. |
+| Validación | `Domain/Sync/SubmissionValidation.cs` | `Validate(item, devices, context, canonicalJson)`: los ocho pasos de 10 §6 en orden; el primero que decide gana. (1) `EnvelopeV1Reader.TryRead` → `MalformedEnvelope`. (2) `kioskIdentification` → `ServerFault(KioskSyncUnavailable)`; sin `deviceId` o con uno desconocido → `UnknownDevice`. (3) `EnvelopeSignature.Verify` con la llave registrada: `MalformedKey` → `ServerFault`; `InvalidSignature` o `MalformedSignature` → `SignatureInvalid`. (4) Otro tenant → `TenantMismatch`; un `employeeId` del sobre o un usuario del *token* que no son el trabajador vinculado → `DeviceMismatch` y revisión forzada. (5) El veredicto del sello con el dispositivo autenticado, `ToTrustedTimeInput(capturedOffline: true, …)` y `Compute(…, PlatformMaxAnchorAge, umbral)`. (6) `AtCapture` a la hora confiable: revocado antes → `Attempt`; antes del vínculo, probado por el recibo → `NotBoundAtCapture`; solo por la estimación → revisión forzada; revocado después → `DeviceRevokedAfterCapture`. (7) `OfflineDelayExceeded` contra la `OfflineWindow` de 11a, y `DeviceBinding.Signals`. (8) `DeviceSequence`. Después, el `breakType` efectivo y la zona declarada. |
+| RN-144 | `SubmissionValidation.Decide` | `Decide(candidate, reject, employmentInForce, verification, pendingOverdue, pathSignals)` → `SyncDecision(PunchDecision, señales)`. Une las señales del candidato y las del camino del marcaje con `RiskSignals.OnePerCode` (las del candidato primero), llama a `InitialStatus.Decide` con los umbrales del candidato y, si `ForcedReview` no es `None`, lleva a `UnderReview` un `Record` que salió `Valid`. No repite la decisión: un intento sigue siendo intento. |
+
+### Decisiones y `SUPUESTO:`
+
+Esta lista se numera aparte de las de §1 y §2; se cita como «§3 `SUPUESTO` n».
+
+1. `SUPUESTO:` **una función pura con todo como argumento.** `Validate(item, devices, context, canonicalJson)` recibe el elemento como llegó (los bytes de `items[i].envelope` y la firma); los dispositivos del lote ya cargados por su id, de cualquier tenant, para distinguir `TenantMismatch` de `UnknownDevice` (una consulta por lote); el contexto del lote, y el canonicalizador (§2 `SUPUESTO` 1). No hay reloj: el recibo llega en el contexto.
+2. `SUPUESTO:` **`DeviceSnapshot` lleva las coordenadas de la llave, no un `DevicePublicKey`.** `DevicePublicKey` de 11a solo existe sobre la curva, así que con él `MalformedKey` sería inalcanzable; una fila de `EmployeeDevice` corrupta sí puede llegar, y 13b la detecta. `BoundAt` sale de `BoundDeviceFacts`, una sola fuente. Las políticas (`SyncPolicy`) son las del trabajador vinculado, y las resuelve quien llama (pregunta 25).
+3. `SUPUESTO:` **13e lee y escribe los hechos de la secuencia dentro de la transacción del marcaje, serializados por dispositivo** (respuesta 4). `DeviceSequenceFacts` trae `LastDeviceSeq` ya actualizado con los elementos anteriores del lote y una función `UsedByAnotherPunch(seq, clientPunchId)` que responde, sin E/S, con datos que quien llama ya tiene (capturas antiguas y elementos anteriores del lote): la secuencia se conoce solo después de leer el sobre. Un lote es de un solo dispositivo (07 §4.2), y el `EmployeeDeviceMismatch` de un sobre de otro dispositivo lo decide 13e antes de llamar.
+4. `SUPUESTO:` **cinco resultados, y solo `Rejected` rechaza.** `Rejected` lleva las columnas de 06 `RejectedSubmission` que no son datos personales en claro (`ClientPunchId`, `ClaimedEmployeeId`, `ClaimedDeviceId`, `EnvelopeSha256`), todas nulas para un sobre mal formado (§2 `SUPUESTO` 13), y nunca valores del sobre. `Attempt` y `NotBoundAtCapture` llevan el sobre autenticado, el trabajador vinculado, el dispositivo y la hora confiable. `Candidate` lleva además el estado del vínculo, las señales, `SubmittedByAnotherWorker`, el `DeviceSeqCheck` (con el máximo y `RaisesSecurityEvent`), la revisión forzada, el `breakType` efectivo, la zona declarada resoluble y las políticas. `ServerFault` no consume el elemento: 13e responde `RetryLater` (respuesta 16).
+5. `SUPUESTO:` **un sobre de kiosco (`kioskIdentification`) es `ServerFault(KioskSyncUnavailable)`, antes de buscar el dispositivo.** RN-151 y 05 §7.4 atribuyen ese marcaje al trabajador que el kiosco identificó y lo verifican con la llave del kiosco. TimeTracking no tiene la entidad del kiosco (está en Organization; su bloque es BLK-F1-024), y tratarlo como el de un teléfono lo atribuiría al dueño del dispositivo. Rechazarlo perdería un marcaje real (D18). Pregunta 20.
+6. `SUPUESTO:` **un sobre sin `deviceId` es `UnknownDevice`.** 07 admite `deviceId` nulo (kiosco o web), pero en la sincronización de un teléfono no hay entonces llave con que verificar ni a quién atribuirlo.
+7. `SUPUESTO:` **la llave se revisa antes que la firma** (13b): una llave registrada que no es un punto de P-256 es `ServerFault(MalformedKey)` aunque la firma sea mala o el tenant sea otro. `InvalidSignature` y `MalformedSignature` son el `SignatureInvalid` de 07 §4.4 (§2 `SUPUESTO` 9).
+8. `SUPUESTO:` **sin una llave vigente del `timeToken`, un sello presente es `Invalid`** (estimación sin ancla, `TimeUnverifiable`, en revisión), no `Missing` ni una falla: mientras no exista la llave, `GET /time` da `timeToken: null` (BLK-F1-006), así que ningún sello presente puede ser del servidor. Un sello nulo, o un sobre sin `lastSync`, es `Missing`. Una falla de Key Vault no llega aquí: es un `503` del lote en 13e. El sello se verifica con el `deviceId` del dispositivo cuya llave verificó la firma (§2 `SUPUESTO` 17).
+9. `SUPUESTO:` **`TenantMismatch` va después de la firma**: un sobre falso que nombra un dispositivo de otro tenant sale `SignatureInvalid` y no revela nada; solo una firma genuina de un dispositivo de otro tenant dice `TenantMismatch`. Con RLS, 13e tiene que leer el tenant del dispositivo con una consulta que vea otros tenants (solo el `TenantId`, sin otros datos ajenos); si no, el resultado será `UnknownDevice`. El motivo no existe en 06 ni en 07 (pregunta 17).
+10. `SUPUESTO:` **un `employeeId` del sobre distinto del trabajador vinculado no rechaza.** 07 §4.3 exige que sean iguales, y 03, 06 y 07 solo tienen para eso el rechazo `EmployeeDeviceMismatch`; 10 §3 dice que la identidad es la vinculación y que ningún otro motivo rechaza. Como cambia el resultado, se sigue 10 §10: el marcaje es del trabajador vinculado, con `DeviceMismatch` (`Medium`, ya en 06 §3.6.1; sin código nuevo, D35) y siempre en revisión (`ReviewCause.EmployeeMismatch`). Un `employeeId` nulo no dice nada. Pregunta 18.
+11. `SUPUESTO:` **el *token* de otro usuario se acepta, en revisión.** 10 §3 lo acepta («se acepta igual») y pide guardar `SubmittedByUserId`; 07 §4.3 exige que el empleado del *token* sea el del dispositivo. Por la misma razón que el `SUPUESTO` 10: el marcaje es del trabajador vinculado, `SubmittedByAnotherWorker` lo marca para que 13e guarde quién lo envió, con `DeviceMismatch` y siempre en revisión (`ReviewCause.SubmittedByAnotherWorker`). Un usuario sin registro de empleado cuenta como otro. Si los dos hechos se juntan, una sola señal. Pregunta 19.
+12. `SUPUESTO:` **la revocación y el vínculo se juzgan a la hora confiable, al pie de la letra** (11a): revocado en ese instante o antes → `Attempt` (`DeviceRevokedBeforeCapture`) con la hora confiable; después → `DeviceRevokedAfterCapture`. Antes del vínculo (respuesta 10 de BLK-F1-011), solo lo prueba lo que el servidor observó. La única cota superior verificable de una captura es el recibo (`Bound.NotAfter`, RN-007), así que `NotBoundAtCapture` sale solo si el recibo es anterior a `BoundAt`. Si solo la estimación cae antes, el marcaje se conserva con revisión forzada (`EstimateBeforeBinding`), sin señal nueva ni ajuste de la hora. `NotBoundAtCapture` es un resultado propio y no un `AttemptReason`, porque `DeviceNotBoundAtCapture` todavía no está en 06. Preguntas 21 y 22.
+13. `SUPUESTO:` **la zona declarada se conserva solo si la base de zonas la conoce** (`JornadaTzdb.Provider.GetZoneOrNull`, la misma búsqueda exacta que el camino en línea); si no, `DeclaredCaptureTz` es nulo, y el sobre conserva el texto (D50). No existe un resolvedor puro de coordenadas a zona (el camino en línea consulta municipios en la base), así que el resto de RN-001 es de 13e; nunca se graba una zona falsa (respuesta 12). Pregunta 24.
+14. `SUPUESTO:` **un `breakType` en un tipo que no es `BreakStart` no se guarda**: `EffectiveBreakType` nulo, el tipo, el sobre y su hash intactos, y revisión forzada (`BreakTypeMismatch`). Así nunca se escribe lo que el `CHECK` de 06 rechaza y no se rechaza un marcaje firmado. Un `BreakStart` sin `breakType` se conserva sin revisión, como admiten el `CHECK` del código y el camino web. Es la salida conservadora de la respuesta 14 mientras no haya regla normativa, y no se expone antes. Pregunta 23.
+15. `SUPUESTO:` **la ventana *offline* es la del dispositivo**: `DeviceAttestation.OfflineWindow(TrustedKeyStorage, OfflineMaxWindowHours)` (con una llave de software, 24 h como máximo), sobre la demora exacta de 13a. Las señales del dispositivo vinculado salen de `DeviceBinding.Signals` a la hora confiable.
+16. `SUPUESTO:` **`deviceSeq` va al final y solo para candidatos.** Un `Attempt` o un `NotBoundAtCapture` se detienen antes del paso 8 y no calculan el máximo (pregunta 26). Un `deviceSeq` nulo no da nada y no pregunta por la repetición (13a).
+17. `SUPUESTO:` **las señales van en el orden de los pasos, cada código una vez** (`RiskSignals.OnePerCode`), y todas son de 06 §3.6.1 (D35): `DeviceMismatch`, `TimeUnverifiable`, `ClockSkewExceeded` (`Medium` *offline*), `DeviceRevokedAfterCapture`, `OfflineDelayExceeded`, `WeakKeyStorage`, `DeviceIntegrityFailed`, `NewDevice` y `SequenceGap`.
+18. `SUPUESTO:` **RN-144 se aplica una sola vez, con todas las señales** (`Decide`). Las de la validación van primero, y `OnePerCode` se queda con la más severa de cada código, así que el `ClockSkewExceeded` *offline* (`Medium`) gana al de en línea (`Info`) si el camino lo trajera; aun así, el camino no debe pasar su desfase en línea. La revisión forzada solo sube un `Valid` a `UnderReview`: no toca la justificación ni el puntaje, y un intento sigue siendo intento.
+19. `SUPUESTO:` **unos hechos incoherentes lanzan, y la excepción sube**: un recibo fuera de milisegundos enteros, un dispositivo no activo sin `RevokedAt` o revocado antes de su vínculo (`AtCapture`), una decisión de RR. HH. incoherente (`DeviceBinding.Signals`), una ventana fuera de 1 a 168 h, una llave del `timeToken` corta. Son fallas del servidor, nunca un rechazo (§2 `SUPUESTO` 1); 13e responde `RetryLater` o `503`.
+20. `SUPUESTO:` **no se expone mientras el lector de `lastSync` siga estricto** (respuesta 9): un miembro auxiliar de la hora mal formado todavía es `MalformedEnvelope`, que D18 no permite para un marcaje real.
+
+### Preguntas abiertas
+
+La numeración sigue a la de §2.
+
+17. `PREGUNTA ABIERTA:` ¿**`TenantMismatch`** es un motivo de rechazo, y cómo se guarda? 10 §6 lo pide, pero no está en 06 `RejectedSubmission.Reason` ni en 07 §4.4, que tiene `EmployeeDeviceMismatch` (el `deviceId` del lote distinto del del sobre, 07 §4.2). Mientras tanto, el resultado puro lo distingue y 13e decide. Recomendación: responder al cliente `UnknownDevice` (no revela que el dispositivo existe en otro tenant), guardar `TenantMismatch` en la fila del tenant del canal sin datos del otro y agregarlo a 06 y 07.
+18. `PREGUNTA ABIERTA:` ¿un **`employeeId` del sobre distinto del trabajador vinculado** rechaza (`EmployeeDeviceMismatch`, 07 §4.3 y §4.4) o se conserva? Mientras tanto, según 10 §10: aceptado para el trabajador vinculado, en revisión, con `DeviceMismatch` (§3 `SUPUESTO` 10). Rechazarlo pierde el marcaje (D18), que el dispositivo vinculado firmó.
+19. `PREGUNTA ABIERTA:` ¿el **marcaje enviado con el *token* de otro usuario** va siempre a revisión? 10 §3 lo acepta citando RF-VER-013 CA2, cuyo texto en 02 habla de los marcajes pendientes de un dispositivo revocado; 07 §4.3 pide que el empleado del *token* sea el del dispositivo. Mientras tanto, según 10 §10: aceptado, con `DeviceMismatch` y en revisión (§3 `SUPUESTO` 11). Si el dueño confirma que basta con guardar `SubmittedByUserId`, se quitan la señal y la revisión en una línea.
+20. `PREGUNTA ABIERTA:` ¿por dónde se sincronizan los **sobres de kiosco**? Mientras tanto, `ServerFault(KioskSyncUnavailable)`: 13e respondería `RetryLater` y la cola del kiosco esperaría sin fin. Recomendación: un camino propio con la llave del kiosco (BLK-F1-024) antes de que un kiosco sincronice; hasta entonces, la app del kiosco no los envía a `/sync/punches`.
+21. `PREGUNTA ABIERTA:` ¿la **revocación se juzga con una estimación sin ancla**? Con el reloj del dispositivo como única hora, uno atrasado hace que un marcaje posterior a la revocación parezca anterior (candidato con `DeviceRevokedAfterCapture`), y uno adelantado convierte en intento un marcaje honesto. 10 y 11a dicen «a la hora confiable»; mientras tanto, al pie de la letra (§3 `SUPUESTO` 12). La alternativa es el criterio del vínculo: solo una cota del servidor decide, y la estimación lleva a revisión.
+22. `PREGUNTA ABIERTA:` ¿qué guarda 13e para **`NotBoundAtCapture`**? El motivo propuesto `DeviceNotBoundAtCapture` (respuesta 10 de BLK-F1-011) no está en 06 `PunchAttempt.Reason`, así que 13e no puede guardarlo antes del PR de docs. Con el recibo como única cota, solo ocurre si el vínculo es posterior al recibo (una fila de vínculo con fecha futura). Recomendación: agregar el motivo a 06 y, mientras tanto, `RetryLater` con alerta.
+23. `PREGUNTA ABIERTA:` ¿un **`BreakStart` sin `breakType`** es válido? El `CHECK` de 06 (DDL) exige un `breakType` con `BreakStart`; el `CK_Punch_BreakType` del código y el camino web lo admiten. ¿Y se formaliza la regla de §3 `SUPUESTO` 14 (otro tipo con `breakType`: nulo y en revisión), que la respuesta 14 pide como regla normativa explícita?
+24. `PREGUNTA ABIERTA:` ¿en qué **orden resuelve 13e la zona** (RN-001)? RN-001 dice coordenadas → centro del kiosco → dispositivo y, si no, la de referencia con `TzInferred`; el camino en línea toma la declarada y la sustituye por la del municipio de las coordenadas. ¿Una zona inferida va a revisión, o basta con `TzInferred`?
+25. `PREGUNTA ABIERTA:` ¿con las **políticas de qué instante** se juzga un marcaje tardío (umbral de desfase, ventana, umbrales de RN-144)? Mientras tanto, con las del trabajador vinculado que quien llama resuelve al recibir. Una política cambiada entre la captura y la sincronización (hasta 168 h después, o más) cambiaría el estado.
+26. `PREGUNTA ABIERTA:` ¿un **intento actualiza `LastDeviceSeq`**? La respuesta 4 pide actualizar el máximo con los envíos atribuibles, y un intento lo es, pero el orden de 10 se detiene en la revocación, antes de `deviceSeq`. Recomendación: que 13e llame también a `OfflineDetectors.DeviceSequence` para los intentos, solo para el máximo y `Repeat`, sin agregar señales al intento.
+
+### Contradicciones y huecos
+
+- **10 §4.3 lista `DeviceRevokedBeforeCapture` entre los rechazos**; 05 §7.1 (paso 1), 06 `PunchAttempt` y 07 §4.4 (`AttemptRecorded`) lo hacen un intento atribuible. Se siguió a 05, 06 y 07.
+- **10 cita RF-VER-013 CA2 para aceptar el *token* de otro trabajador**; el CA2 de 02 habla de los marcajes pendientes de un dispositivo revocado. Los dos tienen prueba con ese nombre (pregunta 19).
+- **07 §4.3 (el trabajador del dispositivo, el del sobre y el del *token* son el mismo) contra 10 §3 (la identidad es la vinculación)**; se aplicó 10 §10 (preguntas 18 y 19).
+- **`TenantMismatch` (10 §6) no está en 06 ni en 07** (pregunta 17).
+- **`CK_Punch_BreakType`: el de 06 (DDL) exige `breakType` con `BreakStart`; el del código lo admite nulo** (pregunta 23).
+- **05 §7.1 (paso 6) cuenta «dispositivo no vinculado» entre los detectores**, pero 06 §3.6.1 no tiene señal para eso (D35) y BLK-F1-011 propone un motivo de intento. Aquí la estimación antes del vínculo es revisión forzada sin señal, y la prueba del recibo es `NotBoundAtCapture` (pregunta 22).
+- **RN-001 (la zona del dispositivo como tercera opción) contra el camino en línea** (la del municipio gana a la declarada) (pregunta 24).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 10 BLK-F1-013 §3 y §6 (orden), 05 §6.2 y §7.1 (paso 1) | `SubmissionValidation.Validate` | `An_envelope_that_fails_several_checks_gets_the_first_one_in_the_order_of_10` (6 casos) |
+| 07 §4.4 (`MalformedEnvelope`, `UnknownDevice`, `SignatureInvalid`), 10 §6 (`TenantMismatch`), 06 `RejectedSubmission` | `Rejected`, pasos 1 a 4 | `An_envelope_that_is_not_one_of_version_1…` (3), `A_device_the_server_does_not_know_or_none_at_all…`, `A_signature_that_is_malformed_or_does_not_verify…` (5), `A_genuine_signature_of_a_device_of_another_tenant…` |
+| Respuesta 16 (`MalformedKey`); RN-151 y 05 §7.4 (kiosco) | `ServerFault` | `A_registered_key_off_the_curve_is_a_fault_of_the_server…`, `An_envelope_of_a_kiosk_is_never_rejected…` |
+| RN-007, CP-30, RF-MAR-007 CA1, RN-144, **TST-030** | pasos 5 y `Decide` | `RF_MAR_007_CA1_CP_30_…`, `CP_30_with_a_reboot_in_between…` (`[Trait("TST", "TST-030")]`) |
+| RN-007 (`ValidTimeToken`), §2 `SUPUESTO` 17, `LastClockOffsetMs` | `Verdict`, paso 5 | `The_seal_of_the_anchor_is_checked_for_the_authenticated_device…` (7), `Without_an_anchor_the_offset_the_server_measured…` |
+| 10 §3 (identidad), 07 §4.3, 10 §10 | paso 4 | `RF_VER_013_CA2_the_token_of_another_user…` (2), `An_employeeId_of_another_worker_in_the_envelope…` |
+| 05 §7.1 (paso 1), 06 `PunchAttempt`, RF-VER-013 CA2, 11a `AtCapture`, respuesta 10 de BLK-F1-011 | paso 6 | `A_device_revoked_at_or_before_the_trusted_instant…` (2), `RF_VER_013_CA2_a_device_revoked_after_the_capture…`, `A_receipt_before_the_binding…`, `An_estimate_alone_before_the_binding…` |
+| RN-008, D25, RF-MAR-006 CA2, 05 §6.6, 11a `OfflineWindow` y `DeviceBinding.Signals` | paso 7 | `The_delay_passes_the_offline_window_of_the_device` (7), `RF_MAR_006_CA2_…`, `The_signals_of_the_steps_come_in_their_order_each_once` |
+| 05 §6.2, 08 F08, respuesta 4 | paso 8 | `The_sequence_is_checked_against_the_facts_the_caller_serialized` (7) |
+| 06 `CK_Punch_BreakType`, respuesta 14 | `EffectiveBreakType` | `A_breakType_goes_only_with_a_BreakStart…` (5) |
+| RN-001, respuesta 12 | `DeclaredCaptureTz` | `A_declared_zone_is_kept_only_when_the_time_zone_database_knows_it` (3) |
+| RN-143, RN-144 | `Decide` | `RN_144_joins_the_signals_of_the_path_each_code_once…` y las de los pasos 4, 6 y 7 |
+| Invariante 9 | `ToString()` | `An_outcome_and_what_comes_in_write_only_the_name_of_their_type` |
+
+**TST-030 se acredita aquí**, con `[Trait("TST", "TST-030")]` en las dos pruebas de CP-30. Las dos van por `Validate` y `Decide` desde un sobre firmado de verdad y un sello hecho con `TimeToken.Seal`. Sin reinicio, la hora confiable es 10:00:00 local, con `ClockSkewExceeded` (1 800 s), y queda `UnderReview`. Con otro `bootId`, `TimeUnverifiable`, también en revisión. No hay registro de TST en los *gates*, y esta parte no agrega nada a `implemented-rf.txt` ni a `implemented-sec.txt`. RF-MAR-006 CA2, RF-MAR-007 CA1 y RF-VER-013 CA2 tienen pruebas nombradas solo de su parte pura; se registran cuando el *endpoint* las cubra (13e a 13g). SEC-011 a SEC-013 siguen en parte: falta el *endpoint*.
+
+### Pruebas
+
+- `Jornada.Modules.TimeTracking.Tests`: una clase nueva, `Sync/SubmissionValidationTests`, con 26 pruebas y 63 casos, todos verdes. El proyecto completo pasa de 1 111 a 1 174.
+- **Sobres firmados de verdad:** cada sobre sale de una plantilla JSON, se canonicaliza con `Jcs` como en 13b y se firma en DER con una llave P-256 de `ECDsa` (`TestDeviceKey`); la llave registrada se lee del JWK con `DevicePublicKey` de 11a. El sello del ancla se hace con `TimeToken.Seal`.
+- **Qué cubre:** los cuatro rechazos (y que no llevan nada del sobre, o solo sus ids y su hash); las dos fallas del servidor, con cualquier firma o tenant; el intento con la revocación igual a la captura o 1 ms antes; `NotBoundAtCapture` con el recibo 1 ms antes del vínculo y la revisión forzada con el recibo igual al vínculo; cada señal de los pasos (`DeviceMismatch`, `TimeUnverifiable`, `ClockSkewExceeded`, `DeviceRevokedAfterCapture`, `OfflineDelayExceeded` en 72 h, 168 h, 24 h de la llave de software y una ventana de 12 h, `WeakKeyStorage`, `DeviceIntegrityFailed`, `NewDevice`, `SequenceGap` por hueco, por atraso, por igual y por repetición, con el evento de seguridad); el orden de los pasos (el primero que falla gana) y el de las señales; las anclas (sin `lastSync`, sello nulo, llave retirada, otro dispositivo, sin llave vigente, dos llaves); el desfase medido sin ancla y la acotación al recibo; el `breakType` efectivo; la zona declarada; RN-144 con señales del camino, un empleo no vigente, un QR falso y una regla fallida; los `ToString()`.
+- `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: verdes (ver «Comandos y evidencia»).
+
+### Mutaciones manuales
+
+Treinta y tres, cada una aplicada sola sobre `SubmissionValidation.cs`, compilada, probada contra el proyecto completo y revertida; la columna dice cuántos casos fallaron. Todas mueren. La 19 no compiló en su primera forma (un nombre repetido) y se rehízo con otro nombre. La 33 sobrevivió con los datos de la prueba de RN-144, porque `OnePerCode` conserva el primer lugar de cada código y la mayor severidad; se cambió el orden de las señales del camino en esa prueba y ahora muere. La 5 y la 6 se repitieron sobre la versión final del paso 4.
+
+| # | Mutación | Dónde | Fallan |
+|---|---|---|---|
+| 1 | Sin la falla del kiosco | paso 2 | 1 |
+| 2 | Tenant: `!=` → `==` | paso 4 | 49 |
+| 3 | `MalformedKey` como `SignatureInvalid` | paso 3 | 1 |
+| 4 | `MalformedSignature` ya no rechaza | paso 3 | 3 |
+| 5 | `employeeId`: `!=` → `==` | paso 4 | 12 |
+| 6 | Sin `ReviewCause.EmployeeMismatch` | paso 4 | 4 |
+| 7 | Sin llave vigente, el sello es `Missing` | `Verdict` | 1 |
+| 8 | `capturedOffline: false` | paso 5 | 25 |
+| 9 | Antigüedad máxima del ancla de 1 h | paso 5 | 10 |
+| 10 | Sin el intento por revocación anterior | paso 6 | 4 |
+| 11 | Vínculo probado con `<=` | paso 6 | 1 |
+| 12 | Sin `EstimateBeforeBinding` | paso 6 | 1 |
+| 13 | Sin `DeviceRevokedAfterCapture` | paso 6 | 2 |
+| 14 | Ventana siempre de llave de *hardware* | paso 7 | 2 |
+| 15 | Sin `DeviceBinding.Signals` | paso 7 | 4 |
+| 16 | La repetición se pregunta con otro `clientPunchId` | paso 8 | 6 |
+| 17 | `breakType`: `!=` → `==` `BreakStart` | después del paso 8 | 3 |
+| 18 | Zona desconocida conservada | después del paso 8 | 2 |
+| 19 | Un usuario sin empleado no cuenta como otro | paso 4 | 1 |
+| 20 | Revisión forzada invertida | `Decide` | 5 |
+| 21 | Sin las señales del camino | `Decide` | 1 |
+| 22 | `Rejected` sin `EnvelopeSha256` | `Reject` | 1 |
+| 23 | Sello nulo juzgado con las llaves | `Verdict` | 1 |
+| 24 | Solo la primera llave vigente | `Verdict` | 1 |
+| 25 | Se guarda el `breakType` del sobre | `Candidate` | 2 |
+| 26 | Dispositivo no activo como `UnknownDevice` | paso 2 | 7 |
+| 27 | Sin `ReviewCause.SubmittedByAnotherWorker` | paso 4 | 2 |
+| 28 | `DeviceMismatch` solo por el `employeeId` | paso 4 | 2 |
+| 29 | La revisión forzada también pide justificación | `Decide` | 1 |
+| 30 | Señales del dispositivo antes que la ventana | paso 7 | 1 |
+| 31 | El vínculo lo decide la estimación | paso 6 | 1 |
+| 32 | El kiosco después de buscar el dispositivo | paso 2 | 1 |
+| 33 | Señales del camino antes que las de la validación | `Decide` | 0 → 1 |
+
+### Comandos y evidencia
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias, 0 errores.
+- `dotnet test` de `Jornada.Modules.TimeTracking.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`: 1 174, 241 y 42 correctas.
+- `dotnet format Jornada.slnx --verify-no-changes --include` sobre los 3 archivos `.cs` nuevos: sin cambios.
+- `python3 tools/check_banned_packages.py`, `check_rf_tests.py` (25 RF declarados) y `check_sec_tests.py` (24 requisitos declarados): OK. `check_conventional_commits.py --base origin/blk/f1-013-sobre-y-firma` con el título «[BLK-F1-013] Composición pura de la validación del envío (13c)»: OK.
+- Sin pruebas de integración ni migración: la parte no toca SQL. `openapi/v1.json` sin cambios (no hay *endpoints*). Sin paquetes nuevos.
+
+### Cambios a docs propuestos
+
+Solo propuestas; ninguna se hace en este PR (los cambios a `docs/normative/v0.4/**` van en un PR de documentación).
+
+- **06 `RejectedSubmission.Reason` y 07 §4.4:** agregar `TenantMismatch`, y decir qué ve el cliente (pregunta 17).
+- **07 §4.3 y §4.4, 03 RN-143:** que un `employeeId` del sobre o un usuario del *token* distintos del trabajador vinculado no rechazan, y con qué señal y estado se aceptan; alinear la cita de RF-VER-013 CA2 en 10 (preguntas 18 y 19).
+- **10 §4.3:** sacar `DeviceRevokedBeforeCapture` de la lista de rechazos: es un intento (05 §7.1, 06, 07).
+- **06 `PunchAttempt.Reason`, 03 RN-143 y 07 §4.4:** el motivo `DeviceNotBoundAtCapture` (pregunta 22, respuesta 10 de BLK-F1-011), y si la revocación se juzga con una estimación sin ancla (pregunta 21).
+- **06 `CK_Punch_BreakType` y 07 §7:** si un `BreakStart` puede no tener `breakType`, y la regla del `breakType` inconsistente en una cola firmada (pregunta 23).
+- **03 RN-001:** el orden de resolución de la zona de un marcaje sincronizado y si una zona inferida va a revisión (pregunta 24).
+- **03 §12.3:** con las políticas de qué instante se juzga un marcaje tardío (pregunta 25).
+- **05 §6.2 y 07 §4.6:** si un intento actualiza `LastDeviceSeq` (pregunta 26).
+- **05 §7.4 y 07 §4.2:** el camino de sincronización de los sobres de kiosco (pregunta 20).
+
+### Rollback
+
+Revertir los *commits* de 13c: son dos archivos de código y uno de pruebas nuevos, que nada usa todavía, y esta sección. Sin esquema, *endpoints*, configuración ni llaves. La fusión de 11a (`7c1b626d`) se revierte aparte, o se deja hasta que #542 llegue a `main`.
