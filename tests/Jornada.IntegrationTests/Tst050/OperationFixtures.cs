@@ -1173,13 +1173,21 @@ internal static class OperationFixtures
 
         // API-Admin-Policies (BLK-F1-005 part 5d): the values of the policies, at the level of a group seeded for each test. The first PUT of a key at a
         // level needs no If-Match, and the second credential repeats exactly the value the first one saved, which changes nothing and answers it again.
-        // The PUT is the one both roles of the route may send (BLK-F1-023 part 23f): the method alternative to the photo of a seeded worker, without a reason
-        // (D27), naming a seeded rule equal to the rule by default that is in force for them.
+        // The PUT is the one both roles of the route may send (BLK-F1-023 part 23f): the explicit operation of the method alternative to the photo of a seeded
+        // worker (purpose PhotoAlternative, without a reason; D27), naming a seeded rule equal to the rule of their work site less the photo. Without purpose
+        // the route is the configuration of Policy.Configure, which human resources do not hold.
         ["Policies_List"] = new() { Seed = static (database, tenant) => PolicyValueTargetAsync(database, tenant) },
         ["Policies_Set"] = new()
         {
             Seed = static (database, tenant) => PhotoAlternativeTargetAsync(database, tenant),
-            Body = static (_, ids) => new { scopeType = "Employee", scopeId = ids["scopeId"], validFrom = "2026-10-01", value = ids["ruleId"] },
+            Body = static (_, ids) => new
+            {
+                scopeType = "Employee",
+                scopeId = ids["scopeId"],
+                validFrom = "2026-10-01",
+                value = ids["ruleId"],
+                purpose = "PhotoAlternative",
+            },
         },
 
         // The impact of a value at the level of the seeded group (part 5d-3): it only counts, so every credential gets the same answer.
@@ -1296,6 +1304,10 @@ internal static class OperationFixtures
     /// <summary>The rule of the seeds and the bodies, exactly as the API writes it (the default rule of 02 §4.1), so a PUT that repeats it changes nothing.</summary>
     private const string SeededRule =
         """{"byWorkMode":{"OnSite":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["RotatingQr","Geofence"]}]}},"Remote":{"allowedChannels":["Web","App"],"default":{"allOf":[]}},"Field":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}}}}""";
+
+    /// <summary><see cref="SeededRule"/> with the photo of evidence on site: the rule whose method alternative to the photo is <see cref="SeededRule"/> (D27).</summary>
+    private const string SeededRuleWithPhoto =
+        """{"byWorkMode":{"OnSite":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["RotatingQr","Geofence"]},{"anyOf":["SelfieEvidence"]}]}},"Remote":{"allowedChannels":["Web","App"],"default":{"allOf":[]}},"Field":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}}}}""";
 
     /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
     private static int workModeDays;
@@ -1490,7 +1502,7 @@ internal static class OperationFixtures
         };
     }
 
-    private static async Task<IReadOnlyDictionary<string, string>> VerificationRuleAsync(TestDatabase database, TenantId tenant)
+    private static async Task<IReadOnlyDictionary<string, string>> VerificationRuleAsync(TestDatabase database, TenantId tenant, string expression = SeededRule)
     {
         var id = Guid.CreateVersion7();
         var name = StructureCode();
@@ -1504,7 +1516,7 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@name", name);
-        command.Parameters.AddWithValue("@rule", SeededRule);
+        command.Parameters.AddWithValue("@rule", expression);
         var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -1609,12 +1621,28 @@ internal static class OperationFixtures
     }
 
     /// <summary>
-    /// The key <c>Verification.rule_id</c>, a seeded worker (whose rule in force is the rule by default: the tenant names none) and a seeded active rule
-    /// equal to it, so the rule is the method alternative to the photo for the worker (D27, part 23f).
+    /// The key <c>Verification.rule_id</c>, a seeded worker whose work site (one of their own) asks for <see cref="SeededRule"/> and the photo since
+    /// 1-jan-2026, and a seeded active rule equal to <see cref="SeededRule"/>: exactly the rule in force less the photo, so it is the method alternative to
+    /// the photo for the worker (D27, part 23f).
     /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> PhotoAlternativeTargetAsync(TestDatabase database, TenantId tenant)
     {
         var employee = await EmployeeAsync(database, tenant);
+        var withPhoto = await VerificationRuleAsync(database, tenant, SeededRuleWithPhoto);
+        await using (var connection = await database.OpenAsync(tenant))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO org.PolicyValue (Id, TenantId, Policy, [Key], ValueJson, ScopeType, ScopeId, ValidFrom, ChangeReason)
+                VALUES (@id, @tenant, 'Verification', 'rule_id', @value, 'WorkSite', @site, '2026-01-01', N'Regla del centro');
+                """;
+            command.Parameters.AddWithValue("@id", Guid.CreateVersion7());
+            command.Parameters.AddWithValue("@tenant", tenant.Value);
+            command.Parameters.AddWithValue("@value", $"\"{withPhoto["ruleId"]}\"");
+            command.Parameters.AddWithValue("@site", Guid.Parse(employee["workSiteId"]));
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         var rule = await VerificationRuleAsync(database, tenant);
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
