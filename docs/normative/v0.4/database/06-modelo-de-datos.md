@@ -1710,7 +1710,7 @@ CREATE TABLE [time].Punch (
     CONSTRAINT PK_Punch PRIMARY KEY NONCLUSTERED (Id) WITH (FILLFACTOR = 90),
     CONSTRAINT FK_Punch_EmployeeDevice FOREIGN KEY (DeviceId) REFERENCES [time].EmployeeDevice (Id),
     CONSTRAINT CK_Punch_PunchType CHECK (PunchType IN ('ClockIn','ClockOut','BreakStart','BreakEnd')),
-    -- BreakStart sin tipo = pausa sin clasificar (RN-026): NULL explícito, sin depender de que un CHECK con UNKNOWN pase
+    -- BreakStart sin tipo = pausa sin clasificar: NULL explícito, sin depender de que un CHECK con UNKNOWN pase
     CONSTRAINT CK_Punch_BreakType CHECK ((PunchType = 'BreakStart' AND (BreakType IS NULL OR BreakType IN ('Meal','Rest','Personal','Lactation','UncountedTravel')))
                                       OR (PunchType <> 'BreakStart' AND BreakType IS NULL)),
     CONSTRAINT CK_Punch_SegmentKind CHECK (SegmentKind IS NULL OR SegmentKind IN ('Work','OrderedTravel','Waiting','Standby','ToHome')),

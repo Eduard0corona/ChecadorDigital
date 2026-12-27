@@ -234,7 +234,6 @@
   - Pausa marcada: duración real; si `IsComputable` suma a `W_d`.
   - Pausa programada **no** marcada y `PunchRequired = false`: se descuenta `min(ExpectedMinutes, |tramos ∩ Window|)` si no es computable.
   - Pausa programada no marcada y `PunchRequired = true`: **no** se descuenta (no se inventa la pausa) y se crea alerta `BreakNotRecorded`.
-  - `BreakStart` sin tipo (`BreakType` nulo, 06 `CK_Punch_BreakType`): no se rechaza ni recibe un tipo inventado (`Meal`, `Rest` ni otro); la pausa queda **sin clasificar**, sin descuento y sin contar como pausa acreditada. Cómo se muestra esa condición y si además es revisión forzada (RN-144) queda como precondición de 13e (10 BLK-F1-013).
   - Exceso: `BreakOverrun = real − ExpectedMinutes − P.Attendance.break_overrun_grace_minutes` si > 0 (incidencia, no retardo).
   - **Pausa imputada (H-001; resolución delegada del dueño del 12-dic-2026 en el PR #337):** la pausa programada que se descuenta sin marcaje es una **pausa imputada**: un resultado del cálculo, no evidencia de que se tomó. La evidencia son los marcajes; la pausa imputada no crea ni modifica marcajes.
     - Se guarda aparte de las pausas marcadas (`deductedBreaks` en `SegmentsJson`, 06) y suma `ImputedBreakMinutes` (RN-027), que es parte de `NonComputableBreakMinutes` y no se descuenta dos veces.
