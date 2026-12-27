@@ -42,8 +42,8 @@
     motivo (D27)"). Sin `purpose`, `changeReason` vuelve a ser obligatorio siempre (`required: true`): su falta nunca representa la
     alternativa. Como `PolicyValue.ChangeReason` es NOT NULL y no hay migración, la operación guarda el texto de catálogo
     `PhotoAlternativeAssignment.Reason` ("Método alternativo a la foto de evidencia (D27): se asigna sin motivo."), igual para todos. Es la
-    marca de la alternativa y solo la escribe la operación: el camino general rechaza ese texto exacto como motivo (400 en `changeReason`;
-    `EmployerRules.Text` ya recorta y limita a 400, así que la comparación exacta basta). El esquema de OpenAPI deja `changeReason` opcional
+    marca de la alternativa y solo la escribe la operación: el camino general rechaza ese texto como motivo (400 en `changeReason`) en
+    cualquier forma que la base lea igual (decisión 49). El esquema de OpenAPI deja `changeReason` opcional
     porque un solo esquema no expresa la condición; la descripción la explica. Repetir exactamente el último valor (misma regla, mismo día,
     mismo texto) es idempotente y no pide `If-Match` (Contradicción 16).
 37. `SUPUESTO:` **la alternativa es exactamente la regla vigente menos la foto** (revisada; recomendación de la revisión a la 15). La regla
@@ -122,7 +122,7 @@
     consultas de la marca (`InForceFromAsync`, `NamesAsync`, la sustitución en `InForceAsync`) comparan en SQL, así que un motivo que
     solo cambiara mayúsculas o ancho habría pasado el rechazo exacto del camino general y se leería como la alternativa.
     `PhotoAlternativeAssignment.IsMarker` compara con `CompareInfo` invariante e `IgnoreCase | IgnoreWidth | IgnoreKanaType`, sin los
-    espacios del final; los acentos cuentan, como en esa intercalación. Hallado en la revisión del dueño de la sesión antes de subir.
+    espacios del final; los acentos cuentan, como en esa intercalación. Se encontró al revisar esta revisión antes de subirla.
 
 ## Preguntas abiertas
 
