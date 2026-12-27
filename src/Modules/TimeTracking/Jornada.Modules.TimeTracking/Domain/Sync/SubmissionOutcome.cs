@@ -135,6 +135,13 @@ internal enum ReviewCause
     /// </summary>
     RevokedBeforeReceipt = 4,
 
+    /// <summary>
+    /// The usable anchor of the envelope was sealed at or after the revocation. The seal proves the server issued it then and that the signed envelope
+    /// contains it, not that the capture happened after it (RN-007 "Alcance probatorio", 05 §6.5): told apart, and never an attempt without a ratified rule
+    /// on envelopes built after a revocation (§3 <c>SUPUESTO</c> 12).
+    /// </summary>
+    AnchorAfterRevocation = 64,
+
     /// <summary>A <c>breakType</c> on a punch that is not a <c>BreakStart</c> (question 14 of the note).</summary>
     BreakTypeMismatch = 8,
 
@@ -175,17 +182,6 @@ internal abstract record SubmissionOutcome
         Guid? ClaimedEmployeeId,
         Guid? ClaimedDeviceId,
         ReadOnlyMemory<byte>? EnvelopeSha256) : SubmissionOutcome;
-
-    /// <summary>
-    /// Attributable but not a punch: a chained <c>PunchAttempt</c> (05 §7.1 step 1, 07 §4.4 <c>AttemptRecorded</c>). Only when a seal of the server in the
-    /// envelope proves it was made at or after the revocation; an estimate alone never makes one (§3 <c>SUPUESTO</c> 12).
-    /// </summary>
-    /// <param name="Reason">Always <see cref="AttemptReason.DeviceRevokedBeforeCapture"/> here.</param>
-    /// <param name="Envelope">The envelope, authenticated.</param>
-    /// <param name="EmployeeId">The bound worker.</param>
-    /// <param name="DeviceId">The device that signed it.</param>
-    /// <param name="Time">The trusted time of the capture (06 <c>TrustedOccurredAtUtc</c>).</param>
-    internal sealed record Attempt(AttemptReason Reason, EnvelopeV1 Envelope, Guid EmployeeId, Guid DeviceId, TrustedTimeResult Time) : SubmissionOutcome;
 
     /// <summary>
     /// Sent with the token of a user who is not the worker bound to the device (07 §4.3): the normal path is not open to whoever is authenticated in the

@@ -20,7 +20,8 @@ internal static class SubmissionValidation
     /// <summary>
     /// The steps of 10 BLK-F1-013 §6 in their order, stopping at the first that decides: (1) the envelope; (2) the device of the tenant of the channel; (3)
     /// the signature; (4) the identity; (5) the trusted time; (6) the binding and the revocation; (7) the offline window and the signals of the device; (8)
-    /// <c>deviceSeq</c>. Only 1 to 3 reject; 2, 3 and 6 may find a fault of the server; 4 may hold the item back; 6 may make an attempt.
+    /// <c>deviceSeq</c>. Only 1 to 3 reject; 2, 3 and 6 may find a fault of the server; 4 may hold the item back. None makes an attempt: no step has
+    /// conclusive evidence that a capture was outside the binding under a ratified rule (§3 <c>SUPUESTO</c> 12).
     /// </summary>
     /// <param name="item">The item as received.</param>
     /// <param name="devices">The devices of the batch by their id, among those the tenant of the channel sees (RLS); never a query of every tenant.</param>
@@ -89,8 +90,8 @@ internal static class SubmissionValidation
         var time = TrustedTimeCalculator.Compute(input, TrustedTimeCalculator.PlatformMaxAnchorAge, device.Policy.ClockSkewThreshold);
         signals.AddRange(time.Signals);
 
-        // 6. The binding and the revocation (11a), told apart only by what the server observed or sealed: every offline time is an estimate (RN-007). The
-        // receipt bounds the capture from above; a seal of the server in the envelope (the anchor of a usable lastSync) bounds when it was made from below.
+        // 6. The binding and the revocation (11a). Every offline time is an estimate (RN-007), and the window of a usable anchor is one of plausibility, not
+        // a proof that the capture happened inside it ("Alcance probatorio", 05 §6.5): no estimate and no anchor decides an attempt here.
         var receipt = context.ServerReceivedAt;
         if (receipt < device.Facts.BoundAt)
         {
@@ -102,17 +103,18 @@ internal static class SubmissionValidation
         var atCapture = DeviceStatusMachine.AtCapture(device.Status, device.Facts.BoundAt, device.RevokedAt, time.TrustedAt);
         if (device.Status != DeviceStatus.Active && device.RevokedAt is { } revokedAt)
         {
-            // Made at or after the revocation by a seal of the server: an attempt (RN-151; equal is revoked, as online).
-            if (time.Bound.NotBefore is { } sealedFloor && sealedFloor >= revokedAt)
-            {
-                return new Attempt(AttemptReason.DeviceRevokedBeforeCapture, envelope, device.EmployeeId, deviceId, time);
-            }
-
-            // Received before the revocation, the capture was before it. Otherwise nothing proves a side: kept, in review, whatever the estimate says, which
-            // never discards an honest punch nor clears one with a clock the device controls.
+            // Received before the revocation, the envelope arrived while the device was active. Otherwise kept, in review, whatever the estimate says: a
+            // clock the device controls never discards an honest punch nor clears a later one.
             if (receipt >= revokedAt)
             {
                 review |= ReviewCause.RevokedBeforeReceipt;
+            }
+
+            // An anchor the server sealed at or after the revocation proves the server issued it then and that the envelope contains it, not when the
+            // capture happened: a cause of its own, never an attempt until a ratified rule says so.
+            if (time.Bound.NotBefore is { } sealedFloor && sealedFloor >= revokedAt)
+            {
+                review |= ReviewCause.AnchorAfterRevocation;
             }
 
             if (time.TrustedAt < revokedAt)

@@ -231,7 +231,6 @@ public sealed class SubmissionValidationTests
         { "bad signature, another sender", "SignatureInvalid" },
         { "another sender, sealed after revocation", "NotFromBoundWorker" },
         { "binding after receipt, sealed after revocation", "ServerFault" },
-        { "sealed after revocation, late, gap", "Attempt" },
     };
 
     [Theory]
@@ -247,11 +246,10 @@ public sealed class SubmissionValidationTests
             "other tenant, bad signature" => Outcome(Item(signer: OtherKey), Devices(Snapshot() with { TenantId = TenantB })),
             "bad signature, another sender" => Outcome(Item(signer: OtherKey), context: another),
             "another sender, sealed after revocation" => Outcome(Item(), Devices(sealedAfter), another),
-            "binding after receipt, sealed after revocation" => Outcome(
+            _ => Outcome(
                 Item(),
                 Devices(sealedAfter with { Facts = Facts() with { BoundAt = AnchorAt - Duration.FromHours(2) } }),
                 Context() with { ServerReceivedAt = AnchorAt - Duration.FromHours(3) }),
-            _ => Outcome(Item(tree => tree["deviceSeq"] = 400), Devices(sealedAfter), Context() with { ServerReceivedAt = Ten + Duration.FromDays(10) }),
         };
 
         (outcome switch { Rejected rejected => rejected.Reason.ToString(), _ => outcome.ToString() }).ShouldBe(expected);
@@ -260,17 +258,26 @@ public sealed class SubmissionValidationTests
     // ---- The revocation and the binding: only what the server observed or sealed decides (RN-007, RN-151, 11a question 10) ---------------------------------
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void A_seal_of_the_server_made_at_or_after_the_revocation_proves_it_and_gives_an_attempt_with_the_trusted_time(int millisecondsFromAnchor)
+    [InlineData(0, "2027-01-15T10:00:00.000-06:00")]
+    [InlineData(-1, "2027-01-15T10:00:00.000-06:00")]
+    [InlineData(0, "2027-01-15T07:00:00.000-06:00")]
+    public void An_anchor_sealed_at_or_after_the_revocation_does_not_prove_when_the_capture_happened_so_the_punch_is_kept_in_review_with_its_cause(
+        int millisecondsFromAnchor,
+        string claimedWallClock)
     {
-        var revoked = Snapshot() with { Status = DeviceStatus.Replaced, RevokedAt = AnchorAt + Duration.FromMilliseconds(millisecondsFromAnchor) };
+        var revoked = Snapshot() with
+        {
+            Status = DeviceStatus.Replaced,
+            RevokedAt = AnchorAt + Duration.FromMilliseconds(millisecondsFromAnchor),
+            Policy = Lenient(),
+        };
 
-        var attempt = Outcome(Item(), Devices(revoked)).ShouldBeOfType<Attempt>();
+        var candidate = Accept(Item(tree => tree["time"]!["deviceWallClock"] = claimedWallClock), Devices(revoked));
 
-        attempt.Reason.ShouldBe(AttemptReason.DeviceRevokedBeforeCapture);
-        (attempt.EmployeeId, attempt.DeviceId, attempt.Envelope.ClientPunchId).ShouldBe((Worker, Device, ClientPunch));
-        attempt.Time.TrustedAt.ShouldBe(Ten);
+        candidate.ForcedReview.ShouldBe(ReviewCause.RevokedBeforeReceipt | ReviewCause.AnchorAfterRevocation);
+        candidate.Signals.Select(static signal => signal.Code).ShouldNotContain(RiskSignalCode.DeviceRevokedAfterCapture);
+        (candidate.EmployeeId, candidate.DeviceId, candidate.Time.TrustedAt).ShouldBe((Worker, Device, Ten));
+        Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>().Status.ShouldBe(PunchStatus.UnderReview);
     }
 
     [Theory]
@@ -296,7 +303,7 @@ public sealed class SubmissionValidationTests
     }
 
     [Fact]
-    public void RF_VER_013_CA2_a_receipt_before_the_revocation_proves_the_capture_was_before_it_and_keeps_the_punch_with_DeviceRevokedAfterCapture()
+    public void RF_VER_013_CA2_an_envelope_received_before_the_revocation_is_kept_with_DeviceRevokedAfterCapture()
     {
         var revoked = Snapshot() with { Status = DeviceStatus.Revoked, RevokedAt = Received + Duration.FromMilliseconds(1) };
 
@@ -596,10 +603,10 @@ public sealed class SubmissionValidationTests
         {
             Outcome(item),
             Outcome(item, new Dictionary<Guid, DeviceSnapshot>()),
-            Outcome(item, Devices(Snapshot() with { Status = DeviceStatus.Revoked, RevokedAt = BoundAt })),
+            Outcome(item, context: Context() with { TokenEmployeeId = OtherWorker }),
         };
 
-        outcomes.Select(static outcome => outcome.ToString()).ShouldBe(["Candidate", "Rejected", "Attempt"]);
+        outcomes.Select(static outcome => outcome.ToString()).ShouldBe(["Candidate", "Rejected", "NotFromBoundWorker"]);
         (item.ToString(), Snapshot().ToString()).ShouldBe(("SyncItem", "DeviceSnapshot"));
     }
 
