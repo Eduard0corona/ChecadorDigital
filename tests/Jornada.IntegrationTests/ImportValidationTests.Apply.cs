@@ -78,6 +78,12 @@ public sealed partial class ImportValidationTests
         (await world.TextOfAsync(TestDatabase.TenantA, $"SELECT STRING_AGG(NormalizedJson, '') FROM org.ImportJobRow WHERE ImportJobId = '{job}';"))
             .ShouldNotContain("HEGG");
 
+        // SEC-034 (MINOR 5065289530 of #559): the CURP of the file is kept sealed (cipher and blind index), never in clear.
+        (await world.ScalarAsync(
+                TestDatabase.TenantA,
+                $"SELECT COUNT(*) FROM org.Employee WHERE Id = '{evidence.GetProperty("employeeId").GetGuid()}' AND CurpBlindIndex IS NOT NULL AND CurpCipher IS NOT NULL AND CHARINDEX(CAST('HEGG560427MVZRRL04' AS varbinary(max)), CurpCipher) = 0;"))
+            .ShouldBe(1);
+
         // The receipt and ImportCommitted: mode and rows applied, nothing of the file; each worker audited as created.
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{job}' AND Kind = 'Employees' AND CommitMode = 'ValidOnly' AND AppliedRows = 2 AND CommittedAtUtc = '{world.Clock.Now.UtcDateTime:yyyy-MM-ddTHH:mm:ss}';"))
             .ShouldBe(1);
@@ -184,6 +190,67 @@ public sealed partial class ImportValidationTests
     }
 
     [Fact]
+    public async Task RF_ADM_007_a_row_in_conflict_is_isolated_before_its_revalidation_decides_even_when_it_stopped_being_valid()
+    {
+        // 06, Turno liberado y conflicto de claves, point 4: the conflict first, and only without it the revalidation; point 5: in AllOrNothing, with a
+        // row in conflict, KeyConflict although another row stopped being valid (MINOR 5065294465 of #559).
+        await using var world = await WorldAsync();
+        var c1 = await world.ValidatedAsync(TestDatabase.TenantA, T0, Header, "E-601,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,J-001");
+        var c2 = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-602,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,", "E-603,ALF990101AB1,Carla,Soto,2026-01-01,mensual,CDMX-01,,");
+        var c3 = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0.AddMinutes(2), Header, "E-604,ALF990101AB1,Dora,Paz,2026-01-01,mensual,CDMX-01,,", "E-605,ALF990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, c1, sequence: 1, "ValidOnly");
+        await world.AdmitAsync(TestDatabase.TenantA, c2, sequence: 2, "ValidOnly");
+        await world.AdmitAsync(TestDatabase.TenantA, c3, sequence: 3, "AllOrNothing");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).HaltReason.ShouldBe("ApplyNotAvailable");
+
+        // The first row of c2 and of c3 carries the key of E-601 (c1, admitted before and still in Committing) and no longer revalidates: its key is
+        // not the one recomputed from the file.
+        foreach (var job in new[] { c2, c3 })
+        {
+            await world.ExecuteAsync(
+                TestDatabase.TenantA,
+                $"UPDATE org.ImportJobRow SET BusinessKeySha256 = (SELECT BusinessKeySha256 FROM org.ImportJobRow WHERE ImportJobId = '{c1}' AND RowNumber = 2) WHERE ImportJobId = '{job}' AND RowNumber = 2;");
+        }
+
+        // ValidOnly: the row is isolated, never an error; the other applies and the job halts with KeyConflict.
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c2)).ShouldBe(new CommitState("Committing", "KeyConflict", false, 0, 1));
+        (await world.RowsAsync(TestDatabase.TenantA, c2)).Select(static row => row.Status).ShouldBe(["Isolated", "Applied"]);
+
+        // AllOrNothing: KeyConflict with zero effects, never RowsNotValid (which 9g-3b-2 turns into Failed).
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c3)).ShouldBe(new CommitState("Committing", "KeyConflict", false, 0, 0));
+        (await world.RowsAsync(TestDatabase.TenantA, c3)).Select(static row => row.Status).ShouldBe(["Isolated", "Valid"]);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber IN ('E-602', 'E-604', 'E-605');")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_resumed_confirmation_revalidates_who_resumed_it_and_not_who_asked_for_it_first()
+    {
+        // 06, Confirmación y reanudación: "revalida ... a quien confirma"; in a resumption that is who resumed it (MINOR 5065349455 of #559).
+        await using var world = await WorldAsync();
+        var asker = UserId.From(Guid.CreateVersion7());
+        var resumer = UserId.From(Guid.CreateVersion7());
+        var refused = await world.ValidatedAsync(TestDatabase.TenantA, T0, Header, "E-651,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        var allowed = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-652,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, refused, sequence: 1, "ValidOnly");
+        await world.AdmitAsync(TestDatabase.TenantA, allowed, sequence: 2, "ValidOnly");
+        await world.ExecuteAsync(
+            TestDatabase.TenantA,
+            $"UPDATE org.ImportJob SET CommitRequestedByUserId = '{asker.Value}', CommitResumedByUserId = '{resumer.Value}' WHERE Id IN ('{refused}', '{allowed}');");
+
+        // Who resumed it is suspended, who asked for it is active: the take halts before any effect.
+        world.Authors.ByUser[resumer] = new PersonAccess(TenantMemberStatus.Suspended, null, []);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, refused)).HaltReason.ShouldBe("AuthorNotAllowed");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-651';")).ShouldBe(0);
+
+        // The other way round: who asked for it is suspended, who resumed it is active, and the take applies.
+        world.Authors.ByUser.Clear();
+        world.Authors.ByUser[asker] = new PersonAccess(TenantMemberStatus.Suspended, null, []);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, allowed)).ShouldBe(new CommitState("Committed", null, false, 0, 1));
+    }
+
+    [Fact]
     public async Task RF_ADM_007_each_take_revalidates_the_agreement_the_author_and_their_scope_the_file_and_the_key_of_each_row_before_any_effect()
     {
         await using var world = await WorldAsync();
@@ -248,7 +315,7 @@ public sealed partial class ImportValidationTests
         // A stale attempt neither marks a row nor closes (the compare-and-set on its AttemptId, 06).
         var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, lost);
         var stale = Guid.NewGuid();
-        (await World.SendAsync(world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(lost, stale, [new(2, "[]")])))
+        (await World.SendAsync(world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(lost, stale, "Employees", 1, [new(2, "[]")])))
             .Error!.Code.ShouldBe("ImportAttemptLost");
         (await World.SendAsync(world.One, TestDatabase.TenantA, new CloseImportCommitCommand(lost, stale))).Error!.Code
             .ShouldBe("ImportAttemptLost");
