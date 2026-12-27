@@ -37,15 +37,7 @@ internal sealed class FieldEncryptor(IKeyRing keyRing, ITenantContext tenantCont
         var plaintext = StrictUtf8.GetBytes(value);
         try
         {
-            var result = new byte[HeaderSize + NonceSize + plaintext.Length + TagSize];
-            result[0] = FormatVersion;
-            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(1, sizeof(ushort)), checked((ushort)key.Year));
-            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(1 + sizeof(ushort), sizeof(ushort)), checked((ushort)key.Version));
-            var nonce = result.AsSpan(HeaderSize, NonceSize);
-            RandomNumberGenerator.Fill(nonce);
-            using var aes = new AesGcm(key.Key, TagSize);
-            aes.Encrypt(nonce, plaintext, result.AsSpan(HeaderSize + NonceSize, plaintext.Length), result.AsSpan(result.Length - TagSize), Aad(tenant, column, rowId));
-            return result;
+            return Seal(key, plaintext, Aad(tenant, column, rowId));
         }
         finally
         {
@@ -59,27 +51,12 @@ internal sealed class FieldEncryptor(IKeyRing keyRing, ITenantContext tenantCont
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(value);
         var tenant = CurrentTenant();
-        if (value.Length < HeaderSize + NonceSize + TagSize || value[0] != FormatVersion)
-        {
-            throw new CryptographicException($"The value is not one of IFieldEncryptor (format 0x{FormatVersion:x2}).");
-        }
-
-        var year = BinaryPrimitives.ReadUInt16BigEndian(value.AsSpan(1, sizeof(ushort)));
-        var version = BinaryPrimitives.ReadUInt16BigEndian(value.AsSpan(1 + sizeof(ushort), sizeof(ushort)));
-
-        // The index key never encrypts a value (06 §6): a value that names it was not written here.
-        if (year == KeyRing.IndexKeyYear || year > short.MaxValue || version == 0 || version > short.MaxValue)
-        {
-            throw new CryptographicException($"The value names the data key {year}/{version}, which no value uses.");
-        }
-
-        var key = await keyRing.FindAsync(tenant, (short)year, (short)version, cancellationToken).ConfigureAwait(false);
-        var ciphertext = value.AsSpan(HeaderSize + NonceSize, value.Length - HeaderSize - NonceSize - TagSize);
-        var plaintext = new byte[ciphertext.Length];
+        var (year, version) = KeyOf(value);
+        var key = await keyRing.FindAsync(tenant, year, version, cancellationToken).ConfigureAwait(false);
+        var plaintext = new byte[value.Length - HeaderSize - NonceSize - TagSize];
         try
         {
-            using var aes = new AesGcm(key.Key, TagSize);
-            aes.Decrypt(value.AsSpan(HeaderSize, NonceSize), ciphertext, value.AsSpan(value.Length - TagSize), plaintext, Aad(tenant, column, rowId));
+            Open(key, value, plaintext, Aad(tenant, column, rowId));
             return StrictUtf8.GetString(plaintext);
         }
         finally
@@ -107,6 +84,53 @@ internal sealed class FieldEncryptor(IKeyRing keyRing, ITenantContext tenantCont
             CryptographicOperations.ZeroMemory(indexKey);
             CryptographicOperations.ZeroMemory(data);
         }
+    }
+
+    /// <summary>
+    /// Encrypts <paramref name="plaintext"/> under <paramref name="key"/> in the format of 06 §6: <c>0x01 ‖ keyYear(2) ‖ keyVersion(2) ‖ nonce(12) ‖ ciphertext ‖
+    /// tag(16)</c>, with a random nonce. The values of the columns and the CEK of each blob (<see cref="ObjectEncryptor"/>) are sealed alike.
+    /// </summary>
+    internal static byte[] Seal(DataKey key, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> aad)
+    {
+        var result = new byte[HeaderSize + NonceSize + plaintext.Length + TagSize];
+        result[0] = FormatVersion;
+        BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(1, sizeof(ushort)), checked((ushort)key.Year));
+        BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(1 + sizeof(ushort), sizeof(ushort)), checked((ushort)key.Version));
+        var nonce = result.AsSpan(HeaderSize, NonceSize);
+        RandomNumberGenerator.Fill(nonce);
+        using var aes = new AesGcm(key.Key, TagSize);
+        aes.Encrypt(nonce, plaintext, result.AsSpan(HeaderSize + NonceSize, plaintext.Length), result.AsSpan(result.Length - TagSize), aad);
+        return result;
+    }
+
+    /// <summary>The year and version of the data key that a value of <see cref="Seal"/> names; a <see cref="CryptographicException"/> for any other bytes.</summary>
+    internal static (short Year, short Version) KeyOf(ReadOnlySpan<byte> value)
+    {
+        if (value.Length < HeaderSize + NonceSize + TagSize || value[0] != FormatVersion)
+        {
+            throw new CryptographicException($"The value is not one of IFieldEncryptor (format 0x{FormatVersion:x2}).");
+        }
+
+        var year = BinaryPrimitives.ReadUInt16BigEndian(value.Slice(1, sizeof(ushort)));
+        var version = BinaryPrimitives.ReadUInt16BigEndian(value.Slice(1 + sizeof(ushort), sizeof(ushort)));
+
+        // The index key never encrypts a value (06 §6): a value that names it was not written here.
+        if (year == KeyRing.IndexKeyYear || year > short.MaxValue || version == 0 || version > short.MaxValue)
+        {
+            throw new CryptographicException($"The value names the data key {year}/{version}, which no value uses.");
+        }
+
+        return ((short)year, (short)version);
+    }
+
+    /// <summary>
+    /// Decrypts a value of <see cref="Seal"/> (already read by <see cref="KeyOf"/>) into <paramref name="plaintext"/>, which is as long as the value minus its
+    /// header, nonce and tag; an <see cref="AuthenticationTagMismatchException"/> when the bytes, the key or the AAD are not those it was sealed with.
+    /// </summary>
+    internal static void Open(DataKey key, ReadOnlySpan<byte> value, Span<byte> plaintext, ReadOnlySpan<byte> aad)
+    {
+        using var aes = new AesGcm(key.Key, TagSize);
+        aes.Decrypt(value.Slice(HeaderSize, NonceSize), value[(HeaderSize + NonceSize)..^TagSize], value[^TagSize..], plaintext, aad);
     }
 
     /// <summary>06 §6: <c>tenantId|esquema.tabla|columna|rowId</c>, with the ids in their canonical form (lower case, with hyphens).</summary>
