@@ -1,6 +1,6 @@
 # BLK-F1-023, parte 23f — Método alternativo a la foto, sin justificación, que asigna RH
 
-> **Estado (27-dic-2026):** lista en esta rama, sin PR. Es la parte 23f de BLK-F1-023 (Selfie-evidencia); se integra a la nota del bloque
+> **Estado (27-dic-2026):** en el PR [#556](https://github.com/Eduard0corona/ChecadorDigital/pull/556) (borrador), hacia `main`. Es la parte 23f de BLK-F1-023 (Selfie-evidencia); se integra a la nota del bloque
 > cuando #552 se fusione. Esta nota no copia la del bloque: numera sus decisiones desde la 35, sus preguntas abiertas desde la 14 y sus
 > contradicciones desde la 14 para no chocar con las de 23a.
 >
