@@ -50,14 +50,16 @@ const ids = { rule: 'alternativa-regla', from: 'alternativa-desde' };
 type Failure =
   | { kind: 'reauth' }
   | { kind: 'changed' }
+  | { kind: 'busy' }
   | { kind: 'refused'; detail: string | null }
   | { kind: 'other'; problem: ApiProblem };
 
 /**
  * UX-078, tab "Políticas", partial (BLK-F1-023 part 23f): the rule of verification in force today for the worker and where it comes from (07: GET
  * /employees/{employeeId}/effective-policy, as the record, Organization.Manage) and, for whoever holds Policy.Manage over the worker, the method
- * alternative to the photo of evidence (D27, RF-VER-008 CA1): a rule without the photo, chosen among those the administrator configured, from a day. No
- * reason is asked for and none is sent: the worker does not justify it. The API decides whether the rule is the alternative for this worker.
+ * alternative to the photo of evidence (D27, RF-VER-008 CA1): a rule without the photo, chosen among those the administrator configured, from a day. It
+ * is its own operation (`purpose: "PhotoAlternative"`): no reason is asked for and none is sent, the worker does not justify it. The API decides whether
+ * the rule is exactly the rule in force for this worker less the photo, and says what the administration must fix when it is not.
  */
 export function PersonPolicies({ employee }: { employee: EmployeeView }) {
   const { t } = useTranslation();
@@ -200,11 +202,17 @@ function Alternative({
   const save = useMutation<PolicyValueView, ApiProblem, { rule: string; from: string }>({
     mutationFn: ({ rule, from }) => {
       const last = lastOf(own.data?.items ?? []);
-      // The draft carries no changeReason: the alternative is assigned without a reason (D27).
+      // The explicit operation of the alternative, without changeReason: it is assigned without a reason (D27).
       return policiesSet(
         POLICY,
         KEY,
-        { scopeType: 'Employee', scopeId: employee.id, validFrom: from, value: rule },
+        {
+          scopeType: 'Employee',
+          scopeId: employee.id,
+          validFrom: from,
+          value: rule,
+          purpose: 'PhotoAlternative',
+        },
         last === undefined ? undefined : { headers: { 'If-Match': last.etag } },
       );
     },
@@ -221,7 +229,9 @@ function Alternative({
       } else if (error.status === 412 || error.status === 428) {
         setFailure({ kind: 'changed' });
         void own.refetch();
-      } else if (error.status === 403 || error.status === 404) {
+      } else if (error.status === 409 && error.code === 'PolicyValuesBusy') {
+        setFailure({ kind: 'busy' });
+      } else if (error.status === 403 || error.status === 404 || error.status === 409) {
         setFailure({ kind: 'refused', detail: error.problem.detail ?? null });
       } else if (error.status === 400 && error.problem.errors !== undefined) {
         const errors = error.problem.errors;
@@ -260,6 +270,11 @@ function Alternative({
         {t(($) => $.page.people.record.policies.alternative.title)}
       </h3>
       <p className="max-w-prose">{t(($) => $.page.people.record.policies.alternative.intro)}</p>
+      {rules.length === 0 && (
+        <p className="max-w-prose rounded-card border border-border p-4">
+          {t(($) => $.page.people.record.policies.alternative.noRule)}
+        </p>
+      )}
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {t(($) => $.page.people.record.policies.alternative.saved, {
@@ -347,6 +362,11 @@ function Alternative({
           {failure?.kind === 'changed' && (
             <p className="rounded-card border border-border p-4" role="alert">
               {t(($) => $.page.people.record.policies.alternative.changed)}
+            </p>
+          )}
+          {failure?.kind === 'busy' && (
+            <p className="rounded-card border border-border p-4" role="alert">
+              {t(($) => $.page.people.record.policies.alternative.busy)}
             </p>
           )}
           {failure?.kind === 'refused' && (

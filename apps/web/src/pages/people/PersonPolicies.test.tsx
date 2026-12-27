@@ -110,6 +110,7 @@ function renderPolicies(
   session: ReturnType<typeof tenantSession>,
   options: {
     own?: PolicyValueView[];
+    rules?: VerificationRuleView[];
     set?: () => { status: number; body: unknown } | undefined;
   } = {},
 ) {
@@ -137,7 +138,7 @@ function renderPolicies(
       case 'GET /api/v1/employees/emp-ana/effective-policy':
         return reply(200, current);
       case 'GET /api/v1/verification-rules':
-        return reply(200, { items: rules, nextCursor: null });
+        return reply(200, { items: options.rules ?? rules, nextCursor: null });
       case 'GET /api/v1/policies':
         return reply(200, { items: options.own ?? [], nextCursor: null });
       case 'PUT /api/v1/policies/Verification/rule_id': {
@@ -187,7 +188,7 @@ afterEach(() => {
 });
 
 describe('the method alternative to the photo (UX-078 "Políticas", D27, RF-VER-008)', () => {
-  it('RF_VER_008_CA1_human_resources_assign_a_rule_without_the_photo_and_no_reason_is_asked_for_nor_sent', async () => {
+  it('RF_VER_008_CA1_human_resources_assign_a_rule_without_the_photo_as_its_own_operation_and_no_reason_is_asked_for_nor_sent', async () => {
     const user = userEvent.setup();
     const sent = renderPolicies(hr);
 
@@ -225,6 +226,7 @@ describe('the method alternative to the photo (UX-078 "Políticas", D27, RF-VER-
       scopeId: 'emp-ana',
       validFrom: '2026-10-01',
       value: 'r-sin',
+      purpose: 'PhotoAlternative',
     });
     expect(put?.body).not.toHaveProperty('changeReason');
     expect(put?.headers.has('If-Match')).toBe(false);
@@ -250,21 +252,65 @@ describe('the method alternative to the photo (UX-078 "Políticas", D27, RF-VER-
     expect(puts(sent)[0]?.headers.get('If-Match')).toBe('"etag-pv-r-b"');
   });
 
-  it('shows why the API refused the rule, and keeps the form', async () => {
+  it('shows on the rule why the API refused it, with what the administration must fix, and keeps the form', async () => {
     const user = userEvent.setup();
-    const detail =
-      'Esta regla no es el método alternativo a la foto para este trabajador: permite un canal que la regla vigente del trabajador no permite (presencial).';
+    const message =
+      'Esta regla no es la regla vigente del trabajador sin la foto: no permite exactamente los mismos canales que la regla vigente del trabajador (presencial). Si ninguna regla activa lo es, quien administra la organización debe crear una igual a la vigente pero sin la foto; el trabajador no tiene que hacer nada.';
     renderPolicies(hr, {
-      set: () => ({ status: 403, body: { status: 403, code: 'Forbidden', detail } }),
+      set: () => ({
+        status: 400,
+        body: { status: 400, code: 'ValidationFailed', errors: { value: [message] } },
+      }),
     });
 
     await chooseAlternative(user);
     await user.click(screen.getByRole('button', { name: 'Asignar método alternativo' }));
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('No se pudo asignar esta regla como método alternativo.');
-    expect(alert).toHaveTextContent(detail);
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: /Regla sin foto/ })).toHaveAccessibleDescription(
+        expect.stringContaining('quien administra la organización debe crear una igual') as string,
+      );
+    });
     expect(screen.getByRole('button', { name: 'Asignar método alternativo' })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      403,
+      'Forbidden',
+      'Este trabajador no está en tu alcance.',
+      'No se pudo asignar esta regla como método alternativo.',
+    ],
+    [
+      409,
+      'EffectiveDateConflict',
+      'El valor de este nivel en vigor empieza el 01/11/2026: el nuevo empieza después.',
+      'No se pudo asignar esta regla como método alternativo.',
+    ],
+    [409, 'PolicyValuesBusy', 'Se está guardando un cambio.', 'Vuelve a asignar en unos segundos.'],
+  ])('shows the refusal %i %s of the API in words', async (status, code, detail, words) => {
+    const user = userEvent.setup();
+    renderPolicies(hr, { set: () => ({ status, body: { status, code, detail } }) });
+
+    await chooseAlternative(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar método alternativo' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(words);
+    if (code !== 'PolicyValuesBusy') {
+      expect(alert).toHaveTextContent(detail);
+    }
+    expect(screen.getByRole('button', { name: 'Asignar método alternativo' })).toBeEnabled();
+  });
+
+  it('without an active rule without the photo, says that the administration must create it', async () => {
+    renderPolicies(hr, { rules: rules.filter((each) => asksForPhoto(each.expression)) });
+
+    expect(
+      await screen.findByText(
+        /Quien administra la organización debe crear una igual a la regla vigente del trabajador pero sin la foto/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('asks for the rule before sending anything, with the error tied to its field', async () => {

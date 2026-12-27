@@ -4408,7 +4408,9 @@ export const esMX = {
               'Si el trabajador pidió no tomarse la foto de evidencia, asígnale una regla sin foto. No tiene que justificarlo: aquí no se pide ni se guarda ningún motivo, y sus registros no quedan en revisión ni con señales por no llevar foto.',
             rule: 'Regla sin foto',
             ruleHelp:
-              'Solo aparecen reglas activas que no piden foto. La regla debe permitir los mismos canales que la regla vigente del trabajador, o menos, y seguir pidiendo sus demás métodos.',
+              'Solo aparecen reglas activas que no piden foto. Debe ser exactamente la regla vigente del trabajador sin la foto: los mismos canales y los mismos métodos, ni más ni menos.',
+            noRule:
+              'No hay ninguna regla activa sin foto. Quien administra la organización debe crear una igual a la regla vigente del trabajador pero sin la foto; el trabajador no tiene que hacer nada.',
             choose: 'Elige una regla',
             ruleError: 'Elige la regla sin foto.',
             from: 'Desde',
@@ -4417,6 +4419,7 @@ export const esMX = {
             saved: 'Asignaste la regla {{name}} desde el {{date}}.',
             changed:
               'Alguien cambió la regla de este trabajador mientras capturabas. Revisa la regla vigente y vuelve a asignar.',
+            busy: 'Se está guardando otro cambio de esta regla. Vuelve a asignar en unos segundos.',
             refused: 'No se pudo asignar esta regla como método alternativo.',
             reauth:
               'Asignar una regla de verificación pide que hayas iniciado sesión hace poco. Confirma tu identidad antes de asignarla.',
