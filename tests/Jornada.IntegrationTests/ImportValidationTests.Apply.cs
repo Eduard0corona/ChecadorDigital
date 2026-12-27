@@ -297,6 +297,47 @@ public sealed partial class ImportValidationTests
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitted';")).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task RF_ADM_007_the_reconciliation_proves_each_effect_for_its_own_worker_and_a_legitimate_move_does_not_undo_it()
+    {
+        await using var world = await WorldAsync();
+        var borrowed = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0, Header, "E-801,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,", "E-802,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,");
+        var moved = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-811,ALF990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,", "E-812,ALF990101AB1,Iván,Mar,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, borrowed, sequence: 1, "ValidOnly");
+        await world.AdmitAsync(TestDatabase.TenantA, moved, sequence: 2, "ValidOnly");
+
+        // The evidence of E-801 names a valid relation of another worker of the tenant (J-001): it is not the effect of that row, so nothing more applies
+        // (owner technical resolution 8115711330 on #559).
+        world.FailApplyAt = 2;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, borrowed)).AppliedRows.ShouldBe(1);
+        var boss = await world.TextOfAsync(TestDatabase.TenantA, "SELECT CONVERT(nvarchar(36), Id) FROM org.Employment WHERE EmployeeNumber = 'J-001';");
+        await world.ExecuteAsync(
+            TestDatabase.TenantA,
+            $"UPDATE org.ImportJobRow SET NormalizedJson = JSON_MODIFY(NormalizedJson, '$.employmentId', '{boss}') WHERE ImportJobId = '{borrowed}' AND RowNumber = 2;");
+        world.Clock.Now = world.CommitJobs.Scheduled[^1].At;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, borrowed)).HaltReason.ShouldBe("EffectsNotReconciled");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-802';")).ShouldBe(0, "no row more");
+
+        // E-811 applied, then moved legitimately: its first adscription is closed and a new one opens. The adscription the registration created still
+        // proves the effect, so the take back applies E-812 and commits with its receipt.
+        world.FailApplyAt = world.RowsSent + 2;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, moved)).AppliedRows.ShouldBe(1);
+        await world.ExecuteAsync(
+            TestDatabase.TenantA,
+            $"""
+            DECLARE @assignment uniqueidentifier = CONVERT(uniqueidentifier, JSON_VALUE((SELECT NormalizedJson FROM org.ImportJobRow WHERE ImportJobId = '{moved}' AND RowNumber = 2), '$.assignmentId'));
+            UPDATE org.EmployeeAssignment SET ValidTo = '2026-06-01' WHERE Id = @assignment;
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, DepartmentId, Position, ValidFrom, ValidTo, CreatedAtUtc)
+            SELECT NEWID(), TenantId, EmployeeId, WorkSiteId, NULL, N'Supervisión', '2026-06-01', NULL, CreatedAtUtc FROM org.EmployeeAssignment WHERE Id = @assignment;
+            """);
+        world.Clock.Now = world.CommitJobs.Scheduled[^1].At;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, moved)).ShouldBe(new CommitState("Committed", null, false, 0, 2));
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber IN ('E-811', 'E-812');")).ShouldBe(2, "never twice");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{moved}' AND AppliedRows = 2;")).ShouldBe(1);
+    }
+
     private sealed partial class World
     {
         // The evidence that the confirmation kept on an applied row (NormalizedJson).

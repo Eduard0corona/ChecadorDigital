@@ -52,6 +52,9 @@ internal sealed record ImportCommitSubject(
 /// <summary>A row the confirmation registers: its number, its key as the validation wrote it (and as recomputed now) and the worker of its file row.</summary>
 internal sealed record ImportRowWork(int RowNumber, byte[] BusinessKeySha256, NewEmployeeDraft Draft);
 
+/// <summary>The evidence of an applied row (<c>import-applied/v1</c>): the ids its registration created, never a personal value.</summary>
+internal sealed record ImportAppliedEvidence(Guid EmployeeId, Guid EmploymentId, Guid AssignmentId, Guid EmployerId, Guid WorkSiteId, Guid? DepartmentId);
+
 /// <summary>A row that no longer passes the revalidation: its number and its errors (<c>ErrorsJson</c>), never a value of the file.</summary>
 internal sealed record ImportRowRefusal(int RowNumber, string ErrorsJson);
 
@@ -331,47 +334,108 @@ internal static class ImportApplyRules
                 cancellationToken);
 
     /// <summary>
-    /// The reconciliation of 06 (Efectos parciales o inciertos), the same before applying a row more and before closing: every row <c>Applied</c> names, in
-    /// its evidence, a labour relation that exists, and <c>AppliedRows</c> squares with both. The reconciliation decides, never the count in memory.
+    /// The reconciliation of 06 (Efectos parciales o inciertos), the same before applying a row more and before closing: <c>AppliedRows</c> squares with
+    /// the rows <c>Applied</c>, their evidence reads fail-closed (<see cref="Evidence"/>), and each effect it names exists as created for that row: the
+    /// relation of that worker with that employer, and the adscription of that worker at that work site and department. The adscription is the row the
+    /// registration created, which a later change closes (<c>ValidTo</c>) but never rewrites, so a legitimate move does not undo the proof. The
+    /// reconciliation decides, never the count in memory.
     /// </summary>
     public static async Task<bool> SquaresAsync(
         OrganizationDbContext context, IReadOnlyCollection<string?> applied, int appliedRows, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(applied);
-        if (applied.Count != appliedRows || Employments(applied) is not { } employments)
+        if (applied.Count != appliedRows || Evidence(applied) is not { } evidence)
         {
             return false;
         }
 
-        var found = await context.Employments.AsNoTracking().CountAsync(row => employments.Contains(row.Id), cancellationToken).ConfigureAwait(false);
-        return found == applied.Count;
-    }
-
-    /// <summary>The employment ids of the evidence of the applied rows; null when a row has none (its effect cannot be shown).</summary>
-    public static IReadOnlyList<Guid>? Employments(IEnumerable<string?> evidence)
-    {
-        var ids = new List<Guid>();
-        foreach (var json in evidence)
+        if (evidence.Count == 0)
         {
-            if (json is null)
-            {
-                return null;
-            }
-
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (!root.TryGetProperty("v", out var version) || version.GetString() != EvidenceVersion
-                || !root.TryGetProperty("employmentId", out var id) || !Guid.TryParse(id.GetString(), out var employment))
-            {
-                return null;
-            }
-
-            ids.Add(employment);
+            return true;
         }
 
-        return ids;
+        var employmentIds = evidence.Select(static row => row.EmploymentId).ToList();
+        var employments = await context.Employments.AsNoTracking().Where(row => employmentIds.Contains(row.Id))
+            .Select(static row => new { row.Id, row.EmployeeId, row.EmployerId })
+            .ToDictionaryAsync(static row => row.Id, cancellationToken).ConfigureAwait(false);
+        var assignmentIds = evidence.Select(static row => row.AssignmentId).ToList();
+        var assignments = await context.EmployeeAssignments.AsNoTracking().Where(row => assignmentIds.Contains(row.Id))
+            .Select(static row => new { row.Id, row.EmployeeId, row.WorkSiteId, row.DepartmentId })
+            .ToDictionaryAsync(static row => row.Id, cancellationToken).ConfigureAwait(false);
+        return evidence.All(row =>
+            employments.TryGetValue(row.EmploymentId, out var employment) && employment.EmployeeId == row.EmployeeId && employment.EmployerId == row.EmployerId
+            && assignments.TryGetValue(row.AssignmentId, out var assignment) && assignment.EmployeeId == row.EmployeeId
+            && assignment.WorkSiteId == row.WorkSiteId && assignment.DepartmentId == row.DepartmentId);
     }
+
+    /// <summary>
+    /// Reads the evidence of the rows applied (<c>import-applied/v1</c>) fail-closed (owner technical resolution 8115711330 on #559): every row must carry
+    /// an object of that version with non-empty ids of the worker, the relation, the adscription, the employer and the work site, the department either a
+    /// valid id or null, and no id of a worker, relation or adscription repeated across rows. Anything else (absent, malformed, another version, another
+    /// type, an empty or repeated id) is null, so the reconciliation does not square; it never throws.
+    /// </summary>
+    public static IReadOnlyList<ImportAppliedEvidence>? Evidence(IEnumerable<string?> evidence)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        var rows = new List<ImportAppliedEvidence>();
+        var seen = new HashSet<Guid>();
+        foreach (var json in evidence)
+        {
+            if (Parse(json) is not { } row || !seen.Add(row.EmployeeId) || !seen.Add(row.EmploymentId) || !seen.Add(row.AssignmentId))
+            {
+                return null;
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    private static ImportAppliedEvidence? Parse(string? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("v", out var version) || version.ValueKind != JsonValueKind.String
+                || version.GetString() != EvidenceVersion)
+            {
+                return null;
+            }
+
+            Guid? department = null;
+            if (root.TryGetProperty("departmentId", out var departmentElement) && departmentElement.ValueKind != JsonValueKind.Null)
+            {
+                if (Id(departmentElement) is not { } value)
+                {
+                    return null;
+                }
+
+                department = value;
+            }
+
+            return Id(root, "employeeId") is { } employee && Id(root, "employmentId") is { } employment && Id(root, "assignmentId") is { } assignment
+                && Id(root, "employerId") is { } employer && Id(root, "workSiteId") is { } site
+                ? new ImportAppliedEvidence(employee, employment, assignment, employer, site, department)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static Guid? Id(JsonElement root, string name) => root.TryGetProperty(name, out var element) ? Id(element) : null;
+
+    private static Guid? Id(JsonElement element) =>
+        element.ValueKind == JsonValueKind.String && Guid.TryParseExact(element.GetString(), "D", out var id) && id != Guid.Empty ? id : null;
 }
 
 internal sealed class ReadImportCommitHandler(

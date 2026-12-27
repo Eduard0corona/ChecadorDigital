@@ -55,17 +55,31 @@ public sealed class ImportCommitJobTests
     }
 
     [Fact]
-    public void RF_ADM_007_the_evidence_of_an_applied_row_shows_its_effect_only_when_it_is_of_its_version_with_its_relation()
+    public void RF_ADM_007_the_evidence_of_an_applied_row_reads_fail_closed_with_every_id_of_its_effect_and_none_repeated()
     {
-        var employment = Guid.Parse("0199d000-0000-7000-8000-0000000000e1");
-        ImportApplyRules.Employments([$$"""{"v":"import-applied/v1","employmentId":"{{employment}}"}"""]).ShouldBe([employment]);
-        ImportApplyRules.Employments([]).ShouldBe([]);
+        // Owner technical resolution 8115711330: a strict reader, fail-closed, that never throws.
+        static string Evidence(Guid employee, Guid employment, Guid assignment, string department = "null", string version = "import-applied/v1") =>
+            $$"""{"v":"{{version}}","employeeId":"{{employee}}","employmentId":"{{employment}}","assignmentId":"{{assignment}}","employerId":"0199d000-0000-7000-8000-0000000000a1","workSiteId":"0199d000-0000-7000-8000-0000000000b1","departmentId":{{department}}}""";
+        Guid Id(int n) => Guid.Parse($"0199d000-0000-7000-8000-0000000000{n:x2}");
 
-        // Without evidence, of another version or without its relation, the reconciliation cannot show the effect (06: never Committed without it).
-        ImportApplyRules.Employments([null]).ShouldBeNull();
-        ImportApplyRules.Employments([$$"""{"v":"import-applied/v2","employmentId":"{{employment}}"}"""]).ShouldBeNull();
-        ImportApplyRules.Employments(["""{"v":"import-applied/v1"}"""]).ShouldBeNull();
-        ImportApplyRules.Employments(["""{"v":"import-applied/v1","employmentId":"E-001"}"""]).ShouldBeNull();
+        var read = ImportApplyRules.Evidence([Evidence(Id(1), Id(2), Id(3)), Evidence(Id(4), Id(5), Id(6), $"\"{Id(7)}\"")]).ShouldNotBeNull();
+        read.Select(static row => (row.EmployeeId, row.EmploymentId, row.AssignmentId, row.DepartmentId)).ShouldBe([(Id(1), Id(2), Id(3), null), (Id(4), Id(5), Id(6), (Guid?)Id(7))]);
+        read[0].EmployerId.ShouldBe(Guid.Parse("0199d000-0000-7000-8000-0000000000a1"));
+        ImportApplyRules.Evidence([]).ShouldBe([]);
+
+        // Without evidence, of another version, of another type, malformed, without an id, with an empty or not canonical id, or with an effect named by
+        // two rows: the reconciliation cannot show the effect (06: never Committed without it), and it never throws.
+        ImportApplyRules.Evidence([null]).ShouldBeNull();
+        ImportApplyRules.Evidence([Evidence(Id(1), Id(2), Id(3), version: "import-applied/v2")]).ShouldBeNull();
+        ImportApplyRules.Evidence(["[]"]).ShouldBeNull();
+        ImportApplyRules.Evidence(["{\"v\":1}"]).ShouldBeNull();
+        ImportApplyRules.Evidence(["{not json"]).ShouldBeNull();
+        ImportApplyRules.Evidence([$$"""{"v":"import-applied/v1","employmentId":"{{Id(2)}}"}"""]).ShouldBeNull();
+        ImportApplyRules.Evidence([Evidence(Guid.Empty, Id(2), Id(3))]).ShouldBeNull();
+        ImportApplyRules.Evidence([Evidence(Id(1), Id(2), Id(3)).Replace(Id(2).ToString(), "E-001", StringComparison.Ordinal)]).ShouldBeNull();
+        ImportApplyRules.Evidence([Evidence(Id(1), Id(2), Id(3), "42")]).ShouldBeNull();
+        ImportApplyRules.Evidence([Evidence(Id(1), Id(2), Id(3)), Evidence(Id(4), Id(2), Id(6))]).ShouldBeNull("one relation, two rows");
+        ImportApplyRules.Evidence([Evidence(Id(1), Id(2), Id(3)), Evidence(Id(1), Id(5), Id(6))]).ShouldBeNull("one worker, two rows");
     }
 
     private static (string? Column, string? Message) Cell(string errorsJson)

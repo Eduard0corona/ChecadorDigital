@@ -150,26 +150,23 @@ internal sealed partial class ImportCommitJob(
             return;
         }
 
-        // 06, Confirmación y reanudación: with effects already applied (a resumption or a take back), the same reconciliation as before closing, before any
-        // row more; if they do not square, it applies none and halts again.
-        if (subject.AppliedRows > 0 || subject.Rows.Any(static row => row.Status == ImportVocabulary.AppliedRow))
+        // 06, Confirmación y reanudación: at every take (a first take, a resumption or a take back; also with AppliedRows = 0, owner resolution 8115711330),
+        // the same reconciliation as before closing, before any row more; if it does not square, it applies none and halts again.
+        var reconciled = await dispatcher.Send(new ReconcileImportCommitCommand(importId, attempt), cancellationToken).ConfigureAwait(false);
+        if (Lost(reconciled.Error))
         {
-            var reconciled = await dispatcher.Send(new ReconcileImportCommitCommand(importId, attempt), cancellationToken).ConfigureAwait(false);
-            if (Lost(reconciled.Error))
-            {
-                return;
-            }
+            return;
+        }
 
-            if (reconciled.IsFailure)
-            {
-                throw new InvalidOperationException($"The effects of the import could not be reconciled ({reconciled.Error!.Code}).");
-            }
+        if (reconciled.IsFailure)
+        {
+            throw new InvalidOperationException($"The effects of the import could not be reconciled ({reconciled.Error!.Code}).");
+        }
 
-            if (reconciled.Value!.Outcome == ImportApplyOutcome.Halted)
-            {
-                Report(reconciled.Value);
-                return;
-            }
+        if (reconciled.Value!.Outcome == ImportApplyOutcome.Halted)
+        {
+            Report(reconciled.Value);
+            return;
         }
 
         var pending = subject.Rows.Where(static row => row.Status is ImportVocabulary.ValidRow or ImportVocabulary.IsolatedRow).ToList();
