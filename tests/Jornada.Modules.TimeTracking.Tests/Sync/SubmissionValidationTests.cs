@@ -288,14 +288,21 @@ public sealed class SubmissionValidationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void RF_VER_013_CA2_the_token_of_another_user_is_accepted_and_marked_with_the_punch_of_the_bound_worker(bool otherIsAnEmployee)
+    public void RF_VER_013_CA2_the_token_of_another_user_is_accepted_for_the_bound_worker_marked_with_DeviceMismatch_and_always_in_review(bool otherIsAnEmployee)
     {
-        var candidate = Accept(Item(), context: Context() with { TokenEmployeeId = otherIsAnEmployee ? OtherWorker : null });
+        var lenient = Snapshot() with { Policy = Policy() with { ReviewThresholds = new(Severity.High, 100, false) } };
+
+        var candidate = Accept(Item(), Devices(lenient), Context() with { TokenEmployeeId = otherIsAnEmployee ? OtherWorker : null });
+        var both = Accept(Item(tree => tree["employeeId"] = OtherWorker.ToString()), context: Context() with { TokenEmployeeId = OtherWorker });
 
         candidate.SubmittedByAnotherWorker.ShouldBeTrue();
         candidate.EmployeeId.ShouldBe(Worker);
-        candidate.Signals.ShouldBeEmpty();
-        Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>().Status.ShouldBe(PunchStatus.Valid);
+        candidate.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.DeviceMismatch)]);
+        candidate.ForcedReview.ShouldBe(ReviewCause.SubmittedByAnotherWorker);
+        var record = Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>();
+        (record.Status, record.MaxSeverity).ShouldBe((PunchStatus.UnderReview, Severity.Medium));
+        both.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.DeviceMismatch)]);
+        both.ForcedReview.ShouldBe(ReviewCause.EmployeeMismatch | ReviewCause.SubmittedByAnotherWorker);
     }
 
     [Fact]
@@ -494,7 +501,7 @@ public sealed class SubmissionValidationTests
     public void RN_144_joins_the_signals_of_the_path_each_code_once_and_keeps_its_attempts_and_rejects()
     {
         var candidate = Accept(Item(tree => tree["time"]!["deviceWallClock"] = "2027-01-15T10:30:00.000-06:00"));
-        RiskSignal[] path = [RiskSignals.ClockSkewExceeded(offline: false), RiskSignals.Of(RiskSignalCode.LowLocationAccuracy)];
+        RiskSignal[] path = [RiskSignals.Of(RiskSignalCode.LowLocationAccuracy), RiskSignals.ClockSkewExceeded(offline: false)];
 
         var joined = SubmissionValidation.Decide(candidate, null, true, VerificationOutcome.Pass, false, path);
         var inactive = SubmissionValidation.Decide(candidate with { ForcedReview = ReviewCause.EmployeeMismatch }, null, false, VerificationOutcome.Pass, false, []);
