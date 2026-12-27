@@ -18,7 +18,8 @@ namespace Jornada.IntegrationTests;
 /// 9g-1) over HTTP with a stopped clock: a validated import moves to <c>Committing</c> with its mode, the real hour and the next position of the persistent
 /// counter of its tenant (never a <c>MAX</c> over the jobs, which are purged); concurrent admissions take distinct positions under the lock; anything
 /// that is not <c>Validated</c> within the 24 h of its upload is a 409 that changes nothing and rolls the increment back; the key repeats the answer; and
-/// the function answers 503 while it is off. Nothing is enqueued yet (the confirmation itself arrives with 9g-3).
+/// the function answers 503 while it is off. Nothing is enqueued yet (the confirmation itself arrives with 9g-3). The resumption of a halted confirmation
+/// (9g-2) is in <c>StructureEndpointsTests.ImportsResume.cs</c>.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -218,6 +219,36 @@ public sealed partial class StructureEndpointsTests
     }
 
     [Fact]
+    public async Task RF_ADM_007_the_same_key_after_a_409_without_effects_runs_again_instead_of_repeating_the_refusal()
+    {
+        var clock = new FrozenTime();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => CommitOn(services, clock));
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var body = new JsonObject { ["mode"] = "ValidOnly" };
+
+        // Not Validated yet: 409 with no effect, and the store forgets the key (SqlIdempotencyStore.CompleteAsync drops an in-progress record with an
+        // error answer), so nothing is kept to repeat.
+        var job = await SeedJobAsync(identity.Database, TestDatabase.TenantA, "Uploaded", clock.UtcDateTime.AddHours(-1));
+        var key = Guid.NewGuid();
+        var refused = await CommitAsync(admin, job, body, key);
+        (refused.Status, refused.Code).ShouldBe((HttpStatusCode.Conflict, (string?)"InvalidStateTransition"), refused.Text);
+        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
+        (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBeNull();
+
+        // The job becomes Validated: the same key and body run again and are admitted, not a replay of the 409.
+        await ImportSqlAsync(identity.Database, $"UPDATE org.ImportJob SET Status = 'Validated' WHERE Id = '{job}';");
+        var admitted = await CommitAsync(admin, job, body, key);
+        (admitted.Status, admitted.Replayed).ShouldBe((HttpStatusCode.Accepted, (string?)null), admitted.Text);
+        (await JobAsync(identity.Database, TestDatabase.TenantA, job)).AdmissionSequence.ShouldBe(1L);
+        (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';")).ShouldBe("1");
+
+        // And from now on the key repeats that 202.
+        var replay = await CommitAsync(admin, job, body, key);
+        (replay.Status, replay.Replayed, replay.Text).ShouldBe((HttpStatusCode.Accepted, (string?)"true", admitted.Text));
+    }
+
+    [Fact]
     public async Task RF_ADM_007_a_lost_response_after_the_commit_never_admits_again_nor_answers_success_to_another_request()
     {
         var clock = new FrozenTime();
@@ -346,7 +377,7 @@ public sealed partial class StructureEndpointsTests
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Status, CommitMode, AdmissionSequence, CommitRequestedAtUtc, CommitRequestedByUserId, QueuedAtUtc, AttemptId, UpdatedAtUtc,
-                CONVERT(varchar(20), CONVERT(bigint, RowVersion))
+                CONVERT(varchar(20), CONVERT(bigint, RowVersion)), CommitResumedByUserId, HaltReason, HaltedAtUtc, UpdatedByUserId, AppliedRows
             FROM org.ImportJob WHERE Id = @id;
             """;
         command.Parameters.AddWithValue("@id", id);
@@ -362,7 +393,12 @@ public sealed partial class StructureEndpointsTests
             reader.GetDateTime(5),
             reader.IsDBNull(6) ? null : reader.GetGuid(6),
             reader.IsDBNull(7) ? null : reader.GetDateTime(7),
-            reader.GetString(8));
+            reader.GetString(8),
+            reader.IsDBNull(9) ? null : reader.GetGuid(9),
+            Value<string>(10),
+            reader.IsDBNull(11) ? null : reader.GetDateTime(11),
+            reader.IsDBNull(12) ? null : reader.GetGuid(12),
+            reader.GetInt32(13));
     }
 
     private static Task<CommitAnswer> CommitAsync(HttpClient client, Guid id, string mode) => CommitAsync(client, id, new JsonObject { ["mode"] = mode });
@@ -398,7 +434,9 @@ public sealed partial class StructureEndpointsTests
         public string? Code => Json?["code"]?.GetValue<string>();
     }
 
-    /// <summary>What the admission writes on a job, and its version: equal before and after a refusal means the refusal changed nothing.</summary>
+    /// <summary>
+    /// What the admission and the resumption write on a job, and its version: equal before and after a refusal means the refusal changed nothing.
+    /// </summary>
     private sealed record CommitRow(
         string Status,
         string? CommitMode,
@@ -408,7 +446,12 @@ public sealed partial class StructureEndpointsTests
         DateTime QueuedAtUtc,
         Guid? AttemptId,
         DateTime? UpdatedAtUtc,
-        string RowVersion);
+        string RowVersion,
+        Guid? CommitResumedByUserId,
+        string? HaltReason,
+        DateTime? HaltedAtUtc,
+        Guid? UpdatedByUserId,
+        int AppliedRows);
 
     /// <summary>The real hour at the start of the test, to the millisecond (the precision of the columns), stopped.</summary>
     private sealed class FrozenTime : TimeProvider

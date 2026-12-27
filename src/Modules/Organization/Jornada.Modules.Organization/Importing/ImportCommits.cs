@@ -24,6 +24,13 @@ internal sealed record ImportCommitDraft(string? Mode);
 /// <c>CommitRequestedByUserId</c>, <c>CommitRequestedAtUtc</c>, <c>AdmissionSequence</c> and <c>QueuedAtUtc</c> with <c>AttemptId</c> null. If the
 /// compare-and-set misses, 409 <c>InvalidStateTransition</c> and the failure rolls the whole transaction back, the increment included (the transaction
 /// of the dispatcher commits only a successful result). The confirmation itself (applying the rows, <c>ImportCommitJob</c>) is not part of this cut.
+/// <para>
+/// The same request resumes a confirmation halted in <c>Committing</c> (06 ENT-ImportJob, Detención en <c>Committing</c> and Concurrencia de la
+/// reanudación; part 9g-2): a compare-and-set on the halt with the same mode (<c>Status = 'Committing' AND HaltedAtUtc IS NOT NULL AND CommitMode =
+/// @mode</c>) fixes <c>CommitResumedByUserId</c> and <c>QueuedAtUtc</c>, leaves <c>AttemptId</c> null, clears <c>HaltReason</c> and <c>HaltedAtUtc</c>
+/// and records <c>ImportCommitResumed</c>; it never touches <c>AdmissionSequence</c>, <c>CommitRequestedByUserId</c>, <c>CommitRequestedAtUtc</c>,
+/// <c>CommitMode</c> nor the counter, and it does not check the 24 h of the upload (they count only before <c>Committing</c>).
+/// </para>
 /// </summary>
 /// <param name="Author">Who asks for the confirmation.</param>
 /// <param name="Scope">The scope of <see cref="Author"/> with <c>Organization.Manage</c> (<see cref="ImportUploadRules.MayRead"/>).</param>
@@ -38,9 +45,10 @@ internal static class ImportCommitRules
     public const string ModeField = "mode";
 
     /// <summary>
-    /// The code of a lock of the tenant that did not come in time: nothing was decided nor written. The endpoint answers it with a 503 and
-    /// <c>Retry-After</c>, never a 409: the middleware of the keys keeps every answer below 500 for its <c>Idempotency-Key</c> (07 §1.4), so a 409 would be
-    /// repeated to every retry with the same key, while a 5xx frees the key for that retry.
+    /// The code of a lock of the tenant that did not come in time: nothing was decided nor written. <c>SUPUESTO:</c> the endpoint answers it with a 503
+    /// and <c>Retry-After</c> because the contention is transient and a retry in a moment may get the lock, not because of the keys: the idempotency store
+    /// already forgets an error answer of a request whose command did not commit (<c>SqlIdempotencyStore.CompleteAsync</c> drops an in-progress record
+    /// with a status of 400 or more), so a 409 without effects would not be kept for the key either. 07 names no code for it.
     /// </summary>
     public const string LockNotGrantedCode = "ImportCommitLockNotGranted";
 
@@ -50,7 +58,8 @@ internal static class ImportCommitRules
     public static Error NotAdmitted() =>
         Error.Conflict(
             EmployeeVocabulary.InvalidStateTransition,
-            "La importación no se puede confirmar: no está validada, ya se está confirmando o ya terminó, o pasaron 24 horas desde que se subió.");
+            "La importación no se puede confirmar ni reanudar: no está validada, ya se está confirmando o ya terminó, pasaron 24 horas desde que se "
+            + "subió, o está detenida con otro modo.");
 }
 
 internal sealed class CommitImportValidator : IValidator<CommitImportCommand>
@@ -89,16 +98,63 @@ internal sealed class CommitImportHandler(
         var now = ImportClock.Now(timeProvider);
         var job = await context.ImportJobs.AsNoTracking()
             .Where(row => row.Id == command.ImportId)
-            .Select(static row => new { row.CreatedByUserId })
+            .Select(static row => new { row.CreatedByUserId, row.HaltReason, row.AdmissionSequence, row.CommitRequestedByUserId })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (job is null || !ImportUploadRules.MayRead(command.Scope, job.CreatedByUserId, command.Author))
         {
             return Error.NotFound(ErrorCodes.NotFound, "No existe esa importación.");
         }
 
-        // The next position of the tenant from its persistent counter (06, Contador de admisión), read under the lock: never a MAX over ImportJob, whose
-        // rows are purged. If the compare-and-set below misses, the failure rolls this increment back with the transaction, so no job takes or loses a
-        // position (the sequence admits gaps only from purges and errors after the commit).
+        var mode = command.Draft!.Mode!;
+        var author = command.Author;
+
+        // 06 Concurrencia de la reanudación: first the compare-and-set on the halt, with the mode asked equal to the one fixed at the admission (CommitMode
+        // never changes). It does not take the turn: the job waits again with a turn of its own (QueuedAtUtc now, AttemptId null) and keeps its
+        // AdmissionSequence, its requester and the hour of its admission. The halt reason read above must still be the one there, so the audit names the
+        // reason this request cleared (a halt is fixed only on a job not halted, and two resumptions are serialized by the lock).
+        var haltReason = job.HaltReason;
+        var resumed = await context.ImportJobs
+            .Where(row => row.Id == command.ImportId
+                && row.Status == ImportVocabulary.Committing
+                && row.HaltedAtUtc != null
+                && row.CommitMode == mode
+                && row.HaltReason == haltReason)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(row => row.CommitResumedByUserId, author.Value)
+                    .SetProperty(row => row.QueuedAtUtc, now)
+                    .SetProperty(row => row.AttemptId, (Guid?)null)
+                    .SetProperty(row => row.HaltReason, (string?)null)
+                    .SetProperty(row => row.HaltedAtUtc, (DateTime?)null)
+                    .SetProperty(row => row.UpdatedAtUtc, now)
+                    .SetProperty(row => row.UpdatedByUserId, (UserId?)author),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (resumed == 1)
+        {
+            // The actor is who resumes (the user of the request); the scope names the original requester, never rewriting its ImportCommitRequested.
+            await audit.RecordAsync(
+                    new AuditRecord(OrganizationAudit.Actions.ImportCommitResumed, OrganizationAudit.Entities.ImportJob, command.ImportId.ToString("D"))
+                    {
+                        Scope = new JsonObject
+                        {
+                            ["mode"] = mode,
+                            ["admissionSequence"] = job.AdmissionSequence,
+                            ["haltReason"] = haltReason,
+                            ["requestedByUserId"] = job.CommitRequestedByUserId?.ToString("D"),
+                        },
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            // SUPUESTO: as for the admission, nothing is enqueued until ImportCommitJob exists (9g-3); 06 enqueues it in this same transaction.
+            return await ViewAsync(command.ImportId, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Not a halted confirmation with this mode: the admission of a Validated import. The next position of the tenant from its persistent counter (06,
+        // Contador de admisión), read under the lock: never a MAX over ImportJob, whose rows are purged. If the compare-and-set below misses, the failure
+        // rolls this increment back with the transaction, so no job takes or loses a position (the sequence admits gaps only from purges and errors after
+        // the commit).
         var last = await context.ImportAdmissionCounters.AsNoTracking()
             .Select(static counter => (long?)counter.LastAdmissionSequence)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
@@ -117,8 +173,6 @@ internal sealed class CommitImportHandler(
 
         // 06 Transiciones: the compare-and-set on the state and the term (the same clock as the expiry, with the complementary side), so a commit after the
         // 24 h is refused even if ImportMaintenanceJob has not expired the job yet.
-        var mode = command.Draft!.Mode!;
-        var author = command.Author;
         var expiresBefore = now - ImportVocabulary.ValidityTerm;
         var admitted = await context.ImportJobs
             .Where(row => row.Id == command.ImportId && row.Status == ImportVocabulary.Validated && row.CreatedAtUtc > expiresBefore)
@@ -137,7 +191,8 @@ internal sealed class CommitImportHandler(
             .ConfigureAwait(false);
         if (admitted != 1)
         {
-            // Not Validated (already committing or finished, failed, expired) or past its term: no effect, the increment rolls back with the failure.
+            // Not Validated (committing and not halted, halted with another mode, finished, failed, expired) or past its term: no effect, the increment
+            // rolls back with the failure.
             return ImportCommitRules.NotAdmitted();
         }
 
@@ -151,7 +206,12 @@ internal sealed class CommitImportHandler(
 
         // SUPUESTO: ImportCommitJob arrives with part 9g-3; until then nothing is enqueued here, and the admitted confirmation waits in Committing with
         // AttemptId null (only reachable where Imports:Enabled is on, i.e. the tests). 06 enqueues it in this same transaction once it exists.
-        var updated = await context.ImportJobs.AsNoTracking().SingleAsync(row => row.Id == command.ImportId, cancellationToken).ConfigureAwait(false);
+        return await ViewAsync(command.ImportId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ImportView> ViewAsync(Guid importId, CancellationToken cancellationToken)
+    {
+        var updated = await context.ImportJobs.AsNoTracking().SingleAsync(row => row.Id == importId, cancellationToken).ConfigureAwait(false);
         return ImportView.Of(updated);
     }
 }

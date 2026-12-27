@@ -1314,7 +1314,7 @@ Primera parte de 9g: solo la **admisión** de `POST /imports/{id}/commit` (07 §
 - **Respuesta perdida tras el commit (8102966656).** El comando marca la clave `Committed` en su propia transacción (`IdempotencyCommitParticipant`). Si la respuesta no llega a guardarse, la misma clave recibe **409 `Conflict` sin `Retry-After`**, con un detalle que remite al recurso (`AppliedWithoutResponse` del *middleware*). No hay otra admisión, otra posición ni otra auditoría, y nunca se responde un 202 por encontrar el trabajo en `Committing`. Otra clave recibe el 409 `InvalidStateTransition`. Para repetir el 202 en ese intervalo haría falta guardar la respuesta durable junto con el comando; es un cambio transversal del *middleware* que no entra en esta parte.
 - `SUPUESTO:` todavía no se encola nada (`ImportCommitJob` es de 9g-3). 06 encola en la misma transacción cuando exista.
 - `SUPUESTO:` la admisión exige el contrato de encargo vigente (`DpaGuard`) como la subida: los datos de los trabajadores entran al tenant con la confirmación. 06 y 07 no lo dicen para el `commit`.
-- `SUPUESTO:` un candado del tenant que no llega a tiempo responde **503 con `Retry-After: 1`**, no el 409 `UploadLeaseLost` de la subida. El *middleware* de las claves guarda toda respuesta menor a 500 con su `Idempotency-Key` (07 §1.4): un 409 se repetiría a cada reintento con la misma clave. Un 5xx libera la clave para ese reintento, y el candado que no llegó no decidió ni escribió nada. La subida no tiene ese problema porque administra su clave ella misma. 07 no tiene código para este caso.
+- `SUPUESTO:` un candado del tenant que no llega a tiempo responde **503 con `Retry-After: 1`**, no el 409 `UploadLeaseLost` de la subida: la contención es transitoria, el candado que no llegó no decidió ni escribió nada, y un reintento en un momento puede tomarlo. 07 no tiene código para este caso. (Redacción corregida en 9g-2 por 8104187946: el motivo no es la caché de la clave. `SqlIdempotencyStore.CompleteAsync` ya descarta una reserva en curso cuya respuesta es 400 o más, así que un 409 sin commit tampoco quedaría guardado; ver §20.)
 - Un cuerpo ausente o un JSON mal formado lo rechaza el *binding* de ASP.NET (400) antes del endpoint, también con las importaciones apagadas. Un cuerpo JSON válido con cualquier `mode` recibe el 503 antes de validarse.
 
 ### Trazabilidad (parte 9g-1)
@@ -1369,3 +1369,91 @@ Van en un PR de documentación aparte, como pide 8102966656:
 ### Rollback (parte 9g-1)
 
 - Revertir el PR. Sin migraciones. Con el interruptor apagado ninguna importación real llegó a `Committing`. Donde estuviera encendido (las pruebas), una admitida se quedaría en `Committing` sin consumidor y no vencería (06: `Committing` no vence). El contador y la auditoría `ImportCommitRequested` se quedan: el contador solo ordena, y la auditoría es append-only.
+
+## 20. La reanudación de la confirmación (parte 9g-2)
+
+Segunda parte de 9g: la **reanudación** de una confirmación detenida en `Committing`, en la misma petición `POST /imports/{id}/commit` con el mismo `mode` (06 ENT-ImportJob, Detención en `Committing` y Efectos parciales o inciertos → Concurrencia de la reanudación; resoluciones del dueño 8102966656 y 8104187946 en #551). Como en 9g-1, **no se aplica ninguna fila, no se encola nada y no hay consumidor**: `ImportCommitJob`, que detiene los trabajos y los toma, llega en 9g-3. En este corte solo se llega a un trabajo detenido sembrándolo en SQL (las pruebas). `Imports:Enabled` sigue apagado.
+
+### Qué se construyó
+
+- **`CommitImportHandler`** (`Importing/ImportCommits.cs`), mismo orden que 9g-1: `DpaGuard` → *applock* `imports:{TenantId}` → `now` → el trabajo (404 con `MayRead`). Después:
+  1. **Compare-and-set de la reanudación**, en la transacción de la petición: `UPDATE org.ImportJob WHERE Id = @id AND Status = 'Committing' AND HaltedAtUtc IS NOT NULL AND CommitMode = @mode AND HaltReason = <el leído>`. Fija `CommitResumedByUserId` = autor, `QueuedAtUtc = now`, `AttemptId = null`, limpia `HaltReason` y `HaltedAtUtc`, y fija `UpdatedAtUtc`/`UpdatedByUserId`. **No toca** `AdmissionSequence`, `CommitRequestedByUserId`, `CommitRequestedAtUtc`, `CommitMode`, `AppliedRows` ni el contador de admisión. No comprueba las 24 h de la subida: solo cuentan antes de `Committing` (06).
+  2. Si afecta una fila: la auditoría **`ImportCommitResumed`** y 202 con la vista, igual que la admisión (PA-1 de 9g-1).
+  3. Si no: el camino de admisión de 9g-1 sin cambios (incremento del contador y compare-and-set sobre `Validated`). Si también falla, 409 `InvalidStateTransition`, y el resultado fallido revierte el incremento. Así, un trabajo detenido con otro modo, uno en `Committing` sin detención (en curso o esperando su primer turno), uno ya reanudado por otra petición y cualquier otro estado reciben 409 sin efectos: ni contador, ni auditoría, ni cambio en la fila (tampoco en `RowVersion`).
+- La condición extra `HaltReason = <el leído>` asegura que la auditoría nombra el motivo que esta petición limpió. Dos reanudaciones se serializan con el candado, y una detención solo se fija sobre un trabajo no detenido. Si la detención cambió entre la lectura y el *compare-and-set*, no se afecta ninguna fila y la petición recibe 409.
+- El mensaje de `NotAdmitted` cubre la reanudación: "no se puede confirmar ni reanudar: … o está detenida con otro modo".
+- **`OrganizationAudit.Actions.ImportCommitResumed`**: entidad `ImportJob`. El actor es quien reanuda (el usuario autenticado, `ActorKind = User`). El *scope* es `{ mode, admissionSequence, haltReason, requestedByUserId }`: el motivo limpiado y el solicitante original, porque 06 pide registrar "al solicitante original y a quien reanuda". No incluye CSV, filas, hashes ni otros datos personales. La entrada `ImportCommitRequested` de la admisión nunca se reescribe, y la reanudación no asigna otra posición.
+- `Imports_Commit`: el resumen y la descripción de OpenAPI cubren la reanudación. `openapi/v1.json` y `packages/api-client/src/generated` regenerados (solo cambia el texto). TST-050 no cambia: la operación y su *fixture* son los de 9g-1.
+- **8104187946 (a):** el `SUPUESTO` del 503 del candado (`ImportCommitRules.LockNotGrantedCode`, el comentario del endpoint y §19) tenía un motivo equivocado. `SqlIdempotencyStore.CompleteAsync` **ya descarta** una reserva en curso cuya respuesta es 400 o más, así que un 409 sin commit tampoco quedaría guardado con la clave. El 503 con `Retry-After` es la respuesta correcta porque la contención es transitoria, no por la caché.
+- **8104187946 (b):** una prueba demuestra que la misma `Idempotency-Key`, después de un 409 sin efectos, se ejecuta otra vez (no se repite el rechazo).
+
+### Supuestos y preguntas abiertas (parte 9g-2)
+
+- `SUPUESTO:` todavía no se encola nada al reanudar (`ImportCommitJob` es de 9g-3). 06 encola en la misma transacción cuando exista. Mientras tanto, una reanudada espera en `Committing` con `AttemptId` nulo y `CommitResumedByUserId` fijado. Por eso queda fuera del conjunto de "nunca tomadas" (`ImportTurnJob.IsNeverTakenCommit` y el índice filtrado `IX_ImportJob_TenantId_AdmissionSequence_NeverTaken`) y compite con su `QueuedAtUtc` propio, como pide el Orden de toma.
+- `SUPUESTO:` el *payload* de `ImportCommitResumed`. 06 nombra la acción, pero no su contenido; el *scope* elegido es el mínimo que registra a ambos actores y el motivo limpiado.
+- `SUPUESTO:` reanudar exige el contrato de encargo vigente (`DpaGuard`), igual que la admisión: el orden de 9g-1 no cambia.
+- La reanudación se intenta primero, así que el camino de admisión solo corre si no hay una detención con ese modo. Un `commit` sobre un trabajo `Validated` nunca entra al compare-and-set de la reanudación, porque exige `Committing`.
+
+### Trazabilidad (parte 9g-2)
+
+- RF-ADM-007, **sin acreditarlo**: faltan la confirmación (9g-3), 9f-2c-2 y la página (9h). Ninguna prueba nueva lleva el prefijo `RF_ADM_007_CA`, y no entra en `tools/gates/implemented-rf.txt`. `Imports:Enabled` sigue apagado. Los cinco puntos de la compuerta de encendido de §15 (resolución 8070338663 en #533) y la condición 2 de 8093441960 (#547, cero efectos comprobados antes de `Failed`) siguen abiertos.
+- `StructureEndpointsTests.ImportsResume.cs` (3 pruebas, nuevas) y una en `StructureEndpointsTests.ImportsCommit.cs`. `CommitRow` ahora incluye `CommitResumedByUserId`, `HaltReason`, `HaltedAtUtc`, `UpdatedByUserId` y `AppliedRows`, así que los "sin cambios" de 9g-1 también los comparan.
+  - `…_a_halted_confirmation_resumes_with_the_same_mode_keeping_its_position_its_requester_and_the_audit_of_its_admission`:
+    - escenario: una admisión real (posición 1 con su `ImportCommitRequested`), después detenida en SQL (`RetriesExhausted`, una fila aplicada, cola y hora de solicitud una hora atrás);
+    - 404 a un alcance menor que no la subió y a otro tenant, sin cambios;
+    - otro administrador reanuda: 202 con `Location`, `Committing`, sin `haltReason`, igual a `GET`;
+    - en SQL, la fila es la detenida salvo `CommitResumedByUserId` = el id conocido de quien reanuda, `QueuedAtUtc = now`, detención nula, `AttemptId` nulo y `UpdatedAtUtc`/`UpdatedByUserId`; `AdmissionSequence`, `CommitRequestedByUserId`, `CommitRequestedAtUtc`, `CommitMode` y `AppliedRows` no cambian, y el contador sigue en 1;
+    - un solo `ImportCommitResumed` con actor `User` = quien reanuda y el *scope* exacto (`ValidOnly`, 1, `RetriesExhausted`, el solicitante); el `ImportCommitRequested` es el mismo (secuencia, *scope* y hash);
+    - nada en el *outbox*;
+    - otra reanudación, ya sin detención: 409 sin cambios;
+    - una nueva detención (`KeyConflict`) la reanuda el solicitante, con su propia entrada y la misma posición.
+  - `…_a_resumption_with_another_mode_or_of_a_confirmation_not_halted_is_a_409_that_changes_nothing`:
+    - 409 `InvalidStateTransition` en tres casos: detenida con otro modo, en `Committing` esperando su primer turno (con los dos modos) y en curso (`AttemptId` fijado);
+    - después de cada 409: la fila igual (con `RowVersion`), el contador en 3 y ninguna auditoría nueva;
+    - con su modo, la detenida se reanuda;
+    - un trabajo subido hace 5 días y detenido se reanuda: las 24 h no aplican. Conserva su `AdmissionSequence` (90), la hora y el solicitante, y el contador no cambia.
+  - `…_of_concurrent_resumptions_exactly_one_wins_and_the_same_key_repeats_its_answer`:
+    - 6 reanudaciones simultáneas del mismo trabajo (`Task.WhenAll`), con claves distintas y de dos personas: exactamente un 202, cinco 409 `InvalidStateTransition`, una auditoría y el contador igual;
+    - la clave ganadora repite su 202 byte por byte (`Idempotent-Replayed: true`, misma `Location`), sin otra reanudación;
+    - la clave de una perdedora se ejecuta otra vez (su 409 no se guardó) y recibe otro 409, sin efectos.
+  - `…_the_same_key_after_a_409_without_effects_runs_again_instead_of_repeating_the_refusal` (8104187946 b):
+    - un `commit` sobre un trabajo `Uploaded` con una clave da 409, y no queda `IdempotencyRecord` para esa clave;
+    - el trabajo pasa a `Validated` en SQL: la misma clave y el mismo cuerpo dan 202 sin `Idempotent-Replayed`, con la posición 1 y una auditoría;
+    - desde ahí, la clave repite ese 202.
+- Las rutas de 503 con la función apagada y de `DpaNotAccepted` ya están cubiertas en 9g-1; no se duplican.
+
+### Mutaciones (parte 9g-2)
+
+Cada mutación se aplicó sobre `ImportCommits.cs`, se corrieron las pruebas `*commit*` y `*resum*` de `Jornada.IntegrationTests` (53) y se restauró el archivo desde su copia.
+
+| Mutación | Resultado |
+|---|---|
+| Sin `HaltedAtUtc IS NOT NULL` en el compare-and-set de la reanudación | rojas: las 3 de reanudación y `…_a_lost_response_…` (un `Committing` sin detención se "reanuda") |
+| Sin `CommitMode = @mode` | roja: `…_another_mode_or_of_a_confirmation_not_halted_…` (la detenida en `AllOrNothing` se reanuda con `ValidOnly`) |
+| La reanudación también cambia `AdmissionSequence` (+1000) | rojas: las 3 de reanudación |
+| La reanudación también incrementa el contador | rojas: las 3 de reanudación |
+| La reanudación no limpia `HaltedAtUtc` | rojas: las 3 de reanudación (la segunda reanudación y las concurrentes ganan más de una vez) |
+
+La condición `HaltReason = <el leído>` es defensiva (la carrera que cubre no se puede provocar desde HTTP). Quitarla no pone ninguna prueba en rojo.
+
+### Cambios a docs propuestos (parte 9g-2)
+
+Van en un PR de documentación aparte:
+
+- 06 ENT-ImportJob (Detención en `Committing`) y el catálogo de auditoría de 07: el *payload* de `ImportCommitResumed`, `{ mode, admissionSequence, haltReason, requestedByUserId }`, con quien reanuda como actor.
+- 07 (fila de `POST /imports/{id}/commit`): la reanudación responde el mismo 202 que la admisión, y el 409 `InvalidStateTransition` cubre la detenida con otro modo, la no detenida y la ya reanudada.
+- 07 §1.4: un `409 IdempotentRequestAlreadyApplied` tipado para una clave `Committed` sin respuesta guardada. Lo recomendó el dueño en #54 (comentario 8104185021). Queda **pendiente de la compatibilidad de los clientes y no se implementa aquí**: hoy sigue el 409 `Conflict` genérico de §19.
+
+### Comandos (parte 9g-2)
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias.
+- `dotnet test tests/Jornada.ArchitectureTests -c Release`: 241/241.
+- `dotnet test tests/Jornada.Modules.Organization.Tests -c Release`: 785/785.
+- `dotnet test tests/Jornada.IntegrationTests -c Release -- --filter-class "*Tst050Tests" --filter-class "*StructureEndpointsTests" --filter-class "*Import*" --filter-class "*ApiOperationTests"`: 230/230 (incluye las 4 nuevas y `Tst050Tests` sin cambios); `--filter-method "*commit*" --filter-method "*resum*"`: 53/53.
+- `pnpm --filter @jornada/api-client generate` y `typecheck`, y `prettier --check` sobre lo generado: sin hallazgos.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos tocados: sin cambios.
+- `python3 tools/check_rf_tests.py` y `python3 tools/check_sec_tests.py`: OK.
+
+### Rollback (parte 9g-2)
+
+- Revertir el PR. Sin migraciones. Con el interruptor apagado no hay trabajos detenidos reales (no hay `ImportCommitJob`). Las entradas `ImportCommitResumed` que existieran (solo en pruebas) se quedan, porque la auditoría es append-only.
