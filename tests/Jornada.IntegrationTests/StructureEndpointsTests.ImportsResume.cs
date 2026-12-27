@@ -13,7 +13,7 @@ namespace Jornada.IntegrationTests;
 /// with the mode fixed at the admission puts the job back to wait for its turn with who resumes it, keeps its position, its requester, the hour of its
 /// admission and its mode, clears the halt and records <c>ImportCommitResumed</c> without touching the counter nor the <c>ImportCommitRequested</c> of the
 /// admission; a job not halted, halted with another mode, or already resumed by another request is a 409 that changes nothing; and of concurrent
-/// resumptions exactly one wins. Nothing is enqueued yet (the confirmation itself arrives with 9g-3).
+/// resumptions exactly one wins. The resumption enqueues <c>ImportCommitJob</c> in its transaction (part 9g-3a); a 409 enqueues nothing.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -85,8 +85,8 @@ public sealed partial class StructureEndpointsTests
         scope["requestedByUserId"]!.GetValue<string>().ShouldBe(requesterUser.ToString("D"));
         scope.Select(static pair => pair.Key).Order(StringComparer.Ordinal).ShouldBe(["admissionSequence", "haltReason", "mode", "requestedByUserId"]);
         Entry(entries.Single(entry => entry.Action == "ImportCommitRequested")).ShouldBe(admission, "the entry of the admission is never rewritten");
-        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM outbox.OutboxMessage WHERE PayloadJson LIKE '%{job:D}%';"))
-            .ShouldBe("0", "nothing is enqueued until ImportCommitJob exists (9g-3)");
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(2, "06: the resumption enqueues ImportCommitJob, after the one of the admission");
+        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM outbox.OutboxMessage WHERE PayloadJson LIKE '%{job:D}%';")).ShouldBe("2");
 
         // Again, now that it is not halted: 409 with no effect.
         var again = await CommitAsync(resumer, job, "ValidOnly");
@@ -94,6 +94,7 @@ public sealed partial class StructureEndpointsTests
         (await JobAsync(identity.Database, TestDatabase.TenantA, job)).ShouldBe(row);
         (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L);
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitResumed';")).ShouldBe("1");
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(2, "a 409 enqueues nothing");
 
         // Halted again (a new halt, another reason): resumed again by the requester, with its own entry and the same position.
         await HaltAsync(identity.Database, job, "KeyConflict", now);
@@ -105,6 +106,7 @@ public sealed partial class StructureEndpointsTests
             SELECT STRING_AGG(JSON_VALUE(ScopeJson, '$.haltReason'), ',') WITHIN GROUP (ORDER BY Seq) FROM compl.AuditEntry WHERE Action = 'ImportCommitResumed';
             """)).ShouldBe("RetriesExhausted,KeyConflict");
         (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L);
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(3);
     }
 
     [Fact]
@@ -138,6 +140,7 @@ public sealed partial class StructureEndpointsTests
             answer.Code.ShouldBe("InvalidStateTransition", name);
             (await JobAsync(identity.Database, TestDatabase.TenantA, job)).ShouldBe(before, $"{name}: the row, its version included");
             (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(3L, $"{name}: the increment of the admission path rolls back");
+            (await CommitRequestsAsync(identity.Database, job)).ShouldBe(1, $"{name}: only the request of its admission; a 409 enqueues nothing");
         }
 
         (await ImportScalarAsync(identity.Database, """
@@ -147,6 +150,7 @@ public sealed partial class StructureEndpointsTests
         // With its own mode the halted one resumes.
         (await CommitAsync(admin, halted, "AllOrNothing")).Status.ShouldBe(HttpStatusCode.Accepted);
         (await JobAsync(identity.Database, TestDatabase.TenantA, halted)).HaltedAtUtc.ShouldBeNull();
+        (await CommitRequestsAsync(identity.Database, halted)).ShouldBe(2);
 
         // The 24 h of the upload count only before Committing: a job uploaded days ago and halted resumes all the same.
         var old = await SeedJobAsync(identity.Database, TestDatabase.TenantA, "Committing", now.AddDays(-5));
@@ -185,6 +189,7 @@ public sealed partial class StructureEndpointsTests
             .ShouldAllBe(static answer => answer.Status == HttpStatusCode.Conflict && answer.Code == "InvalidStateTransition");
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitResumed';")).ShouldBe("1");
         (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L);
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(2, "the admission's and exactly one resumption's: concurrent resumptions enqueue one confirmation");
         var row = await JobAsync(identity.Database, TestDatabase.TenantA, job);
         (row.HaltedAtUtc, row.AdmissionSequence).ShouldBe(((DateTime?)null, (long?)1L));
 
@@ -199,6 +204,7 @@ public sealed partial class StructureEndpointsTests
         (retried.Status, retried.Code, retried.Replayed).ShouldBe((HttpStatusCode.Conflict, (string?)"InvalidStateTransition", (string?)null));
         (await JobAsync(identity.Database, TestDatabase.TenantA, job)).ShouldBe(row);
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitResumed';")).ShouldBe("1");
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(2, "neither the replay nor the retried loser enqueue again");
     }
 
     /// <summary>What identifies an entry of the audit log and what it says, its hash included.</summary>
@@ -215,12 +221,13 @@ public sealed partial class StructureEndpointsTests
 
     /// <summary>
     /// Halts a confirmation of tenant A as 06 says (Detención en <c>Committing</c>): the reason, the instant, one row applied and the turn let go
-    /// (<c>AttemptId</c> null). The queue and the hour of the request move back an hour, so a resumption that rewrote them would show.
+    /// (<c>AttemptId</c> null). The queue, the hour of the request and the last update move back an hour, so a resumption that rewrote the first two, or
+    /// that stopped writing <c>UpdatedAtUtc</c>, would show (MINOR 5063508939 of #554).
     /// </summary>
     private static Task HaltAsync(TestDatabase database, Guid job, string reason, DateTime now) => ImportSqlAsync(database, $"""
         UPDATE org.ImportJob SET HaltReason = '{reason}', HaltedAtUtc = {SqlInstant(now.AddMinutes(-10))}, AttemptId = NULL, AppliedRows = 1,
             LastProgressAtUtc = {SqlInstant(now.AddMinutes(-11))}, QueuedAtUtc = DATEADD(HOUR, -1, QueuedAtUtc),
-            CommitRequestedAtUtc = DATEADD(HOUR, -1, CommitRequestedAtUtc)
+            CommitRequestedAtUtc = DATEADD(HOUR, -1, CommitRequestedAtUtc), UpdatedAtUtc = DATEADD(HOUR, -1, UpdatedAtUtc)
         WHERE Id = '{job}' AND Status = 'Committing' AND HaltedAtUtc IS NULL;
         """);
 

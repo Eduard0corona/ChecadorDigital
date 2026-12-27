@@ -65,8 +65,9 @@ public sealed partial class StructureEndpointsTests
             SELECT JSON_VALUE(ScopeJson, '$.mode') + ':' + JSON_VALUE(ScopeJson, '$.admissionSequence') FROM compl.AuditEntry
             WHERE Action = 'ImportCommitRequested' AND EntityType = 'ImportJob' AND EntityId = '{first}';
             """)).ShouldBe("ValidOnly:1");
-        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM outbox.OutboxMessage WHERE PayloadJson LIKE '%{first:D}%';"))
-            .ShouldBe("0", "nothing is enqueued until ImportCommitJob exists (9g-3)");
+        // 06 Concurrencia (part 9g-3a): the same transaction enqueues ImportCommitJob through the outbox, once, and nothing else about the job.
+        (await CommitRequestsAsync(identity.Database, first)).ShouldBe(1, "one ImportCommitRequestedV1 with the admission");
+        (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM outbox.OutboxMessage WHERE PayloadJson LIKE '%{first:D}%';")).ShouldBe("1");
         (await GetImportAsync(admin, first)).Json!.ToJsonString().ShouldBe(admitted.Json.ToJsonString(), "the 202 is the import as GET shows it");
 
         // Another validated import, after: the next position, with its own mode.
@@ -128,6 +129,10 @@ public sealed partial class StructureEndpointsTests
 
             sequences.Order().ShouldBe(Enumerable.Range((int)before + 1, count).Select(static value => (long)value));
             (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(before + count);
+            foreach (var job in jobs)
+            {
+                (await CommitRequestsAsync(identity.Database, job)).ShouldBe(1, "each admission enqueues its own confirmation, once");
+            }
         }
 
         // One ImportCommitRequested per admission (2 + 6), each with its own position.
@@ -167,6 +172,7 @@ public sealed partial class StructureEndpointsTests
             answer.Code.ShouldBe("InvalidStateTransition", name);
             (await JobAsync(identity.Database, TestDatabase.TenantA, job)).ShouldBe(before, name);
             (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L, $"{name}: the increment rolls back with the 409");
+            (await CommitRequestsAsync(identity.Database, job)).ShouldBe(job == admitted ? 1 : 0, $"{name}: a 409 enqueues nothing");
         }
 
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';")).ShouldBe("1");
@@ -211,6 +217,7 @@ public sealed partial class StructureEndpointsTests
         (await CounterAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1L);
         (await JobAsync(identity.Database, TestDatabase.TenantA, job)).AdmissionSequence.ShouldBe(1L);
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';")).ShouldBe("1");
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(1, "the replay enqueues nothing again");
 
         // The same key with another body: 422, and nothing changes.
         (await CommitAsync(admin, job, new JsonObject { ["mode"] = "AllOrNothing" }, key)).Code.ShouldBe("IdempotencyKeyReused");
@@ -293,6 +300,7 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, $"""
             SELECT CONCAT(SUM(IIF(EntityId = '{job}', 1, 0)), ':', SUM(IIF(EntityId = '{lost}', 1, 0))) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';
             """)).ShouldBe("1:1");
+        (await CommitRequestsAsync(identity.Database, job), await CommitRequestsAsync(identity.Database, lost)).ShouldBe((1, 1), "no second request either");
     }
 
     [Fact]
@@ -333,6 +341,7 @@ public sealed partial class StructureEndpointsTests
         row.Status.ShouldBe("Validated");
         row.AdmissionSequence.ShouldBeNull();
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';")).ShouldBe("0");
+        (await CommitRequestsAsync(identity.Database, job)).ShouldBe(0);
     }
 
     // Imports on, with the clock of the test for the API (the hour of the admission and the 24 h); the bearer tokens, issued at the real hour, are still
@@ -362,6 +371,13 @@ public sealed partial class StructureEndpointsTests
         await command.ExecuteNonQueryAsync(Token);
         return id;
     }
+
+    /// <summary>The confirmations of <paramref name="job"/> asked for through the outbox (<c>ImportCommitRequestedV1</c>, part 9g-3a).</summary>
+    private static async Task<int> CommitRequestsAsync(TestDatabase database, Guid job) => int.Parse(
+        (await ImportScalarAsync(database, $"""
+            SELECT COUNT(*) FROM outbox.OutboxMessage WHERE Type = 'ImportCommitRequestedV1' AND JSON_VALUE(PayloadJson, '$.importJobId') = '{job:D}';
+            """))!,
+        System.Globalization.CultureInfo.InvariantCulture);
 
     private static async Task<long?> CounterAsync(TestDatabase database, TenantId tenant)
     {

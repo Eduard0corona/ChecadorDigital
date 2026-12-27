@@ -1,0 +1,353 @@
+using System.Text.Json;
+using Jornada.Application;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Organization.Importing;
+using Jornada.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The consumer of the confirmation, <c>ImportCommitJob</c>, against SQL Server with a controlled clock (06 ENT-ImportJob: Turno por tenant, Orden de toma,
+/// Retomas acotadas, Detención en <c>Committing</c>; 05 §9.2; BLK-F1-009 part 9g-3a):
+/// <list type="bullet">
+///   <item>it takes the turn in the order of 06: what waits since earlier across kinds and resumptions, and among the confirmations never taken the lowest
+///   <c>AdmissionSequence</c>, whatever their clocks; when it is another's turn it asks for that job;</item>
+///   <item>in this cut it applies no row: it halts the confirmation with <c>ApplyNotAvailable</c>, audited by the system, with the turn released and the next
+///   import asked for; never <c>Committed</c>, <c>Failed</c> nor a receipt;</item>
+///   <item>a fallen attempt is taken back with its count, the stale attempt changes nothing, and past the limit the confirmation halts with
+///   <c>RetriesExhausted</c> (never <c>Failed</c>: the proof of zero effects is part 9g-3b);</item>
+///   <item>the halt is one transaction with its audit and the request of the next; a failure gives the turn up and schedules the take back;</item>
+///   <item>two instances never hold the turn at once, another tenant neither sees nor waits, and the maintenance asks again for a fallen confirmation;</item>
+///   <item>no log carries a value of the file nor its path (TST-076).</item>
+/// </list>
+/// </summary>
+public sealed partial class ImportValidationTests
+{
+    [Fact]
+    [Trait("TST", "TST-076")]
+    public async Task RF_ADM_007_a_confirmation_takes_its_turn_in_the_order_of_06_and_halts_with_apply_not_available_without_any_effect_and_asks_for_the_next()
+    {
+        await using var world = await WorldAsync();
+
+        // An upload that waits since before everything, three confirmations never taken whose clocks invert their positions (ADR-015), and a later upload.
+        var early = await world.UploadAsync(TestDatabase.TenantA, T0.AddMinutes(-1), File("E-001,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+        var c1 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0.AddMinutes(3), "E-101");
+        var c2 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 2, queuedAt: T0.AddMinutes(1), "E-102");
+        var c3 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 3, queuedAt: T0.AddMinutes(2), "E-103");
+        var late = await world.UploadAsync(TestDatabase.TenantA, T0.AddMinutes(5), File("E-005,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+
+        // What waits since earlier goes first across kinds: the upload. The confirmation delivered first takes nothing and asks for its validation.
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", null, false, 0, 0));
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([early]);
+        (await world.RunAsync(world.One, TestDatabase.TenantA, early)).ShouldBe("Validated");
+
+        // Its end releases the turn to the set of the confirmations never taken (it waits since T0 + 1 min, before the later upload), and inside it to the
+        // lowest position, not to the earliest clock: ImportCommitRequestedV1 of c1 (06, Orden de toma).
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c1]);
+
+        // c2 delivered: not its turn although its clock is the earliest; it asks for c1 again.
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c2)).ShouldBe(new CommitState("Committing", null, false, 0, 0));
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c1, c1]);
+
+        // c1 takes it and, the application of the rows not being built (9g-3b), halts: no row applied, its rows as they were, the turn released, one
+        // ImportCommitHalted by the system, and the next asked for.
+        world.Clock.Now = T0.AddMinutes(20);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 0));
+        (await world.HaltedAtAsync(TestDatabase.TenantA, c1)).ShouldBe(world.Clock.Now.UtcDateTime);
+        (await world.RowsAsync(TestDatabase.TenantA, c1)).Select(static row => (row.Number, row.Status)).ShouldBe([(2, "Valid"), (3, "Error")]);
+        var (action, scope) = (await world.AuditAsync(TestDatabase.TenantA, c1)).ShouldHaveSingleItem();
+        action.ShouldBe("ImportCommitHalted");
+        var payload = JsonDocument.Parse(scope).RootElement;
+        (payload.GetProperty("reason").GetString(), payload.GetProperty("appliedRows").GetInt32()).ShouldBe(("ApplyNotAvailable", 0));
+        payload.EnumerateObject().Select(static property => property.Name).Order(StringComparer.Ordinal).ShouldBe(["appliedRows", "reason"]);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitHalted' AND (ActorKind <> 'System' OR ActorUserId IS NOT NULL);"))
+            .ShouldBe(0, "the actor is the system");
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c1, c1, c2], "its halt asks for the next position");
+
+        // Then c2 and c3 in their positions, and after the last confirmation the later upload.
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c2)).HaltReason.ShouldBe("ApplyNotAvailable");
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c1, c1, c2, c3]);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c3)).HaltReason.ShouldBe("ApplyNotAvailable");
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([early, late]);
+
+        // Delivered again, a halted confirmation is not advanced (06: only a resumption takes it out): nothing changes.
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c1)).HaltReason.ShouldBe("ApplyNotAvailable");
+        (await world.AuditAsync(TestDatabase.TenantA, c1)).Count.ShouldBe(1);
+
+        // Never Committed, Failed nor a receipt in this cut; no row applied nor isolated.
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status IN ('Committed', 'Failed') OR FailureCode IS NOT NULL;")).ShouldBe(0);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJobRow WHERE Status IN ('Applied', 'Isolated');")).ShouldBe(0);
+        world.Logs.Text().ShouldContain("|3924|");
+        world.Logs.ShouldNotLeak(world.Files, "E-101", "E-102", "E-103");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_resumed_confirmation_competes_with_its_own_turn_and_never_with_its_position_among_those_never_taken()
+    {
+        await using var world = await WorldAsync();
+
+        // c1 was admitted first (position 1) and resumed later (its turn of its own, T0 + 10 min); c2 was never taken and waits since T0 + 5 min.
+        var c1 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0.AddMinutes(10), "E-101", resumed: true);
+        var c2 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 2, queuedAt: T0.AddMinutes(5), "E-102");
+
+        // The resumed one keeps its precedence against conflicts but not its priority by age (06, Orden de toma): c2 goes first.
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", null, false, 0, 0));
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c2]);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c2)).HaltReason.ShouldBe("ApplyNotAvailable");
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).ShouldBe([c2, c1]);
+
+        // Then c1, taken with its count at 0 (it waited without an attempt) and halted again.
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET RetakeCount = 2 WHERE Id = '{c1}';");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 0));
+    }
+
+    [Fact]
+    [Trait("TST", "TST-076")]
+    public async Task RF_ADM_007_a_fallen_attempt_of_confirmation_is_taken_back_with_its_count_and_past_the_limit_halts_with_retries_exhausted_never_failed()
+    {
+        await using var world = await WorldAsync();
+        var job = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0, "E-101");
+        var next = await world.UploadAsync(TestDatabase.TenantA, T0.AddMinutes(1), File("E-002,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+
+        // Taken, and its worker falls without giving the turn up.
+        var first = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+        (first.Outcome, first.RetakeCount).ShouldBe((ImportCommitTurnOutcome.Taken, 0));
+
+        // A delivery within its deadline neither takes it nor counts a retake: the job schedules itself for when the attempt falls (+ the margin).
+        world.Clock.Now = T0.AddMinutes(9);
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", null, true, 0, 0));
+        world.CommitJobs.Scheduled.ShouldBe([(job, T0.AddMinutes(10) + ImportValidationJob.RetakeMargin)]);
+        (await World.TakeCommitAsync(world.Two, TestDatabase.TenantA, next)).Outcome.ShouldBe(ImportCommitTurnOutcome.NothingToDo, "an upload is not a confirmation");
+        (await World.TakeAsync(world.Two, TestDatabase.TenantA, next)).Outcome.ShouldBe(ImportTurnOutcome.NotItsTurn, "the confirmation holds the turn");
+
+        // Past the deadline: taken back with RetakeCount 1; the stale attempt can no longer halt it.
+        var attempt = first.AttemptId!.Value;
+        for (var retake = 1; retake <= 3; retake++)
+        {
+            world.Clock.Now = T0.AddMinutes(10 * retake);
+            var taken = await World.TakeCommitAsync(retake % 2 == 0 ? world.One : world.Two, TestDatabase.TenantA, job);
+            (taken.Outcome, taken.RetakeCount).ShouldBe((ImportCommitTurnOutcome.Retaken, retake));
+            (await World.HaltAsync(world.One, TestDatabase.TenantA, job, attempt, ImportHaltReasons.ApplyNotAvailable)).Error!.Code
+                .ShouldBe(ImportValidationRules.AttemptLostCode, "the stale attempt changes nothing");
+            attempt = taken.AttemptId!.Value;
+        }
+
+        (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", null, true, 3, 0));
+        (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+
+        // The fourth fall goes past the limit (3): the take does not take it; the confirmation halts with RetriesExhausted, audited, keeps everything, lets
+        // the turn go and asks for the next. Never Failed: the proof of zero effects is part 9g-3b (06: "si no se puede hacer, queda detenida").
+        world.Clock.Now = T0.AddMinutes(40);
+        (await World.TakeCommitAsync(world.Two, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.Halted);
+        (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "RetriesExhausted", false, 3, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+        var (action, scope) = (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem();
+        (action, JsonDocument.Parse(scope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitHalted", "RetriesExhausted"));
+        (await world.RowsAsync(TestDatabase.TenantA, job)).Count.ShouldBe(2, "the halt keeps the evidence");
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([next]);
+        (await World.HaltAsync(world.One, TestDatabase.TenantA, job, attempt, ImportHaltReasons.ApplyNotAvailable)).Error!.Code
+            .ShouldBe(ImportValidationRules.AttemptLostCode, "the last attempt neither");
+        (await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.NothingToDo, "halted: only a resumption");
+        world.Logs.Text().ShouldContain("|3922|");
+        world.Logs.ShouldNotLeak(world.Files, "E-101");
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_halt_is_one_transaction_with_its_audit_and_the_next_and_a_failure_gives_the_turn_up_and_schedules_the_take_back()
+    {
+        await using var world = await WorldAsync();
+        var job = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0, "E-101");
+        var next = await world.UploadAsync(TestDatabase.TenantA, T0.AddMinutes(1), File("E-002,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+
+        // A halt outside the closed list is never written.
+        var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => World.HaltAsync(world.One, TestDatabase.TenantA, job, taken.AttemptId!.Value, "El archivo ana.csv"));
+
+        // The audit fails: the halt goes back with it and the next is not asked for. The job gives its turn up (its progress cleared) and schedules its
+        // take back a minute later.
+        world.FailAudit = true;
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AttemptId = NULL WHERE Id = '{job}';");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", null, true, 0, 0));
+        world.FailAudit = false;
+        (await world.HaltedAtAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND LastProgressAtUtc IS NULL;")).ShouldBe(1, "the turn given up");
+        (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBeEmpty();
+        world.CommitJobs.Scheduled.ShouldBe([(job, T0 + ImportValidationJob.RetakeDelays[0])]);
+
+        // That run takes it back at once (one more retake) and halts it, with its audit and the next asked for, in one transaction.
+        world.Clock.Now = T0.AddMinutes(1);
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 1, 0));
+        (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+        (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([next]);
+
+        // When giving the turn up does not answer either, the run throws (Hangfire retries it) and the attempt keeps its turn until its deadline.
+        var other = await world.CommittingAsync(TestDatabase.TenantA, sequence: 2, queuedAt: T0, "E-102");
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET Status = 'Validated' WHERE Id = '{next}';");
+        (world.FailAudit, world.FailAbandon) = (true, true);
+        await Should.ThrowAsync<ImportCommitNotFinishedException>(() => world.RunCommitAsync(world.One, TestDatabase.TenantA, other));
+        (world.FailAudit, world.FailAbandon) = (false, false);
+        (await world.StateAsync(TestDatabase.TenantA, other)).ShouldBe(new CommitState("Committing", null, true, 0, 0));
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, other)).HasAttempt.ShouldBeTrue("within its deadline it is in progress");
+        world.CommitJobs.Scheduled[^1].ShouldBe((other, T0.AddMinutes(11) + ImportValidationJob.RetakeMargin));
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_two_instances_never_hold_the_turn_for_two_confirmations_and_another_tenant_neither_sees_nor_waits_and_maintenance_asks_again()
+    {
+        await using var world = await WorldAsync();
+        var c1 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0.AddMinutes(1), "E-101");
+        var c2 = await world.CommittingAsync(TestDatabase.TenantA, sequence: 2, queuedAt: T0, "E-102");
+        var ofB = await world.CommittingAsync(TestDatabase.TenantB, sequence: 1, queuedAt: T0, "E-201");
+
+        // In B the job of A does not exist (without isolation B would take it): nothing changes in A.
+        (await World.TakeCommitAsync(world.Two, TestDatabase.TenantB, c1)).Outcome.ShouldBe(ImportCommitTurnOutcome.NothingToDo);
+        (await world.StateAsync(TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", null, false, 0, 0));
+
+        // Four takes at once from two instances over the two confirmations of A: exactly one holds, the lowest position.
+        var takes = await Task.WhenAll(
+            World.TakeCommitAsync(world.One, TestDatabase.TenantA, c1),
+            World.TakeCommitAsync(world.Two, TestDatabase.TenantA, c1),
+            World.TakeCommitAsync(world.Two, TestDatabase.TenantA, c2),
+            World.TakeCommitAsync(world.One, TestDatabase.TenantA, c2));
+        takes.Count(static take => take.Holds).ShouldBe(1);
+        takes.Take(2).Count(static take => take.Holds).ShouldBe(1, "c1 has the lowest AdmissionSequence");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE AttemptId IS NOT NULL;")).ShouldBe(1);
+
+        // The confirmation of A in progress does not hold the turn of B.
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantB, ofB)).HaltReason.ShouldBe("ApplyNotAvailable");
+        (await world.CommitRequestedAsync(TestDatabase.TenantB)).ShouldBeEmpty();
+
+        // The worker of c1 falls and its runs are lost. Within the deadline the maintenance asks for nothing; past it, it asks for the job of the turn (06:
+        // "vigila las confirmaciones tomadas sin avance ... y, de respaldo, los jobs que esperan turno"). Once taken, c1 left the set of those never taken
+        // and competes with its own wait (T0 + 1 min), so c2, waiting since T0, goes first (06, Orden de toma); then c1 is taken back. Never a halted one.
+        var asked = (await world.CommitRequestedAsync(TestDatabase.TenantA)).Count;
+        world.Clock.Now = T0.AddMinutes(9);
+        (await World.MaintainAsync(world.One, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(0, 0, null), "in progress: nothing to ask for");
+        world.Clock.Now = T0.AddMinutes(11);
+        (await World.MaintainAsync(world.One, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(0, 0, c2));
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c2)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 0));
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 1, 0));
+        (await world.CommitRequestedAsync(TestDatabase.TenantA)).Skip(asked).ShouldBe([c2, c1], "the maintenance asked for c2, and its halt for c1");
+        (await World.MaintainAsync(world.One, TestDatabase.TenantA)).Value.ShouldBe(new ImportMaintenanceRun(0, 0, null), "halted ones neither hold nor wait");
+    }
+
+    /// <summary>What the confirmation leaves on a job: its state, its halt, whether an attempt holds it, its retakes and its rows applied.</summary>
+    private sealed record CommitState(string Status, string? HaltReason, bool HasAttempt, short Retakes, int AppliedRows);
+
+    private sealed partial class World
+    {
+        public CommitJobs CommitJobs { get; } = new();
+
+        /// <summary>
+        /// A confirmation admitted at <paramref name="queuedAt"/> with its position (as <c>POST /imports/{id}/commit</c> leaves it, 9g-1), with two rows of
+        /// its validation (one valid, one with an error); <paramref name="resumed"/> as a resumption leaves it (9g-2).
+        /// </summary>
+        public async Task<Guid> CommittingAsync(TenantId tenant, long sequence, DateTimeOffset queuedAt, string number, bool resumed = false)
+        {
+            var job = await UploadAsync(tenant, queuedAt, File($"{number},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,"));
+            await ExecuteAsync(tenant, $"""
+                UPDATE org.ImportJob SET Status = 'Committing', TotalRows = 2, ValidRows = 1, ErrorRows = 1, CommitMode = 'ValidOnly',
+                    CommitRequestedByUserId = NEWID(), CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence},
+                    CommitResumedByUserId = {(resumed ? "NEWID()" : "NULL")}
+                WHERE Id = '{job}';
+                INSERT INTO org.ImportJobRow (TenantId, ImportJobId, RowNumber, Status) VALUES ('{tenant.Value}', '{job}', 2, 'Valid'), ('{tenant.Value}', '{job}', 3, 'Error');
+                """);
+            return job;
+        }
+
+        // ImportCommitJob as the worker runs it, inside its tenant (TenantJobFilter); what it leaves.
+        public async Task<CommitState> RunCommitAsync(ServiceProvider instance, TenantId tenant, Guid job)
+        {
+            using (TenantScope.Begin(tenant))
+            {
+                await using var scope = instance.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                await new ImportCommitJob(
+                        new CommitAbandons(services.GetRequiredService<IDispatcher>(), this),
+                        CommitJobs,
+                        Clock,
+                        services.GetRequiredService<ILogger<ImportCommitJob>>())
+                    .RunAsync(tenant, job, Token);
+            }
+
+            return await StateAsync(tenant, job);
+        }
+
+        public static Task<ImportCommitTurn> TakeCommitAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
+            SendAsync(instance, tenant, new TakeImportCommitTurnCommand(job)).ContinueWith(static task => task.Result.Value!, TaskScheduler.Default);
+
+        public static Task<Result<bool>> HaltAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, string reason) =>
+            SendAsync(instance, tenant, new HaltImportCommitCommand(job, attempt, reason));
+
+        public async Task<CommitState> StateAsync(TenantId tenant, Guid job)
+        {
+            await using var connection = await OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT Status, HaltReason, CASE WHEN AttemptId IS NULL THEN 0 ELSE 1 END, RetakeCount, AppliedRows FROM org.ImportJob WHERE Id = '{job}';";
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            (await reader.ReadAsync(Token)).ShouldBeTrue();
+            return new CommitState(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2) == 1, reader.GetInt16(3), reader.GetInt32(4));
+        }
+
+        public async Task<DateTime?> HaltedAtAsync(TenantId tenant, Guid job)
+        {
+            await using var connection = await OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT HaltedAtUtc FROM org.ImportJob WHERE Id = '{job}';";
+            return await command.ExecuteScalarAsync(Token) is DateTime value ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : null;
+        }
+
+        // The confirmations asked for through the outbox, in the order they were written.
+        public async Task<List<Guid>> CommitRequestedAsync(TenantId tenant) =>
+            [
+                .. (await TextAsync(tenant, "SELECT PayloadJson FROM outbox.OutboxMessage WHERE Type = 'ImportCommitRequestedV1' ORDER BY Id;"))
+                    .Select(static payload => JsonDocument.Parse(payload).RootElement.GetProperty("importJobId").GetGuid()),
+            ];
+    }
+
+    /// <summary>The dispatcher of the commit job, whose abandon fails while <see cref="World.FailAbandon"/>.</summary>
+    private sealed class CommitAbandons(IDispatcher inner, World world) : IDispatcher
+    {
+        public Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken) =>
+            world.FailAbandon && command is AbandonImportCommitCommand
+                ? throw new InvalidOperationException("SQL is not available.")
+                : inner.Send(command, cancellationToken);
+
+        public Task<Result<TResult>> Query<TResult>(IQuery<TResult> query, CancellationToken cancellationToken) => inner.Query(query, cancellationToken);
+    }
+
+    /// <summary>The jobs of the confirmations, recorded instead of given to Hangfire: what each run scheduled and for when.</summary>
+    private sealed class CommitJobs : IImportCommitJobs
+    {
+        private readonly List<(Guid Import, DateTimeOffset At)> _scheduled = [];
+
+        public IReadOnlyList<(Guid Import, DateTimeOffset At)> Scheduled
+        {
+            get
+            {
+                lock (_scheduled)
+                {
+                    return [.. _scheduled];
+                }
+            }
+        }
+
+        public void Enqueue(TenantId tenant, Guid importId)
+        {
+        }
+
+        public void Schedule(TenantId tenant, Guid importId, DateTimeOffset at)
+        {
+            lock (_scheduled)
+            {
+                _scheduled.Add((importId, at));
+            }
+        }
+    }
+}

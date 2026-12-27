@@ -496,7 +496,7 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
         return world;
     }
 
-    private sealed class World(TestDatabase database) : IAsyncDisposable
+    private sealed partial class World(TestDatabase database) : IAsyncDisposable
     {
         public ManualTime Clock { get; } = new(T0);
 

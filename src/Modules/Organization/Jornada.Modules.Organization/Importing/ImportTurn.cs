@@ -1,3 +1,5 @@
+using Jornada.Application;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -121,6 +123,25 @@ internal static class ImportTurn
         }
 
         return candidates.Count == 0 ? null : candidates.MinBy(static candidate => candidate.Key).Job;
+    }
+
+    /// <summary>
+    /// Asks, through the outbox of the transaction of the caller (under the lock of the tenant), for the job of <paramref name="next"/>: its validation
+    /// (<see cref="ImportValidationRequestedV1"/>) or its confirmation (<see cref="ImportCommitRequestedV1"/>, part 9g-3a). The job decides in SQL whether
+    /// it is still its turn, so a request repeated ends without effects (06, Orden de toma).
+    /// </summary>
+    public static void Request(IOutbox outbox, ImportTurnJob next)
+    {
+        ArgumentNullException.ThrowIfNull(outbox);
+        ArgumentNullException.ThrowIfNull(next);
+        if (next.IsValidation)
+        {
+            outbox.Add(new ImportValidationRequestedV1(next.Id));
+        }
+        else
+        {
+            outbox.Add(new ImportCommitRequestedV1(next.Id));
+        }
     }
 
     /// <summary>
