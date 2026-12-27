@@ -16,6 +16,6 @@ export interface PolicyValueDraft {
   validFrom: string | null;
   value: JsonElement;
   /** @nullable */
-  changeReason: string | null;
+  changeReason?: string | null;
   acceptLegalWarning?: boolean;
 }

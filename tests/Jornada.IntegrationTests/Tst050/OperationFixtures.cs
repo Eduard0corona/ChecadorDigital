@@ -1173,18 +1173,13 @@ internal static class OperationFixtures
 
         // API-Admin-Policies (BLK-F1-005 part 5d): the values of the policies, at the level of a group seeded for each test. The first PUT of a key at a
         // level needs no If-Match, and the second credential repeats exactly the value the first one saved, which changes nothing and answers it again.
+        // The PUT is the one both roles of the route may send (BLK-F1-023 part 23f): the method alternative to the photo of a seeded worker, without a reason
+        // (D27), naming a seeded rule equal to the rule by default that is in force for them.
         ["Policies_List"] = new() { Seed = static (database, tenant) => PolicyValueTargetAsync(database, tenant) },
         ["Policies_Set"] = new()
         {
-            Seed = static (database, tenant) => PolicyValueTargetAsync(database, tenant),
-            Body = static (_, ids) => new
-            {
-                scopeType = "PolicyGroup",
-                scopeId = ids["scopeId"],
-                validFrom = "2026-10-01",
-                value = 10,
-                changeReason = "Tolerancia del grupo",
-            },
+            Seed = static (database, tenant) => PhotoAlternativeTargetAsync(database, tenant),
+            Body = static (_, ids) => new { scopeType = "Employee", scopeId = ids["scopeId"], validFrom = "2026-10-01", value = ids["ruleId"] },
         },
 
         // The impact of a value at the level of the seeded group (part 5d-3): it only counts, so every credential gets the same answer.
@@ -1610,6 +1605,23 @@ internal static class OperationFixtures
             ["policy"] = "Attendance",
             ["key"] = "grace_in_minutes",
             ["scopeId"] = group["policyGroupId"],
+        };
+    }
+
+    /// <summary>
+    /// The key <c>Verification.rule_id</c>, a seeded worker (whose rule in force is the rule by default: the tenant names none) and a seeded active rule
+    /// equal to it, so the rule is the method alternative to the photo for the worker (D27, part 23f).
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> PhotoAlternativeTargetAsync(TestDatabase database, TenantId tenant)
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        var rule = await VerificationRuleAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["policy"] = "Verification",
+            ["key"] = "rule_id",
+            ["scopeId"] = employee["employeeId"],
+            ["ruleId"] = rule["ruleId"],
         };
     }
 

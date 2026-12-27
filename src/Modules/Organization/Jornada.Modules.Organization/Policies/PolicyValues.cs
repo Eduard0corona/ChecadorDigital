@@ -21,12 +21,17 @@ namespace Jornada.Modules.Organization.Policies;
 
 /// <summary>A new value of <paramref name="Key"/> of <paramref name="Policy"/> at one level (07 <c>PUT /policies/{policy}/{key}</c>).</summary>
 /// <param name="Author">Who sets it.</param>
-/// <param name="Scope">The scope of the caller for <c>Policy.Configure</c>.</param>
+/// <param name="Scope">The scope of the caller for <c>Policy.Configure</c>: every value of the levels it reaches.</param>
 /// <param name="Policy">The policy, as written in the route (<c>Attendance</c>).</param>
 /// <param name="Key">The key, as written in the route (<c>grace_in_minutes</c>).</param>
 /// <param name="IfMatch">The ETag of the last value of the same level, when it has one.</param>
 /// <param name="Draft">The value.</param>
-internal sealed record SetPolicyValueCommand(UserId Author, EmployeeScope Scope, string Policy, string Key, string? IfMatch, PolicyValueDraft Draft)
+/// <param name="Manages">
+/// The scope of the caller for <c>Policy.Manage</c>: the workers to whom they may assign the method alternative to the photo without a reason (D27,
+/// <see cref="PhotoAlternativeAssignment"/>).
+/// </param>
+internal sealed record SetPolicyValueCommand(
+    UserId Author, EmployeeScope Scope, string Policy, string Key, string? IfMatch, PolicyValueDraft Draft, EmployeeScope Manages)
     : ICommand<PolicyValueView>;
 
 /// <summary>The values of the policies of the tenant, by policy and key, by pages of a cursor (07 <c>GET /policies</c>).</summary>
@@ -56,7 +61,11 @@ internal static class PolicyValueRules
     /// <summary>Another change of the same key and level held its lock for too long (409): the client may send it again.</summary>
     public const string PolicyValuesBusy = "PolicyValuesBusy";
 
-    public static List<Error> Errors(PolicyDefinition? definition, PolicyValueDraft? draft)
+    /// <summary>
+    /// The shape of <paramref name="draft"/>. The reason of the change is asked for unless <paramref name="reasonOptional"/>: the rule of one worker, which
+    /// may be the method alternative to the photo, assigned without a reason (D27; the handler checks it is).
+    /// </summary>
+    public static List<Error> Errors(PolicyDefinition? definition, PolicyValueDraft? draft, bool reasonOptional = false)
     {
         if (draft is null)
         {
@@ -70,7 +79,8 @@ internal static class PolicyValueRules
             errors.Add(Invalid("validFrom", "Falta el primer día en que aplica el valor, en formato aaaa-mm-dd."));
         }
 
-        EmployerRules.Text(errors, "changeReason", draft.ChangeReason, OrganizationDbContext.PolicyValueReasonMaxLength, "El motivo del cambio", required: true);
+        EmployerRules.Text(
+            errors, "changeReason", draft.ChangeReason, OrganizationDbContext.PolicyValueReasonMaxLength, "El motivo del cambio", required: !reasonOptional);
         if (draft.Value.ValueKind == JsonValueKind.Undefined)
         {
             errors.Add(Invalid("value", "Falta el valor de la clave."));
@@ -186,13 +196,14 @@ internal static class PolicyValueRules
 
     /// <summary>
     /// Whether <paramref name="draft"/> repeats <paramref name="last"/> exactly (its first day, value, reason and warning): a <c>PUT</c> sent again, as
-    /// a retry after a lost answer, then changes nothing and answers the value it already made.
+    /// a retry after a lost answer, then changes nothing and answers the value it already made. The alternative to the photo, sent without a reason,
+    /// repeats the one saved with the text of the catalogue.
     /// </summary>
     public static bool Repeats(PolicyValue last, PolicyValueDraft draft, DateOnly from, bool warned)
     {
         using var stored = JsonDocument.Parse(last.ValueJson);
         return last.ValidFrom == from
-            && last.ChangeReason == draft.ChangeReason
+            && last.ChangeReason == PhotoAlternativeAssignment.StoredReason(draft)
             && (last.LegalWarningAcceptedByUserId is not null) == warned
             && JsonElement.DeepEquals(stored.RootElement, draft.Value);
     }
@@ -253,7 +264,10 @@ internal sealed class SetPolicyValueValidator : IValidator<SetPolicyValueCommand
     public IReadOnlyList<Error> Validate(SetPolicyValueCommand instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        return PolicyValueRules.Errors(PolicyCatalog.Find(instance.Policy, instance.Key), instance.Draft);
+        return PolicyValueRules.Errors(
+            PolicyCatalog.Find(instance.Policy, instance.Key),
+            instance.Draft,
+            reasonOptional: PhotoAlternativeAssignment.Fits(instance.Policy, instance.Key, instance.Draft?.ScopeType));
     }
 }
 
@@ -284,7 +298,9 @@ internal sealed class ListPolicyValuesValidator : IValidator<ListPolicyValuesQue
 
 /// <summary>
 /// Saves a new value of a key at a level and a target from a day (RN-222): checks the key (404), the caller, the target (404), what the value names
-/// (a rule of verification) and the legal minimum of an improvement (RN-221, against the legal version in force on its first day). Under the lock of the
+/// (a rule of verification) and the legal minimum of an improvement (RN-221, against the legal version in force on its first day). A value sent with a
+/// reason needs <c>Policy.Configure</c> over its target; one without a reason is the method alternative to the photo of one worker (D27), which needs
+/// <c>Policy.Manage</c> over that worker and a rule that is the alternative (<see cref="PhotoAlternativeAssignment"/>). Under the lock of the
 /// series, the last value of it must be the one the client read (<c>If-Match</c>: 428 without it, 412 when another came in between) and start before the
 /// new one (409); it closes on the first day of the new one, and history is never rewritten. Publishes <see cref="PolicyChangedV1"/> and audits both rows.
 /// </summary>
@@ -310,7 +326,18 @@ internal sealed class SetPolicyValueHandler(
         var scopeType = draft.ScopeType!;
         var scopeId = scopeType == PolicyValueRules.Tenant ? null : draft.ScopeId;
         var validFrom = EmployeeRules.Date(draft.ValidFrom)!.Value;
-        if (await PolicyValueRules.TargetErrorAsync(context, scopeFilter, command.Scope, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } target)
+
+        // The validator lets a value go without a reason only as the rule of one worker: that is the alternative to the photo (D27).
+        var alternative = draft.ChangeReason is null;
+        if (!alternative && command.Scope.IsNothing)
+        {
+            return PhotoAlternativeAssignment.Fits(command.Policy, command.Key, scopeType)
+                ? PhotoAlternativeAssignment.ReasonSent()
+                : PhotoAlternativeAssignment.OnlyTheAlternative();
+        }
+
+        var scope = alternative ? command.Manages : command.Scope;
+        if (await PolicyValueRules.TargetErrorAsync(context, scopeFilter, scope, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } target)
         {
             return target;
         }
@@ -318,6 +345,18 @@ internal sealed class SetPolicyValueHandler(
         if (await ValueErrorAsync(definition, draft.Value, validFrom, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
+        }
+
+        if (alternative)
+        {
+            var employee = scopeId!.Value;
+            var configures = !command.Scope.IsNothing
+                && await command.Scope.IncludesAsync(EmployeeId.From(employee), scopeFilter, cancellationToken).ConfigureAwait(false);
+            var ruleId = Guid.ParseExact(draft.Value.GetString()!, "D");
+            if (await PhotoAlternativeAssignment.ErrorAsync(context, employee, ruleId, validFrom, configures, cancellationToken).ConfigureAwait(false) is { } notAlternative)
+            {
+                return notAlternative;
+            }
         }
 
         var policy = command.Policy;
@@ -371,7 +410,7 @@ internal sealed class SetPolicyValueHandler(
             ScopeId = scopeId,
             ValueJson = JsonSerializer.Serialize(draft.Value),
             ValidFrom = from,
-            ChangeReason = draft.ChangeReason!,
+            ChangeReason = PhotoAlternativeAssignment.StoredReason(draft),
             LegalWarningAcceptedByUserId = warned ? command.Author : null,
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,

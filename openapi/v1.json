@@ -19953,7 +19953,7 @@
           "API-Admin-Policies"
         ],
         "summary": "Guardar un valor nuevo de una clave en un nivel desde una fecha",
-        "description": "Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.",
+        "description": "Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla. Con Policy.Configure se guarda cualquier valor con su changeReason. Sin changeReason solo se guarda el método alternativo a la foto (D27, RF-VER-008): Verification.rule_id de un trabajador del alcance de Policy.Manage, con una regla activa que no pide foto, no permite canales que la regla vigente del trabajador no permite y sigue pidiendo sus demás métodos; se guarda con un texto de catálogo y nunca con un motivo del trabajador. Quien no tiene Policy.Configure recibe 400 si manda changeReason con ese valor y 403 con cualquier otro.",
         "operationId": "Policies_Set",
         "parameters": [
           {
@@ -20102,14 +20102,16 @@
           }
         ],
         "x-rf": [
-          "RF-ADM-012"
+          "RF-ADM-012",
+          "RF-VER-008"
         ],
         "x-sec": [
           "SEC-028",
           "SEC-029"
         ],
-        "x-permission": "Policy.Configure",
+        "x-permission": "Policy.Manage",
         "x-roles": [
+          "HR",
           "ADM"
         ],
         "x-reauth": true
@@ -38168,8 +38170,7 @@
           "scopeType",
           "scopeId",
           "validFrom",
-          "value",
-          "changeReason"
+          "value"
         ],
         "type": "object",
         "properties": {

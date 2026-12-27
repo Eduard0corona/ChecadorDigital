@@ -16,14 +16,16 @@ namespace Jornada.Modules.Organization.Policies;
 /// "ADM", E; RN-220 to RN-222, RF-ADM-012). Reading is <c>Policy.View</c>, like the rules and the groups, with the values of a worker only for whoever
 /// reaches them; writing is <c>Policy.Configure</c> (the administrator) with a recent authentication: 07 §2.2 asks for it to change the rules of
 /// verification, geofences and retention, and a value of <c>Verification.rule_id</c>, of <c>Verification.margin_m</c> or of a key of retention changes them
-/// as much as editing the rule does. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
+/// as much as editing the rule does. The route itself takes <c>Policy.Manage</c> (HR O, ADM A; 07 §2.3) since BLK-F1-023 part 23f: human resources assign
+/// a worker of their scope the method alternative to the photo without a reason (D27, RF-VER-008 CA1), and the handler keeps every other value for
+/// <c>Policy.Configure</c>. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
 /// recent authentication: it only counts. The effective policy of a worker (07 <c>GET /employees/{employeeId}/effective-policy</c>, part 5d-2) is read
 /// with the other routes of a worker.
 /// </summary>
 internal static class PolicyValueEndpoints
 {
     private static readonly ContractExtensions ValueRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM", "AUD", "SUP"]);
-    private static readonly ContractExtensions ValueWrite = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
+    private static readonly ContractExtensions ValueWrite = new(["RF-ADM-012", "RF-VER-008"], ["SEC-028", "SEC-029"], ["HR", "ADM"]);
     private static readonly ContractExtensions EffectiveRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM"]);
     private static readonly ContractExtensions Impact = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
 
@@ -49,8 +51,12 @@ internal static class PolicyValueEndpoints
                 + "advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del "
                 + "último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, "
                 + "warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una "
-                + "autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.")
-            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), ValueWrite)
+                + "autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla. Con Policy.Configure se guarda cualquier valor "
+                + "con su changeReason. Sin changeReason solo se guarda el método alternativo a la foto (D27, RF-VER-008): Verification.rule_id de un "
+                + "trabajador del alcance de Policy.Manage, con una regla activa que no pide foto, no permite canales que la regla vigente del trabajador "
+                + "no permite y sigue pidiendo sus demás métodos; se guarda con un texto de catálogo y nunca con un motivo del trabajador. Quien no tiene "
+                + "Policy.Configure recibe 400 si manda changeReason con ese valor y 403 con cualquier otro.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), ValueWrite)
             .RequireRecentAuthentication()
             .ReturnsEntityTag()
             .Produces<PolicyValueView>()
@@ -135,8 +141,10 @@ internal static class PolicyValueEndpoints
         IDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var scope = await scopes.ResolveAsync(user, Permissions.PolicyConfigure, cancellationToken).ConfigureAwait(false);
-        var result = await dispatcher.Send(new SetPolicyValueCommand(Person(user), scope, policy, key, ifMatch, draft), cancellationToken).ConfigureAwait(false);
+        var configures = await scopes.ResolveAsync(user, Permissions.PolicyConfigure, cancellationToken).ConfigureAwait(false);
+        var manages = await scopes.ResolveAsync(user, Permissions.PolicyManage, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new SetPolicyValueCommand(Person(user), configures, policy, key, ifMatch, draft, manages), cancellationToken)
+            .ConfigureAwait(false);
         return result.ToHttpResult(view => Tagged(response, view.Etag, TypedResults.Ok(view)));
     }
 }

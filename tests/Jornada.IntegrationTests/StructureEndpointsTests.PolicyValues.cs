@@ -48,7 +48,7 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(admin, HttpMethod.Put, Grace, Value("Team", tiendas, "2026-10-01", 10))).Status.ShouldBe(HttpStatusCode.NotFound, "a group is no team");
 
-        // The administrator writes the values (Policy.Configure); human resources do not.
+        // The administrator writes the values (Policy.Configure); human resources do not (only the alternative to the photo of a worker, D27: part 23f).
         (await SendAsync(hr, HttpMethod.Put, Grace, Value("PolicyGroup", tiendas, "2026-10-01", 10))).Status.ShouldBe(HttpStatusCode.Forbidden);
         var (saved, first, firstTag) = await SendAsync(admin, HttpMethod.Put, Grace, Value("PolicyGroup", tiendas, "2026-10-01", 10, "Tolerancia de tiendas"));
         saved.ShouldBe(HttpStatusCode.OK, first.ToJsonString());
