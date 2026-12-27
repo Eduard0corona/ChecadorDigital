@@ -18,6 +18,8 @@ export const personPath = (employeeId: string) => `${PEOPLE}/${encodeURIComponen
 export const workPath = (employeeId: string) => `${personPath(employeeId)}/laboral`;
 /** Where the adscription of a worker changes from a day (UX-078, "Laboral"). */
 export const assignmentChangePath = (employeeId: string) => `${workPath(employeeId)}/adscripcion`;
+/** The policies of a worker (UX-078, "Políticas"): their rule of verification and the method alternative to the photo (D27). */
+export const policiesPath = (employeeId: string) => `${personPath(employeeId)}/politicas`;
 /** The movements of a worker (UX-078, "Movimientos"): the termination, and where it is registered. */
 export const movesPath = (employeeId: string) => `${personPath(employeeId)}/movimientos`;
 export const terminationPath = (employeeId: string) => `${movesPath(employeeId)}/baja`;

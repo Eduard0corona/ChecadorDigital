@@ -382,6 +382,16 @@ export const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
+      // The policies of a worker (UX-078): the rule of verification as the record reads it, and the method alternative to the photo for whoever holds
+      // Policy.Manage (07: PUT /policies/{policy}/{key}; D27, BLK-F1-023 part 23f).
+      {
+        path: 'personas/:employeeId/politicas',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <PersonPage tab="policies" />
+          </RequirePermission>
+        ),
+      },
       // The change of the adscription of a worker from a day (07: POST /employees/{employeeId}/assignments, "HR, ADM").
       {
         path: 'personas/:employeeId/laboral/adscripcion',

@@ -150,3 +150,14 @@ export function expressionOf(
 export function variantTypes(variants: Variants | undefined, mode: Mode): PunchType[] {
   return PUNCH_TYPES.filter((type) => variants?.[mode][type] !== undefined);
 }
+
+/** The methods that take the face of the worker: the photo of evidence and, in phase 2, the face verification (RF-VER-008). */
+const PHOTO = /"(?:SelfieEvidence|FaceVerification)"/;
+
+/**
+ * Whether a rule of the API asks for the photo of evidence (or the face) in some mode or type of punch: the method alternative to the photo is a rule
+ * that never does (D27, RF-VER-008). Only to offer the rules; the API decides whether one is the alternative for a worker.
+ */
+export function asksForPhoto(expression: unknown): boolean {
+  return PHOTO.test(JSON.stringify(expression ?? null));
+}

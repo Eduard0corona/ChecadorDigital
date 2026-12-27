@@ -12,6 +12,7 @@ import { useEmailInvitations } from './EmailInvitations';
 import { canInviteByEmail, lacksEmail } from './emailInvitation';
 import { PersonDataForm } from './PersonDataForm';
 import { PersonMoves } from './PersonMoves';
+import { PersonPolicies } from './PersonPolicies';
 import { PersonWork } from './PersonWork';
 import { statusLabel } from './PeoplePage';
 import {
@@ -20,6 +21,7 @@ import {
   movedOf,
   movesPath,
   personPath,
+  policiesPath,
   terminatedOf,
   useEmployee,
   workPath,
@@ -50,7 +52,8 @@ function BackToPeople() {
 /**
  * UX-078, the record of a worker: their name, number and status, and the tabs that exist so far, "Datos" (the personal data, which the person may
  * change), "Laboral" (the labour relation, the adscriptions and the direct manager), "Movimientos" (the termination) and, for whoever reads the
- * workdays of others (Punch.View), "Jornada", which opens UX-055 (BLK-F1-022 part 22b; its own page, out of the record). Reading it asks for
+ * workdays of others (Punch.View), "Jornada", which opens UX-055 (BLK-F1-022 part 22b; its own page, out of the record), and "Políticas" with the rule of
+ * verification and the method alternative to the photo (BLK-F1-023 part 23f, D27). Reading it asks for
  * Organization.Manage (07: GET /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with
  * the blocks that give them.
  *
@@ -58,7 +61,7 @@ function BackToPeople() {
  * at a kiosk; one without an e-mail is told where to add it. It asks the same permission as the record (07: POST /employees/{employeeId}/invitations,
  * Organization.Manage), and the API decides anyway: whether the account is already active, and whether e-mail is on in the environment (D58).
  */
-export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
+export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' | 'policies' }) {
   const { t } = useTranslation();
   const { employeeId = '' } = useParams();
   const headingId = useId();
@@ -164,6 +167,9 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
         <NavLink className={tabClasses} to={movesPath(person.id)}>
           {t(($) => $.page.people.record.tabs.moves)}
         </NavLink>
+        <NavLink className={tabClasses} to={policiesPath(person.id)}>
+          {t(($) => $.page.people.record.tabs.policies)}
+        </NavLink>
         {canViewWorkdays && (
           <Link className={tabClasses({ isActive: false })} to={employeeWeekPath(person.id, null)}>
             {t(($) => $.page.people.record.tabs.workdays)}
@@ -206,6 +212,8 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
         />
       ) : tab === 'work' ? (
         <PersonWork employee={person} />
+      ) : tab === 'policies' ? (
+        <PersonPolicies employee={person} />
       ) : (
         <PersonMoves employee={person} />
       )}
