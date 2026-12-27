@@ -117,6 +117,12 @@
     cambios a docs propuestos.
 48. `SUPUESTO:` **axe.** La pila de `vitest` de la web no tiene un *helper* de axe (axe solo está en las pruebas E2E de Playwright), así que
     no se agregó prueba de axe ni dependencia nueva.
+49. `SUPUESTO:` **la marca se compara como la compara la base.** `ChangeReason` no tiene intercalación propia: hereda la de la base
+    (`SQL_Latin1_General_CP1_CI_AS` en las pruebas), que compara sin mayúsculas, ancho ni kana y sin los espacios del final. Las
+    consultas de la marca (`InForceFromAsync`, `NamesAsync`, la sustitución en `InForceAsync`) comparan en SQL, así que un motivo que
+    solo cambiara mayúsculas o ancho habría pasado el rechazo exacto del camino general y se leería como la alternativa.
+    `PhotoAlternativeAssignment.IsMarker` compara con `CompareInfo` invariante e `IgnoreCase | IgnoreWidth | IgnoreKanaType`, sin los
+    espacios del final; los acentos cuentan, como en esa intercalación. Hallado en la revisión del dueño de la sesión antes de subir.
 
 ## Preguntas abiertas
 
@@ -170,7 +176,7 @@ Para `docs/security/threat-model.md` cuando exista (BLK-F1-034):
 | Una carrera entre la asignación y el cambio de la regla deja una alternativa que pide la foto (manipulación). | Bloqueos de serie y de regla, comprobaciones bajo ellos y en la transacción del CAS (decisión 44); el cambio de regla rechaza 409 (decisión 45). Prueba paralela de 20 rondas y pruebas deterministas. | Cambios de adscripción, niveles nuevos y empates no bloqueados (precondición 4). |
 | Un administrador retira la preferencia con un cambio "normal" de regla (negación de un derecho). | 409 `PhotoAlternativeInForce` en el camino general (decisión 40). | No hay flujo de retiro legítimo todavía (precondición 1). |
 | Se guarda o filtra el motivo del trabajador (divulgación). | No se pide ni se acepta motivo; se guarda un texto de catálogo igual para todos; ningún evento ni acción distingue a estos trabajadores. | Ninguno conocido. |
-| Alguien escribe el texto de catálogo para fingir una alternativa (suplantación de la marca). | El camino general rechaza ese texto exacto (400). | Una escritura directa en la base, fuera de la API, no está cubierta (igual que cualquier otro valor). |
+| Alguien escribe el texto de catálogo para fingir una alternativa (suplantación de la marca). | El camino general rechaza ese texto en cualquier forma que la base lea igual: mayúsculas, ancho, espacios al final (400; decisión 49). | Una escritura directa en la base, fuera de la API, no está cubierta (igual que cualquier otro valor). |
 | Una asignación sin rastro (repudio). | `PolicyChanged` con actor y rol, autenticación reciente, `If-Match`. | Ninguno conocido. |
 
 ## Contradicciones o huecos de los documentos
@@ -205,7 +211,7 @@ están en `main`, y faltan las precondiciones.
 Resultado en esta rama (27-dic-2026), con `PATH=/root/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 TESTINGPLATFORM_TELEMETRY_OPTOUT=1`:
 
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias, 0 errores.
-- `Jornada.Modules.Organization.Tests` 823/823 (38 en `PhotoAlternativeTests`), `Jornada.Api.Tests` 320/320, `Jornada.ArchitectureTests`
+- `Jornada.Modules.Organization.Tests` 832/832 (47 en `PhotoAlternativeTests`), `Jornada.Api.Tests` 320/320, `Jornada.ArchitectureTests`
   241/241, `Jornada.Modules.TimeTracking.Tests` 539/539, `Jornada.SharedKernel.Tests` 425/425.
 - `Jornada.IntegrationTests` (Testcontainers), un filtro por corrida: `--filter-method "*RF_VER_008*"` 12/12 (en las 20 rondas en
   paralelo, con la salida a destiempo de hasta 80 ms: 13 veces ganó la asignación y 7 el cambio de regla, en dos corridas; sin 5xx); `--filter-class "*Tst050Tests"` 4/4;
@@ -222,7 +228,7 @@ Una por vez sobre el árbol de trabajo, restaurado después de cada una, con un 
 indicadas; las de dominio con `PhotoAlternativeTests`, las de la API con la prueba de integración que nombra la tabla y las de la web con
 `PersonPolicies.test.tsx`.
 
-Sobre el árbol de esta revisión: **26 mutaciones distintas, las 26 mueren** con las pruebas finales (28 corridas válidas). M19 se midió dos
+Sobre el árbol de esta revisión: **27 mutaciones distintas, las 27 mueren** con las pruebas finales (29 corridas válidas). M19 se midió dos
 veces: la primera forma (`if (false)`) no compilaba con `-warnaserror` y no cuenta; la segunda (`values.Count < 0 && …`) murió. M20 y M21
 **sobrevivieron** en la primera corrida (ninguna prueba cambiaba la serie de origen mientras la asignación esperaba, ni tenía una regla
 individual como base): se agregaron `…the_assignment_is_refused_when_the_series_that_gives_the_rule_in_force_changes_while_it_waits` y
@@ -254,6 +260,7 @@ sobreviviría sin ella, pero no se midió antes).
 | M20 | Sin comparar serie y regla vigentes con las bloqueadas | `AssignPhotoAlternativeHandler` | `…the_series_that_gives_the_rule_in_force_changes_while_it_waits` |
 | M21 | La regla individual anterior no sustituye a la alternativa propia | `AssignPhotoAlternativeHandler.InForceAsync` | `…an_individual_rule_of_the_administrator_…` |
 | M22 | La serie de origen no se bloquea | `AssignPhotoAlternativeHandler` | `…waits_for_a_change_of_the_series_…` |
+| M23 | La marca se compara exacta (ordinal), no como la base | `PhotoAlternativeAssignment.IsMarker` | `A_reason_the_database_reads_as_the_marker_is_the_marker` (4 de 9 casos fallan) |
 | W01 | La web no manda `purpose` | `PersonPolicies.tsx` | `RF_VER_008_CA1_human_resources_assign_a_rule_without_the_photo_as_its_own_operation_…` |
 | W02 | `PolicyValuesBusy` se muestra como rechazo | `PersonPolicies.tsx` | `shows the refusal 409 PolicyValuesBusy …` |
 | W03 | Sin el aviso de "no hay regla sin foto" | `PersonPolicies.tsx` | `without an active rule without the photo, …` |
@@ -267,12 +274,17 @@ Contra el punto de partida de la rama con `origin/main` (`6564e6e8`), con esta r
 
 | Parte | Archivos | Líneas |
 |---|---|---|
-| Código (`src/`) | 7 (5) | +787 −113 (+288 −18) |
-| Pruebas .NET (`tests/`) | 5 (4) | +1012 −7 (+374 −10) |
+| Código (`src/`) | 7 (5) | +798 −113 (+288 −18) |
+| Pruebas .NET (`tests/`) | 5 (4) | +1032 −7 (+374 −10) |
 | Web: código e i18n | 6 (6) | +458 −2 (+435 −2) |
 | Web: pruebas | 2 (2) | +379 −1 (+333 −1) |
 | Generado (`openapi/v1.json`, cliente Orval) | 4 (4) | +27 −16 (+11 −10) |
-| Esta nota | 1 (1) | +297 (+164) |
+| Esta nota | 1 (1) | +304 (+164) |
+
+Código y pruebas suman unas 2 670 líneas agregadas, por encima de la guía de ~1 500 por parte. No se partió: el bloqueador de la revisión
+(comprobaciones bajo bloqueo), las guardas de la regla y del camino general y la alternativa estricta protegen la misma escritura, y
+separarlas dejaría en `main` una operación de RH sin alguna de esas protecciones. Para revisarla conviene ir commit por commit (código,
+pruebas, web, nota).
 
 ## Cambios a docs propuestos
 

@@ -238,6 +238,25 @@ public sealed class PhotoAlternativeTests
         PhotoAlternativeAssignment.Fits(policy, key, scopeType).ShouldBe(fits);
     }
 
+    /// <summary>
+    /// A reason of the configuration that the database (CI_AS, without the spaces at the end) would read as the marker of the alternative is the marker:
+    /// in other case or width it would let an administrator forge the preference of a worker. Another accent, or another text, is not.
+    /// </summary>
+    [Theory]
+    [InlineData("Método alternativo a la foto de evidencia (D27): se asigna sin motivo.", true)]
+    [InlineData("método alternativo a la foto de evidencia (d27): se asigna sin motivo.", true)]
+    [InlineData("MÉTODO ALTERNATIVO A LA FOTO DE EVIDENCIA (D27): SE ASIGNA SIN MOTIVO.", true)]
+    [InlineData("Método alternativo a la foto de evidencia (Ｄ２７): se asigna sin motivo.", true)]
+    [InlineData("Método alternativo a la foto de evidencia (D27): se asigna sin motivo.  ", true)]
+    [InlineData("Metodo alternativo a la foto de evidencia (D27): se asigna sin motivo.", false)]
+    [InlineData(" Método alternativo a la foto de evidencia (D27): se asigna sin motivo.", false)]
+    [InlineData("Método alternativo a la foto de evidencia (D27).", false)]
+    [InlineData(null, false)]
+    public void A_reason_the_database_reads_as_the_marker_is_the_marker(string? reason, bool marker)
+    {
+        PhotoAlternativeAssignment.IsMarker(reason).ShouldBe(marker);
+    }
+
     private const string App = """["App"]""";
     private const string OnSiteWithoutPhoto = """{"allOf":[{"anyOf":["RotatingQr","Geofence"]}]}""";
     private const string RemoteDefault = """{"allowedChannels":["Web","App"],"default":{"allOf":[]}}""";

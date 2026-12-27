@@ -141,14 +141,15 @@ public sealed partial class StructureEndpointsTests
         }
 
         // Without purpose the route is the configuration: human resources hold no Policy.Configure (403, whatever the body), and the absence of a reason
-        // never stands for the alternative: the administrator gets 400 on changeReason, also with the text of the catalogue as a reason.
+        // never stands for the alternative: the administrator gets 400 on changeReason, also with the text of the catalogue as a reason, in any case (the
+        // database compares it without case).
         foreach (var body in new[] { Value("Employee", ana, "2026-10-01", withoutPhoto), Unreasoned(ana, "2026-10-01", withoutPhoto), Value("WorkSite", oficina, "2026-10-01", withoutPhoto) })
         {
             (await SendAsync(hr, HttpMethod.Put, ruleKey, body)).Status.ShouldBe(HttpStatusCode.Forbidden, body.ToJsonString());
         }
 
         (await SendAsync(hr, HttpMethod.Put, Grace, Value("Employee", ana, "2026-10-01", 5))).Status.ShouldBe(HttpStatusCode.Forbidden);
-        foreach (var body in new[] { Unreasoned(ana, "2026-10-01", withoutPhoto), Value("Employee", ana, "2026-10-01", withoutPhoto, CatalogueReason) })
+        foreach (var body in new[] { Unreasoned(ana, "2026-10-01", withoutPhoto), Value("Employee", ana, "2026-10-01", withoutPhoto, CatalogueReason), Value("Employee", ana, "2026-10-01", withoutPhoto, CatalogueReason.ToUpperInvariant()) })
         {
             var (status, problem, _) = await SendAsync(admin, HttpMethod.Put, ruleKey, body);
             status.ShouldBe(HttpStatusCode.BadRequest, problem.ToJsonString());

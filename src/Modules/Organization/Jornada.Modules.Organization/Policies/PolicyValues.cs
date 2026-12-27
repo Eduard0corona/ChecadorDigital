@@ -75,7 +75,7 @@ internal static class PolicyValueRules
         }
 
         EmployerRules.Text(errors, "changeReason", draft.ChangeReason, OrganizationDbContext.PolicyValueReasonMaxLength, "El motivo del cambio", required: true);
-        if (draft.ChangeReason == PhotoAlternativeAssignment.Reason)
+        if (PhotoAlternativeAssignment.IsMarker(draft.ChangeReason))
         {
             errors.Add(Invalid(
                 "changeReason",

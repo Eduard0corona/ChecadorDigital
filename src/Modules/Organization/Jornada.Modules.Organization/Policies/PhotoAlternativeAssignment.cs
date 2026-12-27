@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Jornada.Application;
 using Jornada.Application.Auditing;
@@ -45,6 +46,16 @@ internal static class PhotoAlternativeAssignment
 
     /// <summary>The rule is the alternative of a worker, in force or future (409): its expression does not change (BLK-F1-023 part 23f, question 16).</summary>
     public const string RuleIsPhotoAlternative = "RuleIsPhotoAlternative";
+
+    /// <summary>
+    /// Whether <paramref name="text"/> reads as <see cref="Reason"/> to the database: <c>ChangeReason</c> keeps the collation of the database, which
+    /// compares without case, width or kana (CI_AS) and without the spaces at the end, so a reason that only differs in those would read there as the
+    /// marker of the alternative (<see cref="InForceFromAsync"/>, <see cref="NamesAsync"/>). Accents count, as in that collation.
+    /// </summary>
+    public static bool IsMarker(string? text) =>
+        text is not null
+        && CultureInfo.InvariantCulture.CompareInfo.Compare(
+            text.TrimEnd(' '), Reason, CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreKanaType) == 0;
 
     /// <summary>Whether a value of <paramref name="policy"/>.<paramref name="key"/> at <paramref name="scopeType"/> may be the alternative: the rule of one worker.</summary>
     public static bool Fits(string policy, string key, string? scopeType)
