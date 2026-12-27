@@ -115,6 +115,9 @@ internal enum ReviewCause
 
     /// <summary>A <c>breakType</c> on a punch that is not a <c>BreakStart</c> (question 14 of the note).</summary>
     BreakTypeMismatch = 4,
+
+    /// <summary>The user of the token is not the bound worker: accepted (10 BLK-F1-013 §3), but 07 §4.3 wants them to be the same (10 §10).</summary>
+    SubmittedByAnotherWorker = 8,
 }
 
 /// <summary>
@@ -173,7 +176,7 @@ internal abstract record SubmissionOutcome
     /// <param name="Time">The trusted time (RN-007).</param>
     /// <param name="AtCapture"><see cref="DeviceAtCapture.Active"/>, <see cref="DeviceAtCapture.RevokedAfterCapture"/> or <see cref="DeviceAtCapture.BeforeBinding"/>.</param>
     /// <param name="Signals">The signals of the steps of the validation, each code once, in the order of the steps.</param>
-    /// <param name="SubmittedByAnotherWorker">The user of the token is not the bound worker (accepted, RF-VER-013; 13e stores <c>SubmittedByUserId</c>).</param>
+    /// <param name="SubmittedByAnotherWorker">The user of the token is not the bound worker: accepted in review (13e stores <c>SubmittedByUserId</c>).</param>
     /// <param name="Sequence">The check of <c>deviceSeq</c>, with what the caller stores and whether it raises the security event.</param>
     /// <param name="ForcedReview">What sends it to review whatever the thresholds say.</param>
     /// <param name="EffectiveBreakType">The <c>breakType</c> to store: the one of the envelope, or null when it does not go with the type.</param>

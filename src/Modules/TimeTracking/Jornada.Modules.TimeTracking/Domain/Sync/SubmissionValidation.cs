@@ -65,7 +65,8 @@ internal static class SubmissionValidation
                 return Reject(SubmissionRejection.SignatureInvalid, envelope);
         }
 
-        // 4. The identity and the tenant: the worker is the one bound to the device; the token only authenticates the channel (10 BLK-F1-013 §3).
+        // 4. The identity and the tenant: the worker is the one bound to the device; the token only authenticates the channel (10 BLK-F1-013 §3). Where 07
+        // §4.3 wants the worker of the envelope and of the token to be that one, the punch is kept in review with DeviceMismatch (10 §10; §3 SUPUESTO 10, 11).
         if (device.TenantId != context.ChannelTenantId)
         {
             return Reject(SubmissionRejection.TenantMismatch, envelope);
@@ -75,8 +76,18 @@ internal static class SubmissionValidation
         var review = ReviewCause.None;
         if (envelope.EmployeeId is { } claimed && claimed != device.EmployeeId)
         {
-            signals.Add(RiskSignals.Of(RiskSignalCode.DeviceMismatch));
             review |= ReviewCause.EmployeeMismatch;
+        }
+
+        var anotherSender = context.TokenEmployeeId != device.EmployeeId;
+        if (anotherSender)
+        {
+            review |= ReviewCause.SubmittedByAnotherWorker;
+        }
+
+        if (review != ReviewCause.None)
+        {
+            signals.Add(RiskSignals.Of(RiskSignalCode.DeviceMismatch));
         }
 
         // 5. The trusted time (13a), the seal checked for the device the signature authenticated (13b SUPUESTO 17).
@@ -142,7 +153,7 @@ internal static class SubmissionValidation
             time,
             atCapture,
             RiskSignals.OnePerCode(signals),
-            SubmittedByAnotherWorker: context.TokenEmployeeId != device.EmployeeId,
+            anotherSender,
             sequence,
             review,
             breakType,
