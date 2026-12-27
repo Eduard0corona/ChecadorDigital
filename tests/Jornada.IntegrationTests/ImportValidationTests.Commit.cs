@@ -388,11 +388,16 @@ public sealed partial class ImportValidationTests
     {
         public static readonly PersonAccess WholeTenant = new(TenantMemberStatus.Active, null, [new AssignedRole(Roles.HrGeneralist, AssignmentScope.Tenant, null)]);
 
+        /// <summary>The access of anybody without one of their own in <see cref="ByUser"/>.</summary>
         public PersonAccess Access { get; set; } = WholeTenant;
+
+        /// <summary>The access of a given person, so a test can tell who is revalidated (MINOR 5065349455 of #559).</summary>
+        public Dictionary<UserId, PersonAccess> ByUser { get; } = [];
 
         public bool DpaAccepted { get; set; } = true;
 
-        public ValueTask<PersonAccess> ReadAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult(Access);
+        public ValueTask<PersonAccess> ReadAsync(UserId user, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ByUser.TryGetValue(user, out var access) ? access : Access);
 
         public ValueTask<bool> IsAcceptedAsync(CancellationToken cancellationToken) => ValueTask.FromResult(DpaAccepted);
     }

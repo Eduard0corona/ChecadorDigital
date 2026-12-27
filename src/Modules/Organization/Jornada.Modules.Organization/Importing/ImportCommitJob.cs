@@ -258,14 +258,14 @@ internal sealed partial class ImportCommitJob(
 
             if (fresh.Draft.Status != ImportVocabulary.ValidRow)
             {
-                refusals.Add(new ImportRowRefusal(row.RowNumber, fresh.Draft.ErrorsJson!));
+                refusals.Add(new ImportRowRefusal(row.RowNumber, fresh.Draft.ErrorsJson!, row.BusinessKeySha256));
                 continue;
             }
 
             if (row.BusinessKeySha256 is not { } validated || fresh.Draft.BusinessKeySha256 is not { } recomputed
                 || !CryptographicOperations.FixedTimeEquals(validated, recomputed))
             {
-                refusals.Add(new ImportRowRefusal(row.RowNumber, ImportApplyRules.KeyChangedErrors));
+                refusals.Add(new ImportRowRefusal(row.RowNumber, ImportApplyRules.KeyChangedErrors, row.BusinessKeySha256));
                 continue;
             }
 
@@ -286,7 +286,7 @@ internal sealed partial class ImportCommitJob(
     // ValidOnly (06): each row in its own transaction; a row that stops being valid stays as an error and the job goes on.
     private async Task<bool> ApplyEachAsync(Guid importId, Guid attempt, ImportCommitSubject subject, ImportCommitPlan plan, CancellationToken cancellationToken)
     {
-        if (plan.Refusals.Count > 0 && !await RefuseAsync(importId, attempt, plan.Refusals, cancellationToken).ConfigureAwait(false))
+        if (plan.Refusals.Count > 0 && !await RefuseAsync(importId, attempt, subject, plan.Refusals, cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
@@ -312,7 +312,7 @@ internal sealed partial class ImportCommitJob(
                 return false;
             }
 
-            if (!await RefuseAsync(importId, attempt, [new ImportRowRefusal(row.RowNumber, ImportRowResolver.ErrorsJson(applied.Error!))], cancellationToken)
+            if (!await RefuseAsync(importId, attempt, subject, [new ImportRowRefusal(row.RowNumber, ImportRowResolver.ErrorsJson(applied.Error!))], cancellationToken)
                 .ConfigureAwait(false))
             {
                 return false;
@@ -346,6 +346,8 @@ internal sealed partial class ImportCommitJob(
                     new RefuseImportRowsCommand(
                         importId,
                         attempt,
+                        subject.Kind,
+                        subject.AdmissionSequence,
                         [.. plan.Refusals, new ImportRowRefusal(refused.RowNumber, ImportRowResolver.ErrorsJson(refused.Refusal!))],
                         ImportHaltReasons.RowsNotValid),
                     cancellationToken)
@@ -372,9 +374,11 @@ internal sealed partial class ImportCommitJob(
         return applied.Value!.Outcome == ImportApplyOutcome.Applied;
     }
 
-    private async Task<bool> RefuseAsync(Guid importId, Guid attempt, IReadOnlyList<ImportRowRefusal> refusals, CancellationToken cancellationToken)
+    private async Task<bool> RefuseAsync(
+        Guid importId, Guid attempt, ImportCommitSubject subject, IReadOnlyList<ImportRowRefusal> refusals, CancellationToken cancellationToken)
     {
-        var refused = await dispatcher.Send(new RefuseImportRowsCommand(importId, attempt, refusals), cancellationToken).ConfigureAwait(false);
+        var refused = await dispatcher.Send(new RefuseImportRowsCommand(importId, attempt, subject.Kind, subject.AdmissionSequence, refusals), cancellationToken)
+            .ConfigureAwait(false);
         if (Lost(refused.Error))
         {
             return false;

@@ -55,8 +55,12 @@ internal sealed record ImportRowWork(int RowNumber, byte[] BusinessKeySha256, Ne
 /// <summary>The evidence of an applied row (<c>import-applied/v1</c>): the ids its registration created, never a personal value.</summary>
 internal sealed record ImportAppliedEvidence(Guid EmployeeId, Guid EmploymentId, Guid AssignmentId, Guid EmployerId, Guid WorkSiteId, Guid? DepartmentId);
 
-/// <summary>A row that no longer passes the revalidation: its number and its errors (<c>ErrorsJson</c>), never a value of the file.</summary>
-internal sealed record ImportRowRefusal(int RowNumber, string ErrorsJson);
+/// <summary>
+/// A row that no longer passes the revalidation: its number, its errors (<c>ErrorsJson</c>), never a value of the file, and the key the validation wrote
+/// (<c>BusinessKeySha256</c>), with which the conflict with a confirmation admitted before is checked first (06, Turno liberado y conflicto de claves,
+/// point 4: the conflict, and only without it the revalidation).
+/// </summary>
+internal sealed record ImportRowRefusal(int RowNumber, string ErrorsJson, byte[]? Key = null);
 
 /// <summary>How a step of the application ended, and the reason when it halted the confirmation.</summary>
 internal sealed record ImportApplyStep(ImportApplyOutcome Outcome, string? HaltReason = null);
@@ -118,9 +122,11 @@ internal sealed record ApplyAllImportRowsCommand(
 /// <summary>
 /// Marks rows that no longer pass the revalidation as <c>Error</c> with their errors (06: "una fila que deja de ser válida queda como error"), moving
 /// <c>ValidRows</c> and <c>ErrorRows</c>, in a compare-and-set on the attempt; with <paramref name="HaltReason"/>, the confirmation halts in the same
-/// transaction.
+/// transaction. A refused row whose validated key is in conflict with a confirmation admitted before becomes <c>Isolated</c> instead (06, point 4), and
+/// then the halt, if any, is <c>KeyConflict</c> (point 5).
 /// </summary>
-internal sealed record RefuseImportRowsCommand(Guid ImportId, Guid AttemptId, IReadOnlyList<ImportRowRefusal> Refusals, string? HaltReason = null)
+internal sealed record RefuseImportRowsCommand(
+    Guid ImportId, Guid AttemptId, string Kind, long AdmissionSequence, IReadOnlyList<ImportRowRefusal> Refusals, string? HaltReason = null)
     : ICommand<ImportApplyStep>;
 
 /// <summary>
@@ -223,8 +229,17 @@ internal static class ImportApplyRules
             .SqlQuery<int>(
                 $"SELECT COUNT(*) AS [Value] FROM [org].[Employment] WITH (UPDLOCK, HOLDLOCK) WHERE [EmployerId] = {employerId} AND [EmployeeNumber] = {number} AND [TerminationDate] IS NULL")
             .SingleAsync(cancellationToken).ConfigureAwait(false) > 0;
-        var key = row.BusinessKeySha256;
-        var conflict = await context.ImportJobRows.AsNoTracking()
+        var conflict = await ConflictsAsync(context, importId, kind, sequence, row.BusinessKeySha256, cancellationToken).ConfigureAwait(false);
+        return (conflict, inForce);
+    }
+
+    /// <summary>
+    /// Whether another job of the tenant and the kind still in <c>Committing</c>, admitted before, has a row of the key outside <c>Error</c> (06, Turno
+    /// liberado y conflicto de claves, point 4).
+    /// </summary>
+    public static Task<bool> ConflictsAsync(
+        OrganizationDbContext context, Guid importId, string kind, long sequence, byte[] key, CancellationToken cancellationToken) =>
+        context.ImportJobRows.AsNoTracking()
             .Where(other => other.ImportJobId != importId && other.BusinessKeySha256 == key && other.Status != ImportVocabulary.ErrorRow)
             .Join(
                 context.ImportJobs.AsNoTracking().Where(job =>
@@ -232,8 +247,24 @@ internal static class ImportApplyRules
                 static other => other.ImportJobId,
                 static job => job.Id,
                 static (other, job) => other.RowNumber)
-            .AnyAsync(cancellationToken).ConfigureAwait(false);
-        return (conflict, inForce);
+            .AnyAsync(cancellationToken);
+
+    /// <summary>
+    /// The refused rows whose validated key is in conflict (06, point 4: the conflict is checked before the revalidation decides), in the order given.
+    /// </summary>
+    public static async Task<IReadOnlyList<int>> ConflictingAsync(
+        OrganizationDbContext context, Guid importId, string kind, long sequence, IReadOnlyList<ImportRowRefusal> refusals, CancellationToken cancellationToken)
+    {
+        var conflicting = new List<int>();
+        foreach (var refusal in refusals)
+        {
+            if (refusal.Key is { } key && await ConflictsAsync(context, importId, kind, sequence, key, cancellationToken).ConfigureAwait(false))
+            {
+                conflicting.Add(refusal.RowNumber);
+            }
+        }
+
+        return conflicting;
     }
 
     /// <summary>Marks a pending row (<c>Valid</c> or <c>Isolated</c>) with a status; false when it was not pending.</summary>
@@ -576,12 +607,20 @@ internal sealed class ApplyAllImportRowsHandler(
             updates |= inForce;
         }
 
+        var refusals = command.Refusals;
+        if (await ImportApplyRules.ConflictingAsync(context, command.ImportId, command.Kind, command.AdmissionSequence, refusals, cancellationToken)
+                .ConfigureAwait(false) is { Count: > 0 } conflicting)
+        {
+            conflicts.AddRange(conflicting);
+            refusals = [.. refusals.Where(refusal => !conflicting.Contains(refusal.RowNumber))];
+        }
+
         // 06, point 5: with a row in conflict the one transaction keeps only evidence and control, and never Failed although another row stopped being
         // valid. Without conflicts, a row that is not valid (now, or since the validation) means no row applies.
         var stored = await context.ImportJobRows.AnyAsync(
             row => row.ImportJobId == command.ImportId && row.Status == ImportVocabulary.ErrorRow, cancellationToken).ConfigureAwait(false);
         var halt = conflicts.Count > 0 ? ImportHaltReasons.KeyConflict
-            : stored || command.Refusals.Count > 0 ? ImportHaltReasons.RowsNotValid
+            : stored || refusals.Count > 0 ? ImportHaltReasons.RowsNotValid
             : updates ? ImportHaltReasons.ApplyNotAvailable
             : null;
         if (halt is not null)
@@ -601,7 +640,7 @@ internal sealed class ApplyAllImportRowsHandler(
                 await ImportApplyRules.MarkAsync(context, command.ImportId, number, ImportVocabulary.IsolatedRow, null, null, cancellationToken).ConfigureAwait(false);
             }
 
-            await ImportApplyRules.RefuseAsync(context, command.ImportId, command.Refusals, cancellationToken).ConfigureAwait(false);
+            await ImportApplyRules.RefuseAsync(context, command.ImportId, refusals, cancellationToken).ConfigureAwait(false);
             return await ImportCommitTurnRules.HaltAsync(
                     context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
                 .ConfigureAwait(false)
@@ -655,16 +694,28 @@ internal sealed class RefuseImportRowsHandler(
             return ImportValidationRules.AttemptLost();
         }
 
-        await ImportApplyRules.RefuseAsync(context, command.ImportId, command.Refusals, cancellationToken).ConfigureAwait(false);
+        // 06, point 4: a refused row in conflict with a confirmation admitted before is isolated, never an error; point 5: then the halt is KeyConflict.
+        var conflicting = await ImportApplyRules.ConflictingAsync(
+                context, command.ImportId, command.Kind, command.AdmissionSequence, command.Refusals, cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var number in conflicting)
+        {
+            await ImportApplyRules.MarkAsync(context, command.ImportId, number, ImportVocabulary.IsolatedRow, null, null, cancellationToken).ConfigureAwait(false);
+        }
+
+        await ImportApplyRules.RefuseAsync(
+                context, command.ImportId, [.. command.Refusals.Where(refusal => !conflicting.Contains(refusal.RowNumber))], cancellationToken)
+            .ConfigureAwait(false);
         if (command.HaltReason is null)
         {
             return new ImportApplyStep(ImportApplyOutcome.Applied);
         }
 
+        var halt = conflicting.Count > 0 ? ImportHaltReasons.KeyConflict : command.HaltReason;
         return await ImportCommitTurnRules.HaltAsync(
-                context, outbox, audit, command.ImportId, command.AttemptId, null, command.HaltReason, now, options.Value.PhaseTimeout, cancellationToken)
+                context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
             .ConfigureAwait(false)
-            ? new ImportApplyStep(ImportApplyOutcome.Halted, command.HaltReason)
+            ? new ImportApplyStep(ImportApplyOutcome.Halted, halt)
             : ImportValidationRules.AttemptLost();
     }
 }
