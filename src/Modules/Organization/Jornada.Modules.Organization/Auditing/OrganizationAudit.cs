@@ -145,6 +145,14 @@ internal static class OrganizationAudit
         /// the file, and never a change to the <see cref="ImportCommitRequested"/> of the admission. <c>SUPUESTO:</c> 06 names the action but not its payload.
         /// </summary>
         public const string ImportCommitResumed = nameof(ImportCommitResumed);
+
+        /// <summary>
+        /// A confirmation halted in <c>Committing</c> (06 ENT-ImportJob, Detención en <c>Committing</c>: "con <c>ImportCommitHalted</c> en la bitácora";
+        /// BLK-F1-009 part 9g-3a): by the system (<c>ImportCommitJob</c>), once per halt the compare-and-set confirms, with the reason of the closed list
+        /// (<see cref="Importing.ImportHaltReasons"/>) and the rows applied when it stopped; never the content of the file. <c>SUPUESTO:</c> 06 names the
+        /// action but not its payload.
+        /// </summary>
+        public const string ImportCommitHalted = nameof(ImportCommitHalted);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>

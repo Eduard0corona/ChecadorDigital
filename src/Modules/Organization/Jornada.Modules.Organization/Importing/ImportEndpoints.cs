@@ -112,8 +112,10 @@ internal static class ImportEndpoints
                 + "(Idempotent-Replayed: true) sin pedir otra confirmación ni otra reanudación, con otro cuerpo 422 IdempotencyKeyReused. Mientras la "
                 + "organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén "
                 + "habilitadas en el ambiente, 503 con Retry-After antes de todo; si el turno de las importaciones de la organización no se pudo tomar a "
-                + "tiempo, 503 con Retry-After y la misma clave sirve para reintentar. En este corte la confirmación en sí (aplicar las filas) todavía no "
-                + "está disponible: la importación admitida o reanudada espera en Committing.")
+                + "tiempo, 503 con Retry-After y la misma clave sirve para reintentar. La admisión y la reanudación encolan la confirmación, que toma el "
+                + "turno de la organización en su orden. En este corte la confirmación en sí (aplicar las filas) todavía no está disponible: al tomar su "
+                + "turno, la importación queda detenida en Committing con haltReason ApplyNotAvailable, sin aplicar ninguna fila, y se puede reanudar "
+                + "con el mismo mode.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
             .RequireIdempotencyKey()
             .Produces<ImportView>(StatusCodes.Status202Accepted)

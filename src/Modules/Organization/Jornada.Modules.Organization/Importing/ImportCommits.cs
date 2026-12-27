@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
@@ -23,12 +24,14 @@ internal sealed record ImportCommitDraft(string? Mode);
 /// compare-and-set on the state and the 24 h since the upload (<c>CreatedAtUtc &gt; now − ValidityTerm</c>), fixing <c>CommitMode</c>,
 /// <c>CommitRequestedByUserId</c>, <c>CommitRequestedAtUtc</c>, <c>AdmissionSequence</c> and <c>QueuedAtUtc</c> with <c>AttemptId</c> null. If the
 /// compare-and-set misses, 409 <c>InvalidStateTransition</c> and the failure rolls the whole transaction back, the increment included (the transaction
-/// of the dispatcher commits only a successful result). The confirmation itself (applying the rows, <c>ImportCommitJob</c>) is not part of this cut.
+/// of the dispatcher commits only a successful result). The same transaction enqueues <c>ImportCommitJob</c> through the outbox
+/// (<see cref="ImportCommitRequestedV1"/>, part 9g-3a), so the request and the admission commit or roll back together; the job takes the turn of the tenant
+/// in its order (06, Orden de toma), never this request.
 /// <para>
 /// The same request resumes a confirmation halted in <c>Committing</c> (06 ENT-ImportJob, Detención en <c>Committing</c> and Concurrencia de la
 /// reanudación; part 9g-2): a compare-and-set on the halt with the same mode (<c>Status = 'Committing' AND HaltedAtUtc IS NOT NULL AND CommitMode =
 /// @mode</c>) fixes <c>CommitResumedByUserId</c> and <c>QueuedAtUtc</c>, leaves <c>AttemptId</c> null, clears <c>HaltReason</c> and <c>HaltedAtUtc</c>
-/// and records <c>ImportCommitResumed</c>; it never touches <c>AdmissionSequence</c>, <c>CommitRequestedByUserId</c>, <c>CommitRequestedAtUtc</c>,
+/// and records <c>ImportCommitResumed</c> and enqueues <c>ImportCommitJob</c> in the same transaction (part 9g-3a); it never touches <c>AdmissionSequence</c>, <c>CommitRequestedByUserId</c>, <c>CommitRequestedAtUtc</c>,
 /// <c>CommitMode</c> nor the counter, and it does not check the 24 h of the upload (they count only before <c>Committing</c>).
 /// </para>
 /// </summary>
@@ -74,7 +77,7 @@ internal sealed class CommitImportValidator : IValidator<CommitImportCommand>
 }
 
 internal sealed class CommitImportHandler(
-    OrganizationDbContext context, ITenantContext tenantContext, IAuditTrail audit, IDpaStatus dpa, TimeProvider timeProvider)
+    OrganizationDbContext context, ITenantContext tenantContext, IAuditTrail audit, IOutbox outbox, IDpaStatus dpa, TimeProvider timeProvider)
     : ICommandHandler<CommitImportCommand, ImportView>
 {
     public async Task<Result<ImportView>> Handle(CommitImportCommand command, CancellationToken cancellationToken)
@@ -147,7 +150,9 @@ internal sealed class CommitImportHandler(
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            // SUPUESTO: as for the admission, nothing is enqueued until ImportCommitJob exists (9g-3); 06 enqueues it in this same transaction.
+            // 06 Concurrencia de la reanudación: "registra ImportCommitResumed y encola ImportCommitJob", in this same transaction (part 9g-3a). A 409 above
+            // enqueues nothing, so concurrent resumptions enqueue one confirmation.
+            outbox.Add(new ImportCommitRequestedV1(command.ImportId));
             return await ViewAsync(command.ImportId, cancellationToken).ConfigureAwait(false);
         }
 
@@ -204,8 +209,9 @@ internal sealed class CommitImportHandler(
                 cancellationToken)
             .ConfigureAwait(false);
 
-        // SUPUESTO: ImportCommitJob arrives with part 9g-3; until then nothing is enqueued here, and the admitted confirmation waits in Committing with
-        // AttemptId null (only reachable where Imports:Enabled is on, i.e. the tests). 06 enqueues it in this same transaction once it exists.
+        // 06 Concurrencia: the transition happens "antes de responder y de encolar ImportCommitJob", in this same transaction (part 9g-3a): a rollback takes
+        // the request back with the admission, and a 409 enqueues nothing. The job takes the turn when it is its own (06, Orden de toma).
+        outbox.Add(new ImportCommitRequestedV1(command.ImportId));
         return await ViewAsync(command.ImportId, cancellationToken).ConfigureAwait(false);
     }
 

@@ -19,7 +19,7 @@ namespace Jornada.Modules.Organization.Importing;
 /// <summary>What one run of the maintenance did in a tenant.</summary>
 /// <param name="Expired">The jobs that became <c>Expired</c>.</param>
 /// <param name="Unverifiable">The jobs past the term whose zero rows applied could not be checked: left as they are, with an alert (06).</param>
-/// <param name="Requested">The import whose validation was asked for (the turn of the tenant recovered), if any.</param>
+/// <param name="Requested">The import whose validation or confirmation was asked for (the turn of the tenant recovered), if any.</param>
 internal sealed record ImportMaintenanceRun(int Expired, int Unverifiable, Guid? Requested);
 
 /// <summary>
@@ -34,9 +34,10 @@ internal sealed record ImportMaintenanceRun(int Expired, int Unverifiable, Guid?
 ///   legal holds, part 9f-2c-2), so the expiry asks no legal hold and deletes nothing (resolution of the owner 8093441960, condition 3). Each expiry the
 ///   compare-and-set confirms is audited once (<c>ImportExpired</c>, actor the system, <c>scope.from</c> the state it won), in the same transaction as the
 ///   transition, the release of the turn and the request of the next. <c>Committing</c> never expires;</item>
-///   <item>then the turn of the tenant: if none is in progress and one waits (an upload, or a validation whose attempt fell without giving its turn up and
-///   whose retries ran out or whose scheduled run was lost), its validation is asked for through the outbox, and the take decides (it takes it back, or
-///   fails it by the limit of retakes) with its own compare-and-sets (SUPUESTO of part 9f-2b-1; resolution of the owner 5056844821, test iv).</item>
+///   <item>then the turn of the tenant: if none is in progress and one waits (an upload, a validation whose attempt fell without giving its turn up and
+///   whose retries ran out or whose scheduled run was lost, or a confirmation that waits or whose attempt fell, part 9g-3a), its job is asked for through
+///   the outbox, and the take decides (it takes it back, or ends it by the limit of retakes) with its own compare-and-sets (SUPUESTO of part 9f-2b-1;
+///   resolution of the owner 5056844821, test iv; 06: "ImportMaintenanceJob vigila las confirmaciones tomadas sin avance").</item>
 /// </list>
 /// It deletes no file and no row of a finished job: the cleanup of the files under the lock of the legal holds is part 9f-2c-2 (gate 8070338663).
 /// </summary>
@@ -185,7 +186,7 @@ internal sealed partial class ImportMaintenanceJob(IDispatcher dispatcher, ILogg
         }
     }
 
-    [LoggerMessage(EventId = 3918, Level = LogLevel.Information, Message = "ImportMaintenanceJob expired {Expired} imports, left {Unverifiable} that could not be checked, and asked for a validation of the turn: {Requested}.")]
+    [LoggerMessage(EventId = 3918, Level = LogLevel.Information, Message = "ImportMaintenanceJob expired {Expired} imports, left {Unverifiable} that could not be checked, and asked for the job of the turn: {Requested}.")]
     private static partial void LogRun(ILogger logger, int expired, int unverifiable, bool requested);
 
     [LoggerMessage(EventId = 3920, Level = LogLevel.Warning, Message = "The maintenance of the imports of a tenant failed ({Failure}); the next run tries again.")]
