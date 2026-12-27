@@ -1142,6 +1142,45 @@ export const ImportsGetResponse = zod.object({
 })
 
 /**
+ * mode es ValidOnly (solo las filas válidas) o AllOrNothing (todas o ninguna); otro valor, o sin él, 400 ValidationFailed en mode. Es la admisión: en esta petición la importación pasa de Validated a Committing con el modo, la hora real de la solicitud y su posición de admisión en la organización, y responde 202 con Location y la importación en Committing. Si la confirmación está detenida en Committing (haltReason), la misma petición con el mismo mode la reanuda: vuelve a esperar turno con quien reanuda, conserva su posición de admisión, a quien la pidió y su modo, limpia la detención y responde 202 igual; reanudar no depende de las 24 horas de la subida. 409 InvalidStateTransition si no está Validated (Uploaded, Validating, Failed o Expired), si ya se está confirmando sin detención o ya se confirmó, si está detenida con otro modo (o ya la reanudó otra petición), o si pasaron 24 horas desde la subida aunque el mantenimiento todavía no la haya vencido; entonces no cambia nada. 404 si no existe, es de otra organización o no la subiste y no alcanzas toda la organización. Pide Idempotency-Key: la misma clave con el mismo cuerpo repite la respuesta (Idempotent-Replayed: true) sin pedir otra confirmación ni otra reanudación, con otro cuerpo 422 IdempotencyKeyReused. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén habilitadas en el ambiente, 503 con Retry-After antes de todo; si el turno de las importaciones de la organización no se pudo tomar a tiempo, 503 con Retry-After y la misma clave sirve para reintentar. La admisión y la reanudación encolan la confirmación, que toma el turno de la organización en su orden. Al tomarlo revalida a quien confirma, el archivo y cada fila contra la organización vigente, da de alta a los trabajadores (ValidOnly: cada fila por separado, y la que dejó de ser válida queda como error; AllOrNothing: todas o ninguna) y termina en Committed con su recibo. En este corte, una fila que actualizaría a un trabajador vigente o que nombra a un jefe directo, una fila en conflicto con una confirmación anterior y cualquier fallo definitivo dejan la importación detenida en Committing con su haltReason, nunca en Failed, y se puede reanudar con el mismo mode.
+ * @summary Pedir la confirmación de una importación validada o reanudar una detenida
+ */
+export const ImportsCommitParams = zod.object({
+  "importId": zod.uuid()
+})
+
+export const ImportsCommitHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ImportsCommitBody = zod.object({
+  "mode": zod.string().nullable()
+})
+
+export const importsCommitResponseTotalRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCommitResponseValidRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCommitResponseErrorRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const importsCommitResponseAppliedRowsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ImportsCommitResponse = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "fileSha256": zod.string(),
+  "totalRows": zod.union([zod.int(),zod.stringFormat('int32', importsCommitResponseTotalRowsRegExpTwo)]),
+  "validRows": zod.union([zod.int(),zod.stringFormat('int32', importsCommitResponseValidRowsRegExpTwo)]),
+  "errorRows": zod.union([zod.int(),zod.stringFormat('int32', importsCommitResponseErrorRowsRegExpTwo)]),
+  "appliedRows": zod.union([zod.int(),zod.stringFormat('int32', importsCommitResponseAppliedRowsRegExpTwo)]),
+  "commitMode": zod.string().nullable(),
+  "haltReason": zod.string().nullable(),
+  "failureCode": zod.string().nullable(),
+  "failureMessage": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+
+/**
  * Las filas con errores en el orden del archivo (rowNumber como la hoja de cálculo: el encabezado es la fila 1), cada una con la columna de la plantilla (nula para toda la fila) y el mensaje de cada error; nunca el valor de la celda. Paginación por cursor (limit de 1 a 200, 50 por defecto; un cursor de otra importación o mal formado es 400). Solo hay filas cuando la validación terminó (Validated, Committing o Committed); mientras no, items viene vacío. En Failed, items viene vacío y fileProblem lleva el problema del archivo entero (code y message, como failureCode y failureMessage de GET /imports/{id}), sin una fila inventada; fuera de Failed fileProblem es nulo. La ve quien subió la importación y quien alcanza toda la organización; de otro modo, o de otra organización, 404.
  * @summary Errores por fila y columna de una importación
  */
