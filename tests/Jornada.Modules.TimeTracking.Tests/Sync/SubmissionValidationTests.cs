@@ -15,8 +15,9 @@ namespace Jornada.Modules.TimeTracking.Tests.Sync;
 
 /// <summary>
 /// The pure validation of a synced item (BLK-F1-013 part 13c, 10 §6 step 2) from envelopes signed for real with a P-256 key and anchors sealed with
-/// <see cref="TimeToken.Seal"/>: the four rejections, the faults of the server, the attempt, the capture before the binding, each signal of the steps, their
-/// order, and RN-144 through <see cref="SubmissionValidation.Decide"/>. The base case is CP-30 without its skew: the last sync at 08:00 local (14:00Z) with the
+/// <see cref="TimeToken.Seal"/>: the three rejections, a device of another tenant taken for none, the faults of the server, the token of another user, the
+/// binding and the revocation told apart only by what the server observed or sealed, each signal of the steps, their order, the reviews that no threshold
+/// lifts, and RN-144 through <see cref="SubmissionValidation.Decide"/>. The base case is CP-30 without its skew: the last sync at 08:00 local (14:00Z) with the
 /// counter at 1,000,000 ms, the capture two hours later on the counter with the clock of the device at 10:00 local, received at 12:00 local.
 /// </summary>
 public sealed class SubmissionValidationTests
@@ -99,7 +100,6 @@ public sealed class SubmissionValidationTests
         candidate.AtCapture.ShouldBe(DeviceAtCapture.Active);
         candidate.Time.TrustedAt.ShouldBe(Ten);
         candidate.Signals.ShouldBeEmpty();
-        candidate.SubmittedByAnotherWorker.ShouldBeFalse();
         candidate.Sequence.ShouldBe(new DeviceSeqCheck(DeviceSeqVerdict.Next, 0, 311));
         candidate.ForcedReview.ShouldBe(ReviewCause.None);
         candidate.EffectiveBreakType.ShouldBeNull();
@@ -118,7 +118,7 @@ public sealed class SubmissionValidationTests
         Accept(Item()).ToString().ShouldBe(nameof(Candidate));
     }
 
-    // ---- Rejections: only four ------------------------------------------------------------------------------------------------------------------------------
+    // ---- Rejections: only three -----------------------------------------------------------------------------------------------------------------------------
 
     [Theory]
     [InlineData("not json")]
@@ -169,26 +169,38 @@ public sealed class SubmissionValidationTests
         rejected.ClaimedDeviceId.ShouldBe(Device);
     }
 
-    [Fact]
-    public void A_genuine_signature_of_a_device_of_another_tenant_is_a_tenant_mismatch()
+    [Theory]
+    [InlineData("a genuine signature")]
+    [InlineData("another key")]
+    [InlineData("a key off the curve")]
+    public void A_device_of_another_tenant_is_taken_for_none_at_all_before_its_key_is_used(string case_)
     {
-        var rejected = Outcome(Item(), context: Context() with { ChannelTenantId = TenantB }).ShouldBeOfType<Rejected>();
+        var foreign = Snapshot() with { TenantId = TenantB };
+        var (item, device) = case_ switch
+        {
+            "a genuine signature" => (Item(), foreign),
+            "another key" => (Item(signer: OtherKey), foreign),
+            _ => (Item(), foreign with { PublicKeyX = new byte[32], PublicKeyY = new byte[32] }),
+        };
 
-        rejected.Reason.ShouldBe(SubmissionRejection.TenantMismatch);
-        (rejected.ClientPunchId, rejected.ClaimedDeviceId).ShouldBe((ClientPunch, Device));
+        var rejected = Outcome(item, Devices(device)).ShouldBeOfType<Rejected>();
+        var none = Outcome(item, new Dictionary<Guid, DeviceSnapshot>()).ShouldBeOfType<Rejected>();
+
+        Public(rejected).ShouldBe(Public(none));
+        rejected.Reason.ShouldBe(SubmissionRejection.UnknownDevice);
     }
 
     // ---- Faults of the server: never a rejection ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void A_registered_key_off_the_curve_is_a_fault_of_the_server_whatever_the_signature_or_the_tenant()
+    public void A_registered_key_off_the_curve_of_a_device_of_the_tenant_is_a_fault_of_the_server_whatever_the_signature()
     {
         var broken = Snapshot() with { PublicKeyX = new byte[32], PublicKeyY = new byte[32] };
         var devices = new Dictionary<Guid, DeviceSnapshot> { [Device] = broken };
 
         foreach (var item in new[] { Item(), Item(signer: OtherKey), Item() with { Signature = null } })
         {
-            var fault = Outcome(item, devices, Context() with { ChannelTenantId = TenantB }).ShouldBeOfType<ServerFault>();
+            var fault = Outcome(item, devices).ShouldBeOfType<ServerFault>();
             (fault.Fault, fault.ClientPunchId, fault.DeviceId).ShouldBe((SubmissionFault.MalformedKey, ClientPunch, Device));
         }
     }
@@ -215,38 +227,44 @@ public sealed class SubmissionValidationTests
     {
         { "malformed, unknown device", "MalformedEnvelope" },
         { "unknown device, bad signature", "UnknownDevice" },
-        { "bad signature, other tenant", "SignatureInvalid" },
-        { "other tenant, revoked before", "TenantMismatch" },
-        { "revoked before, late, gap", "Attempt" },
-        { "proven before binding, gap", "NotBoundAtCapture" },
+        { "other tenant, bad signature", "UnknownDevice" },
+        { "bad signature, another sender", "SignatureInvalid" },
+        { "another sender, sealed after revocation", "NotFromBoundWorker" },
+        { "binding after receipt, sealed after revocation", "ServerFault" },
+        { "sealed after revocation, late, gap", "Attempt" },
     };
 
     [Theory]
     [MemberData(nameof(SeveralFailures))]
     public void An_envelope_that_fails_several_checks_gets_the_first_one_in_the_order_of_10(string failures, string expected)
     {
-        var revokedBefore = Snapshot() with { Status = DeviceStatus.Revoked, RevokedAt = Ten - Duration.FromHours(1) };
+        var sealedAfter = Snapshot() with { Status = DeviceStatus.Revoked, RevokedAt = AnchorAt - Duration.FromHours(1) };
+        var another = Context() with { TokenEmployeeId = OtherWorker };
         var outcome = failures switch
         {
             "malformed, unknown device" => Outcome(new SyncItem(Encoding.UTF8.GetBytes("""{"v":1}"""), null), new Dictionary<Guid, DeviceSnapshot>()),
             "unknown device, bad signature" => Outcome(Item(signer: OtherKey), new Dictionary<Guid, DeviceSnapshot>()),
-            "bad signature, other tenant" => Outcome(Item(signer: OtherKey), context: Context() with { ChannelTenantId = TenantB }),
-            "other tenant, revoked before" => Outcome(Item(), Devices(revokedBefore), Context() with { ChannelTenantId = TenantB }),
-            "revoked before, late, gap" => Outcome(Item(tree => tree["deviceSeq"] = 400), Devices(revokedBefore), Context() with { ServerReceivedAt = Ten + Duration.FromDays(10) }),
-            _ => Outcome(Item(tree => tree["deviceSeq"] = 400), Devices(Snapshot() with { Facts = Facts() with { BoundAt = Received + Duration.FromDays(5) } })),
+            "other tenant, bad signature" => Outcome(Item(signer: OtherKey), Devices(Snapshot() with { TenantId = TenantB })),
+            "bad signature, another sender" => Outcome(Item(signer: OtherKey), context: another),
+            "another sender, sealed after revocation" => Outcome(Item(), Devices(sealedAfter), another),
+            "binding after receipt, sealed after revocation" => Outcome(
+                Item(),
+                Devices(sealedAfter with { Facts = Facts() with { BoundAt = AnchorAt - Duration.FromHours(2) } }),
+                Context() with { ServerReceivedAt = AnchorAt - Duration.FromHours(3) }),
+            _ => Outcome(Item(tree => tree["deviceSeq"] = 400), Devices(sealedAfter), Context() with { ServerReceivedAt = Ten + Duration.FromDays(10) }),
         };
 
         (outcome switch { Rejected rejected => rejected.Reason.ToString(), _ => outcome.ToString() }).ShouldBe(expected);
     }
 
-    // ---- The revocation and the binding (05 §7.1 step 1, RF-VER-013 CA2, 11a question 10) -------------------------------------------------------------------
+    // ---- The revocation and the binding: only what the server observed or sealed decides (RN-007, RN-151, 11a question 10) ---------------------------------
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void A_device_revoked_at_or_before_the_trusted_instant_gives_an_attempt_with_the_trusted_time(int millisecondsFromCapture)
+    public void A_seal_of_the_server_made_at_or_after_the_revocation_proves_it_and_gives_an_attempt_with_the_trusted_time(int millisecondsFromAnchor)
     {
-        var revoked = Snapshot() with { Status = DeviceStatus.Replaced, RevokedAt = Ten + Duration.FromMilliseconds(millisecondsFromCapture) };
+        var revoked = Snapshot() with { Status = DeviceStatus.Replaced, RevokedAt = AnchorAt + Duration.FromMilliseconds(millisecondsFromAnchor) };
 
         var attempt = Outcome(Item(), Devices(revoked)).ShouldBeOfType<Attempt>();
 
@@ -255,33 +273,65 @@ public sealed class SubmissionValidationTests
         attempt.Time.TrustedAt.ShouldBe(Ten);
     }
 
-    [Fact]
-    public void RF_VER_013_CA2_a_device_revoked_after_the_capture_has_its_pending_punch_accepted_with_DeviceRevokedAfterCapture()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2 * 3_600_000)]
+    [InlineData(4 * 3_600_000)]
+    public void An_estimate_alone_never_places_the_capture_on_a_side_of_a_revocation_before_the_receipt_the_punch_is_kept_in_review(int millisecondsFromAnchor)
     {
-        var revoked = Snapshot() with { Status = DeviceStatus.Revoked, RevokedAt = Ten + Duration.FromMilliseconds(1) };
+        var revoked = Snapshot() with
+        {
+            Status = DeviceStatus.Revoked,
+            RevokedAt = AnchorAt + Duration.FromMilliseconds(millisecondsFromAnchor),
+            Policy = Lenient(),
+        };
+
+        var candidate = Accept(Item(), Devices(revoked));
+
+        candidate.ForcedReview.ShouldBe(ReviewCause.RevokedBeforeReceipt);
+        RiskSignal[] expected = revoked.RevokedAt > Ten ? [RiskSignals.Of(RiskSignalCode.DeviceRevokedAfterCapture)] : [];
+        candidate.Signals.ShouldBe(expected);
+        candidate.Time.TrustedAt.ShouldBe(Ten);
+        Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>().Status.ShouldBe(PunchStatus.UnderReview);
+    }
+
+    [Fact]
+    public void RF_VER_013_CA2_a_receipt_before_the_revocation_proves_the_capture_was_before_it_and_keeps_the_punch_with_DeviceRevokedAfterCapture()
+    {
+        var revoked = Snapshot() with { Status = DeviceStatus.Revoked, RevokedAt = Received + Duration.FromMilliseconds(1) };
 
         var candidate = Accept(Item(), Devices(revoked));
 
         candidate.AtCapture.ShouldBe(DeviceAtCapture.RevokedAfterCapture);
         candidate.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.DeviceRevokedAfterCapture)]);
+        candidate.ForcedReview.ShouldBe(ReviewCause.None);
         Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>().Status.ShouldBe(PunchStatus.UnderReview);
     }
 
-    [Fact]
-    public void A_receipt_before_the_binding_proves_the_capture_was_outside_it_and_is_never_a_punch()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void A_binding_recorded_after_the_receipt_is_a_fault_of_the_server_never_an_attempt_and_one_at_the_receipt_is_not(int millisecondsFromReceipt)
     {
-        var bound = Snapshot() with { Facts = Facts() with { BoundAt = Received + Duration.FromMilliseconds(1) } };
+        var bound = Snapshot() with { Facts = Facts() with { BoundAt = Received + Duration.FromMilliseconds(millisecondsFromReceipt) } };
 
-        var outcome = Outcome(Item(), Devices(bound)).ShouldBeOfType<NotBoundAtCapture>();
+        var outcome = Outcome(Item(), Devices(bound));
 
-        (outcome.EmployeeId, outcome.DeviceId).ShouldBe((Worker, Device));
-        outcome.Time.TrustedAt.ShouldBe(Ten);
+        if (millisecondsFromReceipt > 0)
+        {
+            var fault = outcome.ShouldBeOfType<ServerFault>();
+            (fault.Fault, fault.ClientPunchId, fault.DeviceId).ShouldBe((SubmissionFault.BindingAfterReceipt, ClientPunch, Device));
+        }
+        else
+        {
+            outcome.ShouldBeOfType<Candidate>().ForcedReview.ShouldBe(ReviewCause.EstimateBeforeBinding);
+        }
     }
 
     [Fact]
     public void An_estimate_alone_before_the_binding_keeps_the_punch_in_review_whatever_the_thresholds_without_a_signal_nor_a_new_time()
     {
-        var bound = Snapshot() with { Facts = Facts() with { BoundAt = Received }, Policy = Policy() with { ReviewThresholds = new(Severity.High, 100, false) } };
+        var bound = Snapshot() with { Facts = Facts() with { BoundAt = Received }, Policy = Lenient() };
 
         var candidate = Accept(Item(), Devices(bound));
 
@@ -292,32 +342,27 @@ public sealed class SubmissionValidationTests
         Decide(candidate).Decision.ShouldBe(new PunchDecision.Record(PunchStatus.UnderReview, false, 0, null));
     }
 
-    // ---- The identity ---------------------------------------------------------------------------------------------------------------------------------------
+    // ---- The identity (07 §4.3) -----------------------------------------------------------------------------------------------------------------------------
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void RF_VER_013_CA2_the_token_of_another_user_is_accepted_for_the_bound_worker_marked_with_DeviceMismatch_and_always_in_review(bool otherIsAnEmployee)
+    public void The_token_of_a_user_who_is_not_the_bound_worker_stores_and_acknowledges_nothing_so_the_queue_keeps_the_item(bool otherIsAnEmployee)
     {
-        var lenient = Snapshot() with { Policy = Policy() with { ReviewThresholds = new(Severity.High, 100, false) } };
+        var another = Context() with { TokenEmployeeId = otherIsAnEmployee ? OtherWorker : null };
 
-        var candidate = Accept(Item(), Devices(lenient), Context() with { TokenEmployeeId = otherIsAnEmployee ? OtherWorker : null });
-        var both = Accept(Item(tree => tree["employeeId"] = OtherWorker.ToString()), context: Context() with { TokenEmployeeId = OtherWorker });
+        var held = Outcome(Item(), context: another).ShouldBeOfType<NotFromBoundWorker>();
+        var claimingTheSender = Outcome(Item(tree => tree["employeeId"] = OtherWorker.ToString()), context: another);
 
-        candidate.SubmittedByAnotherWorker.ShouldBeTrue();
-        candidate.EmployeeId.ShouldBe(Worker);
-        candidate.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.DeviceMismatch)]);
-        candidate.ForcedReview.ShouldBe(ReviewCause.SubmittedByAnotherWorker);
-        var record = Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>();
-        (record.Status, record.MaxSeverity).ShouldBe((PunchStatus.UnderReview, Severity.Medium));
-        both.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.DeviceMismatch)]);
-        both.ForcedReview.ShouldBe(ReviewCause.EmployeeMismatch | ReviewCause.SubmittedByAnotherWorker);
+        (held.ClientPunchId, held.DeviceId).ShouldBe((ClientPunch, Device));
+        held.EnvelopeSha256.ToArray().ShouldBe(Envelopes.Read(Item().Envelope.ToArray()).Canonical.EnvelopeSha256.ToArray());
+        claimingTheSender.ShouldBeOfType<NotFromBoundWorker>();
     }
 
     [Fact]
     public void An_employeeId_of_another_worker_in_the_envelope_is_kept_for_the_bound_worker_with_DeviceMismatch_and_always_in_review()
     {
-        var lenient = Snapshot() with { Policy = Policy() with { ReviewThresholds = new(Severity.High, 100, false) } };
+        var lenient = Snapshot() with { Policy = Lenient() };
 
         var candidate = Accept(Item(tree => tree["employeeId"] = OtherWorker.ToString()), Devices(lenient));
         var withoutOne = Accept(Item(tree => tree["employeeId"] = null));
@@ -325,7 +370,8 @@ public sealed class SubmissionValidationTests
         candidate.EmployeeId.ShouldBe(Worker);
         candidate.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.DeviceMismatch)]);
         candidate.ForcedReview.ShouldBe(ReviewCause.EmployeeMismatch);
-        Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>().Status.ShouldBe(PunchStatus.UnderReview);
+        var record = Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>();
+        (record.Status, record.MaxSeverity).ShouldBe((PunchStatus.UnderReview, Severity.Medium));
         (withoutOne.Signals.Count, withoutOne.ForcedReview).ShouldBe((0, ReviewCause.None));
     }
 
@@ -413,6 +459,22 @@ public sealed class SubmissionValidationTests
 
         candidate.Signals.ShouldBe([RiskSignals.Of(RiskSignalCode.OfflineDelayExceeded)]);
         Decide(candidate).Decision.ShouldBeOfType<PunchDecision.Record>().Status.ShouldBe(PunchStatus.UnderReview);
+    }
+
+    [Fact]
+    public void RN_008_and_CP_30_a_late_or_an_unanchored_punch_stays_in_review_even_when_the_tenant_raises_the_thresholds()
+    {
+        var lenient = Devices(Snapshot() with { Policy = Lenient() });
+
+        var late = Accept(Item(), lenient, Context() with { ServerReceivedAt = Ten + Duration.FromHours(80) });
+        var unanchored = Accept(Item(tree => tree["time"]!["bootId"] = "58"), lenient);
+        var onTime = Accept(Item(), lenient);
+
+        late.ForcedReview.ShouldBe(ReviewCause.PastOfflineWindow);
+        unanchored.ForcedReview.ShouldBe(ReviewCause.UnverifiableTime);
+        Decide(late).Decision.ShouldBe(new PunchDecision.Record(PunchStatus.UnderReview, false, 30, Severity.Medium));
+        Decide(unanchored).Decision.ShouldBe(new PunchDecision.Record(PunchStatus.UnderReview, false, 30, Severity.Medium));
+        Decide(onTime).Decision.ShouldBe(new PunchDecision.Record(PunchStatus.Valid, false, 0, null));
     }
 
     [Fact]
@@ -562,6 +624,17 @@ public sealed class SubmissionValidationTests
     private static BoundDeviceFacts Facts() => new(DeviceKeyStorage.StrongBox, AttestationResult.Verified, BoundAt, IsChange: false, RequiresHrApproval: false, null);
 
     private static SyncPolicy Policy() => new(Duration.FromSeconds(300), 72, Defaults);
+
+    // A tenant that raised both thresholds: only a forced review sends a punch to review.
+    private static SyncPolicy Lenient() => Policy() with { ReviewThresholds = new(Severity.High, 100, false) };
+
+    // What a rejection shows outside: its reason and the claimed columns, the hash as hex.
+    private static (SubmissionRejection, Guid?, Guid?, Guid?, string?) Public(Rejected rejected) => (
+        rejected.Reason,
+        rejected.ClientPunchId,
+        rejected.ClaimedEmployeeId,
+        rejected.ClaimedDeviceId,
+        rejected.EnvelopeSha256 is { } hash ? Convert.ToHexString(hash.Span) : null);
 
     // The key as 11a reads the JWK the device registered.
     private static DeviceSnapshot Snapshot()

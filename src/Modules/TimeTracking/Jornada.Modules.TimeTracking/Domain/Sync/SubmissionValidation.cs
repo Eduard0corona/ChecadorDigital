@@ -18,12 +18,12 @@ namespace Jornada.Modules.TimeTracking.Domain.Sync;
 internal static class SubmissionValidation
 {
     /// <summary>
-    /// The steps of 10 BLK-F1-013 §6 in their order, stopping at the first that decides: (1) the envelope; (2) the device; (3) the signature; (4) the identity
-    /// and the tenant; (5) the trusted time; (6) the revocation; (7) the offline window and the signals of the device; (8) <c>deviceSeq</c>. Only 1 to 4
-    /// reject; 2 and 3 may also find a fault of the server; 6 may make an attempt.
+    /// The steps of 10 BLK-F1-013 §6 in their order, stopping at the first that decides: (1) the envelope; (2) the device of the tenant of the channel; (3)
+    /// the signature; (4) the identity; (5) the trusted time; (6) the binding and the revocation; (7) the offline window and the signals of the device; (8)
+    /// <c>deviceSeq</c>. Only 1 to 3 reject; 2, 3 and 6 may find a fault of the server; 4 may hold the item back; 6 may make an attempt.
     /// </summary>
     /// <param name="item">The item as received.</param>
-    /// <param name="devices">The devices of the batch by their id, whatever their tenant.</param>
+    /// <param name="devices">The devices of the batch by their id, among those the tenant of the channel sees (RLS); never a query of every tenant.</param>
     /// <param name="context">The channel, the receipt, the keys of the <c>timeToken</c> and the sequence facts.</param>
     /// <param name="canonicalJson">The canonicalizer of the ledger (13b <c>SUPUESTO</c> 1).</param>
     /// <exception cref="ArgumentException">A receipt that is not at whole milliseconds, or facts of a device that contradict themselves: faults of the caller.</exception>
@@ -51,7 +51,9 @@ internal static class SubmissionValidation
             return new ServerFault(SubmissionFault.KioskSyncUnavailable, envelope.ClientPunchId, envelope.DeviceId, hash);
         }
 
-        if (envelope.DeviceId is not { } deviceId || !devices.TryGetValue(deviceId, out var device))
+        // A device of another tenant is no device at all, before its key is used: the same answer, fields and effects, so an id never tells that it exists in
+        // another tenant, and nothing of that tenant is read past this point (§3 SUPUESTO 9).
+        if (envelope.DeviceId is not { } deviceId || !devices.TryGetValue(deviceId, out var device) || device.TenantId != context.ChannelTenantId)
         {
             return Reject(SubmissionRejection.UnknownDevice, envelope);
         }
@@ -65,11 +67,12 @@ internal static class SubmissionValidation
                 return Reject(SubmissionRejection.SignatureInvalid, envelope);
         }
 
-        // 4. The identity and the tenant: the worker is the one bound to the device; the token only authenticates the channel (10 BLK-F1-013 §3). Where 07
-        // §4.3 wants the worker of the envelope and of the token to be that one, the punch is kept in review with DeviceMismatch (10 §10; §3 SUPUESTO 10, 11).
-        if (device.TenantId != context.ChannelTenantId)
+        // 4. The identity (07 §4.3). A token of another user does not open the normal path to whoever is authenticated in the tenant: nothing is stored nor
+        // acknowledged, and the queue keeps the item (§3 SUPUESTO 11). An employeeId of another worker in the signed envelope is kept for the bound worker,
+        // in review with DeviceMismatch, never for the worker it claims (10 §10; §3 SUPUESTO 10).
+        if (context.TokenEmployeeId != device.EmployeeId)
         {
-            return Reject(SubmissionRejection.TenantMismatch, envelope);
+            return new NotFromBoundWorker(envelope.ClientPunchId, deviceId, hash);
         }
 
         var signals = new List<RiskSignal>();
@@ -77,16 +80,6 @@ internal static class SubmissionValidation
         if (envelope.EmployeeId is { } claimed && claimed != device.EmployeeId)
         {
             review |= ReviewCause.EmployeeMismatch;
-        }
-
-        var anotherSender = context.TokenEmployeeId != device.EmployeeId;
-        if (anotherSender)
-        {
-            review |= ReviewCause.SubmittedByAnotherWorker;
-        }
-
-        if (review != ReviewCause.None)
-        {
             signals.Add(RiskSignals.Of(RiskSignalCode.DeviceMismatch));
         }
 
@@ -96,23 +89,41 @@ internal static class SubmissionValidation
         var time = TrustedTimeCalculator.Compute(input, TrustedTimeCalculator.PlatformMaxAnchorAge, device.Policy.ClockSkewThreshold);
         signals.AddRange(time.Signals);
 
-        // 6. The revocation at the trusted instant (11a), literally: revoked at or before it, an attempt; after it, the signal.
-        var atCapture = DeviceStatusMachine.AtCapture(device.Status, device.Facts.BoundAt, device.RevokedAt, time.TrustedAt);
-        switch (atCapture)
+        // 6. The binding and the revocation (11a), told apart only by what the server observed or sealed: every offline time is an estimate (RN-007). The
+        // receipt bounds the capture from above; a seal of the server in the envelope (the anchor of a usable lastSync) bounds when it was made from below.
+        var receipt = context.ServerReceivedAt;
+        if (receipt < device.Facts.BoundAt)
         {
-            case DeviceAtCapture.RevokedBeforeCapture:
-                return new Attempt(AttemptReason.DeviceRevokedBeforeCapture, envelope, device.EmployeeId, deviceId, time);
+            // The registered key verified the signature, so the binding existed before the receipt: a later one is a snapshot or a clock the server cannot
+            // trust. Retried, never an attempt with a reason 06 does not have (§3 SUPUESTO 12).
+            return new ServerFault(SubmissionFault.BindingAfterReceipt, envelope.ClientPunchId, deviceId, hash);
+        }
 
-            // Only what the server observed proves it: the receipt is the upper bound of every capture (RN-007), so a receipt before the binding is a capture
-            // outside it. An estimate alone never decides; the punch is kept, in review (recommended answer 10 of BLK-F1-011).
-            case DeviceAtCapture.BeforeBinding when time.Bound.NotAfter < device.Facts.BoundAt:
-                return new NotBoundAtCapture(envelope, device.EmployeeId, deviceId, time);
-            case DeviceAtCapture.BeforeBinding:
-                review |= ReviewCause.EstimateBeforeBinding;
-                break;
-            case DeviceAtCapture.RevokedAfterCapture:
+        var atCapture = DeviceStatusMachine.AtCapture(device.Status, device.Facts.BoundAt, device.RevokedAt, time.TrustedAt);
+        if (device.Status != DeviceStatus.Active && device.RevokedAt is { } revokedAt)
+        {
+            // Made at or after the revocation by a seal of the server: an attempt (RN-151; equal is revoked, as online).
+            if (time.Bound.NotBefore is { } sealedFloor && sealedFloor >= revokedAt)
+            {
+                return new Attempt(AttemptReason.DeviceRevokedBeforeCapture, envelope, device.EmployeeId, deviceId, time);
+            }
+
+            // Received before the revocation, the capture was before it. Otherwise nothing proves a side: kept, in review, whatever the estimate says, which
+            // never discards an honest punch nor clears one with a clock the device controls.
+            if (receipt >= revokedAt)
+            {
+                review |= ReviewCause.RevokedBeforeReceipt;
+            }
+
+            if (time.TrustedAt < revokedAt)
+            {
                 signals.Add(RiskSignals.Of(RiskSignalCode.DeviceRevokedAfterCapture));
-                break;
+            }
+        }
+
+        if (atCapture == DeviceAtCapture.BeforeBinding)
+        {
+            review |= ReviewCause.EstimateBeforeBinding;
         }
 
         // 7. The offline window of the device (24 h for a software key, 11a) on the exact delay (13a), and the signals of the bound device (11a).
@@ -123,6 +134,18 @@ internal static class SubmissionValidation
         }
 
         signals.AddRange(DeviceBinding.Signals(device.Facts, time.TrustedAt));
+
+        // RN-008 sends a punch past the window to review, and an unanchored time is never presented as certain (RN-007, CP-30): neither waits for the
+        // thresholds of the tenant (§3 SUPUESTO 21).
+        if (signals.Exists(static signal => signal.Code == RiskSignalCode.OfflineDelayExceeded))
+        {
+            review |= ReviewCause.PastOfflineWindow;
+        }
+
+        if (signals.Exists(static signal => signal.Code == RiskSignalCode.TimeUnverifiable))
+        {
+            review |= ReviewCause.UnverifiableTime;
+        }
 
         // 8. deviceSeq against the facts the caller serialized; an absent one gives nothing (13a).
         var sequence = OfflineDetectors.DeviceSequence(
@@ -153,7 +176,6 @@ internal static class SubmissionValidation
             time,
             atCapture,
             RiskSignals.OnePerCode(signals),
-            anotherSender,
             sequence,
             review,
             breakType,
