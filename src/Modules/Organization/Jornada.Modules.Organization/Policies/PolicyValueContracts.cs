@@ -9,14 +9,25 @@ namespace Jornada.Modules.Organization.Policies;
 /// <param name="ValidFrom">The first day it applies, ISO (<c>yyyy-MM-dd</c>): after the first day of the value in force of the same level.</param>
 /// <param name="Value">The value, of the kind of the key (a number, true or false, one of its values…); <c>null</c> where the key takes it.</param>
 /// <param name="ChangeReason">
-/// Why it changes, 1 to 400 characters: it stays in the history of the key. Absent only for the method alternative to the photo of one worker (D27,
-/// BLK-F1-023 part 23f), which is assigned without a reason.
+/// Why it changes, 1 to 400 characters: it stays in the history of the key. Required without <paramref name="Purpose"/>; never with
+/// <c>PhotoAlternative</c>, which is assigned without a reason (D27, BLK-F1-023 part 23f).
 /// </param>
 /// <param name="AcceptLegalWarning">
 /// True to save a value that needs the legal warning accepted (<c>Attendance.early_arrival_counts = false</c>, RN-071; RN-148); ignored for the others.
 /// </param>
+/// <param name="Purpose">
+/// Absent for a value of the configuration (<c>Policy.Configure</c>, with its reason). <c>PhotoAlternative</c> is the explicit operation of the method
+/// alternative to the photo (D27, RF-VER-008 CA1): <c>Verification.rule_id</c> of one worker, by whoever holds <c>Policy.Manage</c> over them, without a
+/// reason (<see cref="PhotoAlternativeAssignment"/>). The absence of the reason never stands for it.
+/// </param>
 internal sealed record PolicyValueDraft(
-    string? ScopeType, Guid? ScopeId, string? ValidFrom, JsonElement Value, string? ChangeReason = null, bool AcceptLegalWarning = false);
+    string? ScopeType,
+    Guid? ScopeId,
+    string? ValidFrom,
+    JsonElement Value,
+    string? ChangeReason = null,
+    bool AcceptLegalWarning = false,
+    string? Purpose = null);
 
 /// <summary>A value of a key of a policy at one level, with its period (06 ENT-PolicyValue).</summary>
 /// <param name="Id">The value.</param>

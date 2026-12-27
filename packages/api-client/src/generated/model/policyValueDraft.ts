@@ -18,4 +18,6 @@ export interface PolicyValueDraft {
   /** @nullable */
   changeReason?: string | null;
   acceptLegalWarning?: boolean;
+  /** @nullable */
+  purpose?: string | null;
 }

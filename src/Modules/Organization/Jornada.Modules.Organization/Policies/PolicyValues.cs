@@ -21,17 +21,12 @@ namespace Jornada.Modules.Organization.Policies;
 
 /// <summary>A new value of <paramref name="Key"/> of <paramref name="Policy"/> at one level (07 <c>PUT /policies/{policy}/{key}</c>).</summary>
 /// <param name="Author">Who sets it.</param>
-/// <param name="Scope">The scope of the caller for <c>Policy.Configure</c>: every value of the levels it reaches.</param>
+/// <param name="Scope">The scope of the caller for <c>Policy.Configure</c>.</param>
 /// <param name="Policy">The policy, as written in the route (<c>Attendance</c>).</param>
 /// <param name="Key">The key, as written in the route (<c>grace_in_minutes</c>).</param>
 /// <param name="IfMatch">The ETag of the last value of the same level, when it has one.</param>
-/// <param name="Draft">The value.</param>
-/// <param name="Manages">
-/// The scope of the caller for <c>Policy.Manage</c>: the workers to whom they may assign the method alternative to the photo without a reason (D27,
-/// <see cref="PhotoAlternativeAssignment"/>).
-/// </param>
-internal sealed record SetPolicyValueCommand(
-    UserId Author, EmployeeScope Scope, string Policy, string Key, string? IfMatch, PolicyValueDraft Draft, EmployeeScope Manages)
+/// <param name="Draft">The value, with its reason; without <c>purpose</c> (the method alternative to the photo is <see cref="AssignPhotoAlternativeCommand"/>).</param>
+internal sealed record SetPolicyValueCommand(UserId Author, EmployeeScope Scope, string Policy, string Key, string? IfMatch, PolicyValueDraft Draft)
     : ICommand<PolicyValueView>;
 
 /// <summary>The values of the policies of the tenant, by policy and key, by pages of a cursor (07 <c>GET /policies</c>).</summary>
@@ -62,10 +57,10 @@ internal static class PolicyValueRules
     public const string PolicyValuesBusy = "PolicyValuesBusy";
 
     /// <summary>
-    /// The shape of <paramref name="draft"/>. The reason of the change is asked for unless <paramref name="reasonOptional"/>: the rule of one worker, which
-    /// may be the method alternative to the photo, assigned without a reason (D27; the handler checks it is).
+    /// The shape of <paramref name="draft"/> on the path of the configuration: the reason of the change is always asked for, and it is never the text of the
+    /// catalogue of the method alternative to the photo, which only <see cref="AssignPhotoAlternativeCommand"/> writes (D27).
     /// </summary>
-    public static List<Error> Errors(PolicyDefinition? definition, PolicyValueDraft? draft, bool reasonOptional = false)
+    public static List<Error> Errors(PolicyDefinition? definition, PolicyValueDraft? draft)
     {
         if (draft is null)
         {
@@ -79,8 +74,14 @@ internal static class PolicyValueRules
             errors.Add(Invalid("validFrom", "Falta el primer día en que aplica el valor, en formato aaaa-mm-dd."));
         }
 
-        EmployerRules.Text(
-            errors, "changeReason", draft.ChangeReason, OrganizationDbContext.PolicyValueReasonMaxLength, "El motivo del cambio", required: !reasonOptional);
+        EmployerRules.Text(errors, "changeReason", draft.ChangeReason, OrganizationDbContext.PolicyValueReasonMaxLength, "El motivo del cambio", required: true);
+        if (draft.ChangeReason == PhotoAlternativeAssignment.Reason)
+        {
+            errors.Add(Invalid(
+                "changeReason",
+                "Ese texto marca el método alternativo a la foto (D27) y solo lo escribe esa operación (purpose PhotoAlternative): escribe el motivo del cambio."));
+        }
+
         if (draft.Value.ValueKind == JsonValueKind.Undefined)
         {
             errors.Add(Invalid("value", "Falta el valor de la clave."));
@@ -195,15 +196,15 @@ internal static class PolicyValueRules
     }
 
     /// <summary>
-    /// Whether <paramref name="draft"/> repeats <paramref name="last"/> exactly (its first day, value, reason and warning): a <c>PUT</c> sent again, as
-    /// a retry after a lost answer, then changes nothing and answers the value it already made. The alternative to the photo, sent without a reason,
-    /// repeats the one saved with the text of the catalogue.
+    /// Whether <paramref name="draft"/> repeats <paramref name="last"/> exactly (its first day, value, <paramref name="reason"/> and warning): a <c>PUT</c>
+    /// sent again, as a retry after a lost answer, then changes nothing and answers the value it already made. The reason is the one of the draft, or the
+    /// text of the catalogue for the method alternative to the photo.
     /// </summary>
-    public static bool Repeats(PolicyValue last, PolicyValueDraft draft, DateOnly from, bool warned)
+    public static bool Repeats(PolicyValue last, PolicyValueDraft draft, DateOnly from, bool warned, string reason)
     {
         using var stored = JsonDocument.Parse(last.ValueJson);
         return last.ValidFrom == from
-            && last.ChangeReason == PhotoAlternativeAssignment.StoredReason(draft)
+            && last.ChangeReason == reason
             && (last.LegalWarningAcceptedByUserId is not null) == warned
             && JsonElement.DeepEquals(stored.RootElement, draft.Value);
     }
@@ -257,147 +258,76 @@ internal static class PolicyValueRules
         // 0 and 1 grant the lock; a negative value (timeout, cancellation, deadlock victim, bad call) does not, and the command touches nothing.
         return result.Value is int granted && granted >= 0 ? null : Busy();
     }
-}
 
-internal sealed class SetPolicyValueValidator : IValidator<SetPolicyValueCommand>
-{
-    public IReadOnlyList<Error> Validate(SetPolicyValueCommand instance)
+    /// <summary>The last value of one series (the one that starts last), tracked: a new value closes it.</summary>
+    public static Task<PolicyValue?> LastAsync(
+        OrganizationDbContext context, string policy, string key, string scopeType, Guid? scopeId, CancellationToken cancellationToken) =>
+        context.PolicyValues
+            .Where(row => row.Policy == policy && row.Key == key && row.ScopeType == scopeType && row.ScopeId == scopeId)
+            .OrderByDescending(static row => row.ValidFrom)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// 07 §1.6 for a series: its first value needs no <c>If-Match</c> (there is nothing to have read, and a tag then names nothing: 412); every later one
+    /// needs the ETag of the last value (428 without it, 412 when it is another). Then the new value starts after the last one (409): history is never
+    /// rewritten.
+    /// </summary>
+    public static Error? Precondition(PolicyValue? last, string? ifMatch, DateOnly from)
     {
-        ArgumentNullException.ThrowIfNull(instance);
-        return PolicyValueRules.Errors(
-            PolicyCatalog.Find(instance.Policy, instance.Key),
-            instance.Draft,
-            reasonOptional: PhotoAlternativeAssignment.Fits(instance.Policy, instance.Key, instance.Draft?.ScopeType));
-    }
-}
-
-internal sealed class ListPolicyValuesValidator : IValidator<ListPolicyValuesQuery>
-{
-    public IReadOnlyList<Error> Validate(ListPolicyValuesQuery instance)
-    {
-        ArgumentNullException.ThrowIfNull(instance);
-        var errors = StructureQueries.PageErrors(null, instance.Limit, instance.Cursor, ListPolicyValuesHandler.Filters(instance));
-        if (instance.Policy is not null && PolicyValueRules.Area(instance.Policy) is null)
+        if (last is null)
         {
-            errors.Add(PolicyValueRules.Invalid("policy", $"La política es una de: {string.Join(", ", Enum.GetNames<PolicyArea>())}."));
-        }
-        else if (instance.Key is not null && (instance.Policy is null || PolicyCatalog.Find(instance.Policy, instance.Key) is null))
-        {
-            errors.Add(PolicyValueRules.Invalid("key", "La clave va con su política (policy) y debe ser una clave de esa política."));
+            return string.IsNullOrWhiteSpace(ifMatch) ? null : StructureWrites.Stale();
         }
 
-        PolicyValueRules.ScopeErrors(errors, instance.ScopeType, instance.ScopeId, required: false);
-        if (instance.Date is not null && EmployeeRules.Date(instance.Date) is null)
+        if (string.IsNullOrWhiteSpace(ifMatch))
         {
-            errors.Add(PolicyValueRules.Invalid("date", "La fecha va en formato aaaa-mm-dd."));
+            return Error.PreconditionRequired(
+                ErrorCodes.PreconditionRequired,
+                "Esta clave ya tiene un valor en este nivel: manda en If-Match la ETag del último (el que no tiene validTo).");
         }
 
-        return errors;
+        if (StructureWrites.Expect(last, ifMatch) is { } stale)
+        {
+            return stale;
+        }
+
+        return last.ValidFrom >= from || last.ValidTo > from
+            ? Error.Conflict(
+                EmployeeVocabulary.EffectiveDateConflict,
+                $"El valor de este nivel en vigor empieza el {EmployeeRules.Text(last.ValidFrom)}: el nuevo empieza después; la historia no se reescribe.")
+            : null;
     }
 }
 
 /// <summary>
-/// Saves a new value of a key at a level and a target from a day (RN-222): checks the key (404), the caller, the target (404), what the value names
-/// (a rule of verification) and the legal minimum of an improvement (RN-221, against the legal version in force on its first day). A value sent with a
-/// reason needs <c>Policy.Configure</c> over its target; one without a reason is the method alternative to the photo of one worker (D27), which needs
-/// <c>Policy.Manage</c> over that worker and a rule that is the alternative (<see cref="PhotoAlternativeAssignment"/>). Under the lock of the
-/// series, the last value of it must be the one the client read (<c>If-Match</c>: 428 without it, 412 when another came in between) and start before the
-/// new one (409); it closes on the first day of the new one, and history is never rewritten. Publishes <see cref="PolicyChangedV1"/> and audits both rows.
+/// The write of a new value of a series, shared by the configuration (<see cref="SetPolicyValueHandler"/>) and the method alternative to the photo
+/// (<see cref="AssignPhotoAlternativeHandler"/>): closes the last value on the first day of the new one, saves it, publishes
+/// <see cref="PolicyChangedV1"/> and audits both rows (<c>PolicyValueEnded</c>, <c>PolicyChanged</c>). The caller holds the lock of the series and checked
+/// the precondition.
 /// </summary>
-internal sealed class SetPolicyValueHandler(
-    OrganizationDbContext context,
-    IEmployeeScopeFilter scopeFilter,
-    ILegalImprovements legalImprovements,
-    ITenantContext tenantContext,
-    IOutbox outbox,
-    IAuditTrail audit,
-    TimeProvider timeProvider)
-    : ICommandHandler<SetPolicyValueCommand, PolicyValueView>
+internal sealed class PolicyValueWriter(OrganizationDbContext context, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider)
 {
-    public async Task<Result<PolicyValueView>> Handle(SetPolicyValueCommand command, CancellationToken cancellationToken)
+    /// <summary>Saves the value of <paramref name="draft"/> from <paramref name="from"/> with <paramref name="reason"/>, after <paramref name="last"/>.</summary>
+    public async Task<Result<PolicyValueView>> WriteAsync(
+        UserId author,
+        string policy,
+        string key,
+        string scopeType,
+        Guid? scopeId,
+        PolicyValueDraft draft,
+        DateOnly from,
+        string reason,
+        bool warned,
+        PolicyValue? last,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(command);
-        if (PolicyCatalog.Find(command.Policy, command.Key) is not { } definition)
-        {
-            return PolicyValueRules.UnknownKey();
-        }
-
-        var draft = command.Draft;
-        var scopeType = draft.ScopeType!;
-        var scopeId = scopeType == PolicyValueRules.Tenant ? null : draft.ScopeId;
-        var validFrom = EmployeeRules.Date(draft.ValidFrom)!.Value;
-
-        // The validator lets a value go without a reason only as the rule of one worker: that is the alternative to the photo (D27).
-        var alternative = draft.ChangeReason is null;
-        if (!alternative && command.Scope.IsNothing)
-        {
-            return PhotoAlternativeAssignment.Fits(command.Policy, command.Key, scopeType)
-                ? PhotoAlternativeAssignment.ReasonSent()
-                : PhotoAlternativeAssignment.OnlyTheAlternative();
-        }
-
-        var scope = alternative ? command.Manages : command.Scope;
-        if (await PolicyValueRules.TargetErrorAsync(context, scopeFilter, scope, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } target)
-        {
-            return target;
-        }
-
-        if (await ValueErrorAsync(definition, draft.Value, validFrom, cancellationToken).ConfigureAwait(false) is { } refused)
-        {
-            return refused;
-        }
-
-        if (alternative)
-        {
-            var employee = scopeId!.Value;
-            var configures = !command.Scope.IsNothing
-                && await command.Scope.IncludesAsync(EmployeeId.From(employee), scopeFilter, cancellationToken).ConfigureAwait(false);
-            var ruleId = Guid.ParseExact(draft.Value.GetString()!, "D");
-            if (await PhotoAlternativeAssignment.ErrorAsync(context, employee, ruleId, validFrom, configures, cancellationToken).ConfigureAwait(false) is { } notAlternative)
-            {
-                return notAlternative;
-            }
-        }
-
-        var policy = command.Policy;
-        var key = command.Key;
-        if (await PolicyValueRules.LockAsync(context, tenantContext, policy, key, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } busy)
-        {
-            return busy;
-        }
-
-        var last = await context.PolicyValues
-            .Where(row => row.Policy == policy && row.Key == key && row.ScopeType == scopeType && row.ScopeId == scopeId)
-            .OrderByDescending(static row => row.ValidFrom)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var from = validFrom.ToDateOnly();
-        var warned = definition.NeedsLegalWarning(draft.Value);
-        if (last is not null && PolicyValueRules.Repeats(last, draft, from, warned))
-        {
-            // Nothing to lose by repeating what is already the last value: no precondition, no write, no event, no audit, and the same ETag.
-            return await WithWarningsAsync(last, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (Precondition(last, command.IfMatch) is { } precondition)
-        {
-            return precondition;
-        }
-
-        if (last is not null && (last.ValidFrom >= from || last.ValidTo > from))
-        {
-            return Error.Conflict(
-                EmployeeVocabulary.EffectiveDateConflict,
-                $"El valor de este nivel en vigor empieza el {EmployeeRules.Text(last.ValidFrom)}: el nuevo empieza después; la historia no se reescribe.");
-        }
-
         var now = timeProvider.GetUtcNow();
         List<AuditChange>? closed = null;
         if (last is { ValidTo: null })
         {
             last.ValidTo = from;
             last.UpdatedAtUtc = now.UtcDateTime;
-            last.UpdatedByUserId = command.Author;
+            last.UpdatedByUserId = author;
             closed = OrganizationAudit.PolicyValue.Changes(context.Entry(last));
         }
 
@@ -410,10 +340,10 @@ internal sealed class SetPolicyValueHandler(
             ScopeId = scopeId,
             ValueJson = JsonSerializer.Serialize(draft.Value),
             ValidFrom = from,
-            ChangeReason = PhotoAlternativeAssignment.StoredReason(draft),
-            LegalWarningAcceptedByUserId = warned ? command.Author : null,
+            ChangeReason = reason,
+            LegalWarningAcceptedByUserId = warned ? author : null,
             CreatedAtUtc = now.UtcDateTime,
-            CreatedByUserId = command.Author,
+            CreatedByUserId = author,
         };
         context.PolicyValues.Add(value);
         var changes = OrganizationAudit.PolicyValue.Changes(context.Entry(value));
@@ -447,29 +377,119 @@ internal sealed class SetPolicyValueHandler(
     /// The value with its warnings: for <c>Verification.rule_id</c>, the work sites it reaches without the geofence its rule asks for (RF-ADM-003 CA2). Read
     /// after the save, so the value is among those in force; it warns and keeps what was saved.
     /// </summary>
-    private async Task<PolicyValueView> WithWarningsAsync(PolicyValue value, CancellationToken cancellationToken)
+    public async Task<PolicyValueView> WithWarningsAsync(PolicyValue value, CancellationToken cancellationToken)
     {
         var today = Instant.FromDateTimeOffset(timeProvider.GetUtcNow()).InZone(AssignedRolesReader.ValidityZone).Date;
         var warnings = await RuleGeofenceWarnings.ForValueAsync(context, value, today, cancellationToken).ConfigureAwait(false);
         return PolicyValueRules.View(value) with { Warnings = warnings };
     }
+}
 
-    /// <summary>
-    /// 07 §1.6 for a series: its first value needs no <c>If-Match</c> (there is nothing to have read, and a tag then names nothing: 412); every later one
-    /// needs the ETag of the last value (428 without it, 412 when it is another).
-    /// </summary>
-    private static Error? Precondition(PolicyValue? last, string? ifMatch)
+internal sealed class SetPolicyValueValidator : IValidator<SetPolicyValueCommand>
+{
+    public IReadOnlyList<Error> Validate(SetPolicyValueCommand instance)
     {
-        if (last is null)
+        ArgumentNullException.ThrowIfNull(instance);
+        return PolicyValueRules.Errors(PolicyCatalog.Find(instance.Policy, instance.Key), instance.Draft);
+    }
+}
+
+internal sealed class ListPolicyValuesValidator : IValidator<ListPolicyValuesQuery>
+{
+    public IReadOnlyList<Error> Validate(ListPolicyValuesQuery instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        var errors = StructureQueries.PageErrors(null, instance.Limit, instance.Cursor, ListPolicyValuesHandler.Filters(instance));
+        if (instance.Policy is not null && PolicyValueRules.Area(instance.Policy) is null)
         {
-            return string.IsNullOrWhiteSpace(ifMatch) ? null : StructureWrites.Stale();
+            errors.Add(PolicyValueRules.Invalid("policy", $"La política es una de: {string.Join(", ", Enum.GetNames<PolicyArea>())}."));
+        }
+        else if (instance.Key is not null && (instance.Policy is null || PolicyCatalog.Find(instance.Policy, instance.Key) is null))
+        {
+            errors.Add(PolicyValueRules.Invalid("key", "La clave va con su política (policy) y debe ser una clave de esa política."));
         }
 
-        return string.IsNullOrWhiteSpace(ifMatch)
-            ? Error.PreconditionRequired(
-                ErrorCodes.PreconditionRequired,
-                "Esta clave ya tiene un valor en este nivel: manda en If-Match la ETag del último (el que no tiene validTo).")
-            : StructureWrites.Expect(last, ifMatch);
+        PolicyValueRules.ScopeErrors(errors, instance.ScopeType, instance.ScopeId, required: false);
+        if (instance.Date is not null && EmployeeRules.Date(instance.Date) is null)
+        {
+            errors.Add(PolicyValueRules.Invalid("date", "La fecha va en formato aaaa-mm-dd."));
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// Saves a new value of a key at a level and a target from a day (RN-222), with its reason: checks the key (404), the caller (<c>Policy.Configure</c>), the
+/// target (404), what the value names (a rule of verification) and the legal minimum of an improvement (RN-221, against the legal version in force on its
+/// first day). Under the lock of the series, the last value of it must be the one the client read (<c>If-Match</c>: 428 without it, 412 when another came
+/// in between) and start before the new one (409); it closes on the first day of the new one, and history is never rewritten. The rule of a worker who
+/// holds the method alternative to the photo from that day or later is not changed here (409 <see cref="PhotoAlternativeAssignment.PhotoAlternativeInForce"/>,
+/// D27): a reason of the administrator does not withdraw the preference of the worker. Publishes <see cref="PolicyChangedV1"/> and audits both rows.
+/// </summary>
+internal sealed class SetPolicyValueHandler(
+    OrganizationDbContext context,
+    IEmployeeScopeFilter scopeFilter,
+    ILegalImprovements legalImprovements,
+    ITenantContext tenantContext,
+    IOutbox outbox,
+    IAuditTrail audit,
+    TimeProvider timeProvider)
+    : ICommandHandler<SetPolicyValueCommand, PolicyValueView>
+{
+    public async Task<Result<PolicyValueView>> Handle(SetPolicyValueCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (PolicyCatalog.Find(command.Policy, command.Key) is not { } definition)
+        {
+            return PolicyValueRules.UnknownKey();
+        }
+
+        var draft = command.Draft;
+        var scopeType = draft.ScopeType!;
+        var scopeId = scopeType == PolicyValueRules.Tenant ? null : draft.ScopeId;
+        var validFrom = EmployeeRules.Date(draft.ValidFrom)!.Value;
+        if (await PolicyValueRules.TargetErrorAsync(context, scopeFilter, command.Scope, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } target)
+        {
+            return target;
+        }
+
+        if (await ValueErrorAsync(definition, draft.Value, validFrom, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
+        var policy = command.Policy;
+        var key = command.Key;
+        if (await PolicyValueRules.LockAsync(context, tenantContext, policy, key, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
+        }
+
+        var writer = new PolicyValueWriter(context, outbox, audit, timeProvider);
+        var last = await PolicyValueRules.LastAsync(context, policy, key, scopeType, scopeId, cancellationToken).ConfigureAwait(false);
+        var from = validFrom.ToDateOnly();
+        var warned = definition.NeedsLegalWarning(draft.Value);
+        if (last is not null && PolicyValueRules.Repeats(last, draft, from, warned, draft.ChangeReason!))
+        {
+            // Nothing to lose by repeating what is already the last value: no precondition, no write, no event, no audit, and the same ETag.
+            return await writer.WithWarningsAsync(last, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Under the lock of the series: the method alternative to the photo of the worker, from that day or later, stays until another alternative (D27).
+        if (PhotoAlternativeAssignment.Fits(policy, key, scopeType)
+            && await PhotoAlternativeAssignment.InForceFromAsync(context, scopeId!.Value, from, cancellationToken).ConfigureAwait(false))
+        {
+            return PhotoAlternativeAssignment.InForce();
+        }
+
+        if (PolicyValueRules.Precondition(last, command.IfMatch, from) is { } precondition)
+        {
+            return precondition;
+        }
+
+        return await writer.WriteAsync(command.Author, policy, key, scopeType, scopeId, draft, from, draft.ChangeReason!, warned, last, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>What the value names exists (a rule of verification, active) and an improvement of a legal parameter does not go below the law (RN-221).</summary>

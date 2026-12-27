@@ -1202,7 +1202,7 @@ export const PoliciesImpactResponse = zod.object({
 })
 
 /**
- * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla. Con Policy.Configure se guarda cualquier valor con su changeReason. Sin changeReason solo se guarda el método alternativo a la foto (D27, RF-VER-008): Verification.rule_id de un trabajador del alcance de Policy.Manage, con una regla activa que no pide foto, no permite canales que la regla vigente del trabajador no permite y sigue pidiendo sus demás métodos; se guarda con un texto de catálogo y nunca con un motivo del trabajador. Quien no tiene Policy.Configure recibe 400 si manda changeReason con ese valor y 403 con cualquier otro.
+ * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla. Sin purpose es la configuración: pide Policy.Configure sobre el destino (403 sin él) y changeReason siempre; el texto de catálogo del método alternativo no es un motivo (400), y la regla de un trabajador con el método alternativo vigente ese día o después no cambia por aquí (409 PhotoAlternativeInForce). Con purpose PhotoAlternative es la operación del método alternativo a la foto (D27, RF-VER-008): solo Verification.rule_id con scopeType Employee (400 en purpose), de un trabajador del alcance de Policy.Manage, sin changeReason (400), con una regla activa exactamente igual a la regla vigente del trabajador ese día menos la foto: mismos canales y mismos grupos de métodos en cada modalidad y tipo de marcaje (400 en value; también si la regla vigente no pide foto) y una fecha dentro de la adscripción actual (400 en validFrom). Se guarda con un texto de catálogo, nunca con un motivo. PolicyValuesBusy (409) si otro cambio de la misma serie o de la regla está en curso: se puede reintentar.
  * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
  */
 export const PoliciesSetParams = zod.object({
@@ -1223,7 +1223,8 @@ export const PoliciesSetBody = zod.object({
   "validFrom": zod.string().nullable(),
   "value": zod.unknown(),
   "changeReason": zod.string().nullish(),
-  "acceptLegalWarning": zod.boolean().default(policiesSetBodyAcceptLegalWarningDefault)
+  "acceptLegalWarning": zod.boolean().default(policiesSetBodyAcceptLegalWarningDefault),
+  "purpose": zod.string().nullish()
 })
 
 export const PoliciesSetResponse = zod.object({
@@ -2048,7 +2049,7 @@ export const VerificationRulesGetResponse = zod.object({
 })
 
 /**
- * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Si la regla pide la ubicación en la zona, warnings lista los centros donde aplica que no tienen una geocerca activa (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente.
+ * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Si la regla pide la ubicación en la zona, warnings lista los centros donde aplica que no tienen una geocerca activa (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente. Si la regla es el método alternativo a la foto de algún trabajador, vigente o futuro (D27), su expresión no cambia (409 RuleIsPhotoAlternative; su nombre sí): se crea otra regla y se reasigna el método alternativo. PolicyValuesBusy (409) si otro cambio de la regla o una asignación que la nombra está en curso: se puede reintentar.
  * @summary Reemplazar una regla de verificación (sube su versión)
  */
 export const VerificationRulesUpdateParams = zod.object({
