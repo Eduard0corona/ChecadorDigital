@@ -20,7 +20,7 @@ namespace Jornada.Modules.Organization.Policies;
 /// as much as editing the rule does. The route itself takes <c>Policy.Manage</c> (HR O, ADM A; 07 §2.3) since BLK-F1-023 part 23f, for one explicit
 /// operation: with <c>purpose</c> <c>PhotoAlternative</c>, human resources assign a worker of their scope the method alternative to the photo without a
 /// reason (D27, RF-VER-008 CA1; <see cref="AssignPhotoAlternativeCommand"/>). Without <c>purpose</c> the route is the configuration it always was: a caller
-/// without <c>Policy.Configure</c> gets 403 before anything else, and the reason is required. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
+/// without <c>Policy.Configure</c> gets 403 before the configuration is validated or run (the body is already bound: one that does not bind is a 400 first), and the reason is required. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
 /// recent authentication: it only counts. The effective policy of a worker (07 <c>GET /employees/{employeeId}/effective-policy</c>, part 5d-2) is read
 /// with the other routes of a worker.
 /// </summary>
@@ -149,7 +149,8 @@ internal static class PolicyValueEndpoints
         Result<PolicyValueView> result;
         if (draft.Purpose is null)
         {
-            // The configuration, as before part 23f: Policy.Configure, or 403 before the shape of the body is even read.
+            // The configuration, as before part 23f: Policy.Configure, or 403 before its validator or handler runs. The draft is already bound here, so a body
+            // that does not bind is a 400 of the framework first.
             var configures = await scopes.ResolveAsync(user, Permissions.PolicyConfigure, cancellationToken).ConfigureAwait(false);
             result = configures.IsNothing
                 ? Error.Forbidden(

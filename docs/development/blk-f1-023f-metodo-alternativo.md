@@ -29,9 +29,12 @@
 
 35. `SUPUESTO:` **permiso** (revisada). 07 da `PUT /policies/{policy}/{key}` a "ADM", pero D27, RF-VER-008 y 05 dicen que RH asigna la
     alternativa, y 07 §2.3 da API-Admin-Policies a HR (O). La ruta declara `Policy.Manage` (`x-roles: HR, ADM`, `x-rf` con RF-VER-008),
-    conserva la autenticación reciente (07 §2.2) y se divide en el *endpoint*, antes de cualquier validación del cuerpo:
+    conserva la autenticación reciente (07 §2.2) y se divide en el *endpoint*, antes de que corran el validador o el *handler* de
+    cualquiera de los dos comandos. El cuerpo ya llega deserializado (`PolicyValueDraft`): un JSON inválido o que no se puede leer es un
+    400 del *framework* antes que cualquier 403, así que el 403 significa «antes de validar o ejecutar la configuración general», no
+    «antes de leer el cuerpo» (precisión de la revisión del 27-dic):
     - **sin `purpose`**: resuelve el alcance de `Policy.Configure`; si no hay ninguno, 403 (como antes, cuando la ruta pedía
-      `Policy.Configure`, ese 403 no llega al comando ni a su bitácora); si lo hay, `SetPolicyValueCommand` con ese alcance;
+      `Policy.Configure`, ese 403 no llega al comando ni a su bitácora, aunque ahora se da después del *binding*); si lo hay, `SetPolicyValueCommand` con ese alcance;
     - **con `purpose`** (cualquier valor): resuelve el alcance de `Policy.Manage` y despacha `AssignPhotoAlternativeCommand`, con su propio
       validador y *handler*. Un valor distinto de `PhotoAlternative`, otra clave u otro nivel es 400 en `purpose`. El destino sigue las
       convenciones: otro tenant o inexistente 404, fuera del alcance 403.
@@ -62,7 +65,8 @@
     de su serie que no es alternativa, o, si no hay, como si no existiera (deciden los niveles de la organización). Así una alternativa se
     cambia por otra contra lo que el trabajador tendría sin su preferencia, y RH nunca relaja una regla individual más estricta que puso el
     administrador. Sin relación laboral y adscripción ese día no hay regla con qué comparar: 400 en `validFrom` (falla cerrado). Dominio puro:
-    `Domain/Verification/PhotoAlternative.cs`.
+    `Domain/Verification/PhotoAlternative.cs`. Esta igualdad es necesaria, no suficiente: no prueba que el método que queda esté disponible
+    para ese trabajador (precondición 5).
 38. `SUPUESTO:` **la verificación facial cuenta como foto** (RF-VER-008: "alternativo a la foto y a la biometría"); en el MVP ninguna regla
     la puede pedir (fase 2), pero la comprobación ya la trata como foto.
 39. `SUPUESTO:` **auditoría.** La asignación es un `PolicyChanged` como cualquier valor (y `PolicyValueEnded` del anterior): quién (actor y
@@ -161,9 +165,21 @@ Esta parte deja la operación y sus protecciones; **no** se debe habilitar para 
 2. **La tarea de reevaluación (pregunta 17)**: idempotente, para RH autorizado, al cambiar centro, equipo, grupo, política base, regla de
    origen o vínculo, sin restituir la foto.
 3. **La orden durable de ARCO (pregunta 18)**: de Compliance hacia Organization, con confirmación verificable; nunca `Effected` por encolar.
-4. **La concurrencia con la adscripción**: hoy la decisión 46 exige la adscripción actual pero no bloquea su cambio entre la comprobación y
-   el *commit*, ni los niveles más específicos que aparezcan después, ni las series empatadas de una resolución ambigua (decisión 44).
-5. **El catálogo de alternativas (pregunta 15)**, que reemplaza la derivación estricta de la decisión 37.
+4. **La concurrencia con la adscripción y el alcance**: hoy la decisión 46 exige la adscripción actual pero no bloquea su cambio entre la
+   comprobación y el *commit*, ni los niveles más específicos que aparezcan después, ni las series empatadas de una resolución ambigua
+   (decisión 44). Tampoco la **autorización**: el alcance de `Policy.Manage` sobre el trabajador (404/403) se comprueba antes de los
+   bloqueos, así que un cambio de equipo, grupo o adscripción entre esa comprobación y el *commit* podría dejar una escritura fuera del
+   alcance de quien la hizo. Hay que validar destino, alcance y regla bajo una frontera compartida o una versión efectiva antes de exhibir
+   la operación a usuarios reales. Las 20 rondas en paralelo prueban solo la carrera entre la asignación y el cambio de la regla, no estas.
+5. **El catálogo de alternativas y un método accesible (pregunta 15)**, que reemplaza la derivación estricta de la decisión 37. La
+   igualdad estructural es una condición necesaria del respaldo, no prueba que el método que queda esté disponible: `WithoutPhoto`
+   convierte «QR o foto» en «QR» sin demostrar que haya un kiosco activo con QR, ni el canal o la ubicación efectivos, para quien antes
+   podía marcar solo con foto; y un grupo de «solo foto» desaparece, así que puede no quedar ningún método verificable para ese tipo de
+   marcaje. No se fuerza QR ni GPS ni se inventa verificación. Antes de trabajadores reales: un catálogo versionado por centro o grupo y
+   pruebas de que el método es accesible por contexto, canal y fecha (sin QR disponible, solo foto, QR o foto, red fuera de la sede y
+   traslado). Si no hay alternativa factible, la solicitud queda pendiente con una tarea para la administración y una vía de registro sin
+   penalización (D27); no se vuelve a pedir la foto ni se muestra «preferencia resuelta». La decisión del catálogo y el tratamiento real
+   siguen pendientes.
 6. **La desactivación de reglas**, si llega, con el bloqueo y el rechazo de la decisión 45.
 
 ## Entrada para el modelo de amenazas
@@ -172,7 +188,7 @@ Para `docs/security/threat-model.md` cuando exista (BLK-F1-034):
 
 | Amenaza | Mitigación en 23f | Riesgo residual |
 |---|---|---|
-| RH usa la ruta de valores (ahora `Policy.Manage`) para escribir otra clave, otro nivel u otra regla (elevación de privilegio). | Sin `purpose`, el *endpoint* exige `Policy.Configure` (403 antes del cuerpo). Con `purpose`, solo `Verification.rule_id` de un trabajador del alcance de `Policy.Manage`, con una regla estrictamente derivada. TST-050 (SEC-029, SEC-003). | Ninguno conocido en el código; la matriz de 07 debe declararlo (cambio 1). |
+| RH usa la ruta de valores (ahora `Policy.Manage`) para escribir otra clave, otro nivel u otra regla (elevación de privilegio). | Sin `purpose`, el *endpoint* exige `Policy.Configure` (403 antes de validar o ejecutar la configuración; un cuerpo que no se deserializa es 400 antes). Con `purpose`, solo `Verification.rule_id` de un trabajador del alcance de `Policy.Manage`, con una regla estrictamente derivada. TST-050 (SEC-029, SEC-003). | Ninguno conocido en el código; la matriz de 07 debe declararlo (cambio 1). |
 | Una carrera entre la asignación y el cambio de la regla deja una alternativa que pide la foto (manipulación). | Bloqueos de serie y de regla, comprobaciones bajo ellos y en la transacción del CAS (decisión 44); el cambio de regla rechaza 409 (decisión 45). Prueba paralela de 20 rondas y pruebas deterministas. | Cambios de adscripción, niveles nuevos y empates no bloqueados (precondición 4). |
 | Un administrador retira la preferencia con un cambio "normal" de regla (negación de un derecho). | 409 `PhotoAlternativeInForce` en el camino general (decisión 40). | No hay flujo de retiro legítimo todavía (precondición 1). |
 | Se guarda o filtra el motivo del trabajador (divulgación). | No se pide ni se acepta motivo; se guarda un texto de catálogo igual para todos; ningún evento ni acción distingue a estos trabajadores. | Ninguno conocido. |
@@ -284,7 +300,9 @@ Contra el punto de partida de la rama con `origin/main` (`6564e6e8`), con esta r
 Código y pruebas suman unas 2 670 líneas agregadas, por encima de la guía de ~1 500 por parte. No se partió: el bloqueador de la revisión
 (comprobaciones bajo bloqueo), las guardas de la regla y del camino general y la alternativa estricta protegen la misma escritura, y
 separarlas dejaría en `main` una operación de RH sin alguna de esas protecciones. Para revisarla conviene ir commit por commit (código,
-pruebas, web, nota).
+pruebas, web, nota). La revisión del 27-dic recomienda aceptarlo como excepción técnica a la guía, por esa razón, y revisarlo por cortes
+independientes: contrato y autorización; derivación pura; transacción y bloqueos; web; pruebas. Queda como recomendación pendiente de que
+el dueño la formalice; el tamaño y el CI no acreditan RF-VER-008 completo.
 
 ## Cambios a docs propuestos
 
