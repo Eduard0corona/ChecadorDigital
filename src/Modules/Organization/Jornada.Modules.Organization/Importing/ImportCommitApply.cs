@@ -32,6 +32,7 @@ internal sealed record ImportCommitRow(int RowNumber, string Status, byte[]? Bus
 /// <param name="DpaAccepted">Whether the tenant has the data processing agreement in force (PRV-001).</param>
 /// <param name="Scope">The scope of <c>Organization.Manage</c> of the author now; null when they are not an active member holding it.</param>
 /// <param name="Rows">The rows of the job, by number.</param>
+/// <param name="AppliedRows">The rows applied, as the job counts them (persisted progress).</param>
 internal sealed record ImportCommitSubject(
     string Kind,
     byte[] FileSha256,
@@ -41,7 +42,8 @@ internal sealed record ImportCommitSubject(
     UserId Author,
     bool DpaAccepted,
     EmployeeScope? Scope,
-    IReadOnlyList<ImportCommitRow> Rows)
+    IReadOnlyList<ImportCommitRow> Rows,
+    int AppliedRows)
 {
     /// <summary>Whether the job is confirmed in one transaction.</summary>
     public bool IsAllOrNothing => Mode == ImportApplyRules.AllOrNothing;
@@ -70,6 +72,9 @@ internal enum ImportApplyOutcome
 
     /// <summary>The confirmation reached <c>Committed</c> with its receipt.</summary>
     Committed,
+
+    /// <summary>The effects already applied square with the rows <c>Applied</c> and <c>AppliedRows</c>: the confirmation may apply the rows still pending.</summary>
+    Reconciled,
 }
 
 /// <summary>
@@ -122,6 +127,15 @@ internal sealed record RefuseImportRowsCommand(Guid ImportId, Guid AttemptId, IR
 /// cut).
 /// </summary>
 internal sealed record CloseImportCommitCommand(Guid ImportId, Guid AttemptId) : ICommand<ImportApplyStep>;
+
+/// <summary>
+/// Reconciles, before any row more, the effects a confirmation already applied (06, Confirmación y reanudación: "en una reanudación, los efectos ya
+/// aplicados, con la misma reconciliación de antes de cerrar (Efectos parciales o inciertos): si no cuadra, no aplica ninguna fila más y el job se vuelve a
+/// detener"), under the lock of the tenant and on the attempt: the rows <c>Applied</c> against their effects and <c>AppliedRows</c> against both. If they
+/// do not square, the confirmation halts with <see cref="ImportHaltReasons.EffectsNotReconciled"/> in the same transaction; else
+/// <see cref="ImportApplyOutcome.Reconciled"/>.
+/// </summary>
+internal sealed record ReconcileImportCommitCommand(Guid ImportId, Guid AttemptId) : ICommand<ImportApplyStep>;
 
 /// <summary>A registration of an <c>AllOrNothing</c> refused: thrown so the transaction rolls every row back; the caller marks the row and halts.</summary>
 internal sealed class ImportRowRefusedException : Exception
@@ -316,6 +330,24 @@ internal static class ImportApplyRules
                     .SetProperty(row => row.UpdatedAtUtc, now),
                 cancellationToken);
 
+    /// <summary>
+    /// The reconciliation of 06 (Efectos parciales o inciertos), the same before applying a row more and before closing: every row <c>Applied</c> names, in
+    /// its evidence, a labour relation that exists, and <c>AppliedRows</c> squares with both. The reconciliation decides, never the count in memory.
+    /// </summary>
+    public static async Task<bool> SquaresAsync(
+        OrganizationDbContext context, IReadOnlyCollection<string?> applied, int appliedRows, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(applied);
+        if (applied.Count != appliedRows || Employments(applied) is not { } employments)
+        {
+            return false;
+        }
+
+        var found = await context.Employments.AsNoTracking().CountAsync(row => employments.Contains(row.Id), cancellationToken).ConfigureAwait(false);
+        return found == applied.Count;
+    }
+
     /// <summary>The employment ids of the evidence of the applied rows; null when a row has none (its effect cannot be shown).</summary>
     public static IReadOnlyList<Guid>? Employments(IEnumerable<string?> evidence)
     {
@@ -360,6 +392,7 @@ internal sealed class ReadImportCommitHandler(
                 row.AdmissionSequence,
                 row.CommitRequestedByUserId,
                 row.CommitResumedByUserId,
+                row.AppliedRows,
             })
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (job is null)
@@ -377,7 +410,7 @@ internal sealed class ReadImportCommitHandler(
         var scope = await ScopeAsync(author, cancellationToken).ConfigureAwait(false);
         var accepted = await dpa.IsAcceptedAsync(cancellationToken).ConfigureAwait(false);
         return new ImportCommitSubject(
-            job.Kind, job.FileSha256, job.BlobPath, job.CommitMode!, job.AdmissionSequence!.Value, author, accepted, scope, rows);
+            job.Kind, job.FileSha256, job.BlobPath, job.CommitMode!, job.AdmissionSequence!.Value, author, accepted, scope, rows, job.AppliedRows);
     }
 
     // The scope of Organization.Manage of the author now, from their membership and their valid roles (D54, as ReportExportGenerator). SUPUESTO: their roles
@@ -603,11 +636,9 @@ internal sealed class CloseImportCommitHandler(
 
         // 06, Efectos parciales o inciertos: the reconciliation decides the state, not the count in memory.
         var applied = rows.Where(static row => row.Status == ImportVocabulary.AppliedRow).Select(static row => row.NormalizedJson).ToList();
-        var employments = ImportApplyRules.Employments(applied);
-        var found = employments is null ? -1
-            : await context.Employments.AsNoTracking().CountAsync(row => employments.Contains(row.Id), cancellationToken).ConfigureAwait(false);
+        var squares = await ImportApplyRules.SquaresAsync(context, applied, job.AppliedRows, cancellationToken).ConfigureAwait(false);
         var halt = rows.Exists(static row => row.Status == ImportVocabulary.IsolatedRow) ? ImportHaltReasons.KeyConflict
-            : applied.Count != job.AppliedRows || found != applied.Count ? ImportHaltReasons.EffectsNotReconciled
+            : !squares ? ImportHaltReasons.EffectsNotReconciled
             : applied.Count == 0 && job.CommitMode == ImportApplyRules.AllOrNothing ? ImportHaltReasons.RowsNotValid
             : applied.Count == 0 ? ImportHaltReasons.NoRowApplied
             : null;
@@ -657,5 +688,42 @@ internal sealed class CloseImportCommitHandler(
         await ImportValidationRules.ReleaseAsync(context, outbox, now, options.Value.PhaseTimeout, cancellationToken).ConfigureAwait(false);
         ImportCommitTurnRules.Count("committed");
         return new ImportApplyStep(ImportApplyOutcome.Committed);
+    }
+}
+
+internal sealed class ReconcileImportCommitHandler(
+    OrganizationDbContext context, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider, IOptions<ImportTurnOptions> options)
+    : ICommandHandler<ReconcileImportCommitCommand, ImportApplyStep>
+{
+    public async Task<Result<ImportApplyStep>> Handle(ReconcileImportCommitCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
+        {
+            return ImportValidationRules.LockNotGranted();
+        }
+
+        var now = ImportClock.Now(timeProvider);
+        if (!await ImportApplyRules.RenewAsync(context, command.ImportId, command.AttemptId, now, cancellationToken).ConfigureAwait(false))
+        {
+            return ImportValidationRules.AttemptLost();
+        }
+
+        var appliedRows = await context.ImportJobs.AsNoTracking().Where(row => row.Id == command.ImportId).Select(static row => row.AppliedRows)
+            .SingleAsync(cancellationToken).ConfigureAwait(false);
+        var applied = await context.ImportJobRows.AsNoTracking()
+            .Where(row => row.ImportJobId == command.ImportId && row.Status == ImportVocabulary.AppliedRow)
+            .Select(static row => row.NormalizedJson).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (await ImportApplyRules.SquaresAsync(context, applied, appliedRows, cancellationToken).ConfigureAwait(false))
+        {
+            return new ImportApplyStep(ImportApplyOutcome.Reconciled);
+        }
+
+        return await ImportCommitTurnRules.HaltAsync(
+                context, outbox, audit, command.ImportId, command.AttemptId, null, ImportHaltReasons.EffectsNotReconciled, now, options.Value.PhaseTimeout,
+                cancellationToken)
+            .ConfigureAwait(false)
+            ? new ImportApplyStep(ImportApplyOutcome.Halted, ImportHaltReasons.EffectsNotReconciled)
+            : ImportValidationRules.AttemptLost();
     }
 }

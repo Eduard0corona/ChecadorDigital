@@ -150,6 +150,28 @@ internal sealed partial class ImportCommitJob(
             return;
         }
 
+        // 06, Confirmación y reanudación: with effects already applied (a resumption or a take back), the same reconciliation as before closing, before any
+        // row more; if they do not square, it applies none and halts again.
+        if (subject.AppliedRows > 0 || subject.Rows.Any(static row => row.Status == ImportVocabulary.AppliedRow))
+        {
+            var reconciled = await dispatcher.Send(new ReconcileImportCommitCommand(importId, attempt), cancellationToken).ConfigureAwait(false);
+            if (Lost(reconciled.Error))
+            {
+                return;
+            }
+
+            if (reconciled.IsFailure)
+            {
+                throw new InvalidOperationException($"The effects of the import could not be reconciled ({reconciled.Error!.Code}).");
+            }
+
+            if (reconciled.Value!.Outcome == ImportApplyOutcome.Halted)
+            {
+                Report(reconciled.Value);
+                return;
+            }
+        }
+
         var pending = subject.Rows.Where(static row => row.Status is ImportVocabulary.ValidRow or ImportVocabulary.IsolatedRow).ToList();
         if (pending.Count > 0)
         {
