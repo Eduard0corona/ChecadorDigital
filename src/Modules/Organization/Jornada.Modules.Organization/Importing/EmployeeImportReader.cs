@@ -75,6 +75,9 @@ internal static class EmployeeImportReader
         ["assignment.position"] = EmployeeImportColumns.Position,
     };
 
+    /// <summary>The column of the file of a field of the rules of a new worker (<see cref="EmployeeRules"/>), or null when the file has none for it.</summary>
+    internal static ImportColumn? ColumnOf(string field) => RuleColumns.GetValueOrDefault(field);
+
     private static readonly Dictionary<string, string> PayPeriods = new(StringComparer.Ordinal)
     {
         ["semanal"] = "Weekly",

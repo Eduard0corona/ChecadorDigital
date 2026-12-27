@@ -12,6 +12,7 @@ using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Organization;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Importing;
 using Jornada.Modules.Platform;
 using Jornada.SharedKernel;
@@ -515,6 +516,9 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
 
         public Jobs Jobs { get; } = new();
 
+        /// <summary>Who confirms (their membership and roles now) and whether the tenant accepted the agreement in force.</summary>
+        public Authors Authors { get; } = new();
+
         private ServiceProvider? _one;
         private ServiceProvider? _two;
 
@@ -750,7 +754,7 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             return values;
         }
 
-        private static async Task<Result<TResult>> SendAsync<TResult>(ServiceProvider instance, TenantId tenant, ICommand<TResult> command)
+        public static async Task<Result<TResult>> SendAsync<TResult>(ServiceProvider instance, TenantId tenant, ICommand<TResult> command)
         {
             using var tenantScope = TenantScope.Begin(tenant);
             await using var scope = instance.CreateAsyncScope();
@@ -776,6 +780,13 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             var audit = services.Last(static service => service.ServiceType == typeof(IAuditTrail));
             services.Remove(audit);
             services.AddScoped<IAuditTrail>(provider => new SwitchedAudit((IAuditTrail)ActivatorUtilities.CreateInstance(provider, audit.ImplementationType!), this));
+
+            // Who confirms and the agreement of the tenant as the test sets them (the identity schema is not in this database): since 9g-3b-1 the
+            // confirmation revalidates both at each take.
+            services.RemoveAll<IPersonAccess>();
+            services.AddSingleton<IPersonAccess>(Authors);
+            services.RemoveAll<IDpaStatus>();
+            services.AddSingleton<IDpaStatus>(Authors);
 
             // No path of the imports under test may ask the legal holds: any question is counted and fails.
             services.RemoveAll<ILegalHoldQueries>();

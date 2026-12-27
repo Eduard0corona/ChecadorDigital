@@ -198,7 +198,7 @@ internal static class ReviewedLogParameters
             "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportCommitJob.LogHalted",
             "reason",
-            "A reason of the closed list ImportHaltReasons (RetriesExhausted, KeyConflict, ApplyNotAvailable), a constant of the code; never a job, a file or a row (BLK-F1-009 part 9g-3a)."),
+            "A reason of the closed list ImportHaltReasons (RetriesExhausted, KeyConflict, ApplyNotAvailable, FileNotVerified, AuthorNotAllowed, DpaNotAccepted, RowsNotValid, NoRowApplied, EffectsNotReconciled), a constant of the code; never a job, a file or a row (BLK-F1-009 parts 9g-3a and 9g-3b-1)."),
         new(
             "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportMaintenanceJob.LogFailed",

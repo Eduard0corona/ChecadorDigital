@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Infrastructure.Importing;
+using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -295,6 +296,52 @@ internal static class ImportRowResolver
 
         return cycles;
     }
+
+    /// <summary>
+    /// The worker that a row left valid by <see cref="Resolve"/> registers (BLK-F1-009 part 9g-3b-1): its draft with the employer, the work site and the
+    /// department resolved with <paramref name="keys"/>, as <c>POST /employees</c> receives it; null when a key of the row does not resolve.
+    /// </summary>
+    public static NewEmployeeDraft? Draft(EmployeeImportRow row, ImportKeys keys)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(keys);
+        var employer = keys.Employers.FirstOrDefault(employer => string.Equals(employer.Rfc, row.EmployerRfc, StringComparison.OrdinalIgnoreCase));
+        var site = keys.WorkSites.FirstOrDefault(site => string.Equals(site.Code, row.WorkSiteCode, StringComparison.OrdinalIgnoreCase));
+        ImportDepartmentKey? department = null;
+        if (row.DepartmentCode is { } code)
+        {
+            department = keys.Departments.FirstOrDefault(unit => string.Equals(unit.Code, code, StringComparison.OrdinalIgnoreCase));
+            if (department is null)
+            {
+                return null;
+            }
+        }
+
+        return employer is null || site is null
+            ? null
+            : new NewEmployeeDraft(row.Person, row.Employment with { EmployerId = employer.Id }, new AssignmentDraft(site.Id, department?.Id, row.Position));
+    }
+
+    /// <summary>
+    /// A refusal of the registration of a row (an <see cref="Error"/> of <see cref="Employees.EmployeeRegistration"/> or of its validator) as the errors of
+    /// the row: each message in its column when the file has one, never a value (the messages of the rules carry none).
+    /// </summary>
+    public static string ErrorsJson(Error error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        IEnumerable<ImportCellError> cells = error.FieldErrors is { Count: > 0 } fields
+            ? fields.SelectMany(static field => field.Value.Select(message => new ImportCellError(EmployeeImportReader.ColumnOf(field.Key)?.Name, message)))
+            : [new ImportCellError(ColumnOfCode(error.Code), error.Message)];
+        return ErrorsJson(cells);
+    }
+
+    private static string? ColumnOfCode(string code) => code switch
+    {
+        EmployeeVocabulary.DuplicateEmployeeNumber => EmployeeImportColumns.EmployeeNumber.Name,
+        EmployeeVocabulary.DuplicateEmployeeCurp => EmployeeImportColumns.Curp.Name,
+        EmployeeVocabulary.EmployerNotAtWorkSite => EmployeeImportColumns.WorkSite.Name,
+        _ => null,
+    };
 
     /// <summary>The errors of a row as <c>org.ImportJobRow.ErrorsJson</c> keeps them: the column (null for the whole row) and the message.</summary>
     public static string ErrorsJson(IEnumerable<ImportCellError> errors) =>

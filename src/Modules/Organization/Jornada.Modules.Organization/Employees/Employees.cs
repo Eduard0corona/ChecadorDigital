@@ -129,9 +129,7 @@ internal sealed class ListEmployeesValidator : IValidator<ListEmployeesQuery>
 }
 
 /// <summary>
-/// Registers the worker: the units must exist, be active, be in the scope of the caller, and the employer must operate at the work site (O-3). The number
-/// is unique in the employer among the relations in force (RF-ADM-006 CA2) and the CURP in the tenant. CURP, RFC and NSS are encrypted with the id of the
-/// new row in their AAD before the insert, so no value ever reaches SQL in the clear (SEC-034).
+/// Registers the worker (RF-ADM-006) after the guard of PRV-001 (<see cref="DpaGuard"/>), with the rules of <see cref="EmployeeRegistration"/>.
 /// </summary>
 internal sealed class CreateEmployeeHandler(
     OrganizationDbContext context, IFieldEncryptor encryptor, IAuditTrail audit, TimeProvider timeProvider, IClock clock, IDpaStatus dpa)
@@ -145,6 +143,45 @@ internal sealed class CreateEmployeeHandler(
             return noDpa;
         }
 
+        var registered = await EmployeeRegistration.RegisterAsync(context, encryptor, audit, timeProvider, clock, command, cancellationToken)
+            .ConfigureAwait(false);
+        if (registered.IsFailure)
+        {
+            return registered.Error!;
+        }
+
+        var (employee, employment, assignment) = registered.Value!;
+        var person = command.Draft.Person!;
+        return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, new EmployeeToday(employment, assignment, EmployeeActive));
+    }
+}
+
+/// <summary>A worker just registered: their record, their labour relation and their first adscription.</summary>
+/// <param name="Employee">The record.</param>
+/// <param name="Employment">The labour relation.</param>
+/// <param name="Assignment">The adscription from the hire date.</param>
+internal sealed record RegisteredEmployee(Employee Employee, Employment Employment, EmployeeAssignment Assignment);
+
+/// <summary>
+/// The registration of a worker (RF-ADM-006), shared by <c>POST /employees</c> (<see cref="CreateEmployeeHandler"/>) and the confirmation of an import of
+/// workers (RF-ADM-007; BLK-F1-009 part 9g-3b-1), each after its own guard of PRV-001: the units must exist, be active, be in the scope of the author,
+/// and the employer must operate at the work site (O-3). The number is unique in the employer among the relations in force (RF-ADM-006 CA2) and the CURP
+/// in the tenant. CURP, RFC and NSS are encrypted with the id of the new row in their AAD before the insert, so no value ever reaches SQL in the clear
+/// (SEC-034). It saves in the transaction of the caller and audits <c>EmployeeCreated</c>.
+/// </summary>
+internal static class EmployeeRegistration
+{
+    /// <summary>Registers the worker of <paramref name="command"/> (already validated by <see cref="CreateEmployeeValidator"/>).</summary>
+    public static async Task<Result<RegisteredEmployee>> RegisterAsync(
+        OrganizationDbContext context,
+        IFieldEncryptor encryptor,
+        IAuditTrail audit,
+        TimeProvider timeProvider,
+        IClock clock,
+        CreateEmployeeCommand command,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
         var person = command.Draft.Person!;
         var job = command.Draft.Employment!;
         var place = command.Draft.Assignment!;
@@ -239,7 +276,7 @@ internal sealed class CreateEmployeeHandler(
         }
 
         await changes.RecordAsync(audit, employee.Id, OrganizationAudit.Actions.EmployeeCreated, othersAction: null, cancellationToken).ConfigureAwait(false);
-        return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, new EmployeeToday(employment, assignment, EmployeeActive));
+        return new RegisteredEmployee(employee, employment, assignment);
     }
 }
 
