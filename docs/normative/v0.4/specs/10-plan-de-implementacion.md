@@ -411,7 +411,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 
 #### BLK-F1-013 · Sincronización offline: servidor · `L` · back
 - **Objetivo:** aceptar lotes de marcajes offline firmados sin perder ni duplicar, con hora confiable y señales. (Prompt completo de ejemplo en §4.3.)
-- **Alcance:** `POST /api/v1/sync/punches` (≤ 50, FIFO por `deviceSeq`); verificación ECDSA sobre JCS; identidad por vinculación del dispositivo a la hora de captura; idempotencia; `TrustedTimestamp` (RN-007) como función pura; señales `ClockSkewExceeded`, `TimeUnverifiable`, `OfflineDelayExceeded` (ventana D25: 72 h, máx. 168 h; 24 h con `WeakKeyStorage`), `SequenceGap`, `DeviceRevokedAfterCapture` (catálogo de 06 §3.6.1); rechazos solo criptográficos o de identidad (`time.RejectedSubmission`); reutiliza la tubería de BLK-F1-006; prioridad de *rate limiting* inferior a la del marcaje en línea; exento de `426` (RNF-028).
+- **Alcance:** `POST /api/v1/sync/punches` (≤ 50, FIFO por `deviceSeq`); verificación ECDSA sobre JCS; identidad por vinculación del dispositivo (vínculo y revocación según RN-151); idempotencia; `TrustedTimestamp` (RN-007) como función pura; señales `ClockSkewExceeded`, `TimeUnverifiable`, `OfflineDelayExceeded` (ventana D25: 72 h, máx. 168 h; 24 h con `WeakKeyStorage`), `SequenceGap`, `DeviceRevokedAfterCapture` (catálogo de 06 §3.6.1); rechazos solo criptográficos o de identidad (`time.RejectedSubmission`); reutiliza la tubería de BLK-F1-006; prioridad de *rate limiting* inferior a la del marcaje en línea; exento de `426` (RNF-028).
 - **No incluye:** cola cliente (BLK-F1-014), subida de selfie (BLK-F1-023), evaluación de QR (BLK-F1-024).
 - **Implementa:** RF-MAR-006 (CA2), 007 (CA1); RN-007, 008, 023, 024, 144, 180; NRM-004; SEC-011…014; D18, D25; ADR-005; 05 §6.4–§6.6; `ENT-RejectedSubmission`, `ENT-EmployeeDevice`; API-Sync.
 - **Depende de:** BLK-F1-006, BLK-F1-010, BLK-F1-011.
@@ -419,7 +419,18 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Riesgos y notas (precondiciones antes de exponer el *endpoint*; pendientes de formalizar, no son reglas todavía):**
   - **Lectura tolerante de los miembros temporales auxiliares** (`lastSync` incompleto o mal formado, `bootId` y `monotonicNs` de la captura, `timeToken`, fecha del ancla) con un veredicto de evidencia separado. El perfil JCS, la identidad y la autenticidad siguen estrictos, y el JCS y los hashes del árbol recibido no se tocan. Mientras 03, 06 y 07 (con el esquema de 07 §7) no lo formalicen, el lector estricto los rechaza como `MalformedEnvelope`, que no cumple D18; por eso 13c y 13e no exponen esa ruta.
   - **Perfil temporal persistible de `deviceWallClock`:** el perfil de emisión está en 07 §7 (`OffsetDateTime`). Faltan la tolerancia acotada de recepción (hasta 9 decimales y ±18:00), la ruta de revisión para valores que `datetimeoffset` de SQL Server no representa (sin error de SQL ni cambio de lo reclamado; esa ruta no se define aquí) y la comprobación de `ClaimedTimeJcs` ≤ 2,000 bytes antes de aceptar; todo antes de 13d. Sin una ruta segura, esa gramática no se habilita.
-  - **`breakType` incoherente con `type` en una cola ya firmada:** la app valida antes de firmar; la regla del servidor está pendiente y 13c y 13d no exponen esa ruta. No se debilita `CK_Punch_BreakType` ni se infiere un tipo de pausa.
+  - **`breakType` en una cola ya firmada:** la regla de guardado está en 06 `CK_Punch_BreakType` y 07 §7 (un `BreakStart` sin tipo se conserva sin clasificar y sin tipo inventado; en otro tipo, `breakType` efectivo nulo y revisión forzada). Su efecto en el cálculo lo decidió el dueño el 28-dic-2026 (03 RN-026, «Pausa sin clasificar»): ni se descuenta ni se acredita. Antes de exponer 13e hay que alinear el cálculo ya fusionado de BLK-F1-016 (`WorkedTimeCalculator`, que la liga a la pausa programada que traslapa, con `SUPUESTO`, y sin liga la descuenta) y fijar cómo se muestra y si además es revisión, con las pruebas de pausa libre y no libre, pausa programada traslapada, sin pausa programada, correcciones y reportes; el cálculo anterior se conserva versionado.
+  - **Validación del envío (13c; reglas en 03, 05, 06 y 07):** antes de exponer el *endpoint*, 13d y 13e cumplen estas precondiciones, cada una con sus pruebas. Son recomendaciones técnicas del 27-dic-2026 (#563); lo que cambie el contrato lo ratifica el dueño.
+    1. **Tenant:** los dispositivos se cargan solo con el tenant del canal, sin consulta privilegiada; un dispositivo desconocido, uno de otro tenant y un *token* sin expediente no se distinguen en la respuesta.
+    2. **Token de otro usuario:** un `outcome` no terminal y explícito (por ejemplo `AuthorizationRequired`, en una versión compatible del contrato), sin acuse, sin datos del vínculo y sin `Punch`, `PunchAttempt` ni `RejectedSubmission`. El cliente conserva el elemento, pausa el lote FIFO sin reintentos ilimitados y pide reautenticarse en la cuenta vinculada o una recuperación autorizada. Si la autorización se puede negar antes de inspeccionar los elementos, se prefiere una negación genérica del lote. `RetryLater` solo sirve de puente controlado: la ruta no se expone hasta que los clientes antiguos y nuevos pausen y recuperen sin borrar. Pruebas: lote mixto, reenvío, cuenta ajena, cierre y nuevo inicio de sesión, actualización y cliente antiguo.
+    3. **Vínculo y revocación:** la tabla de RN-151, con alerta para el vínculo posterior a la recepción; ningún intento por revocación sin la regla ratificada.
+    4. **Causas de revisión forzada (RN-144):** el conjunto cerrado y versionado de causas se guarda como parte del hecho de decisión, atómico con el `Punch`, el ledger y el estado inicial. `PunchView` proyecta las activas, y un `StatusReasonCode` mutable no es la fuente. Resolver o revalidar agrega un hecho que cierra una causa concreta (actor, evidencia, instante), sin tocar el JCS ni las otras causas. El ledger las lleva con una adición versionada, sin cambiar `jornada-ledger/v1`. El trabajador ve la categoría existente (`TimeNotVerified`, `DeviceNotVerified`, etc.) con instrucciones; RR. HH. con alcance ve las causas, nunca secretos ni heurísticas. Pruebas: dos causas a la vez, una revalidación, reenvío, proyección retrasada, ARCO y exportación, otro tenant.
+    5. **Zona y políticas:** la zona sigue el orden de RN-001. La ventana y los umbrales de revisión de la captura usan la versión histórica de la política (03 §12.3); la autorización, el canal y la credencial se juzgan al recibir; los topes absolutos y la revisión forzada nunca se relajan. Sin versión resoluble: causa cerrada propuesta `PolicyVersionUnresolved` (no es señal), `UnderReview` y sin promoción automática; si el hecho no se puede construir, `RetryLater` con alerta y la cola intacta. Pruebas: cambio de política, de zona y de adscripción entre captura y recepción, en los límites, sin versión y con la versión restaurada.
+    6. **Secuencia e idempotencia (05 §6.2):** evidencia mínima para los intentos, `deviceSeq` (nulo o en 0..2^53−1) y la época del vínculo en el hecho atribuible o en una proyección *append-only* ligada al intento, con un índice por tenant, dispositivo, época y secuencia que nunca es único. Un `deviceSeq` heredado nulo es desconocido, no 0. El máximo, la repetición y su auditoría van en la misma transacción serializada por dispositivo, contra marcajes e intentos. Si esa evidencia se difiere, se documenta la limitación y no se acredita la prueba completa. Pruebas: intento con secuencia mayor, repetición contra un intento, empate en paralelo, reenvío y fallas.
+    7. **Drenado del teléfono:** primero, la misma persona autenticada de nuevo, con el vínculo histórico inequívoco y la firma original, sin reactivar la llave. Si perdió el acceso o cambió el titular, una vía de RR. HH. aparte de `/sync/punches`, con alcance por trabajador, dispositivo y periodo, autorización vigente, motivo y evidencia, y el actor real guardado aparte del sujeto del marcaje (sin reinterpretar `RecordedByUserId`). No hay API de recuperación hasta su diseño de permisos, privacidad, pruebas y retención.
+    8. **Kiosco:** su camino de sincronización (BLK-F1-024).
+
+    La lectura tolerante de los miembros temporales auxiliares (arriba) sigue siendo condición. La regla de revocación (3) conserva su guarda hasta su ratificación; la pausa sin clasificar ya tiene su regla en RN-026 y espera la alineación de BLK-F1-016.
   - **`captureTz` sin contexto fiable:** RN-001 ya cubre la `captureTz` que no resuelve; queda abierto el caso sin ningún contexto fiable para la zona, que no debe guardar una zona inventada.
   - **`comment` de más de 280 puntos de código** (07 §1.2): la app valida antes de firmar. El vector dorado v095 (comentario de 401 caracteres) sigue siendo criptográficamente válido, pero es un **negativo de contrato** y se conserva inmutable como regresión.
   - **Longitud en puntos de código fuera del sobre v1:** 07 §1.2 la fija solo para el sobre. Extenderla al resto del contrato es una tarea aparte, con revisión de validadores, clientes, columnas `nvarchar` y cotas de bytes de las rutas ya fusionadas y un plan de compatibilidad; ningún caso que no cabe se acepta.
@@ -511,6 +522,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Depende de:** BLK-F1-012, BLK-F1-018.
 - **Terminado cuando:** RF-VER-004 CA1–CA3, RF-ADM-016 CA1–CA3; TST-062, TST-063; kiosco 24 h continuas sin reinicio (resistencia de 30 días en BLK-F3-009).
 - **Núcleo de backend sin la app (D60):** el emparejamiento (`POST /api/v1/kiosks/pair`), `RotatingQrEvaluator`, `QrTokenReplayed`, el latido con `KioskHeartbeatMonitorJob` y UX-093 en web dependen solo de BLK-F1-018; la app kiosco y las pruebas de dispositivo siguen dependiendo de BLK-F1-012.
+- **Sincronización de la cola del kiosco (05 §7.4; recomendación técnica del 27-dic-2026, #563):** ruta lógica separada con el principal `kiosk:{kioskId}` (07 §1.2 y §4.6); la credencial, la llave, el centro y el estado de revocación se verifican en el servidor al aceptar, sin confiar en una caché ni en `kioskIdentification`. `kiosk:drain` solo tras una revocación que no sea `Compromised` y dentro de 7 días; con `Compromised`, esa credencial no se emite ni se acepta. Para afirmar que una captura es «anterior» a la revocación hace falta evidencia independiente y fiable sobre el sobre exacto, nunca la hora del dispositivo, el ancla ni la primera recepción por sí solas; lo que no se acredite se preserva para revisión de RR. HH., sin aceptarlo como normal ni borrarlo. Mientras la ruta no exista: la función queda deshabilitada, `RetryLater` con espera creciente y alerta, y el cliente pasa a una espera asistida tras un plazo operativo configurable y documentado, sin borrar la cola ni ampliar el drenado; una dependencia temporal se distingue de la falta permanente de la ruta. El límite numérico se especifica, con pruebas de recuperación y privacidad, antes de habilitarla.
 
 #### BLK-F1-025 · Distribución móvil para piloto · `M` · móvil
 - **Objetivo:** apps aprobadas en tiendas con tiempo para corregir rechazos antes del piloto.
@@ -1041,12 +1053,14 @@ de QR (BLK-F1-024), los detectores asíncronos (BLK-F1-018). No los implementes.
 - Validación del sobre v1 (05 §6.2): esquema, tamaños, coordenadas como strings, `v == 1`.
 - Verificación de firma ECDSA P-256 / SHA-256 sobre UTF-8(JCS(envelope)) con la llave del dispositivo,
   en el formato fijado en ADR-021.
-- Identidad: el trabajador del marcaje es el vinculado al dispositivo a la hora de captura. El token solo
-  autentica el canal y debe ser del mismo tenant que el dispositivo. Si el usuario del token es otro
-  trabajador, se acepta igual (RF-VER-013 CA2) y se guarda `SubmittedByUserId`.
+- Identidad: el trabajador del marcaje es el vinculado al dispositivo. El dispositivo se busca solo en el
+  tenant del canal: uno de otro tenant es `UnknownDevice`, antes de la firma y con la misma respuesta que uno
+  inexistente. El token debe ser del trabajador vinculado: si es de otro usuario no se guarda ni se acusa nada
+  y la cola conserva el elemento (07 §4.4; RF-VER-013 CA2 trata del drenado de un dispositivo revocado, no de
+  esto). Un `employeeId` del sobre distinto del vinculado → marcaje del vinculado con `DeviceMismatch`, en revisión.
 - Rechazos (no crean `Punch`; se guardan en `time.RejectedSubmission` con hash del sobre, motivo y
-  dispositivo): `MalformedEnvelope`, `UnknownDevice`, `SignatureInvalid`, `DeviceRevokedBeforeCapture`,
-  `TenantMismatch`. Ningún otro motivo rechaza.
+  dispositivo): `MalformedEnvelope`, `UnknownDevice`, `SignatureInvalid` y `EmployeeDeviceMismatch` (solo el
+  `deviceId` del lote distinto del del sobre, 07 §4.2). Ningún otro motivo rechaza, salvo `ClientPunchIdConflict`.
 - Idempotencia (RN-023): (TenantId, ClientPunchId) existente → comparar trabajador, dispositivo/kiosco y
   `EnvelopeSha256` con el original. Si los tres coinciden → `Duplicate` con el original. Si alguno difiere →
   `Rejected` con `reason: ClientPunchIdConflict`, **sin ningún dato del original**, registrar
@@ -1070,8 +1084,9 @@ de QR (BLK-F1-024), los detectores asíncronos (BLK-F1-018). No los implementes.
 - `deviceSeq` (05 §6.2): una `SequenceGap` (Low) por hecho con detalle tipado (hueco, `Behind`, repetición)
   contra el mayor observado (`LastDeviceSeq`, nunca baja); repetido con otro `clientPunchId` → además
   `DeviceSequenceRepeated` en la auditoría; `Duplicate` y `deviceSeq` nulo no dan señal.
-- Dispositivo revocado DESPUÉS de la hora confiable de captura → aceptar con `DeviceRevokedAfterCapture`;
-  revocado ANTES → `AttemptRecorded` (`DeviceRevokedBeforeCapture`, `PunchAttempt` encadenado, 07 §4.4).
+- Vínculo y revocación: tabla de RN-151, con la recepción y no con la estimación (recibido antes de la
+  revocación → `DeviceRevokedAfterCapture`; si no, revisión forzada con su causa); la sincronización no da
+  `AttemptRecorded` (`DeviceRevokedBeforeCapture`) mientras no haya regla ratificada.
 - Reutilizar la tubería de BLK-F1-006 (contexto, evaluadores, detectores síncronos, decisión RN-144,
   persistencia, ledger con `offline: true`, `occurredAtSource`, `envelopeSha256`, `deviceSignature`,
   outbox). Refactoriza para que el handler reciba un `PunchSubmission` con `TimeSource`; no dupliques lógica.
@@ -1107,12 +1122,13 @@ de QR (BLK-F1-024), los detectores asíncronos (BLK-F1-018). No los implementes.
 ## 6. Diseño esperado (guía)
 1. Endpoint → `SyncPunchBatchCommand(items, tokenContext, receivedAt)`.
 2. Por elemento, en una función pura `ValidateSubmission(item, deviceSnapshot, policy, receivedAt)`:
-   parse → dispositivo → firma → identidad/tenant → hora confiable → revocación → ventana → deviceSeq.
-   Resultado: `Rejected(reason)` o `Candidate(submission, signals)`.
+   parse → dispositivo (del tenant del canal) → firma → remitente → identidad → hora confiable → vínculo y
+   revocación → ventana → deviceSeq. Resultado: `Rejected(reason)`, `Candidate(submission, signals, causas de
+   revisión forzada)`, remitente ajeno (sin efecto) o falla del servidor (`RetryLater`).
 3. Idempotencia contra BD para los candidatos (una consulta por lote).
 4. `RecordPunchPipeline.Process(candidate)` para cada candidato, dentro de la transacción del lote.
 5. Armar la respuesta en el orden de entrada.
-Casos borde: lote vacío o > 50 → 400; sobre válido de otro tenant → `TenantMismatch`; dos elementos
+Casos borde: lote vacío o > 50 → 400; dispositivo de otro tenant → `UnknownDevice`, como uno inexistente; dos elementos
 con el mismo `clientPunchId` en el mismo lote → el segundo es `duplicate`.
 
 ## 7. Pruebas requeridas
@@ -1127,13 +1143,14 @@ Integración (Testcontainers SQL Server):
 - TST-055: el mismo lote 3 veces → un `Punch` por `clientPunchId`; respuestas `duplicate`.
 - TST-031 (b): `ClockIn` en línea 09:10 + `ClockIn` offline 08:55 sincronizado a las 12:00 → ambos
   conservados; el de 09:10 `UnderReview` con `OutOfSequence`.
-- TST-054: firma inválida → `RejectedSubmission`, sin `Punch`; revocado antes → `AttemptRecorded` (`PunchAttempt`);
-  revocado después → `DeviceRevokedAfterCapture`.
+- TST-054: firma inválida → `RejectedSubmission`, sin `Punch`; recibido antes de la revocación →
+  `DeviceRevokedAfterCapture`; recibido después → revisión forzada con su causa, nunca intento (RN-151).
 - TST-057: 80 h con ventana 72 → `UnderReview` + `OfflineDelayExceeded`; con ventana 168 → `Valid`;
   llave de software con 30 h → `OfflineDelayExceeded`.
 - TST-056: variantes de hora (reinicio, lastSync viejo, reloj adelantado).
 - Ledger: cada aceptado tiene entrada `PunchRecorded` con `offline: true` y la cadena verifica.
-- RLS/aislamiento: token del tenant A con dispositivo del tenant B → `TenantMismatch`, sin filas en B.
+- RLS/aislamiento: token del tenant A con dispositivo del tenant B (firma válida, falsa o llave dañada) →
+  `UnknownDevice`, igual que un dispositivo inexistente, sin leer ni escribir en B.
 Contrato:
 - TST-060: payloads dorados de las versiones N-1 y N-2 (`tests/contract/sync/v1/*.json`) aceptados con
   `X-App-Version` antigua mientras `/api/v1/punches` responde 426.

@@ -934,8 +934,8 @@ Push y correo llevan solo texto genérico + `notificationId` + `deepLink` (D22, 
 ```
 
 - `items` en orden **FIFO por `deviceSeq`** (más antiguo primero). El sobre es el de §3 (API-Punches) y el esquema normativo está en §7 (`PunchEnvelope`).
-- `deviceId` del lote debe coincidir con el de cada sobre (si no → ese elemento `Rejected`/`EmployeeDeviceMismatch`).
-- Kiosco: un lote puede mezclar trabajadores; cada sobre trae `kioskIdentification`.
+- `deviceId` del lote debe coincidir con el de cada sobre (si no → ese elemento `Rejected`/`EmployeeDeviceMismatch`). Es el único caso de `EmployeeDeviceMismatch`: un `employeeId` del sobre distinto del trabajador vinculado no rechaza (§4.3).
+- Kiosco: un lote puede mezclar trabajadores; cada sobre trae `kioskIdentification`, que identifica al trabajador y nunca autentica al kiosco. El lote del kiosco va por su ruta de dominio y su credencial (05 §7.4: cliente OIDC, `deviceId`, credencial, llave y centro validados aparte de los del teléfono). Mientras ese camino no exista, un sobre de kiosco no se procesa por el camino del teléfono: recibe `RetryLater` acotado y con alerta, nunca un ciclo sin salida, y el cliente del kiosco no se habilita para sincronizar.
 
 ### 4.3 Firma
 
@@ -945,7 +945,7 @@ Push y correo llevan solo texto genérico + `notificationId` + `deepLink` (D22, 
 | Algoritmo | **ECDSA P-256 con SHA-256** (`ES256`), llave no exportable de `@jornada/device-keys` (StrongBox/TEE/Secure Enclave) |
 | Codificación | Firma DER estricta (ASN.1 `SEQUENCE` de dos `INTEGER`, como la producen Android Keystore y Secure Enclave; 8 a 72 bytes para P-256) en **base64url sin relleno**, de 11 a 96 caracteres. No es el formato JOSE `r‖s` (P1363); cambiarlo requiere ADR y una versión nueva del sobre |
 | Llave pública | La registrada en `POST /devices` (app) o `POST /kiosks/pair` (kiosco); el servidor la busca por `deviceId` |
-| Verificación | El servidor reconstruye `JCS(envelope)` desde el JSON recibido, verifica la firma, calcula `envelopeSha256 = SHA-256(JCS(envelope))` (entra al ledger, 06 §5.3) y comprueba: dispositivo del mismo tenant; `EmployeeDevice.EmployeeId = envelope.employeeId = empleado del token` (app); cliente OIDC `kiosk:{deviceId}` (kiosco); `selfieSha256` coincide luego con la imagen subida |
+| Verificación | El servidor busca el dispositivo solo entre los del tenant del canal (RLS, sin consulta privilegiada de otros tenants): uno de otro tenant es `UnknownDevice` antes de usar su llave (§4.4). Luego reconstruye `JCS(envelope)` desde el JSON recibido, verifica la firma, calcula `envelopeSha256 = SHA-256(JCS(envelope))` (entra al ledger, 06 §5.3) y comprueba: empleado del token = `EmployeeDevice.EmployeeId` (app; si no, el elemento no entra al camino normal, §4.4); un `envelope.employeeId` distinto del vinculado no rechaza: el marcaje es del trabajador vinculado, nunca del id reclamado, con `DeviceMismatch` y siempre en revisión (RN-144); cliente OIDC `kiosk:{deviceId}` (kiosco, 05 §7.4); `selfieSha256` coincide luego con la imagen subida |
 | Web | Sin firma (`signature = null`); la autenticidad la da la sesión BFF; el canal `Web` no admite sincronización |
 
 Vectores de prueba de la firma y del JCS del sobre: una sola ruta, `tests/vectors/envelope-v1/` (la misma que cita 11 §3.3), y la app los ejecuta en CI (`packages/device-keys`).
@@ -987,6 +987,12 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 
 **Falla del servidor al verificar la firma.** Una llave pública registrada que no es un punto P-256 válido (`MalformedKey`), una falla inesperada del proveedor criptográfico después de las validaciones estrictas de la firma DER y de la curva, o no poder leer las llaves del `timeToken` o sus metadatos (05 §6.5), es una falla **del servidor**, no del trabajador ni del dispositivo: el elemento recibe `RetryLater` (o todo el lote `503` + `Retry-After` con reversión de la transacción si la falla es de una dependencia global de autenticidad). No hay acuse final, el `clientPunchId` no se consume, no se escribe `RejectedSubmission` y **nunca** se reporta como `SignatureInvalid`; se emite una alerta interna mínima con referencias opacas, sin el sobre ni datos personales. Una firma realmente incorrecta sigue siendo `Rejected` (`SignatureInvalid`).
 
+**Tenant, remitente y revocación (BLK-F1-013).**
+- Un `deviceId` de otro tenant recibe exactamente lo mismo que uno inexistente (`Rejected`/`UnknownDevice`, mismos campos y efectos, con firma válida, falsa o llave dañada), resuelto antes de la firma, sin saltarse RLS ni leer nada del otro tenant. No existe el motivo `TenantMismatch`.
+- El *token* de un usuario que no es el trabajador vinculado (también uno sin expediente de empleado) no abre el camino normal: no se guarda nada ni se acusa como aceptado, la cola del dispositivo conserva el elemento para el trabajador vinculado o una recuperación de RR. HH., y la respuesta no lleva nada del trabajador vinculado (folio, detalle ni ids). Su `outcome` está pendiente (13e). Un drenado o reenvío autorizado, con alcance mínimo y el actor real en `SubmittedByUserId`, es una vía aparte que todavía no existe.
+- La sincronización no da `AttemptRecorded` con `DeviceRevokedBeforeCapture` sin la regla ratificada que pide 03 RN-151; el vínculo y la revocación siguen su tabla, y un vínculo registrado después de la recepción es falla del servidor (`RetryLater` con alerta).
+- La idempotencia va antes de cualquier efecto nuevo (05 §6.2): `Duplicate` devuelve el resultado final original aunque hayan cambiado la revocación o la política.
+
 ### 4.5 Procesamiento en el servidor
 
 1. Valida forma y tamaño; resuelve el dispositivo o kiosco.
@@ -998,9 +1004,9 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 
 - **Disparadores:** tras cada marcaje, al volver a primer plano, al recuperar red, cada 60 s con la app abierta y pendientes; tareas en segundo plano solo como oportunidad (RF-MAR-007).
 - **Backoff** exponencial con *jitter* completo de 1 s a 5 min; respeta `Retry-After`; un solo envío en curso por dispositivo.
-- **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada. `deviceSeq` (05 §6.2): una señal `SequenceGap` (`Low`) por hecho, con detalle tipado (hueco hacia adelante, llegada tardía o fuera de orden `Behind`, o repetición comprobada con otro `clientPunchId`, que además deja `DeviceSequenceRepeated` en la auditoría); `EmployeeDevice.LastDeviceSeq` es el mayor observado en envíos atribuibles y nunca baja; un `Duplicate` se resuelve antes y no da señal; un `deviceSeq` nulo u omitido no se revisa ni da señal. Ninguna de estas señales cambia la hora confiable ni el orden de la jornada.
+- **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada. `deviceSeq` (05 §6.2): una señal `SequenceGap` (`Low`) por hecho, con detalle tipado (hueco hacia adelante, llegada tardía o fuera de orden `Behind`, o repetición comprobada con otro `clientPunchId`, que además deja `DeviceSequenceRepeated` en la auditoría una sola vez y en un intento no da señal); `EmployeeDevice.LastDeviceSeq` es el mayor de las observaciones atribuibles y autenticadas, incluido un intento que se guarda, no avanza por un rechazo, un `RetryLater` ni una falla del servidor y nunca baja; un `Duplicate` se resuelve antes de cualquier efecto, no da señal ni mueve el máximo; un `deviceSeq` nulo u omitido no se revisa ni da señal. Ninguna de estas señales cambia la hora confiable ni el orden de la jornada.
 - **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días; si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
-- **Dispositivo revocado o reemplazado:** si el trabajador inicia sesión de nuevo en el mismo teléfono, la cola se envía y los marcajes capturados antes de la revocación se aceptan con `DeviceRevokedAfterCapture` (SEC-018). Un **kiosco revocado** puede pedir tokens con alcance restringido `kiosk:drain` durante 7 días, que solo permiten `/sync/punches` con capturas anteriores a la revocación (RF-ADM-016: "su cola pendiente se sincroniza aunque haya sido desactivado después"); **no** si el motivo de la revocación es `Compromised` (05 §7.4), porque un kiosco robado podría fabricar capturas con fecha anterior.
+- **Dispositivo revocado o reemplazado:** si el trabajador inicia sesión de nuevo en el mismo teléfono, la cola se envía y cada marcaje se conserva según 03 RN-151: con `DeviceRevokedAfterCapture` si se recibió antes de la revocación y, si no, en revisión forzada (con la señal solo si la estimación cae antes), nunca como intento sin regla ratificada (SEC-018). Un **kiosco revocado** puede pedir tokens con alcance restringido `kiosk:drain` durante 7 días, que solo permiten `/sync/punches` con capturas anteriores a la revocación (cómo se juzga «anterior» sin conexión lo fija el camino del kiosco, 05 §7.4; RF-ADM-016: "su cola pendiente se sincroniza aunque haya sido desactivado después"); **no** si el motivo de la revocación es `Compromised` (05 §7.4), porque un kiosco robado podría fabricar capturas con fecha anterior.
 
 ### 4.7 Relojes y hora confiable
 
@@ -1586,6 +1592,10 @@ components:
         deviceSeq: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
         type: { $ref: '#/components/schemas/PunchType' }
         breakType:
+          description: >-
+            Solo con BreakStart, y puede faltar: un BreakStart sin breakType se conserva sin clasificar, sin tipo
+            inventado, sin descuento ni pausa acreditada (RN-026, 06 CK_Punch_BreakType). En otro type, el sobre y su hash quedan intactos, el
+            breakType efectivo es null y el marcaje va a revisión forzada (RN-144); nunca se rechaza por esto.
           oneOf:
             - $ref: '#/components/schemas/BreakType'
             - type: 'null'
