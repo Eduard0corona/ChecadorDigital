@@ -649,6 +649,9 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, gone)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
         (await world.FailureCodeAsync(TestDatabase.TenantA, gone)).ShouldBe("ImportFileMissing");
         (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitFailed");
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, gone)).Status.ShouldBe("Failed", "a repeated delivery does nothing");
+        (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).Count.ShouldBe(1, "ImportCommitFailed once, never repeated");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{gone}';")).ShouldBe(0);
 
         // The right hash, but a row the validation wrote that the file does not produce: no demonstrated failure of the file (an inconsistency of the
         // evidence or of the reader), so it halts with FileNotVerified even without effects, never Failed with ImportFileChanged (P-11, precision
@@ -659,6 +662,37 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, skewed)).ShouldBe(new CommitState("Committing", "FileNotVerified", false, 0, 0));
         (await world.FailureCodeAsync(TestDatabase.TenantA, skewed)).ShouldBeNull();
         (await world.CommitAuditAsync(TestDatabase.TenantA, skewed)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+
+        // Storage that does not answer (a denied access, a timeout) demonstrates no absence: the attempt falls and is retried, never ImportFileMissing.
+        var unreachable = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(4), Header, "E-996,ALF990101AB1,Sara,Paz,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, unreachable, sequence: 5, "ValidOnly");
+        world.Files.FailReads = true;
+        var fallen = await world.RunCommitAsync(world.One, TestDatabase.TenantA, unreachable);
+        world.Files.FailReads = false;
+        (fallen.Status, fallen.HaltReason, fallen.AppliedRows).ShouldBe(("Committing", (string?)null, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, unreachable)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, unreachable)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails()
+    {
+        await using var world = await WorldAsync();
+        var half = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0, Header, "E-997,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,", "E-998,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, half, sequence: 1, "ValidOnly");
+
+        // The worker falls after E-997; then the file changes. The take back reconciles E-997 and reads a file with another SHA-256: a demonstrated failure
+        // of the file, but with an effect, so it halts with FileNotVerified and keeps everything (06, Fallo de la confirmación; P-11).
+        world.FailApplyAt = 2;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, half)).AppliedRows.ShouldBe(1);
+        world.Files.Replace(half, File("E-999,ALF990101AB1,Otra,Persona,2026-01-01,mensual,CDMX-01,,"));
+        world.Clock.Now = world.CommitJobs.Scheduled[^1].At;
+        var state = await world.RunCommitAsync(world.One, TestDatabase.TenantA, half);
+        (state.Status, state.HaltReason, state.AppliedRows).ShouldBe(("Committing", "FileNotVerified", 1));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, half)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, half)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-998';")).ShouldBe(0);
     }
 
     [Fact]

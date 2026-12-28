@@ -1844,7 +1844,7 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 58/58.
+- Integración `*Import*`: 59/59.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
 
@@ -1885,12 +1885,13 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 - `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` pagina la fila 3 junto con `fileProblem`; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
 - Una fila cuya clave ya no es la validada falla con `RowsNotValid` y un archivo cambiado con `ImportFileChanged`; las detenciones por contrato, autor y alcance siguen siendo detenciones.
 - La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
-- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno; incluye un archivo que ya no está, que falla con `ImportFileMissing`, y una fila que el archivo no produce con el hash correcto, que se detiene con `FileNotVerified` sin `FailureCode`.
+- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno; incluye un archivo que ya no está, que falla con `ImportFileMissing`, y una fila que el archivo no produce con el hash correcto, que se detiene con `FileNotVerified` sin `FailureCode`. Una entrega repetida del job fallido no hace nada (una sola `ImportCommitFailed`, sin recibo), y un almacén que no responde no demuestra ausencia: el intento cae y se reintenta, sin `FailureCode` ni bitácora.
+- Nueva: `RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails`. El archivo cambia después de aplicar E-997: la retoma se detiene con `FileNotVerified` y conserva la fila aplicada, sin `Failed`.
 - MINOR 5072136539 de #569: la cerca también se prueba con un job admitido con otra versión (`ProvenanceVersion + 1`): no aplica filas, se detiene con `EffectsNotReconciled` y conserva la versión.
 - Mutaciones: quitar la comprobación propia de cero efectos, o debilitar la cerca a «no nula», deja su prueba en rojo.
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 58/58.
+- Integración `*Import*`: 59/59.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
