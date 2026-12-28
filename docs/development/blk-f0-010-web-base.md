@@ -105,6 +105,24 @@
 - **Las exclusiones del *fallback* tienen prueba**: `POST /alive` y `POST /health` responden 405 y `GET /openapi/nothing` responde 404, nunca la página de la app (MINOR de Eduard0corona/ChecadorDigital#80).
 - **Antes de subir, la página se revisó en local** con `vite preview`, la sesión simulada, Playwright y axe: cero violaciones y sin desplazamiento horizontal a 360 px.
 
+## 5b. La caché de la web es de una sola identidad (corrección posterior)
+
+**Qué cambia.** La web guarda en la caché de React Query lo que lee de la API. Hasta ahora, esa caché sobrevivía a un cambio de identidad de la sesión en la misma pestaña: si `GET /bff/session` se volvía a leer y traía otra persona u otro tenant, las páginas seguían mostrando lo que había leído la identidad anterior, sin volver a pedirlo, porque las llaves de las consultas no llevan la identidad. Salir de la sesión y el `401` ya limpiaban todo, porque navegan fuera de la aplicación. Ahora `Shell` compara la identidad de cada sesión leída con la de los datos de la caché (`useCacheFor` en `apps/web/src/app/sessionCache.ts`). La identidad es el par tenant y persona (`identityOf`). La sesión del BFF no trae hoy otro dato que la identifique, como un acceso asistido o una suplantación; si lo trae, se agrega ahí.
+
+Cuando cambia, `Shell` no dibuja las páginas: muestra «Cargando tu sesión…», y las páginas de la identidad anterior se desmontan. En un efecto de diseño (antes de que el navegador pinte), cancela y quita de la caché todas las consultas menos la de la sesión, y vacía las mutaciones. Solo entonces vuelve a dibujar las páginas, que leen todo de nuevo para la identidad nueva. La consulta de la sesión se conserva, para no volver a leerla en un ciclo. La misma identidad leída de nuevo conserva la caché.
+
+**Por qué.** Privacidad y seguridad: ningún dato personal de una identidad se muestra a otra (AI-01 §4 inv. 9, aislamiento entre tenants de SEC-003). Lo pidió la recomendación técnica del asistente autorizado por Eduardo en #581 (comentario `8166089565`: «no conservar datos ante pérdida de autorización/cambio de identidad»), y la revisión de 28g-2a lo encontró.
+
+**Pruebas:** `apps/web/src/app/SessionIdentity.test.tsx` (3), sobre «Correcciones y disputas» (UX-072) con la API simulada:
+
+- Lupita, de la persona A del tenant A, aparece. La sesión se vuelve a leer como B del tenant B, con la lectura de B detenida. Ningún cambio del DOM mientras la sesión es B contiene a Lupita, la caché ya no tiene datos de A, la página vuelve a pedir sus datos con la sesión de B y muestra a Pedro de B al llegar.
+- La misma identidad leída de nuevo no vuelve a pedir la página y conserva sus filas.
+- La misma persona en otro tenant también limpia la caché.
+
+Sin el cambio de `Shell`, la primera y la tercera fallan.
+
+**Rollback:** revertir el PR. No hay datos, contrato ni servidor tocados. Al revertirlo vuelve la caché compartida entre identidades de la misma pestaña.
+
 ## 6. Trazabilidad
 
 | ID | Prueba(s) |

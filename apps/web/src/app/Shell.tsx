@@ -10,6 +10,7 @@ import { browser, signInUrl } from './browser';
 import { clearDrafts, sweepDrafts } from './drafts';
 import { hasEntryBelow, menuFor } from './menu';
 import { SessionContext } from './session';
+import { useCacheFor } from './sessionCache';
 import { applyTheme, readTheme, type Theme } from './theme';
 
 /**
@@ -24,6 +25,8 @@ export function Shell() {
   const unauthenticated = session.error?.isUnauthenticated === true;
   const tenantId = session.data?.tenantId;
   const userId = session.data?.userId;
+  // The cache holds data of one identity only: under another person or tenant, nothing of the previous one is rendered (`sessionCache.ts`).
+  const cacheReady = useCacheFor(session.data);
 
   useEffect(() => {
     if (unauthenticated) {
@@ -38,7 +41,7 @@ export function Shell() {
     }
   }, [tenantId, userId]);
 
-  if (session.isPending || unauthenticated) {
+  if (session.isPending || unauthenticated || (session.isSuccess && !cacheReady)) {
     return (
       <p className="p-8 text-muted-foreground" role="status">
         {t(($) => $.app.loadingSession)}
