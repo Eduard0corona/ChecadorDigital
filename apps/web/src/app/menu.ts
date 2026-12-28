@@ -1,6 +1,7 @@
 import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   BookMarked,
+  CalendarCheck,
   CalendarClock,
   ChartColumn,
   ClipboardCheck,
@@ -90,6 +91,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.myHistory),
     icon: History,
     ownPermission: 'Punch.ViewOwn',
+  },
+  // UX-024 of the worker (`/mi/semana`, 09 §3.2 `[WT]`; BLK-F1-028 part 28g-1): the versions of their weekly summary, each leading to its page. With the
+  // permission the API reads them with over themselves (07 GET /me/timesheets, Timesheet.View, column S; `PA-028-33`).
+  {
+    path: '/mi/semana',
+    label: keyFromSelector(($) => $.nav.myTimesheets),
+    icon: CalendarCheck,
+    ownPermission: 'Timesheet.View',
   },
   // UX-042 of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 part 20j-1): their privacy notice, read again whenever they want. It goes with the
   // permission the API reads it with (Agreement.AcceptOwn, the person over themselves): a session that records its punch without it would open a

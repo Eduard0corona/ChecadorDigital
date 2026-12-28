@@ -39,6 +39,9 @@ import { NewEmployerRegistrationPage } from '../pages/employers/NewEmployerRegis
 import { MyDayPage } from '../pages/my/MyDayPage';
 import { MyDocumentsPage } from '../pages/my/MyDocumentsPage';
 import { MyFullPrivacyNoticePage } from '../pages/my/MyFullPrivacyNoticePage';
+import { MyTimesheetPage } from '../pages/my/MyTimesheetPage';
+import { MyTimesheetsPage } from '../pages/my/MyTimesheetsPage';
+import { TIMESHEET_VIEW_PERMISSION } from '../pages/my/timesheets';
 import { NotificationsPage } from '../pages/notifications/NotificationsPage';
 import { NOTIFICATION_PERMISSION } from '../pages/notifications/notifications';
 import {
@@ -175,6 +178,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   // UX-020 (BLK-F1-022 part 22b, BLK-F1-027 part 27g-1): the calculated workdays of the worker by week or by month with the summary of the period and
   // the calendar of the month, each day leading to its detail (UX-021).
   '/mi/historial': <MyHistoryPage />,
+  // UX-024 (BLK-F1-028 part 28g-1): the versions of the weekly summary of the worker, each leading to its page below.
+  '/mi/semana': <MyTimesheetsPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
   // UX-071 "Revisión de marcajes" (BLK-F1-026 part 26a): the section "Asistencia" opens on the review inbox, its list with its filters.
@@ -295,6 +300,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequireOwnPermission permission={CORRECTION_VIEW_PERMISSION}>
             <MyCorrectionPage />
+          </RequireOwnPermission>
+        ),
+      },
+      // UX-024, a version of the weekly summary of the worker (09 §3.2 `/mi/semana/{id}`; BLK-F1-028 part 28g-1), where N-24 will lead: with the
+      // permission the API reads it with over themselves (07 GET /me/timesheets/{id}, Timesheet.View, column S); the answers ask for Timesheet.RespondOwn.
+      {
+        path: 'mi/semana/:timesheetId',
+        element: (
+          <RequireOwnPermission permission={TIMESHEET_VIEW_PERMISSION}>
+            <MyTimesheetPage />
           </RequireOwnPermission>
         ),
       },
