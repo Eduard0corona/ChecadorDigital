@@ -499,6 +499,30 @@ describe('The conformity view for HR and managers (no UX id yet, PA-028-60): the
     expect(await screen.findAllByRole('row')).toHaveLength(2);
   });
 
+  it('forgets the counters when a filter is refused (403), and shows the refusal as such', async () => {
+    const user = userEvent.setup();
+    renderProgress(hr, {
+      progress: (search) =>
+        search.get('status') === 'Objected'
+          ? { status: 403, body: { status: 403, code: 'Forbidden', traceId: TRACE } }
+          : {
+              status: 200,
+              body: { weekStart: '2026-12-07', counts: counts(), items: WEEK, nextCursor: null },
+            },
+    });
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: /^Con objeciones/ }));
+    // Nothing read before the refusal stays: no counters and no rows, only the refusal.
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Con objeciones/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
   it('says that the week has no summaries in the scope', async () => {
     renderProgress(hr, {
       progress: () => ({

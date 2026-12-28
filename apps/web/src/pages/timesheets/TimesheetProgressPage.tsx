@@ -251,7 +251,15 @@ function Progress({
   // Only a read with nothing of this week on screen replaces the page: a next page, a read again or a new filter that failed
   // keep the counters and the focus, and say so next to them (WCAG 2.4.3).
   const failed = progress.data === undefined ? progress.error : null;
-  const shown = progress.data ?? lastOfWeek;
+  // Only a transient failure (no network, 429, 5xx) keeps the counters of the week: a 401, a 403 or any other refusal forgets
+  // them and shows the failure as such, so nothing read under the previous authorization stays on screen
+  // (recommendation 8166801951).
+  const transient =
+    failed !== null && (failed.isNetworkError || failed.status === 429 || failed.status >= 500);
+  if (failed !== null && !transient && lastOfWeek !== null) {
+    setLastOfWeek(null);
+  }
+  const shown = progress.data ?? (failed === null || transient ? lastOfWeek : null);
   if (shown === null) {
     return failed === null ? (
       <LoadingRows />
