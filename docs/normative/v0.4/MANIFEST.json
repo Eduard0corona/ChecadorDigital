@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 203225,
-      "sha256": "169bfe4e27086e005751d27b62cb4a7b3b5c2eb5f74d9a95d7d2e7a035dd5140"
+      "bytes": 204382,
+      "sha256": "5e9e688ef7b6bf577751ed0ac278065404204d57cb46ea57070629e96fe3f56c"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 220948,
-      "sha256": "160dbd68bb3ad174bc2652a4d653bc8a9f866ffb098e2a78fb59750657700b2c"
+      "bytes": 221749,
+      "sha256": "dde09b40bc4343e239bbc859ee40b9f7c4326f07eb37f056f32b71c348673303"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
