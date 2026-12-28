@@ -6,8 +6,9 @@ using static Jornada.Modules.Attendance.Tests.Workdays.Punches;
 namespace Jornada.Modules.Attendance.Tests.Workdays;
 
 /// <summary>
-/// Properties of the hours worked and of the sets of instants they use, with a fixed seed: the sets against an oracle minute by minute, and the
-/// invariants INV-01, INV-02 and INV-06 of 11 §1.5 over days drawn at random with breaks taken and planned.
+/// Properties of the hours worked and of the sets of instants they use, with a fixed seed: the sets against an oracle minute by minute, the
+/// invariants INV-01, INV-02 and INV-06 of 11 §1.5 over days drawn at random with breaks taken and planned, and the breaks without their type of RN-026
+/// ("Pausa sin clasificar").
 /// </summary>
 public sealed class WorkedTimePropertyTests
 {
@@ -83,7 +84,23 @@ public sealed class WorkedTimePropertyTests
 
             // What counts is inside the closed segments.
             var closed = IntervalSet.Of(pairing.Segments.Where(static segment => segment.IsClosed).Select(static segment => new Interval(segment.Start.At, segment.End!.At)));
-            IntervalSet.Of(time.EffectiveIntervals).Except(closed).Total.ShouldBe(Duration.Zero, $"case {i}");
+            var effective = IntervalSet.Of(time.EffectiveIntervals);
+            effective.Except(closed).Total.ShouldBe(Duration.Zero, $"case {i}");
+
+            // RN-026 "Pausa sin clasificar": a break without its type is inside the closed segments and in no term of the identity but W_d or the early
+            // time, so nothing of it is deducted; provisional is the union of its instants with the segments under review, never their sum.
+            var unclassified = IntervalSet.Of(time.Unclassified.Select(static taken => taken.Taken));
+            unclassified.Total.ShouldBe(time.UnclassifiedBreaks, $"case {i}");
+            unclassified.Except(closed).Total.ShouldBe(Duration.Zero, $"case {i}");
+            unclassified.Except(effective).Total.ShouldBeLessThanOrEqualTo(time.EarlyArrivalExcluded, $"case {i}");
+            if (rules.EarlyArrivalCounts)
+            {
+                unclassified.Except(effective).Total.ShouldBe(Duration.Zero, $"case {i}");
+            }
+
+            var underReview = IntervalSet.Of(pairing.Segments.Where(static segment => segment.IsClosed && segment.Provisional)
+                .Select(static segment => new Interval(segment.Start.At, segment.End!.At)));
+            time.Provisional.ShouldBe(effective.Intersect(underReview.Union(unclassified)).Total, $"case {i}");
         }
     }
 
@@ -105,6 +122,9 @@ public sealed class WorkedTimePropertyTests
             again.NonComputableBreaks.ShouldBe(expected.NonComputableBreaks, $"case {i}");
             again.EffectiveIntervals.ShouldBe(expected.EffectiveIntervals, $"case {i}");
             again.Alerts.Count.ShouldBe(expected.Alerts.Count, $"case {i}");
+            again.Provisional.ShouldBe(expected.Provisional, $"case {i}");
+            again.Unclassified.ShouldBe(expected.Unclassified, $"case {i}");
+            again.PendingBreaks.ShouldBe(expected.PendingBreaks, $"case {i}");
         }
     }
 
@@ -122,6 +142,54 @@ public sealed class WorkedTimePropertyTests
             parts.ShouldBeLessThanOrEqualTo(time.EffectiveMinutes, $"case {i}");
             time.EffectiveMinutes.ShouldBe((int)(time.Effective.TotalSeconds / 60), $"case {i}");
         }
+    }
+
+    [Fact]
+    public void RN_026_a_break_without_its_type_only_reserves_the_breaks_of_the_schedule_it_touches_and_they_are_neither_deducted_nor_alerted()
+    {
+        var random = new Random(20_270_125);
+        for (var i = 0; i < Cases; i++)
+        {
+            var (punches, plan, rules) = DrawDay(random);
+            var pairing = Pair(punches);
+            var time = WorkedTimeCalculator.Compute(pairing, plan, rules);
+            var taken = pairing.Segments.SelectMany(static segment => segment.Breaks).ToArray();
+            var untyped = taken.Where(static breakTaken => breakTaken.Start.BreakType is null).ToArray();
+
+            // A break of the schedule is pending exactly when a break without its type touches its window and no break with its type took it: when the day has
+            // no break taken of its type, nothing could take it.
+            foreach (var planned in plan.Breaks)
+            {
+                var touched = untyped.Any(breakTaken => Touches(breakTaken, planned.Window));
+                if (time.PendingBreaks.Contains(planned, ReferenceEqualityComparer.Instance))
+                {
+                    touched.ShouldBeTrue($"case {i}");
+                }
+                else if (touched)
+                {
+                    taken.ShouldContain(breakTaken => breakTaken.Start.BreakType == planned.Type, $"case {i}");
+                }
+            }
+
+            // Pending is neither deducted nor alerted; a break without its type never overruns.
+            Func<PlannedBreak, bool> pending = planned => time.PendingBreaks.Contains(planned, ReferenceEqualityComparer.Instance);
+            time.DeductedBreaks.ShouldAllBe(deducted => !pending(deducted.Break), $"case {i}");
+            time.Alerts.OfType<BreakNotRecorded>().ShouldAllBe(alert => !pending(alert.Break), $"case {i}");
+            time.Alerts.OfType<BreakOverrun>().ShouldAllBe(alert => untyped.All(breakTaken => breakTaken.Start.PunchId != alert.BreakStartPunchId), $"case {i}");
+            time.PendingBreaks.Select(static planned => planned.Window.Start).ShouldBeInOrder(SortDirection.Ascending, $"case {i}");
+            if (untyped.Length == 0)
+            {
+                time.PendingBreaks.ShouldBeEmpty($"case {i}");
+                time.Unclassified.ShouldBeEmpty($"case {i}");
+            }
+        }
+    }
+
+    private static bool Touches(TakenBreak breakTaken, Interval window)
+    {
+        var start = breakTaken.Start.At;
+        var end = breakTaken.End?.At ?? start;
+        return (start < window.End && window.Start < end) || (breakTaken.End is null && window.Contains(start));
     }
 
     /// <summary>A set of up to 6 intervals of whole minutes inside one day, and its minutes as booleans (the oracle).</summary>
