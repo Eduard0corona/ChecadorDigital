@@ -188,6 +188,7 @@ internal sealed class CommitImportHandler(
                     .SetProperty(row => row.CommitRequestedByUserId, author.Value)
                     .SetProperty(row => row.CommitRequestedAtUtc, now)
                     .SetProperty(row => row.AdmissionSequence, sequence)
+                    .SetProperty(row => row.ProvenanceVersion, (byte?)ImportVocabulary.ProvenanceVersion)
                     .SetProperty(row => row.QueuedAtUtc, now)
                     .SetProperty(row => row.AttemptId, (Guid?)null)
                     .SetProperty(row => row.UpdatedAtUtc, now)

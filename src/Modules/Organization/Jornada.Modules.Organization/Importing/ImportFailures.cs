@@ -52,8 +52,17 @@ internal static class ImportFailureCodes
     /// <summary>A kind without a reader (a defense: the upload refuses it).</summary>
     public const string KindNotSupported = "ImportKindNotSupported";
 
-    /// <summary>The attempts fell more times than the limit (06: <c>RetakeCount</c>).</summary>
+    /// <summary>The attempts fell more times than the limit (06: <c>RetakeCount</c>), in the validation or in the confirmation.</summary>
     public const string RetriesExhausted = "RetriesExhausted";
+
+    /// <summary>
+    /// An <c>AllOrNothing</c> found rows that are not valid, so no row applied (06 ENT-ImportJob, Fallo de la confirmación; P-10): its rows stay, with their
+    /// errors, for <c>GET /imports/{id}/errors</c>.
+    /// </summary>
+    public const string RowsNotValid = "RowsNotValid";
+
+    /// <summary>A <c>ValidOnly</c> that ended its rows without applying any (06 ENT-ImportJob, Fallo de la confirmación; P-10).</summary>
+    public const string NoRowApplied = "NoRowApplied";
 
     /// <summary>The message of a failure without a code: the legacy jobs of 9f-2b-1.</summary>
     public const string UnknownMessage = "La importación no se pudo validar: vuelve a subir el archivo.";
@@ -71,7 +80,9 @@ internal static class ImportFailureCodes
         [UnknownColumn] = "Una columna del encabezado no es de la plantilla: revisa su nombre o quítala.",
         [TooManyRows] = "El archivo pasa de 20,000 filas de datos: divídelo en varios.",
         [KindNotSupported] = "Este tipo de importación todavía no se puede validar.",
-        [RetriesExhausted] = "La validación no pudo terminar después de varios intentos: vuelve a subir el archivo.",
+        [RetriesExhausted] = "La importación no pudo terminar después de varios intentos: vuelve a subir el archivo.",
+        [RowsNotValid] = "No se aplicó ninguna fila porque el archivo tiene filas con errores y se pidió todo o nada: corrígelas y vuelve a subirlo.",
+        [NoRowApplied] = "No se aplicó ninguna fila del archivo: revisa sus errores y vuelve a subirlo.",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Every code of the list.</summary>

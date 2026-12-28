@@ -47,6 +47,13 @@ public sealed partial class StructureEndpointsTests
         ((string?)kiosk["assignment"]!["validFrom"]).ShouldBe("2026-01-05", "the first adscription starts on the hire date");
         ((string?)kiosk["etag"]).ShouldBe(etag);
 
+        // A registration of POST /employees carries no provenance of an import in any of its three rows (06 ENT-ImportJob, Procedencia de los efectos):
+        // the reconciliation would otherwise count it as an effect of a job (MINOR 5070479243 of #566).
+        foreach (var table in new[] { "Employee", "Employment", "EmployeeAssignment" })
+        {
+            (await ProvenanceAsync(identity.Database, (string)kiosk["id"]!, table)).ShouldBe(1, table);
+        }
+
         // Only the kiosk is for whom has neither; with a phone the worker can activate the app.
         var (refused, contradiction, _) = await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-002", employer, site, email: "gloria@example.com", kioskOnly: true));
         refused.ShouldBe(HttpStatusCode.BadRequest);
@@ -374,6 +381,17 @@ public sealed partial class StructureEndpointsTests
         var (status, site, etag) = await SendAsync(admin, HttpMethod.Post, WorkSites, WorkSiteDraft(code, "09", employerIds));
         status.ShouldBe(HttpStatusCode.Created, site.ToJsonString());
         return ((string)site["id"]!, etag!);
+    }
+
+    /// <summary>How many rows of <paramref name="table"/> of the worker carry no <c>SourceImportJobId</c>.</summary>
+    private static async Task<int> ProvenanceAsync(TestDatabase database, string employeeId, string table)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        var column = table == "Employee" ? "Id" : "EmployeeId";
+        command.CommandText = $"SELECT COUNT(*) FROM org.{table} WHERE {column} = @employee AND SourceImportJobId IS NULL;";
+        command.Parameters.Add(new SqlParameter("@employee", Guid.Parse(employeeId)));
+        return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
     /// <summary>Every column of the row of a worker as the owner of the database reads it (a DBA with <c>SELECT</c>, through RLS in its tenant).</summary>

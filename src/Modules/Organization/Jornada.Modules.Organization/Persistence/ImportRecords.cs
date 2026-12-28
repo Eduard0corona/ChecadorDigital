@@ -43,6 +43,13 @@ internal sealed class ImportJob : ITenantOwned, IAudited
     /// <summary>The position of the admission of the commit in the tenant (06: from <c>org.ImportAdmissionCounter</c>; 9g).</summary>
     public long? AdmissionSequence { get; set; }
 
+    /// <summary>
+    /// The coverage of provenance of the job (06 ENT-ImportJob, Procedencia de los efectos, condición 6): the version of the writer that marks its
+    /// registrations, set by the compare-and-set of the admission and never changed (a later trigger of db/security); <c>null</c> before the
+    /// admission, and an uncertain coverage for a job that reached <c>Committing</c> without it.
+    /// </summary>
+    public byte? ProvenanceVersion { get; set; }
+
     public Guid? CommitResumedByUserId { get; set; }
 
     public string? HaltReason { get; set; }

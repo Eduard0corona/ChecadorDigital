@@ -196,9 +196,19 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry the name of the server, is not logged (BLK-F1-009 part 9g-3a)."),
         new(
             "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.TakeImportCommitTurnHandler.LogRetriesExhaustedHaltedAs",
+            "reason",
+            "The HaltReason really written when retakes exhausted halt at the frontier of the failure for a block of policy or of authority (ApplyNotAvailable, DpaNotAccepted, AuthorNotAllowed) or for counts that do not square (EffectsNotReconciled), a constant of the closed list ImportHaltReasons; never a job, a file or a row (BLK-F1-009 part 9g-3b-2b-2, MINOR 5073452139 and owner technical review 8149211257 on #574)."),
+        new(
+            "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportCommitJob.LogHalted",
             "reason",
             "A reason of the closed list ImportHaltReasons (RetriesExhausted, KeyConflict, ApplyNotAvailable, FileNotVerified, AuthorNotAllowed, DpaNotAccepted, RowsNotValid, NoRowApplied, EffectsNotReconciled), a constant of the code; never a job, a file or a row (BLK-F1-009 parts 9g-3a and 9g-3b-1)."),
+        new(
+            "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.ImportCommitJob.LogFailed",
+            "reason",
+            "The FailureCode of a definitive failure of the confirmation: RowsNotValid or NoRowApplied (P-10), or ImportFileMissing or ImportFileChanged for a demonstrated failure of the file (P-11), a constant of the code; never a job, a file or a row (BLK-F1-009 part 9g-3b-2b-2). The retakes exhausted log 3929 without a reason."),
         new(
             "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportMaintenanceJob.LogFailed",

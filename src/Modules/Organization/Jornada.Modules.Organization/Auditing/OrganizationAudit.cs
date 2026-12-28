@@ -161,6 +161,14 @@ internal static class OrganizationAudit
         /// names the action but not its payload.
         /// </summary>
         public const string ImportCommitted = nameof(ImportCommitted);
+
+        /// <summary>
+        /// A confirmation that went from <c>Committing</c> to <c>Failed</c> with the zero effects proven in the same transaction (06 ENT-ImportJob, Fallo de la
+        /// confirmación; P-10, approved by the owner on 28-dic-2026; BLK-F1-009 part 9g-3b-2b-2): by the system (<c>ImportCommitJob</c>), once per transition
+        /// the compare-and-set confirms, with the <c>reason</c> of the catalog (<c>RetriesExhausted</c>, <c>RowsNotValid</c>, <c>NoRowApplied</c>); never the
+        /// content of the file, a row, a key or a personal value.
+        /// </summary>
+        public const string ImportCommitFailed = nameof(ImportCommitFailed);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -337,6 +345,10 @@ internal static class OrganizationAudit
             nameof(Persistence.Employee.CurpCipher), nameof(Persistence.Employee.CurpBlindIndex),
             nameof(Persistence.Employee.RfcCipher), nameof(Persistence.Employee.RfcBlindIndex),
             nameof(Persistence.Employee.NssCipher), nameof(Persistence.Employee.NssBlindIndex),
+
+            // The provenance of an imported registration (06 ENT-ImportJob, Procedencia de los efectos): set once in the insert and never changed
+            // (a later trigger of db/security keeps it), a pseudonymised metadatum kept out of the entries; the import audits itself (ImportCommitted).
+            nameof(Persistence.Employee.SourceImportJobId),
         ]);
 
     /// <summary>
@@ -352,7 +364,7 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.Employment.TerminationReasonCode))
         .Plain(nameof(Persistence.Employment.IsTrustedPosition))
         .Plain(nameof(Persistence.Employment.PayPeriodFrequency))
-        .Unaudited([.. Common, nameof(Persistence.Employment.EmployeeId)]);
+        .Unaudited([.. Common, nameof(Persistence.Employment.EmployeeId), nameof(Persistence.Employment.SourceImportJobId)]);
 
     /// <summary>An adscription (06 ENT-EmployeeAssignment): nothing personal.</summary>
     public static AuditedFields<EmployeeAssignment> EmployeeAssignment { get; } = new AuditedFields<EmployeeAssignment>()
@@ -361,7 +373,7 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.EmployeeAssignment.Position))
         .Plain(nameof(Persistence.EmployeeAssignment.ValidFrom))
         .Plain(nameof(Persistence.EmployeeAssignment.ValidTo))
-        .Unaudited([.. Common, nameof(Persistence.EmployeeAssignment.EmployeeId)]);
+        .Unaudited([.. Common, nameof(Persistence.EmployeeAssignment.EmployeeId), nameof(Persistence.EmployeeAssignment.SourceImportJobId)]);
 
     /// <summary>A direct manager (06 ENT-ManagerAssignment): the manager is the pseudonymous id of another worker.</summary>
     public static AuditedFields<ManagerAssignment> ManagerAssignment { get; } = new AuditedFields<ManagerAssignment>()
