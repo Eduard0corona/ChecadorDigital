@@ -20,7 +20,8 @@ namespace Jornada.Modules.Organization.Importing;
 
 /// <summary>
 /// API-Admin-Organization, the CSV imports (07 §1.11, RF-ADM-007; D57, BLK-F1-009 part 9f-2a): upload the file in one streamed multipart request and
-/// read the state of the import and its errors by row (9f-2b-2). <c>Organization.Manage</c> (07: "HR, ADM"). The confirmation (9g) follows.
+/// read the state of the import and its errors by row (9f-2b-2), and ask for its confirmation (the admission, 9g-1). <c>Organization.Manage</c> (07: "HR,
+/// ADM"). The confirmation itself (9g-3) follows.
 /// </summary>
 internal static class ImportEndpoints
 {
@@ -96,7 +97,70 @@ internal static class ImportEndpoints
             .Produces<ImportErrorPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapPost("/imports/{importId:guid}/commit", CommitAsync).WithName("Imports_Commit")
+            .WithSummary("Pedir la confirmación de una importación validada o reanudar una detenida")
+            .WithDescription(
+                "mode es ValidOnly (solo las filas válidas) o AllOrNothing (todas o ninguna); otro valor, o sin él, 400 ValidationFailed en mode. Es la "
+                + "admisión: en esta petición la importación pasa de Validated a Committing con el modo, la hora real de la solicitud y su posición de "
+                + "admisión en la organización, y responde 202 con Location y la importación en Committing. Si la confirmación está detenida en "
+                + "Committing (haltReason), la misma petición con el mismo mode la reanuda: vuelve a esperar turno con quien reanuda, conserva su "
+                + "posición de admisión, a quien la pidió y su modo, limpia la detención y responde 202 igual; reanudar no depende de las 24 horas de "
+                + "la subida. 409 InvalidStateTransition si no está Validated (Uploaded, Validating, Failed o Expired), si ya se está confirmando sin "
+                + "detención o ya se confirmó, si está detenida con otro modo (o ya la reanudó otra petición), o si pasaron 24 horas desde la subida "
+                + "aunque el mantenimiento todavía no la haya vencido; entonces no cambia nada. 404 si no existe, es de otra organización o no la subiste "
+                + "y no alcanzas toda la organización. Pide Idempotency-Key: la misma clave con el mismo cuerpo repite la respuesta "
+                + "(Idempotent-Replayed: true) sin pedir otra confirmación ni otra reanudación, con otro cuerpo 422 IdempotencyKeyReused. Mientras la "
+                + "organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén "
+                + "habilitadas en el ambiente, 503 con Retry-After antes de todo; si el turno de las importaciones de la organización no se pudo tomar a "
+                + "tiempo, 503 con Retry-After y la misma clave sirve para reintentar. La admisión y la reanudación encolan la confirmación, que toma el "
+                + "turno de la organización en su orden. Al tomarlo revalida a quien confirma, el archivo y cada fila contra la organización vigente, da "
+                + "de alta a los trabajadores (ValidOnly: cada fila por separado, y la que dejó de ser válida queda como error; AllOrNothing: todas o "
+                + "ninguna) y termina en Committed con su recibo. En este corte, una fila que actualizaría a un trabajador vigente o que nombra a un jefe "
+                + "directo, una fila en conflicto con una confirmación anterior y cualquier fallo definitivo dejan la importación detenida en Committing "
+                + "con su haltReason, nunca en Failed, y se puede reanudar con el mismo mode.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
+            .RequireIdempotencyKey()
+            .Produces<ImportView>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         return endpoints;
+    }
+
+    // The admission of the confirmation, or the resumption of a halted one (07 POST /imports/{id}/commit; 06 ENT-ImportJob, Admisión and Concurrencia de la
+    // reanudación; BLK-F1-009 parts 9g-1 and 9g-2). The middleware of the keys keeps and repeats the answer (07 §1.4); the handler runs in the
+    // transaction of the dispatcher.
+    private static async Task<IResult> CommitAsync(
+        Guid importId,
+        ImportCommitDraft draft,
+        HttpContext http,
+        ClaimsPrincipal user,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        // Off (the default, PA 8 of the owner): the same 503 as POST /imports, before anything else.
+        if (!http.RequestServices.GetRequiredService<IOptions<ImportOptions>>().Value.Enabled)
+        {
+            http.Response.Headers.RetryAfter = NotAvailableRetryAfter;
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new CommitImportCommand(Person(user), scope, importId, draft), cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure && result.Error.Code == ImportCommitRules.LockNotGrantedCode)
+        {
+            // SUPUESTO: a lock of the tenant that did not come in time decided nothing, and the contention is transient: a 503 with Retry-After says to try
+            // again in a moment (ImportCommitRules.LockNotGrantedCode). 07 names no code for it.
+            http.Response.Headers.RetryAfter = RetryAfterInProgress;
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        // SUPUESTO: 07 does not name the success code of the commit; 202 like POST /imports, the confirmation being asynchronous.
+        return result.ToHttpResult(static view => TypedResults.Accepted(ImportView.Location(view.Id), view));
     }
 
     private static async Task<IResult> ListErrorsAsync(

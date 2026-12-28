@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-26",
+  "date": "2026-12-28",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 120842,
-      "sha256": "dc4999ae8450b4d06fe888598352fbef827b2d3adc8eb89b176dbf1c77058bdb"
+      "bytes": 126058,
+      "sha256": "116f375dab4a5de8afa82067d1cbe1ebc16e98cad65f26d4ee138a73ba7deaf2"
     },
     {
       "path": "README.md",
@@ -43,18 +43,18 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 197853,
-      "sha256": "4f24769e1bd7ea5a772f5261198cc836a687aaf28103c3e38a9edea016ccd8be"
+      "bytes": 206098,
+      "sha256": "d75c8ea1aaf9f618a27a5cf0ca372b94296a5adca53bc5c1bd624b59d5ab0d4b"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 358877,
-      "sha256": "81a6cfe2d9deeb64f181b72019f85d42b0c1c657bf19cf6b0c6f1fddd0faa4be"
+      "bytes": 369101,
+      "sha256": "e96b26bdbc5620f13d8007a0342e2b484d8e9e59723b806f1bab48fcf33433d8"
     },
     {
       "path": "decision-log.md",
-      "bytes": 70332,
-      "sha256": "88ebfabe3568d4d7768cfc798fca7cd6671beac5182725a3ebdfddc75718b8b5"
+      "bytes": 73624,
+      "sha256": "c1001e97ed13fc68d928da953f6b6279862295e2c1be6571ee9d64973611c2a1"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 78136,
-      "sha256": "e5d06add6523b6c4859cc82fe90a09596ed6b7d6fb0a6d9018152bf4f4c95c1f"
+      "bytes": 83191,
+      "sha256": "4763f420128cb015559602ce85305e836639c253839a25014226e88279db6959"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 187908,
-      "sha256": "f0343a1fb487d9d922a2d1eff62fd24b501559e9f02cb6306f82f34cac36eb03"
+      "bytes": 188471,
+      "sha256": "1311021606c10d891e2a4685d26b63cf84bebadac4ec63012cb9c6a91180e64e"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -198,18 +198,18 @@
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
-      "bytes": 216182,
-      "sha256": "16252a4153a98e69236c63b705d8b09e85e11d4830fb9b5fc41e466d4c01f52e"
+      "bytes": 218275,
+      "sha256": "296ca23dbd33e0f9ef2fe09dce51edf9a52c66971172dd6830cd344dbb297df1"
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 224237,
-      "sha256": "16bb17172d444d77f0778ea575cbbe09f7442f8665bbbc15ac706b6f369a5819"
+      "bytes": 224377,
+      "sha256": "7bc66e1b46036144de2d7393178f55c1b0990ef56d0c2c78efe0aad60a27f367"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 30074,
-      "sha256": "21bcf42860f0318b9b15835e5319abe640ddfa14d5e025aa0d0b48517eb5ccec"
+      "sha256": "87dfda28a35de983be501cbacae587f005f6e3dd51d6979ccaea9caf85d84e44"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
