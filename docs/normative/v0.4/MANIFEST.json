@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-27",
+  "date": "2026-12-28",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 123612,
-      "sha256": "a639da3ac7af1937390d7d2d14d4f0ee204bd5aa1750a2b7883b9609ea60729c"
+      "bytes": 124163,
+      "sha256": "e6fc2426f6416834f190751adc48044146ac93f801318efffd876bc236b5e429"
     },
     {
       "path": "README.md",
@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 367520,
-      "sha256": "1ec879f58d7adf5b06f7072dce487fa828c27c17672ac18570d364c054d46861"
+      "bytes": 370597,
+      "sha256": "62bedc4597fba54ba12fe08eff39f144b0ce12861ebf27537110d7037290700e"
     },
     {
       "path": "decision-log.md",
