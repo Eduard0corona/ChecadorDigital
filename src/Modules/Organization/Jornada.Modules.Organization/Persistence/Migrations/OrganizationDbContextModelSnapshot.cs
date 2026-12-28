@@ -327,6 +327,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid?>("SourceImportJobId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -347,10 +350,15 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasDatabaseName("UQ_Employee_TenantId_CurpBlindIndex")
                         .HasFilter("[CurpBlindIndex] IS NOT NULL");
 
+                    b.HasIndex("TenantId", "SourceImportJobId")
+                        .HasFilter("[SourceImportJobId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "FamilyName", "GivenNames");
 
                     b.ToTable("Employee", "org", t =>
                         {
+                            t.HasTrigger("TR_Employee_SourceImportJobId");
+
                             t.HasCheckConstraint("CK_Employee_Channel", "[DataLifecycleState] = 'Dissociated' OR ([UsesKioskOnly] = 1 AND [Email] IS NULL AND [Phone] IS NULL) OR ([UsesKioskOnly] = 0 AND ([Email] IS NOT NULL OR [Phone] IS NOT NULL))");
 
                             t.HasCheckConstraint("CK_Employee_CurpPair", "([CurpCipher] IS NULL AND [CurpBlindIndex] IS NULL) OR ([CurpCipher] IS NOT NULL AND [CurpBlindIndex] IS NOT NULL)");
@@ -363,6 +371,8 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Employee_RfcPair", "([RfcCipher] IS NULL AND [RfcBlindIndex] IS NULL) OR ([RfcCipher] IS NOT NULL AND [RfcBlindIndex] IS NOT NULL)");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.EmployeeAssignment", b =>
@@ -396,6 +406,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.Property<Guid?>("SourceImportJobId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -428,6 +441,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasDatabaseName("UQ_EmployeeAssignment_TenantId_EmployeeId_Open")
                         .HasFilter("[ValidTo] IS NULL");
 
+                    b.HasIndex("TenantId", "SourceImportJobId")
+                        .HasFilter("[SourceImportJobId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "EmployeeId", "ValidFrom")
                         .IsUnique()
                         .HasDatabaseName("UQ_EmployeeAssignment_TenantId_EmployeeId_ValidFrom");
@@ -438,8 +454,12 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                     b.ToTable("EmployeeAssignment", "org", t =>
                         {
+                            t.HasTrigger("TR_EmployeeAssignment_SourceImportJobId");
+
                             t.HasCheckConstraint("CK_EmployeeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Employer", b =>
@@ -682,6 +702,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                     b.Property<DateOnly>("SeniorityDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("SourceImportJobId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -711,6 +734,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasDatabaseName("UQ_Employment_TenantId_EmployeeId_Open")
                         .HasFilter("[TerminationDate] IS NULL");
 
+                    b.HasIndex("TenantId", "SourceImportJobId")
+                        .HasFilter("[SourceImportJobId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "EmployeeId", "HireDate");
 
                     b.HasIndex("TenantId", "EmployerId", "EmployeeNumber")
@@ -720,12 +746,16 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                     b.ToTable("Employment", "org", t =>
                         {
+                            t.HasTrigger("TR_Employment_SourceImportJobId");
+
                             t.HasCheckConstraint("CK_Employment_PayPeriodFrequency", "[PayPeriodFrequency] IN ('Weekly', 'Biweekly14', 'Semimonthly', 'Monthly')");
 
                             t.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
 
                             t.HasCheckConstraint("CK_Employment_TerminationReason", "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IS NOT NULL AND [TerminationReasonCode] IN ('Resignation', 'Dismissal', 'MutualAgreement', 'EndOfTerm', 'Retirement', 'Death', 'Other', 'EmployerTransfer'))");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Geofence", b =>
@@ -987,6 +1017,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<byte?>("ProvenanceVersion")
+                        .HasColumnType("tinyint");
+
                     b.Property<DateTime>("QueuedAtUtc")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)");
@@ -1040,6 +1073,8 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                     b.ToTable("ImportJob", "org", t =>
                         {
+                            t.HasTrigger("TR_ImportJob_ProvenanceVersion");
+
                             t.HasCheckConstraint("CK_ImportJob_BlobPath", "DATALENGTH([BlobPath]) = 73 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 12)");
 
                             t.HasCheckConstraint("CK_ImportJob_CommitMode", "[CommitMode] IS NULL OR [CommitMode] IN ('ValidOnly', 'AllOrNothing')");
@@ -1050,6 +1085,8 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ImportJob_Status", "[Status] IN ('Uploaded', 'Validating', 'Validated', 'Committing', 'Committed', 'Failed', 'Expired')");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ImportJobRow", b =>

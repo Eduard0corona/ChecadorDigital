@@ -6,6 +6,12 @@ namespace Jornada.Modules.Organization.Importing;
 /// </summary>
 internal static class ImportVocabulary
 {
+    /// <summary>
+    /// The version of the writer that marks the registrations of an import with <c>SourceImportJobId</c> (06 ENT-ImportJob, Procedencia de los
+    /// efectos; P-09, opción A): the admission fixes it in <c>ImportJob.ProvenanceVersion</c>.
+    /// </summary>
+    public const byte ProvenanceVersion = 1;
+
     /// <summary>The kinds of import of 06 (<c>Kind</c>).</summary>
     public static readonly string[] Kinds = ["Employees", "VacationBalances", "ScheduleAssignments"];
 
