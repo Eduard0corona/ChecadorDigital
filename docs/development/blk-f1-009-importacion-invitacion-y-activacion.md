@@ -1844,7 +1844,7 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 60/60, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
+- Integración `*Import*`: 57/57.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
 
