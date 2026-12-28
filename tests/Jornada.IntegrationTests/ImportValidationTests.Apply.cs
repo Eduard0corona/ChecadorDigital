@@ -87,16 +87,94 @@ public sealed partial class ImportValidationTests
         (await world.CurpAsync(world.One, TestDatabase.TenantA, evidence.GetProperty("employeeId").GetGuid())).ShouldBe(("HEGG560427MVZRRL04", true));
 
         // Provenance (06 ENT-ImportJob, Procedencia de los efectos; P-09, opción A): each registration of the job carries it in its three rows, set in the
-        // insert; the relation that held E-203, never imported, has none. The coverage here is the one AdmitAsync writes, as the admission does; the
+        // insert (an employee of POST /employees has none: StructureEndpointsTests.Employees, MINOR 5070479243 of #566). The coverage here is the one AdmitAsync writes, as the admission does; the
         // admission itself fixes it in StructureEndpointsTests.ImportsCommit (MINOR 5070300905 of #566).
         foreach (var table in new[] { "Employee", "Employment", "EmployeeAssignment" })
         {
             (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.{table} WHERE SourceImportJobId = '{job}';")).ShouldBe(2, table);
         }
 
-        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-203' AND SourceImportJobId IS NULL;")).ShouldBe(1);
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND ProvenanceVersion = {ImportVocabulary.ProvenanceVersion};"))
             .ShouldBe(1);
+
+        // The SQL boundary keeps it (db/security/090_import_provenance.sql), with the owner's connection and with a login of the application role (MINOR
+        // 5070939773 of #567): no row loses, changes or gains it, and the coverage is never rewritten. Each refusal undoes its whole statement (THROW, not
+        // RAISERROR): afterwards the provenance and the coverage are as they were (MINOR 5070941719 of #567).
+        var validated = await world.ValidatedAsync(TestDatabase.TenantA, T0, CurpHeader, "E-299,ALF990101AB1,Uma,Vela,2026-01-01,mensual,CDMX-01,,,");
+        const string E203 = "SELECT EmployeeId FROM org.Employment WHERE EmployeeNumber = 'E-203'";
+        var jobs = await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob;");
+        var assignmentsOf203 = await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.EmployeeAssignment WHERE EmployeeId IN ({E203});");
+        var provenance = new[]
+        {
+            $"UPDATE org.Employee SET SourceImportJobId = NULL WHERE SourceImportJobId = '{job}';",
+            $"UPDATE org.Employment SET SourceImportJobId = NEWID() WHERE SourceImportJobId = '{job}';",
+            $"UPDATE org.EmployeeAssignment SET SourceImportJobId = NULL WHERE SourceImportJobId = '{job}';",
+            $"UPDATE org.Employee SET SourceImportJobId = '{job}' WHERE Id IN ({E203});",
+            $"UPDATE org.Employment SET SourceImportJobId = '{job}' WHERE EmployeeNumber = 'E-203';",
+
+            // A seeded adscription of E-203 gains it; the refusal undoes the seed too (one transaction).
+            $"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc, CreatedByUserId)
+            SELECT NEWID(), e.TenantId, e.EmployeeId, a.WorkSiteId, '2026-01-01', SYSUTCDATETIME(), e.CreatedByUserId
+            FROM org.Employment AS e CROSS JOIN (SELECT TOP (1) WorkSiteId FROM org.EmployeeAssignment WHERE SourceImportJobId = '{job}') AS a
+            WHERE e.EmployeeNumber = 'E-203';
+            UPDATE org.EmployeeAssignment SET SourceImportJobId = '{job}' WHERE EmployeeId IN ({E203});
+            COMMIT;
+            """,
+
+            // Multi-row: one row of the statement breaks the rule and the whole statement is undone.
+            "UPDATE org.Employee SET SourceImportJobId = CASE WHEN SourceImportJobId IS NULL THEN SourceImportJobId ELSE NEWID() END;",
+        };
+        var coverage = new[]
+        {
+            $"UPDATE org.ImportJob SET ProvenanceVersion = 2 WHERE Id = '{job}';",
+            $"UPDATE org.ImportJob SET ProvenanceVersion = NULL WHERE Id = '{job}';",
+            $"UPDATE org.ImportJob SET ProvenanceVersion = 1 WHERE Id = '{validated}';",
+            $"""
+            INSERT INTO org.ImportJob (Id, TenantId, Kind, FileSha256, BlobPath, Status, TotalRows, ValidRows, ErrorRows, AppliedRows, RetakeCount, FileCleanupAttempts, QueuedAtUtc, CreatedAtUtc, CreatedByUserId, ProvenanceVersion)
+            SELECT NEWID(), TenantId, Kind, CRYPT_GEN_RANDOM(32), BlobPath, 'Uploaded', 0, 0, 0, 0, 0, 0, QueuedAtUtc, CreatedAtUtc, CreatedByUserId, 1 FROM org.ImportJob WHERE Id = '{job}';
+            """,
+
+            // A MERGE that updates one job and inserts another with coverage in the same statement (MINOR 5070939699 of #567).
+            $"""
+            MERGE org.ImportJob AS t
+            USING (SELECT j.TenantId, j.Kind, j.BlobPath, j.QueuedAtUtc, j.CreatedAtUtc, j.CreatedByUserId, k.Id
+                   FROM org.ImportJob AS j CROSS JOIN (VALUES (CONVERT(uniqueidentifier, '{validated}')), (NEWID())) AS k(Id)
+                   WHERE j.Id = '{job}') AS s
+            ON t.Id = s.Id
+            WHEN MATCHED THEN UPDATE SET RetakeCount = t.RetakeCount
+            WHEN NOT MATCHED THEN INSERT (Id, TenantId, Kind, FileSha256, BlobPath, Status, TotalRows, ValidRows, ErrorRows, AppliedRows, RetakeCount, FileCleanupAttempts, QueuedAtUtc, CreatedAtUtc, CreatedByUserId, ProvenanceVersion)
+                VALUES (s.Id, s.TenantId, s.Kind, CRYPT_GEN_RANDOM(32), s.BlobPath, 'Uploaded', 0, 0, 0, 0, 0, 0, s.QueuedAtUtc, s.CreatedAtUtc, s.CreatedByUserId, 1);
+            """,
+        };
+        foreach (var (connection, run) in new (string, Func<string, Task<int>>)[]
+                 {
+                     ("owner", statement => world.ScalarAsync(TestDatabase.TenantA, statement)),
+                     ("application", statement => world.AppScalarAsync(TestDatabase.TenantA, statement)),
+                 })
+        {
+            foreach (var (statements, number) in new[] { (provenance, 52010), (coverage, 52011) })
+            {
+                foreach (var statement in statements)
+                {
+                    (await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() => run(statement + " SELECT 0;"))).Number.ShouldBe(number, $"{connection}: {statement}");
+                }
+            }
+
+            foreach (var table in new[] { "Employee", "Employment", "EmployeeAssignment" })
+            {
+                (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.{table} WHERE SourceImportJobId = '{job}';")).ShouldBe(2, $"{connection}: {table}");
+            }
+
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.Employee WHERE Id IN ({E203}) AND SourceImportJobId IS NULL;")).ShouldBe(1, connection);
+            (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-203' AND SourceImportJobId IS NULL;")).ShouldBe(1, connection);
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.EmployeeAssignment WHERE EmployeeId IN ({E203});")).ShouldBe(assignmentsOf203, connection);
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND ProvenanceVersion = {ImportVocabulary.ProvenanceVersion};")).ShouldBe(1, connection);
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{validated}' AND ProvenanceVersion IS NULL;")).ShouldBe(1, connection);
+            (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob;")).ShouldBe(jobs, connection);
+        }
 
         // The receipt and ImportCommitted: mode and rows applied, nothing of the file; each worker audited as created.
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{job}' AND Kind = 'Employees' AND CommitMode = 'ValidOnly' AND AppliedRows = 2 AND CommittedAtUtc = '{world.Clock.Now.UtcDateTime:yyyy-MM-ddTHH:mm:ss}';"))
