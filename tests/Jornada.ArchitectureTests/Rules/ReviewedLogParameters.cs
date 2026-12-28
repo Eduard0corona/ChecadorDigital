@@ -203,7 +203,7 @@ internal static class ReviewedLogParameters
             "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportCommitJob.LogFailed",
             "reason",
-            "A definitive failure of the confirmation (RetriesExhausted, RowsNotValid, NoRowApplied), a constant of the code that is also its FailureCode; never a job, a file or a row (BLK-F1-009 part 9g-3b-2b-2, P-10)."),
+            "A definitive failure of the confirmation (RetriesExhausted, RowsNotValid, NoRowApplied, or FileNotVerified when the file failed), a constant of the code; never a job, a file or a row (BLK-F1-009 part 9g-3b-2b-2, P-10 and P-11)."),
         new(
             "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportMaintenanceJob.LogFailed",

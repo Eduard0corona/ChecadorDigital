@@ -146,7 +146,11 @@ internal sealed record TakeImportCommitTurnCommand(Guid ImportId) : ICommand<Imp
 /// <param name="ImportId">The import.</param>
 /// <param name="AttemptId">The attempt that holds the turn.</param>
 /// <param name="Reason">A reason of <see cref="ImportHaltReasons"/>.</param>
-internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, string Reason) : ICommand<bool>;
+/// <param name="FailureCode">
+/// With <c>FileNotVerified</c>, the failure of the file (<c>ImportFileMissing</c> or <c>ImportFileChanged</c>): the confirmation ends in <c>Failed</c> with
+/// that code once the zero effects are proven, else it halts (06 ENT-ImportJob, Fallo de la confirmación; P-11).
+/// </param>
+internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, string Reason, string? FailureCode = null) : ICommand<bool>;
 
 /// <summary>
 /// Gives up the turn of an attempt of confirmation that failed for a reason that may heal: a compare-and-set on its attempt that clears its
@@ -183,7 +187,8 @@ internal static class ImportCommitTurnRules
     public static void Count(string status) => Outcomes.Add(1, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Status, status));
 
     /// <summary>
-    /// A definitive failure of the confirmation (<paramref name="reason"/>: <c>RetriesExhausted</c>, <c>RowsNotValid</c> or <c>NoRowApplied</c>), in the
+    /// A definitive failure of the confirmation (<paramref name="reason"/>: <c>RetriesExhausted</c>, <c>RowsNotValid</c> or <c>NoRowApplied</c>, or
+    /// <c>FileNotVerified</c> with <paramref name="failureCode"/> <c>ImportFileMissing</c> or <c>ImportFileChanged</c>, P-11), in the
     /// transaction of the caller and under its lock <c>imports:{TenantId}</c> (06 ENT-ImportJob, Transiciones and Fallo de la confirmación; P-10). It goes
     /// to <c>Failed</c> only with the zero effects proven in this same transaction, with valid coverage (Procedencia de los efectos, condition 7): no
     /// <c>ImportJobRow</c> in <c>Applied</c> or <c>Isolated</c>, no row of the three tables with <c>SourceImportJobId</c> = the job, and, in the
@@ -202,12 +207,16 @@ internal static class ImportCommitTurnRules
         string reason,
         DateTime now,
         TimeSpan phaseTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? failureCode = null)
     {
-        if (reason is not (ImportHaltReasons.RetriesExhausted or ImportHaltReasons.RowsNotValid or ImportHaltReasons.NoRowApplied))
+        // The three failures of P-10 fail with their own name; the failure of the file (P-11) halts as FileNotVerified and fails with the code of the file.
+        var code = (reason, failureCode) switch
         {
-            throw new ArgumentOutOfRangeException(nameof(reason), "Only a definitive failure of the confirmation may end in Failed (06, Política vigente).");
-        }
+            (ImportHaltReasons.RetriesExhausted or ImportHaltReasons.RowsNotValid or ImportHaltReasons.NoRowApplied, null) => reason,
+            (ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileMissing or ImportFailureCodes.FileChanged) => failureCode,
+            _ => throw new ArgumentOutOfRangeException(nameof(reason), "Only a definitive failure of the confirmation may end in Failed (06, Política vigente)."),
+        };
 
         if (await ZeroEffectsAsync(context, importId, cancellationToken).ConfigureAwait(false))
         {
@@ -218,7 +227,7 @@ internal static class ImportCommitTurnRules
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(row => row.Status, ImportVocabulary.Failed)
-                        .SetProperty(row => row.FailureCode, reason)
+                        .SetProperty(row => row.FailureCode, code)
                         .SetProperty(row => row.AttemptId, (Guid?)null)
                         .SetProperty(row => row.LastProgressAtUtc, now)
                         .SetProperty(row => row.UpdatedAtUtc, now),
@@ -229,7 +238,7 @@ internal static class ImportCommitTurnRules
                 await audit.RecordAsync(
                         new AuditRecord(OrganizationAudit.Actions.ImportCommitFailed, OrganizationAudit.Entities.ImportJob, importId.ToString("D"))
                         {
-                            Scope = new JsonObject { ["reason"] = reason },
+                            Scope = new JsonObject { ["reason"] = code },
                         },
                         cancellationToken)
                     .ConfigureAwait(false);
@@ -444,6 +453,15 @@ internal sealed class HaltImportCommitHandler(
         if (!await ImportUploadRules.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false))
         {
             return ImportValidationRules.LockNotGranted();
+        }
+
+        if (command.FailureCode is { } failure)
+        {
+            var ended = await ImportCommitTurnRules.FailOrHaltAsync(
+                    context, outbox, audit, command.ImportId, command.AttemptId, null, command.Reason, ImportClock.Now(timeProvider), options.Value.PhaseTimeout,
+                    cancellationToken, failure)
+                .ConfigureAwait(false);
+            return ended == ImportCommitEnd.Lost ? ImportValidationRules.AttemptLost() : true;
         }
 
         var halted = await ImportCommitTurnRules.HaltAsync(

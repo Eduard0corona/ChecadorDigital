@@ -175,8 +175,9 @@ internal sealed partial class ImportCommitJob(
             var plan = await PlanAsync(tenant, subject, pending, cancellationToken).ConfigureAwait(false);
             if (plan.Halt is { } halt)
             {
-                // Before any effect of this attempt: a file that is not the one validated, or a row this cut cannot apply.
-                await HaltAsync(importId, attempt, halt, cancellationToken).ConfigureAwait(false);
+                // Before any effect of this attempt: a file that is not the one validated (which fails without effects, P-11), or a row this cut cannot
+                // apply.
+                await HaltAsync(importId, attempt, halt, cancellationToken, plan.Failure).ConfigureAwait(false);
                 return;
             }
 
@@ -218,12 +219,18 @@ internal sealed partial class ImportCommitJob(
         }
         catch (InvalidDataException)
         {
-            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified);
+            // Longer than any file the validation accepted: not the version validated (P-11).
+            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileChanged);
         }
 
-        if (bytes is null || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), subject.FileSha256))
+        if (bytes is null)
         {
-            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified);
+            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileMissing);
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), subject.FileSha256))
+        {
+            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileChanged);
         }
 
         var keys = await dispatcher.Query(new ImportKeysQuery(), cancellationToken).ConfigureAwait(false);
@@ -252,8 +259,8 @@ internal sealed partial class ImportCommitJob(
         {
             if (!byNumber.TryGetValue(row.RowNumber, out var fresh))
             {
-                // The same bytes give the same rows: a row the validation wrote and the file does not have is not this file.
-                return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified);
+                // The same bytes give the same rows: a row the validation wrote and the file does not have is not this file (P-11).
+                return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileChanged);
             }
 
             if (fresh.Draft.Status != ImportVocabulary.ValidRow)
@@ -387,9 +394,9 @@ internal sealed partial class ImportCommitJob(
         return refused.IsSuccess ? true : throw new InvalidOperationException($"The rows could not be refused ({refused.Error!.Code}).");
     }
 
-    private async Task HaltAsync(Guid importId, Guid attempt, string reason, CancellationToken cancellationToken)
+    private async Task HaltAsync(Guid importId, Guid attempt, string reason, CancellationToken cancellationToken, string? failure = null)
     {
-        var halted = await dispatcher.Send(new HaltImportCommitCommand(importId, attempt, reason), cancellationToken).ConfigureAwait(false);
+        var halted = await dispatcher.Send(new HaltImportCommitCommand(importId, attempt, reason, failure), cancellationToken).ConfigureAwait(false);
         if (Lost(halted.Error))
         {
             return;
@@ -493,8 +500,11 @@ internal sealed class ImportCommitNotFinishedException : Exception
 /// <param name="Works">The rows to register, in the order of the file.</param>
 /// <param name="Refusals">The rows that are no longer valid.</param>
 /// <param name="Halt">The halt before any effect, if any.</param>
-internal sealed record ImportCommitPlan(IReadOnlyList<ImportRowWork> Works, IReadOnlyList<ImportRowRefusal> Refusals, string? Halt)
+internal sealed record ImportCommitPlan(IReadOnlyList<ImportRowWork> Works, IReadOnlyList<ImportRowRefusal> Refusals, string? Halt, string? Failure = null)
 {
-    /// <summary>A plan that halts the confirmation before any effect.</summary>
-    public static ImportCommitPlan Halted(string reason) => new([], [], reason);
+    /// <summary>
+    /// A plan that halts the confirmation before any effect; with <paramref name="failure"/>, a failure of the file (06 ENT-ImportJob, Fallo de la
+    /// confirmación; P-11: <c>ImportFileMissing</c> or <c>ImportFileChanged</c>) that ends in <c>Failed</c> once the zero effects are proven.
+    /// </summary>
+    public static ImportCommitPlan Halted(string reason, string? failure = null) => new([], [], reason, failure);
 }

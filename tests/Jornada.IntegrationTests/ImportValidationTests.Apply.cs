@@ -416,9 +416,14 @@ public sealed partial class ImportValidationTests
         (await world.RowsAsync(TestDatabase.TenantA, elsewhere)).ShouldHaveSingleItem().Status.ShouldBe("Valid", "kept for a resumption");
         world.Authors.Access = Authors.WholeTenant;
 
-        // The file is no longer the version validated.
+        // The file is no longer the version validated: without effects it fails with ImportFileChanged (06 ENT-ImportJob, Fallo de la confirmación; P-11),
+        // with ImportCommitFailed and its rows kept.
         world.Files.Replace(changed, File("E-604,ALF990101AB1,Otra,Persona,2026-01-01,mensual,CDMX-01,,"));
-        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, changed)).HaltReason.ShouldBe("FileNotVerified");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, changed)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, changed)).ShouldBe("ImportFileChanged");
+        var (fileAction, fileScope) = (await world.CommitAuditAsync(TestDatabase.TenantA, changed)).ShouldHaveSingleItem();
+        (fileAction, JsonDocument.Parse(fileScope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitFailed", "ImportFileChanged"));
+        (await world.RowsAsync(TestDatabase.TenantA, changed)).ShouldNotBeEmpty("the rows stay (P-10)");
 
         // The key the validation wrote is not the one recomputed now: the row is refused, never its hash rewritten (resolution 8073872451).
         await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJobRow SET BusinessKeySha256 = 0x{new string('0', 64)} WHERE ImportJobId = '{rekeyed}';");
@@ -429,12 +434,14 @@ public sealed partial class ImportValidationTests
         JsonDocument.Parse(refused.Errors.ShouldNotBeNull()).RootElement[0].GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("ya no es la que se validó");
         (await world.KeyAsync(TestDatabase.TenantA, rekeyed, 2)).ShouldBe(new byte[32], "the hash kept as it was");
 
-        // None of them registered anybody nor wrote a receipt. Only the AllOrNothing whose row stopped being valid failed (P-10); a block of policy or of
-        // authority (the agreement, the author, their scope) and the file not verified halt, never Failed (06, Política vigente).
+        // None of them registered anybody nor wrote a receipt. Only the definitive failures failed without effects: the AllOrNothing whose row stopped being
+        // valid (P-10) and the file that changed (P-11); a block of policy or of authority (the agreement, the author, their scope) halts, never Failed
+        // (06, Política vigente).
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber LIKE 'E-60%';")).ShouldBe(0);
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' AND Id = '{rekeyed}';")).ShouldBe(1);
-        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(1, "only rekeyed");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' AND Id = '{changed}';")).ShouldBe(1);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(2, "only rekeyed and changed");
         world.Logs.ShouldNotLeak(world.Files, "E-601", "E-605", "Zamora");
     }
 
@@ -634,6 +641,14 @@ public sealed partial class ImportValidationTests
         (await world.StateAsync(TestDatabase.TenantA, marked)).ShouldBe(new CommitState("Committing", "RowsNotValid", false, 0, 0));
         (await world.FailureCodeAsync(TestDatabase.TenantA, marked)).ShouldBeNull();
         (await world.CommitAuditAsync(TestDatabase.TenantA, marked)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+
+        // The file is gone before any effect: it fails with ImportFileMissing (P-11), never with a reason of the rows.
+        var gone = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(2), Header, "E-991,ALF990101AB1,Olga,Sol,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, gone, sequence: 3, "ValidOnly");
+        world.Files.Remove(gone);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, gone)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, gone)).ShouldBe("ImportFileMissing");
+        (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitFailed");
     }
 
     [Fact]

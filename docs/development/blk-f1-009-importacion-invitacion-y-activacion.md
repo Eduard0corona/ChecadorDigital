@@ -1865,7 +1865,9 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - un `AllOrNothing` con una fila no válida, en el lote (`ApplyAllImportRowsHandler`) y en el rechazo (`RefuseImportRowsHandler`);
   - el cierre sin filas aplicadas (`CloseImportCommitHandler`: `RowsNotValid` en `AllOrNothing` y `NoRowApplied` en `ValidOnly`).
 
-  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `FileNotVerified` (hasta P-11, #570), `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
+  - el fallo del archivo durante la confirmación (P-11, aprobada por el dueño el 28-dic-2026, opción (a)): el plan devuelve `FileNotVerified` con el código del archivo. Es `ImportFileMissing` si el blob ya no está, e `ImportFileChanged` si es más largo de lo admitido, no coincide con `FileSha256` o le falta una fila de la validación. `HaltImportCommitCommand` lleva ese código y pasa por `FailOrHaltAsync`: sin efectos, `Failed` con el código del archivo como `FailureCode` y `reason`; con efectos, detenido con `FileNotVerified`. Un archivo con el mismo hash que el lector ya no entiende sigue detenido.
+
+  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
 - **`GET /imports/{id}` y `/errors`** (07 §3, ajustado en #570; recomendación técnica 8146250372):
   - La fase de un `Failed` se reconoce por la admisión registrada (`AdmissionSequence`), no por el código ni por tener filas.
   - El de una confirmación conserva sus conteos de diagnóstico con `AppliedRows` = 0, y `/errors` pagina sus filas `Error` junto con `fileProblem`, con el motivo.
@@ -1877,9 +1879,9 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 **Pruebas (`ImportValidationTests`):**
 - Retomas agotadas sin efectos: `Failed` con `FailureCode` `RetriesExhausted`, una sola `ImportCommitFailed`, sin detención, filas conservadas, sin recibo y la admisión intacta.
 - `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` pagina la fila 3 junto con `fileProblem`; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
-- Una fila cuya clave ya no es la validada falla con `RowsNotValid`; las detenciones por contrato, autor, alcance y archivo siguen siendo detenciones.
+- Una fila cuya clave ya no es la validada falla con `RowsNotValid` y un archivo cambiado con `ImportFileChanged`; las detenciones por contrato, autor y alcance siguen siendo detenciones.
 - La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
-- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno.
+- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno; incluye un archivo que ya no está, que falla con `ImportFileMissing`.
 - MINOR 5072136539 de #569: la cerca también se prueba con un job admitido con otra versión (`ProvenanceVersion + 1`): no aplica filas, se detiene con `EffectsNotReconciled` y conserva la versión.
 - Mutaciones: quitar la comprobación propia de cero efectos, o debilitar la cerca a «no nula», deja su prueba en rojo.
 
