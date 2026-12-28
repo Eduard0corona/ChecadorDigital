@@ -1827,7 +1827,9 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - **Cobertura de este escritor:** el job tiene `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Un `NULL` u otra versión es cobertura incierta, nunca prueba (condición 6).
   - **Ambas direcciones, por job:** las filas de `Employee`, `Employment` y `EmployeeAssignment` con `SourceImportJobId` = el job son exactamente los ids que nombran las evidencias `import-applied/v1`, una de cada tabla por evidencia. Como la evidencia no repite ids, conteos iguales y cada evidencia hallada entre las filas marcadas forman una biyección. Un efecto sin evidencia, una evidencia sin su efecto marcado o una marca repetida no cuadran (condición 3).
   - **Cada efecto marcado es el de su fila:** la relación de ese trabajador con ese patrón, y la adscripción que creó el alta en ese centro y departamento. Una adscripción cerrada después por un movimiento legítimo sigue probando el efecto, porque se cierra (`ValidTo`) y no se reescribe (condición 4).
-  - Si algo no cuadra, el job se detiene con `EffectsNotReconciled` (condición 5).
+  - **Ninguna evidencia fuera de `Applied`** (condición 5; recomendación técnica 8145501588 de #569): la reconciliación lee todas las filas del job con su estado. Solo la aplicación de una fila escribe `NormalizedJson`, como su evidencia, y la validación no escribe ninguno. Por eso un `NormalizedJson` en una fila `Valid`, `Error` o `Isolated` es una evidencia o algo que este corte no sabe clasificar, nunca una fila sin efectos, aunque `AppliedRows` y las marcas estén en cero. Se detiene y no se reescribe. `SUPUESTO:` el clasificador de este corte acepta como legítimo, fuera de `Applied`, solo el `NormalizedJson` nulo; si la validación llegara a escribir una forma propia, se agrega al clasificador.
+  - Si algo no cuadra, el job se detiene con `EffectsNotReconciled` (condición 5). Las filas `Isolated` siguen deteniendo el cierre con `KeyConflict`.
+- **`MarkAsync`** solo marca una fila pendiente sin `NormalizedJson`: nunca sobrescribe una evidencia fuera de `Applied`.
 - **Cerca de versión en cada escritura que aplica filas (`RenewCoveredAsync`).** El *compare-and-set* del intento en `ApplyImportRowHandler` y en `ApplyAllImportRowsHandler` exige también `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Así la guarda se revalida en cada transacción que aplica, y no solo al tomar el turno. Sin la cobertura de este escritor no se aplica ninguna fila y el intento termina sin efectos (`ImportAttemptLost`); la siguiente toma lo reconcilia y lo detiene.
 - `SUPUESTO:` la cobertura incierta se detiene con `EffectsNotReconciled`, el motivo de «procedencia ajena o ambigua» de la condición 5, sin un motivo nuevo en la lista cerrada. Un job de una versión posterior también se detiene, en vez de esperar a un escritor más nuevo. Es lo más conservador mientras hay una sola versión (primer despliegue, §24).
 
@@ -1837,11 +1839,12 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - Un job admitido sin cobertura: con el intento que tiene el turno, ni `ApplyImportRowCommand` ni `ApplyAllImportRowsCommand` aplican (`ImportAttemptLost`), y el Worker lo detiene antes de cualquier fila, sin rellenar la cobertura.
 - `CommittingAsync` del mundo de pruebas admite ahora en dos pasos (`Validated` → `Committing`) con la cobertura, como la admisión real. `AdmitAsync` acepta `covered: false`.
 - MINOR 5071385906 de #567 (control positivo), en la de `ValidOnly`, con la conexión del dueño y con `jornada_app_role`, en las tres tablas: un `UPDATE` de otra columna de las filas importadas y `SET SourceImportJobId = SourceImportJobId` devuelven 2 filas sin error.
-- Mutaciones: quitar la dirección inversa o la cerca deja la prueba nueva en rojo.
+- Nueva: `RF_ADM_007_an_evidence_outside_applied_halts_the_take_without_touching_the_row_even_with_zero_marks_and_counts`. Una evidencia `import-applied/v1` en una fila `Valid` y en una `Error`, y un JSON de forma desconocida, con `AppliedRows` en 0, sin marcas y con la cobertura v1: la toma se detiene con `EffectsNotReconciled`, sin marcar filas ni reescribir su `NormalizedJson`, sin recibo y sin `Committed`.
+- Mutaciones: quitar la dirección inversa, la cerca o la lectura de la evidencia fuera de `Applied` deja su prueba en rojo.
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 56/56.
+- Integración `*Import*`: 58/58.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
 
@@ -1852,7 +1855,7 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 **Base:** #569 (9g-3b-2b-1). **Norma:** 06 ENT-ImportJob, Fallo de la confirmación (P-10, aprobada por el dueño el 28-dic-2026, PR de documentación #570). `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
 
 - **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`); cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
-  1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated` (por tanto, ninguna evidencia `import-applied/v1`) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
+  1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated`, ninguna con `NormalizedJson` (una evidencia, también fuera de `Applied`, o una forma que este corte no clasifica; condición 5, 8145501588 de #569) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
   2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo, limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
   3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit` (alerta a operación, junto con el registro 3928).
   4. Conserva las `ImportJobRow` y no escribe `ImportReceipt`. `CommitMode`, `AdmissionSequence` y `ProvenanceVersion` no cambian, y el archivo se puede volver a subir.
@@ -1863,12 +1866,13 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - el cierre sin filas aplicadas (`CloseImportCommitHandler`: `RowsNotValid` en `AllOrNothing` y `NoRowApplied` en `ValidOnly`).
 
   Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `FileNotVerified`, `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
+- **`GET /imports/{id}` y `/errors`** (07 §3, ajustado en #570): el `Failed` de una confirmación, que se distingue por tener `CommitMode`, conserva los conteos de sus filas con `AppliedRows` = 0, y `/errors` lista sus filas con errores sin `fileProblem`. El de una validación sigue con los conteos en 0 y `/errors` vacío con `fileProblem`. Se actualizaron las descripciones de los dos endpoints y `openapi/v1.json`.
 - **`ImportFailureCodes`** gana `RowsNotValid` y `NoRowApplied`, con su mensaje genérico. El de `RetriesExhausted` ya no habla solo de la validación. **`OrganizationAudit.Actions.ImportCommitFailed`** es la acción nueva.
 - Un efecto marcado con el job lo detecta primero la reconciliación de la toma (`EffectsNotReconciled`, §25). La comprobación propia del fallo cubre el que aparece después de esa reconciliación.
 
 **Pruebas (`ImportValidationTests`):**
 - Retomas agotadas sin efectos: `Failed` con `FailureCode` `RetriesExhausted`, una sola `ImportCommitFailed`, sin detención, filas conservadas, sin recibo y la admisión intacta.
-- `AllOrNothing`: c1 falla con `RowsNotValid`, c2 con un efecto marcado se detiene, y el mismo archivo de c1 se vuelve a subir y validar.
+- `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` lista la fila 3; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
 - Una fila cuya clave ya no es la validada falla con `RowsNotValid`; las detenciones por contrato, autor, alcance y archivo siguen siendo detenciones.
 - La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
 - Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno.
@@ -1877,6 +1881,6 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 57/57.
+- Integración `*Import*`: 58/58.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.

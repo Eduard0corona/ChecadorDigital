@@ -175,21 +175,22 @@ internal sealed class ListImportErrorsHandler(OrganizationDbContext context) : I
     {
         ArgumentNullException.ThrowIfNull(query);
         var job = await context.ImportJobs.AsNoTracking().Where(row => row.Id == query.ImportId)
-            .Select(static row => new { row.Status, row.FailureCode, row.CreatedByUserId })
+            .Select(static row => new { row.Status, row.FailureCode, row.CreatedByUserId, row.CommitMode })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (job is null || !ImportUploadRules.MayRead(query.Scope, job.CreatedByUserId, query.Viewer))
         {
             return Error.NotFound(ErrorCodes.NotFound, "No existe esa importación.");
         }
 
-        // A failed file has no rows (its partial rows were deleted with the transition): its problem goes apart, never as an invented row 1. A legacy failure
-        // of 9f-2b-1 may still keep that artificial row; it is not shown.
-        if (job.Status == ImportVocabulary.Failed)
+        // A failed validation has no rows (its partial rows were deleted with the transition): its problem goes apart, never as an invented row 1. A legacy
+        // failure of 9f-2b-1 may still keep that artificial row; it is not shown. A failed confirmation (admitted, so with its mode) keeps its rows and lists
+        // those with errors, so human resources sees why none applied (06 ENT-ImportJob, Fallo de la confirmación; 07 §3; P-10).
+        if (job.Status == ImportVocabulary.Failed && job.CommitMode is null)
         {
             return new ImportErrorPage([], null, new ImportFileProblemView(job.FailureCode, ImportFailureCodes.Message(job.FailureCode)));
         }
 
-        if (!Finished.Contains(job.Status, StringComparer.Ordinal))
+        if (!Finished.Contains(job.Status, StringComparer.Ordinal) && job.Status != ImportVocabulary.Failed)
         {
             return new ImportErrorPage([], null, null);
         }

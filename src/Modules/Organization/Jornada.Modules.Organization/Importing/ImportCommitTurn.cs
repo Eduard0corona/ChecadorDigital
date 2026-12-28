@@ -245,15 +245,17 @@ internal static class ImportCommitTurnRules
     }
 
     /// <summary>
-    /// The part of the proof of zero effects read outside the compare-and-set (06, Procedencia de los efectos (a)): no row of the job <c>Applied</c> or
-    /// <c>Isolated</c> (so no evidence <c>import-applied/v1</c>), and no row of <c>Employee</c>, <c>Employment</c> or <c>EmployeeAssignment</c> marked with
+    /// The part of the proof of zero effects read outside the compare-and-set (06, Procedencia de los efectos (a) and condition 5): no row of the job
+    /// <c>Applied</c> or <c>Isolated</c>, and no row with a <c>NormalizedJson</c> (an evidence, also outside <c>Applied</c>, or a shape this cut cannot
+    /// classify; owner technical recommendation 8145501588 on #569), and no row of <c>Employee</c>, <c>Employment</c> or <c>EmployeeAssignment</c> marked with
     /// the job. Read under the lock and after the compare-and-set of the attempt that holds the turn, so no writer of the job runs meanwhile.
     /// </summary>
     private static async Task<bool> ZeroEffectsAsync(OrganizationDbContext context, Guid importId, CancellationToken cancellationToken)
     {
         Guid? job = importId;
         return !await context.ImportJobRows.AnyAsync(
-                    row => row.ImportJobId == importId && (row.Status == ImportVocabulary.AppliedRow || row.Status == ImportVocabulary.IsolatedRow),
+                    row => row.ImportJobId == importId
+                        && (row.Status == ImportVocabulary.AppliedRow || row.Status == ImportVocabulary.IsolatedRow || row.NormalizedJson != null),
                     cancellationToken)
                 .ConfigureAwait(false)
             && !await context.Employees.AnyAsync(row => row.SourceImportJobId == job, cancellationToken).ConfigureAwait(false)
