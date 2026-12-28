@@ -1,12 +1,13 @@
-import type { WorkdayIncidentView, WorkdayView } from '@jornada/api-client';
+import type { WorkdayDetailPunchView, WorkdayIncidentView, WorkdayView } from '@jornada/api-client';
 import { formatDuration } from '@jornada/i18n';
-import { StatusBadge } from '@jornada/ui-web';
+import { StatusBadge, statusIcons } from '@jornada/ui-web';
 import { keyFromSelector } from 'i18next';
 import {
   CalendarOff,
   CircleHelp,
   Clock,
   FileSignature,
+  ListOrdered,
   Lock,
   ShieldOff,
   type LucideIcon,
@@ -23,9 +24,11 @@ import {
   dayText,
   hoursText,
   minutesOf,
+  provisionalCausesOf,
   spanText,
   whenOf,
   type DayRange,
+  type ProvisionalCause,
 } from './workdays';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -37,7 +40,12 @@ export function WorkdayDay(props: WorkdayTimelineProps) {
   return (
     <div className="flex flex-col gap-6">
       {workdays.map((item) => (
-        <WorkdaySummary count={workdays.length} key={String(item.ordinal)} workday={item} />
+        <WorkdaySummary
+          count={workdays.length}
+          key={String(item.ordinal)}
+          punches={workday.punches}
+          workday={item}
+        />
       ))}
       <WorkdayTimeline {...props} />
     </div>
@@ -45,11 +53,20 @@ export function WorkdayDay(props: WorkdayTimelineProps) {
 }
 
 /**
- * The state of a calculated workday and its totals (UX-021 item 2; RN-027, RN-031): its span, its flags in words, the kind of day and its mode, and
- * the minutes (scheduled, gross, breaks, worked, of them under review and in dispute, at night). The time beyond the ordinary is not given yet (22a:
- * a 0 would read as "sin tiempo extra"), so it is not shown.
+ * The state of a calculated workday and its totals (UX-021 item 2; RN-027, RN-031): its span, its flags in words (with the causes of a provisional
+ * calculation that the punches of the day prove), the kind of day and its mode, and the minutes (scheduled, gross, breaks, worked, of them
+ * provisional and in dispute, at night). The time beyond the ordinary is not given yet (22a: a 0 would read as "sin tiempo extra"), so it is not
+ * shown.
  */
-function WorkdaySummary({ workday, count }: { workday: WorkdayView; count: number }) {
+function WorkdaySummary({
+  workday,
+  count,
+  punches,
+}: {
+  workday: WorkdayView;
+  count: number;
+  punches: readonly WorkdayDetailPunchView[];
+}) {
   const { t } = useTranslation();
   const headingId = useId();
   const totals = workday.totals;
@@ -99,7 +116,7 @@ function WorkdaySummary({ workday, count }: { workday: WorkdayView; count: numbe
           : t(($) => $.page.workdays.summary.heading)}
       </h2>
       <p className="tabular-nums">{spanText(t, workday)}</p>
-      <WorkdayFlags flags={workday.flags} />
+      <WorkdayFlags causes={provisionalCausesOf(workday, punches)} flags={workday.flags} />
       <dl className="grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-1">
         {rows.map(([term, value]) => (
           <div className="contents" key={term}>
@@ -262,15 +279,94 @@ const flagChips: Record<string, { icon: LucideIcon; text: (t: Translate) => stri
   },
 };
 
+/** The chip of each cause of «Cálculo provisional» (RN-031): icon + words, like the chips of the flags, never color alone. */
+const causeChips: Record<ProvisionalCause, { icon: LucideIcon; text: (t: Translate) => string }> = {
+  UnderReview: {
+    icon: statusIcons.review,
+    text: (t) => t(($) => $.page.workdays.summary.causes.UnderReview),
+  },
+  OutOfSequence: {
+    icon: ListOrdered,
+    text: (t) => t(($) => $.page.workdays.summary.causes.OutOfSequence),
+  },
+  UnclassifiedBreakPending: {
+    icon: CircleHelp,
+    text: (t) => t(($) => $.page.workdays.summary.flags.UnclassifiedBreakPending),
+  },
+};
+
+const causeList = new Intl.ListFormat('es-MX', { type: 'conjunction' });
+
 /**
- * The flags of a workday in the order of RN-031, in words: "Incompleta", "En revisión", "Corregido" and "En disputa" with the StatusBadge of their
- * state (09 §2.2); the others as chips. A flag this web does not know yet is left out rather than shown with a wrong word.
+ * RN-031 `Provisional` (BLK-F1-016 16d; review of #572, answer 2): «Cálculo provisional», with the look of the state "review" of 09 §2.2 but never
+ * its word «En revisión», which is the status of a punch. With the causes the day proves, the badge and their chips are one group named by all of
+ * them («Cálculo provisional: marcaje en revisión y secuencia por corregir»); without them (a list, a calendar or a workday whose cause is unknown),
+ * the badge alone.
  */
-export function WorkdayFlags({ flags }: { flags: readonly string[] }) {
+function ProvisionalBadge({ causes }: { causes: readonly ProvisionalCause[] }) {
   const { t } = useTranslation();
+  const badge = (
+    <StatusBadge
+      label={keyFromSelector(($) => $.workday.flag.provisional)}
+      size="sm"
+      status="review"
+    />
+  );
+  if (causes.length === 0) {
+    return badge;
+  }
+
+  const name = t(($) => $.page.workdays.summary.causes.name, {
+    causes: causeList.format(
+      causes.map((cause) => t(($) => $.page.workdays.summary.causes.spoken[cause])),
+    ),
+  });
+  return (
+    <span
+      aria-label={name}
+      className="inline-flex flex-wrap items-center gap-1"
+      data-flag="Provisional"
+      role="group"
+    >
+      {badge}
+      {causes.map((cause) => {
+        const { icon: Icon, text } = causeChips[cause];
+        return (
+          <span
+            className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-note font-medium text-foreground"
+            data-cause={cause}
+            key={cause}
+          >
+            <Icon aria-hidden="true" className="size-3.5" />
+            <span>{text(t)}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * The flags of a workday in the order of RN-031, in words: "Incompleta", "Cálculo provisional", "Corregido" and "En disputa" with the StatusBadge of
+ * their state (09 §2.2); the others as chips. A flag this web does not know yet is left out rather than shown with a wrong word. With `causes` (the
+ * day of a workday), «Cálculo provisional» goes with the causes its day proves, and the break without its type is one of them rather than a chip of
+ * its own; without them (the lists), each flag alone, never a cause guessed.
+ */
+export function WorkdayFlags({
+  flags,
+  causes,
+}: {
+  flags: readonly string[];
+  causes?: readonly ProvisionalCause[];
+}) {
+  const { t } = useTranslation();
+  const asCause = (flag: string) =>
+    flag === 'UnclassifiedBreakPending' &&
+    flags.includes('Provisional') &&
+    causes?.includes('UnclassifiedBreakPending') === true;
   const shown = flags.filter(
     (flag) =>
-      flag in flagChips ||
+      (flag in flagChips && !asCause(flag)) ||
       flag === 'Incomplete' ||
       flag === 'Provisional' ||
       flag === 'Corrected' ||
@@ -287,7 +383,7 @@ export function WorkdayFlags({ flags }: { flags: readonly string[] }) {
           case 'Incomplete':
             return <StatusBadge key={flag} size="sm" status="incomplete" />;
           case 'Provisional':
-            return <StatusBadge key={flag} size="sm" status="review" />;
+            return <ProvisionalBadge causes={causes ?? []} key={flag} />;
           case 'Corrected':
             return <StatusBadge key={flag} size="sm" status="corrected" />;
           case 'Disputed':

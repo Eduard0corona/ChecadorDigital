@@ -818,7 +818,7 @@ describe('UX-111 "Reportes" in the web (BLK-F1-032 part 32g-3)', () => {
     ).toEqual([
       'AAsistió',
       'IIncompleta',
-      '?En revisión',
+      '?Cálculo provisional o marcaje en revisión',
       'SRSin registro',
       '…Pendiente',
       'DDescanso',
@@ -844,6 +844,76 @@ describe('UX-111 "Reportes" in the web (BLK-F1-032 part 32g-3)', () => {
       ),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bFalta\b/);
+  });
+
+  it('names the status UnderReview of REP-004 by both facts it still joins, «Cálculo provisional o marcaje en revisión», in its cell, its count and its legend', async () => {
+    // BLK-F1-016 16d (review of #579, answer 2): 07 still gives one status for a provisional calculation and for a punch under review, so the web
+    // never says «En revisión» alone for it; the status, its abbreviation and the CSV stay as they are until the cut of Reporting separates them.
+    const user = userEvent.setup();
+    const dates = Array.from(
+      { length: 10 },
+      (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`,
+    );
+    const matrix = view({
+      reportCode: 'REP-004',
+      view: 'matrix',
+      granularity: 'day',
+      groupBy: 'employee',
+      legend: ['Attended', 'Incomplete', 'UnderReview', 'WithoutRecord'],
+      columns: dates.map((date) => ({ date, scheduled: 1, present: 1, withoutRecord: 0 })),
+      rowCount: 1,
+      rows: [
+        row({
+          groupId: ANA,
+          groupName: 'Ana López',
+          matrix: {
+            cells: dates.map((date): ReportMatrixCellView => ({
+              date,
+              status: date === '2026-12-03' ? 'UnderReview' : 'Attended',
+              worked: true,
+              provisional: date === '2026-12-03',
+              corrected: false,
+              disputed: false,
+              noAgreement: false,
+            })),
+            statusCounts: [
+              { status: 'Attended', days: 9 },
+              { status: 'UnderReview', days: 1 },
+            ],
+          },
+        }),
+      ],
+    });
+    renderReports(hr, {
+      report: (_, __, search) => ok(search.get('view') === 'matrix' ? matrix : view()),
+    });
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Vista' }), 'matrix');
+
+    const table = await screen.findByRole('table', {
+      name: 'Estado de cada persona en cada día, del 01/12/2026 al 10/12/2026',
+    });
+    expect(
+      await within(table).findByRole('cell', {
+        name: 'Cálculo provisional o marcaje en revisión, Provisional',
+      }),
+    ).toHaveTextContent('?*');
+    expect(
+      within(table).getByRole('cell', {
+        name: 'Asistió: 9, Cálculo provisional o marcaje en revisión: 1',
+      }),
+    ).toHaveTextContent('A 9 · ? 1');
+    expect(
+      within(screen.getByRole('list', { name: 'Leyenda' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'AAsistió',
+      'IIncompleta',
+      '?Cálculo provisional o marcaje en revisión',
+      'SRSin registro',
+    ]);
+    expect(screen.queryByText('En revisión')).toBeNull();
   });
 
   it('shows the work sites under 95 % of accepted agreements of REP-019 with their people, and says the report does not evaluate enforceability', async () => {

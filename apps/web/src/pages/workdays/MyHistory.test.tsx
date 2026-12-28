@@ -304,7 +304,7 @@ describe('UX-020 by month: the calendar and its alternative list', () => {
     );
     expect(markOf(day('Jueves 10 de diciembre de 2026: Corregido, En disputa'))).toBe('dispute');
     expect(markOf(day('Lunes 7 de diciembre de 2026: Sin marcas'))).toBe('calculated');
-    expect(markOf(day('Martes 8 de diciembre de 2026: En revisión'))).toBe('review');
+    expect(markOf(day('Martes 8 de diciembre de 2026: Cálculo provisional'))).toBe('provisional');
     expect(markOf(day('Miércoles 9 de diciembre de 2026: Incompleta'))).toBe('incomplete');
     expect(markOf(day('Viernes 11 de diciembre de 2026: Corregido'))).toBe('corrected');
     expect(markOf(day('Sábado 12 de diciembre de 2026: Descanso'))).toBe('calculated');
@@ -336,7 +336,7 @@ describe('UX-020 by month: the calendar and its alternative list', () => {
     ).toEqual([
       'En disputa',
       'Incompleta',
-      'En revisión',
+      'Cálculo provisional',
       'Corregido',
       'En curso',
       'Jornada calculada',
@@ -427,7 +427,17 @@ describe('UX-020: the summary of the period', () => {
     await within(summary).findByText('38 h 10 min de 46 h 00 min programadas');
     expect(term(summary, 'Diferencia con lo programado')).toBe('−7 h 50 min');
     expect(term(summary, 'Días sin registro')).toBe('1');
-    expect(term(summary, 'Días en revisión')).toBe('1');
+    // One count of days with a provisional calculation or a punch under review (the union of 07), with its help under its value, never «Días
+    // provisionales» (BLK-F1-016 16d; review of #579, answer 1).
+    expect(term(summary, 'Días con cálculo provisional o marcajes en revisión')).toBe('1');
+    expect(
+      within(summary).getByText('Días con cálculo provisional o marcajes en revisión', {
+        selector: 'dt',
+      }).nextElementSibling?.nextElementSibling,
+    ).toHaveTextContent(
+      'Cada día cuenta una vez, sea por un cálculo provisional, por un marcaje en revisión o por ambos.',
+    );
+    expect(within(summary).queryByText(/Días provisionales|Días en revisión/)).toBeNull();
     expect(term(summary, 'Días corregidos')).toBe('2');
     expect(term(summary, 'Días en disputa')).toBe('1');
     expect(term(summary, 'Días incompletos')).toBe('1');
@@ -435,7 +445,7 @@ describe('UX-020: the summary of the period', () => {
     expect(term(summary, 'Retardos')).toBe('Aún no se calculan');
     expect(term(summary, 'Tiempo extra registrado')).toBe('Aún no se registra');
     expect(summary).toHaveTextContent(
-      'De lo trabajado, 1 h 00 min está en revisión: puede cambiar.',
+      'De lo trabajado, 1 h 00 min está provisional: puede cambiar.',
     );
     expect(summary).toHaveTextContent('De lo trabajado, 1 h 00 min está en disputa.');
     // The legend of D54 (DD-2); a notice this web does not know is left out.
@@ -473,7 +483,7 @@ describe('UX-020: the summary of the period', () => {
     const summary = await screen.findByRole('region', { name: 'Resumen del mes' });
     await within(summary).findByText('38 h 10 min trabajadas');
     expect(term(summary, 'Diferencia con lo programado')).toBe('Sin dato');
-    expect(term(summary, 'Días en revisión')).toBe('Sin dato');
+    expect(term(summary, 'Días con cálculo provisional o marcajes en revisión')).toBe('Sin dato');
     expect(term(summary, 'Retardos')).toBe('2 (1 avisados)');
     expect(term(summary, 'Tiempo extra registrado')).toBe('1 h 15 min');
   });

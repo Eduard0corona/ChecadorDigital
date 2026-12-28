@@ -31,8 +31,8 @@ function noticeText(t: Translate, notice: string): string | null {
 
 /**
  * The summary of the period of UX-020 (item 3; 07 `GET /me/summary`, BLK-F1-027 part 27b-2), for the week or the month shown: worked against
- * scheduled ("38 h 10 min de 46 h 00 min programadas"), its difference, the days without a record ("Sin registro", never an absence: D63), under
- * review, corrected, in dispute and incomplete, and the lates and the overtime, which say that they are not calculated yet while the API has no
+ * scheduled ("38 h 10 min de 46 h 00 min programadas"), its difference, the days without a record ("Sin registro", never an absence: D63), with a
+ * provisional calculation or a punch under review (one count, with its help), corrected, in dispute and incomplete, and the lates and the overtime, which say that they are not calculated yet while the API has no
  * source for them (`null`, never 0: BLK-F2-005, BLK-F2-011), with the legend of D54. A figure without a source says "Sin dato".
  */
 export function HistorySummary({
@@ -82,7 +82,8 @@ function SummaryFigures({ summary, zone }: { summary: MySummaryView; zone: strin
   const overtime = minutesOfMetric(totals.overtimeHours);
   const provisional = minutesOfMetric(totals.provisionalHours) ?? 0;
   const disputed = minutesOfMetric(totals.disputedHours) ?? 0;
-  const rows: [string, string][] = [
+  // A row may carry a help of its own, a second description of its term (`dd`), under its value.
+  const rows: [string, string, string?][] = [
     [
       t(($) => $.page.workdays.history.summary.difference),
       worked === null || scheduled === null
@@ -96,6 +97,7 @@ function SummaryFigures({ summary, zone }: { summary: MySummaryView; zone: strin
     [
       t(($) => $.page.workdays.history.summary.underReview),
       count(countOfMetric(totals.underReviewDays)),
+      t(($) => $.page.workdays.history.summary.underReviewHelp),
     ],
     [
       t(($) => $.page.workdays.history.summary.corrected),
@@ -144,10 +146,15 @@ function SummaryFigures({ summary, zone }: { summary: MySummaryView; zone: strin
                   })}
           </p>
           <dl className="grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-            {rows.map(([term, value]) => (
+            {rows.map(([term, value, help]) => (
               <div className="contents" key={term}>
                 <dt className="text-muted-foreground">{term}</dt>
                 <dd className="tabular-nums">{value}</dd>
+                {help !== undefined && (
+                  <dd className="col-start-2 max-w-prose text-note text-muted-foreground">
+                    {help}
+                  </dd>
+                )}
               </div>
             ))}
           </dl>

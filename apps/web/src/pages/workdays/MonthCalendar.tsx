@@ -26,7 +26,10 @@ const markLooks: Record<DayMark, { icon: LucideIcon; className: string }> = {
     icon: statusIcons.incomplete,
     className: 'bg-status-incomplete-background text-status-incomplete',
   },
-  review: { icon: statusIcons.review, className: 'bg-status-review-background text-status-review' },
+  provisional: {
+    icon: statusIcons.review,
+    className: 'bg-status-review-background text-status-review',
+  },
   corrected: {
     icon: statusIcons.corrected,
     className: 'bg-status-corrected-background text-status-corrected',

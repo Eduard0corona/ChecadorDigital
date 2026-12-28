@@ -122,6 +122,8 @@ export const esMX = {
       corrected: 'Corregido',
       disputed: 'En disputa',
       incomplete: 'Incompleta',
+      // RN-031 `Provisional` of a workday, whatever its cause (BLK-F1-016 16d; review of #572, answer 2): never «En revisión», the status of a punch.
+      provisional: 'Cálculo provisional',
     },
   },
   correction: {
@@ -1877,7 +1879,7 @@ export const esMX = {
         pendingReacceptance: 'Pendientes de reaceptación',
       },
       // REP-004: the status of each person on each day as icon + abbreviation + word (RNF-014), the same words and abbreviations as the CSV of
-      // part 32e-1.
+      // part 32e-1, except the word of UnderReview (below).
       matrix: {
         caption: 'Estado de cada persona en cada día, del {{from}} al {{to}}',
         person: 'Persona',
@@ -1888,7 +1890,9 @@ export const esMX = {
         statuses: {
           Attended: 'Asistió',
           Incomplete: 'Incompleta',
-          UnderReview: 'En revisión',
+          // The status UnderReview of 07 still joins a provisional calculation and a punch under review, so the web says both until the cut of
+          // Reporting that separates them (review of #579, answer 2); the CSV and the XLSX keep their «En revisión» until then.
+          UnderReview: 'Cálculo provisional o marcaje en revisión',
           WithoutRecord: 'Sin registro',
           Pending: 'Pendiente',
           Rest: 'Descanso',
@@ -5737,7 +5741,11 @@ export const esMX = {
           none: 'Todavía no hay días que resumir en este periodo.',
           difference: 'Diferencia con lo programado',
           withoutRecord: 'Días sin registro',
-          underReview: 'Días en revisión',
+          // `underReviewDays` of 07 GET /me/summary: the days of R with a provisional calculation or a punch under review, each once (the union of
+          // MySummary). Not «Días provisionales»: it is not n_prov (BLK-F1-016 16d; review of #579, answer 1).
+          underReview: 'Días con cálculo provisional o marcajes en revisión',
+          underReviewHelp:
+            'Cada día cuenta una vez, sea por un cálculo provisional, por un marcaje en revisión o por ambos.',
           corrected: 'Días corregidos',
           disputed: 'Días en disputa',
           incomplete: 'Días incompletos',
@@ -5749,7 +5757,8 @@ export const esMX = {
             overtime: 'Aún no se registra',
           },
           unavailable: 'Sin dato',
-          provisional: 'De lo trabajado, {{duration}} está en revisión: puede cambiar.',
+          // MET-018 HT_prov: the time worked whose calculation is provisional, whatever its cause.
+          provisional: 'De lo trabajado, {{duration}} está provisional: puede cambiar.',
           disputedHours: 'De lo trabajado, {{duration}} está en disputa.',
           notices: 'Avisos del resumen',
           // The legend of D54 (DD-2) that 07 sends in `notices`: what the summary cannot tell yet. One this web does not know yet is left out.
@@ -5784,7 +5793,7 @@ export const esMX = {
           marks: {
             dispute: 'En disputa',
             incomplete: 'Incompleta',
-            review: 'En revisión',
+            provisional: 'Cálculo provisional',
             corrected: 'Corregido',
             open: 'En curso',
             calculated: 'Jornada calculada',
@@ -5869,11 +5878,12 @@ export const esMX = {
         paidBreaks: 'Pausas que cuentan como trabajadas',
         earlyExcluded: 'Llegada anticipada que no cuenta',
         worked: 'Tiempo trabajado',
-        provisional: 'De lo trabajado, en revisión',
+        // RN-027 ProvisionalMinutes: the time worked whose calculation is provisional, whatever its cause (BLK-F1-016 16d).
+        provisional: 'Tiempo trabajado provisional',
         disputed: 'De lo trabajado, en disputa',
         night: 'Tiempo nocturno',
         // RN-026 «Pausa sin clasificar» (BLK-F1-016 16b): apart from the breaks that count, those that do not and the imputed ones.
-        // The real closed time of those breaks, never their provisional part of the time worked (that is in «De lo trabajado, en revisión»).
+        // The real closed time of those breaks, never their provisional part of the time worked (that is in «Tiempo trabajado provisional»).
         unclassified: 'Duración real de pausas sin clasificar',
         unclassifiedBreaks: {
           heading: 'Pausas sin clasificar · cálculo provisional',
@@ -5883,12 +5893,24 @@ export const esMX = {
             'Pendiente de clasificar: la pausa de {{kind}} del horario, de {{from}} a {{to}} ({{minutes}}).',
         },
         calculatedAt: 'Calculada el {{date}} a las {{time}}.',
-        // The flags of RN-031 that have no state of 09 §2.2 (the others are StatusBadge: Incompleta, En revisión, Corregido, En disputa).
+        // The flags of RN-031 that have no state of 09 §2.2 (the others are StatusBadge: Incompleta, Cálculo provisional, Corregido, En disputa).
         flags: {
           Open: 'En curso',
           PostClose: 'Ajustada después del cierre',
           Exempt: 'Sin control de horario',
           UnclassifiedBreakPending: 'Pausa sin clasificar',
+        },
+        // RN-031 (BLK-F1-016 16d; review of #572, answer 2): the causes of «Cálculo provisional» the day proves, each from its own data; the break
+        // without its type says «Pausa sin clasificar» (`flags.UnclassifiedBreakPending`). `name` is the accessible name of the badge with its causes.
+        causes: {
+          UnderReview: 'Marcaje en revisión',
+          OutOfSequence: 'Secuencia por corregir',
+          name: 'Cálculo provisional: {{causes}}',
+          spoken: {
+            UnderReview: 'marcaje en revisión',
+            OutOfSequence: 'secuencia por corregir',
+            UnclassifiedBreakPending: 'pausa sin clasificar',
+          },
         },
         notices: {
           heading: 'Avisos del día',

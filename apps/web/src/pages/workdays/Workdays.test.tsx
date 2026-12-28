@@ -5,7 +5,17 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
-import { DAY, DISPUTED, EMPLOYEE, PENDING, detail, workday } from '../../test/workdays';
+import {
+  DAY,
+  DISPUTED,
+  EMPLOYEE,
+  ENTRY,
+  PENDING,
+  detail,
+  punchOf,
+  punches,
+  workday,
+} from '../../test/workdays';
 
 /** A session of the tenant: `own` the permissions over the person themselves, `overOthers` the ones over others. */
 const sessionOf = (roles: string[], own: string[], overOthers: string[] = []) => ({
@@ -367,6 +377,217 @@ describe('"Mi historial" and UX-021 in the web of the worker', () => {
       await screen.findByRole('heading', { level: 1, name: 'Sin acceso' }),
     ).toBeInTheDocument();
     expect(sent.filter((request) => request.path.includes('workdays'))).toEqual([]);
+  });
+});
+
+/** A stray end of a break at 16:00 out of sequence (RN-022): kept with its status, in no segment, and named by its incident. */
+const STRAY = '0190a000-0000-7000-8000-000000000305';
+
+/**
+ * The day of 10-dic with its workday `Provisional` for the causes given (RN-031; BLK-F1-016 16d): its entry "en revisión" now, a stray end of a break
+ * out of sequence (valid or "en revisión"), and a break without its type of a workday that knows it. Without any, an older workday whose cause is
+ * unknown: the flag alone, no break known (null) and every punch valid.
+ */
+function provisionalDay({
+  underReview = false,
+  outOfSequence,
+  untyped = false,
+}: {
+  underReview?: boolean;
+  outOfSequence?: 'Valid' | 'UnderReview';
+  untyped?: boolean;
+}): WorkdayDetail {
+  const status = underReview ? 'UnderReview' : 'Valid';
+  const base = workday();
+  const entry = base.segments[0]?.start;
+  const segments = base.segments.map((segment) => ({
+    ...segment,
+    start: entry === null || entry === undefined ? null : { ...entry, status },
+  }));
+  const strayPunch = {
+    ...punchOf(ENTRY),
+    punchId: STRAY,
+    folio: 'MX-000105',
+    original: { ...punchOf(ENTRY).original, type: 'BreakEnd', occurredAt: '2026-12-10T22:00:00Z' },
+    inForce: { ...punchOf(ENTRY).inForce, type: 'BreakEnd', occurredAt: '2026-12-10T22:00:00Z' },
+    status: outOfSequence ?? 'Valid',
+  };
+  return detail({
+    workdays: [
+      workday(DAY, {
+        segments,
+        flags: [
+          'Provisional',
+          'Corrected',
+          'Disputed',
+          ...(untyped ? ['UnclassifiedBreakPending'] : []),
+        ],
+        incidents:
+          outOfSequence === undefined
+            ? []
+            : [
+                {
+                  code: 'OutOfSequence',
+                  punchType: null,
+                  punchId: STRAY,
+                  breakType: null,
+                  expectedMinutes: null,
+                  overMinutes: null,
+                },
+              ],
+        unclassifiedBreaks: untyped
+          ? [{ start: '2026-12-10T21:00:00.000Z', end: '2026-12-10T21:10:00.000Z' }]
+          : null,
+        pendingBreaks: untyped ? [] : null,
+        totals: {
+          ...base.totals,
+          provisionalMinutes: underReview ? 558 : untyped ? 10 : 0,
+          unclassifiedBreakMinutes: untyped ? 10 : null,
+        },
+      }),
+    ],
+    punches: [
+      ...punches().map((punch) => (punch.punchId === ENTRY ? { ...punch, status } : punch)),
+      ...(outOfSequence === undefined ? [] : [strayPunch]),
+    ],
+  });
+}
+
+describe('RN-031 «Cálculo provisional» by cause in the web (BLK-F1-016 16d)', () => {
+  /** The day of the worker with its summary: the general badge, the causes and the badges of the punches. */
+  async function summaryOf(day: WorkdayDetail) {
+    renderApp(worker, `/mi/historial/${DAY}`, { day: () => ({ status: 200, body: day }) });
+    const summary = await screen.findByRole('region', { name: 'Resumen del día' });
+    return {
+      summary,
+      causes: [...summary.querySelectorAll('[data-cause]')].map((cause) => cause.textContent),
+      group: within(summary).queryByRole('group', { name: /^Cálculo provisional/ }),
+    };
+  }
+
+  it.each([
+    [
+      { underReview: true },
+      ['Marcaje en revisión'],
+      'Cálculo provisional: marcaje en revisión',
+      '9 h 18 min',
+    ],
+    [
+      { outOfSequence: 'UnderReview' as const },
+      ['Marcaje en revisión', 'Secuencia por corregir'],
+      'Cálculo provisional: marcaje en revisión y secuencia por corregir',
+      null,
+    ],
+    [
+      { untyped: true },
+      ['Pausa sin clasificar'],
+      'Cálculo provisional: pausa sin clasificar',
+      '10 min',
+    ],
+  ])(
+    'says «Cálculo provisional» with each cause its day proves, never «En revisión» for the workday (%o)',
+    async (causes, expected, name, minutes) => {
+      const { summary, causes: shown, group } = await summaryOf(provisionalDay(causes));
+
+      expect(group).not.toBeNull();
+      expect(group).toHaveAccessibleName(name);
+      expect(within(group ?? summary).getByText('Cálculo provisional')).toBeInTheDocument();
+      expect(shown).toEqual(expected);
+      // The badge of the workday never takes the word of the status of a punch, which is in the timeline only.
+      expect(within(summary).queryByText('En revisión')).toBeNull();
+      // Its minutes are «Tiempo trabajado provisional» whatever the cause, shown only when there are some (a punch out of sequence adds none),
+      // never «en revisión» (review of #579, answer 1).
+      if (minutes === null) {
+        expect(within(summary).queryByText('Tiempo trabajado provisional')).toBeNull();
+      } else {
+        expect(term('Tiempo trabajado provisional')).toBe(minutes);
+      }
+
+      expect(within(summary).queryByText('De lo trabajado, en revisión')).toBeNull();
+    },
+  );
+
+  it('says the three causes together, each once, under one name', async () => {
+    const { summary, causes, group } = await summaryOf(
+      provisionalDay({ underReview: true, outOfSequence: 'Valid', untyped: true }),
+    );
+
+    expect(causes).toEqual([
+      'Marcaje en revisión',
+      'Secuencia por corregir',
+      'Pausa sin clasificar',
+    ]);
+    expect(group).toHaveAccessibleName(
+      'Cálculo provisional: marcaje en revisión, secuencia por corregir y pausa sin clasificar',
+    );
+    // The break without its type is one of the causes, not a chip of its own as well.
+    expect(within(summary).getAllByText('Pausa sin clasificar')).toHaveLength(1);
+    expect(summary.querySelector('[data-flag="UnclassifiedBreakPending"]')).toBeNull();
+  });
+
+  it('says «Secuencia por corregir» and never «Marcaje en revisión» when the punch out of sequence was validated but the order is still broken', async () => {
+    const { causes, group } = await summaryOf(provisionalDay({ outOfSequence: 'Valid' }));
+
+    expect(causes).toEqual(['Secuencia por corregir']);
+    expect(group).toHaveAccessibleName('Cálculo provisional: secuencia por corregir');
+    // The status of the punch keeps its own badge in the timeline: valid.
+    const timeline = screen.getByRole('region', { name: 'Registros del día' });
+    expect(within(timeline).queryByText('En revisión')).toBeNull();
+  });
+
+  it('keeps the badge «En revisión» of the punch itself in the timeline, apart from the cause of the workday', async () => {
+    await summaryOf(provisionalDay({ underReview: true }));
+
+    const timeline = screen.getByRole('region', { name: 'Registros del día' });
+    expect(within(timeline).getAllByText('En revisión')).toHaveLength(1);
+  });
+
+  it('says «Cálculo provisional» alone for an older workday whose cause is unknown (null), never a cause guessed from its minutes', async () => {
+    const older = provisionalDay({});
+    const [first] = older.workdays;
+    const day = {
+      ...older,
+      workdays:
+        first === undefined
+          ? []
+          : [{ ...first, totals: { ...first.totals, provisionalMinutes: 558 } }],
+    };
+    const { summary, causes, group } = await summaryOf(day);
+
+    expect(within(summary).getByText('Cálculo provisional')).toBeInTheDocument();
+    expect(causes).toEqual([]);
+    expect(group).toBeNull();
+    expect(
+      within(summary).queryByText(/sin clasificar|por corregir|Marcaje en revisión/),
+    ).toBeNull();
+  });
+
+  it('shows no badge of a provisional calculation for a workday that is not provisional, even with a punch under review', async () => {
+    const day = detail({
+      punches: punches().map((punch) =>
+        punch.punchId === ENTRY ? { ...punch, status: 'UnderReview' } : punch,
+      ),
+    });
+    const { summary, causes } = await summaryOf(day);
+
+    expect(within(summary).queryByText('Cálculo provisional')).toBeNull();
+    expect(causes).toEqual([]);
+  });
+
+  it('says «Cálculo provisional» alone in the list of the month, which never guesses a cause', async () => {
+    const provisional = provisionalDay({
+      underReview: true,
+      outOfSequence: 'UnderReview',
+    }).workdays;
+    renderApp(worker, '/mi/historial', {
+      list: () => ({ status: 200, body: { items: provisional, nextCursor: null } }),
+    });
+
+    const table = await screen.findByRole('table', {
+      name: 'Tus jornadas de diciembre de 2026, del primer día al último',
+    });
+    expect(rowsOf(table)[9]?.[3]).toBe('Cálculo provisionalCorregidoEn disputa');
+    expect(within(table).queryByRole('group')).toBeNull();
   });
 });
 
