@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 132146,
-      "sha256": "d3fff6909423664b1150cb896b1164da41df3f20b0da875e525baa315bbcf407"
+      "bytes": 133166,
+      "sha256": "f33e91b29e21402c8e1e6fa0eebc91ba47ee88c1553637265c5de83d2f078941"
     },
     {
       "path": "README.md",
@@ -43,18 +43,18 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 210351,
-      "sha256": "8598d541a43ca4d609b9ae1db123a62e6141fadad1dfca80b2d89e24f347633b"
+      "bytes": 210578,
+      "sha256": "bc07e0119a345c37deeba113a9da300e15a984bcb2fb4cdedd101f8a0893531c"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 380682,
-      "sha256": "420d2aad30a80f2b484c405ca520cc39d225436b8c46a18d6a54a22d579ea8f5"
+      "bytes": 381012,
+      "sha256": "f1dc54856fd8f6eefaa80d114fd3dfda961ceeaa7add5920df4ee17ef18140b8"
     },
     {
       "path": "decision-log.md",
-      "bytes": 80624,
-      "sha256": "8ab872247ad68bce2164b59354e28bdd2ea51e3e6de22d740b0411262047431e"
+      "bytes": 82046,
+      "sha256": "d99c42bd5d053b12552655140d3ab488af5181b34e3da353532be51b52334769"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 91494,
-      "sha256": "ae0baac8257a47560195f26f517279ea4ca20c5c701be5b1e5ac4a8df6382db6"
+      "bytes": 92852,
+      "sha256": "8642f53f19c8320375d59bc22dd542b12d0a9579c70cdb13564a00ec372fd869"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -178,13 +178,13 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 220166,
-      "sha256": "50cbde3d783e2d0202c9b8dbb606786c865cd353be77114280efd177577eee38"
+      "bytes": 221765,
+      "sha256": "7490824ab0c2e8f3123ee59455c4044e2444b547b3b6e058e576537789801b8e"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
-      "bytes": 139905,
-      "sha256": "173979d183d2e1e00577371adeff5b32d97b089740c149f9fc7547476ed10391"
+      "bytes": 140022,
+      "sha256": "c02745466ec94fb9d929ad055b6ce87e509dba3a4017bad244db9dc206908913"
     },
     {
       "path": "specs/05-arquitectura.md",
