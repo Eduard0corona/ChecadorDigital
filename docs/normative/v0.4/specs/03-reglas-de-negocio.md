@@ -197,8 +197,8 @@
     otro caso            → anomalía OutOfSequence(p); p → UnderReview; no se empareja
   fin: Working → MissingPunch(ClockOut); OnBreak → MissingPunch(BreakEnd) + MissingPunch(ClockOut)
   ```
-- **Salidas:** `WorkSegment[]`, `Break[]`, anomalías. Un tramo sin inicio o sin fin **no** suma minutos (P-2).
-- **Bordes:** dos `ClockIn` seguidos → el primero abre el tramo; el segundo queda `OutOfSequence`. Si la corrección invalida el primero, el recálculo usa el segundo.
+- **Salidas:** `WorkSegment[]`, `Break[]`, anomalías. Un tramo sin inicio o sin fin **no** suma minutos (P-2). Un marcaje `OutOfSequence` tampoco, y su jornada queda `Provisional` por la causa de secuencia (RN-031).
+- **Bordes:** dos `ClockIn` seguidos → el primero abre el tramo; el segundo queda `OutOfSequence`. Si la corrección invalida el primero, el recálculo usa el segundo: la jornada pierde la causa de secuencia, y la de revisión sigue mientras el segundo esté `UnderReview`.
 
 #### RN-023 · Duplicados e idempotencia
 `MVP-N` · Traza: RF-MAR-005; SEC-013; F08
@@ -278,12 +278,13 @@
 
 #### RN-030 · Marcajes en revisión dentro de los cálculos
 `MVP-N` · Traza: D18; S-05 de 02; PRV-022
-- **Definición:** un marcaje `UnderReview` cuenta provisionalmente en `W_d`, retardos y extras, con indicador `provisional`. Consecuencias: (1) un día con al menos un marcaje `Valid` o `UnderReview` **nunca** genera falta (RN-124); (2) incidencias derivadas de un marcaje en revisión (retardo, extra) se exportan como `provisional`; (3) al resolverse (`Valid` o `Invalidated`) se recalcula (RN-223).
+- **Definición:** un marcaje `UnderReview` cuenta provisionalmente en `W_d`, retardos y extras, con indicador `provisional`. Consecuencias: (1) un día con al menos un marcaje `Valid` o `UnderReview` **nunca** genera falta (RN-124); (2) incidencias derivadas de un marcaje en revisión (retardo, extra) se exportan como `provisional`; (3) al resolverse (`Valid` o `Invalidated`) se recalcula (RN-223). Suma a `W_d` y a `ProvisionalMinutes` solo dentro de un tramo: un marcaje que RN-022 deja `OutOfSequence` no se empareja ni suma minutos, antes o después de pasar a `UnderReview` (RN-031).
 
 #### RN-031 · Estado de la jornada (banderas)
 `MVP-N` · Traza: RF-MAR-010, RF-COR-005, RF-REP-010
-- **Definición:** el `WorkdayRecord` lleva banderas combinables: `Open`, `Incomplete` (algún `MissingPunch` abierto), `Provisional` (algún `UnderReview`, o una pausa sin clasificar pendiente, abajo), `Corrected` (algún valor corregido), `Disputed` (algún `EmployerResolved`), `PostClose` (cambió después del cierre de su periodo), `NoAgreement` (trabajador sin convenio aceptado en esa fecha, RN-168), `Exempt` (RN-241). Las banderas se exportan siempre.
+- **Definición:** el `WorkdayRecord` lleva banderas combinables: `Open`, `Incomplete` (algún `MissingPunch` abierto), `Provisional` (algún `UnderReview`, alguna anomalía `OutOfSequence` o una pausa sin clasificar pendiente; abajo), `Corrected` (algún valor corregido), `Disputed` (algún `EmployerResolved`), `PostClose` (cambió después del cierre de su periodo), `NoAgreement` (trabajador sin convenio aceptado en esa fecha, RN-168), `Exempt` (RN-241). Las banderas se exportan siempre.
 - **Pausa sin clasificar (RN-026; alineación de BLK-F1-016):** `Provisional` se enciende también siempre que la jornada tenga un `BreakStart` sin tipo pendiente de clasificación, aunque esté abierto, dure menos de un minuto o lo excluya entero la llegada anticipada: la condición no es `ProvisionalMinutes > 0`. Su causa específica es la bandera `UnclassifiedBreakPending`, que va junto con `Provisional` y nunca sustituye a sus otras causas ni a `Open` o `Incomplete`; al clasificarse se quita solo esa causa y se recalcula. No cambia el `PunchStatus` del marcaje, no crea una señal (D35) y no vuelve sospechoso un marcaje válido. Una jornada calculada con una `CalculationVersion` anterior a la 5 nunca la lleva (06 ENT-WorkdayRecord).
+- **Causa de secuencia (RN-022; alineación de BLK-F1-016 con el cálculo ya implementado):** `Provisional` se enciende también con cualquier anomalía `OutOfSequence` de la jornada, desde el cálculo que la encuentra y aunque el marcaje todavía no esté `UnderReview`. Dice que el cálculo puede cambiar, no que la jornada esté mal ni que sus demás marcajes sean sospechosos. El marcaje fuera de secuencia no se empareja y no aporta minutos: la condición no es `ProvisionalMinutes > 0` y nada se cuenta dos veces. No agrega un `PunchStatus`, un código de señal (D35) ni una penalización: el marcaje lleva la señal `OutOfSequence` de RN-143 y pasa a revisión por RN-022. La causa se quita solo cuando un recálculo ya no encuentra la anomalía (una corrección o un marcaje tardío restablecen el orden), no al validar el marcaje. Revisión, secuencia y pausa sin clasificar son causas independientes que pueden coincidir, y solo la última tiene bandera propia: la de secuencia se reconoce por la anomalía `OutOfSequence` con su marcaje (`SegmentsJson` de 06 ENT-WorkdayRecord, incidencias de 07 API-Me) y la de revisión por el estado de los marcajes.
 
 #### RN-032 · Descanso entre jornadas
 `MVP` · Traza: RF-MAR-009 CA2, RF-REP-009
