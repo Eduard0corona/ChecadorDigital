@@ -1905,3 +1905,40 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 - Integración `*Import*`: 62/62, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
+
+## 27. La página de importación de trabajadores (parte 9h-1, UX-079)
+
+**Base:** `main` 75682936 tras #574. `Imports:Enabled` sigue en `false` en todos los ambientes, así que en producción la página muestra «La importación no está disponible por ahora».
+
+**Qué hace.** `personas/importar` (`ImportPage.tsx`, con `Organization.Manage`), enlazada desde Personas («Importar»). Solo el tipo Trabajadores. La importación que se sigue va en `?importacion=<id>`, así que recargar vuelve a ella.
+1. **Preparar el archivo.** Explicación de la plantilla. «Descargar plantilla CSV» arma en el navegador el encabezado de `EmployeeImportColumns` (21 columnas, 7 obligatorias), con BOM UTF-8 y CRLF, sin llamar al servidor. «Ver descripción de columnas» muestra cada columna y si es obligatoria.
+2. **Subir.** Zona de arrastre con un botón visible equivalente (WCAG 2.5.7). El navegador comprueba un solo archivo `.csv`, no vacío y de 20 MiB como máximo. `POST /imports` lleva `kind=Employees`, el archivo y una `Idempotency-Key`. Respuestas:
+   - 503 (interruptor apagado o sin almacenamiento): estado «no disponible», con enlace a «Nuevo trabajador».
+   - 409 `DpaNotAccepted`: el aviso existente del contrato.
+   - 409 `ImportAlreadyExists`: un mensaje y, si llega `existingImportId`, «Ver esa importación».
+   - 429, 413 y 400/415: mensajes genéricos.
+   - Cualquier otra: `ErrorState` con el código de soporte.
+3. **Revisar.** Consulta `GET /imports/{id}` cada 2 s mientras valida o confirma. Un resumen en una región viva («N filas · V válidas · E con errores»), la tabla de errores de `/errors` paginada (fila, columna o «Toda la fila», motivo; nunca el valor de la celda) y `fileProblem` cuando lo hay. «Importar solo las válidas» aparece con filas válidas; «Importar todo o nada», solo sin filas con errores. «Corregir y volver a subir» regresa al paso 2. Confirmar pide un diálogo y envía `POST /imports/{id}/commit` con el modo y una `Idempotency-Key`.
+4. **Resultado.** `Committed` con las altas aplicadas; una detención con un mensaje genérico, el código y lo aplicado hasta entonces; `Failed` con un mensaje genérico, el `FailureCode` y el problema del archivo; `Expired` con las 24 h.
+
+**Fuera de este corte:** «Invitar a los nuevos», actualizaciones de trabajadores existentes y el desglose altas, actualizaciones y sin cambios (el servidor solo da altas), «Descargar errores», reanudar una detención y los otros tipos de importación.
+
+**`SUPUESTO:`**
+- «Importar todo o nada» solo se ofrece sin filas con errores: con errores no aplicaría ninguna.
+- Una detención no tiene botón «Reanudar»: la página dice que necesita atención de RH o de operación.
+- Los textos de `fileProblem` y de los errores por fila se muestran tal como llegan; la API no incluye datos del archivo.
+- El diálogo de confirmación antes de confirmar (09 §2.5, acciones con efectos).
+- El detalle estable en el problema del archivo (§18): la respuesta técnica del dueño en #537 (comentario 8078329113) mantiene el mensaje genérico en 9h-1. Un detalle de catálogo estable y opcional (`ImportMissingColumns`, con los identificadores canónicos de la plantilla, sin repetir el encabezado y sin datos personales) requiere una porción aditiva aparte con sus pruebas. RF-ADM-007 no se acredita por esto.
+
+**Intentos congelados (#577; revisión técnica del dueño, comentario 8153235558, y MINOR 5074692379).**
+- **Subida.** Cada objeto `File` elegido recibe su propia `Idempotency-Key`, un UUID aleatorio; nunca se deriva del nombre, el tamaño o la fecha, porque otro archivo con los mismos datos es otra subida y solo el servidor compara el SHA-256 real. Mientras la subida está en curso o su resultado es incierto (sin respuesta, 5xx incluido el 503, o 409 `Conflict` con `Retry-After`), el archivo y su clave no cambian: el botón «Elegir archivo», la entrada y la zona de arrastre se desactivan (soltar otro archivo se ignora y se anuncia por qué), y «Reintentar con el mismo archivo» reenvía el mismo `File` con la misma clave. Otro archivo se elige solo cuando la subida se resolvió (éxito o 4xx definitivo) o con «Elegir otro archivo», que avisa que la subida anterior pudo llegar al servidor; la página no infiere que no existe, no borra nada desde el navegador y no guarda ni el archivo ni su hash. La respuesta de éxito solo navega si es del intento vigente.
+- **Confirmación.** El modo y la clave se fijan al confirmar y quedan congelados mientras el resultado está en duda (en curso, sin respuesta, 5xx o 409 `Conflict` con `Retry-After`): el otro modo y «Corregir y volver a subir» se desactivan, y «Reintentar la confirmación» reenvía el mismo modo con la misma clave. Una confirmación nueva, después de una respuesta definitiva, lleva una clave nueva.
+- **409.** Con `sameKeyConflict(error) === 'running'` (409 `Conflict` con `Retry-After`) la página dice «La importación se está procesando» y vuelve a leer la importación cada `Retry-After`. Un 409 `InvalidStateTransition` y un 409 `Conflict` sin `Retry-After` (la petición ya se hizo y su respuesta se perdió) vuelven a leer la importación y muestran su estado real; una respuesta perdida o un 5xx también la vuelven a leer y ofrecen el reintento.
+
+**Pruebas** (`ImportPage.test.tsx`, 19): el encabezado de la plantilla coincide con el del servidor y sus columnas obligatorias; la descarga no hace ninguna petición; subir envía `kind`, el archivo y la clave, y lleva al resumen y la tabla sin «todo o nada» cuando hay errores; el 503 muestra el estado «no disponible»; un archivo que no es CSV se rechaza antes de enviar; «solo las válidas» envía el modo con su clave y termina en `Committed`; las reglas de los modos; «Corregir y volver a subir»; los resultados detenido, `Failed` y `Expired`; el enlace en Personas. Desde #577: con la subida de A en curso no se puede elegir ni soltar B, y la respuesta de A la sigue; tras perder la respuesta de A, el reintento usa la misma clave y el mismo `File`; B con el mismo nombre, tamaño y fecha pero otros bytes recibe otra clave; un 409 `Conflict` con `Retry-After` dice «se está procesando», vuelve a leer la importación, bloquea el otro modo y el reintento conserva modo y clave; y las ramas de error de la confirmación: 409 `InvalidStateTransition`, 409 `Conflict` sin `Retry-After` y respuesta perdida (esta con reintento de mismo modo y clave). Sin cubrir: la transición de sondeo `Validating` → `Validated`.
+
+**Comandos:** `pnpm --filter @jornada/web typecheck` y `lint` sin avisos; `ImportPage.test.tsx` 19/19 y `People.test.tsx` en verde; `pnpm --filter @jornada/web test`: 2058 en verde y 1 en rojo, `verify/zip.test.ts`, que no se toca aquí y también falla sin este cambio en este equipo (Node 22; el repositorio pide Node 24, el del CI).
+
+**RF-ADM-007, sin acreditarlo:** faltan 9f-2c-2 y las preguntas abiertas de actualizaciones y jefe. Ninguna prueba lleva el prefijo `RF_ADM_007_CA` y `tools/gates/implemented-rf.txt` no cambia.
+
+**Rollback:** revertir el commit; no hay migraciones ni cambios de contrato.

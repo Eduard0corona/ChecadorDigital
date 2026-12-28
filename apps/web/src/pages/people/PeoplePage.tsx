@@ -16,7 +16,7 @@ import {
 } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { MailCheck, Plus, QrCode, Users } from 'lucide-react';
+import { MailCheck, Plus, QrCode, Upload, Users } from 'lucide-react';
 import { useDeferredValue, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -34,6 +34,7 @@ import {
   type AccountState,
   type PrintInvitationsState,
 } from './invitations';
+import { IMPORT_PEOPLE } from './imports';
 import { NEW_PERSON, STATUSES, isStatus, personPath, personSavedOf, type Status } from './person';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -328,6 +329,12 @@ export function PeoplePage() {
             <Link to={INVITATIONS}>
               <MailCheck aria-hidden="true" />
               {t(($) => $.page.people.invitations.list.title)}
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to={IMPORT_PEOPLE}>
+              <Upload aria-hidden="true" />
+              {t(($) => $.page.people.importLink)}
             </Link>
           </Button>
           <Button asChild>
