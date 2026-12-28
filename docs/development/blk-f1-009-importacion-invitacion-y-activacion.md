@@ -1789,6 +1789,8 @@ Van en un PR de documentación aparte:
 
 Si falta evidencia, no se fusiona ni se instala `090`. Esta compuerta no autoriza ningún despliegue.
 
+**Evidencia registrada (28-dic-2026).** El dueño confirmó en la conversación con el asistente: **primer despliegue, cero escritores anteriores**. Ningún ambiente tiene escritores activos ni antiguos que puedan reiniciarse. La barrera de convivencia queda satisfecha por ausencia. Condiciones del primer despliegue: aplicar el esquema y `090` antes de abrir tráfico, arrancar solo binarios que contienen #566 (7ee6ce24 o posterior) y mantener `Imports:Enabled=false`. Esta evidencia no autoriza desplegar. Si antes del primer despliegue apareciera algún ambiente con escritores, la confirmación deja de valer y hace falta el inventario.
+
 - **`db/security/090_import_provenance.sql`** (condición 2):
   - `TR_<tabla>_SourceImportJobId` (52010) en `Employee`, `Employment` y `EmployeeAssignment` rechaza cualquier `UPDATE` que cambie, anule o asigne la procedencia (también a una fila previa).
   - `TR_ImportJob_ProvenanceVersion` (52011) es ahora `AFTER INSERT, UPDATE`. Una fila nueva con cobertura falla; se mira fila por fila: `inserted` sin fila del mismo `Id` en `deleted`. La cobertura solo se fija en `Validated` → `Committing`, y una vez fijada no cambia ni vuelve a `NULL`.

@@ -383,7 +383,7 @@ public sealed partial class StructureEndpointsTests
         return ((string)site["id"]!, etag!);
     }
 
-    /// <summary>Every column of the row of a worker as the owner of the database reads it (a DBA with <c>SELECT</c>, through RLS in its tenant).</summary>
+    /// <summary>How many rows of <paramref name="table"/> of the worker carry no <c>SourceImportJobId</c>.</summary>
     private static async Task<int> ProvenanceAsync(TestDatabase database, string employeeId, string table)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -394,6 +394,7 @@ public sealed partial class StructureEndpointsTests
         return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
+    /// <summary>Every column of the row of a worker as the owner of the database reads it (a DBA with <c>SELECT</c>, through RLS in its tenant).</summary>
     private static async Task<Dictionary<string, object?>> RowAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
