@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-27",
+  "date": "2026-12-28",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 123612,
-      "sha256": "a639da3ac7af1937390d7d2d14d4f0ee204bd5aa1750a2b7883b9609ea60729c"
+      "bytes": 124461,
+      "sha256": "5690fdcbc1e3a6cbacf8dec02e84df28ba4843cbf54ec30d982ec61ffe619185"
     },
     {
       "path": "README.md",
@@ -48,13 +48,13 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 367520,
-      "sha256": "1ec879f58d7adf5b06f7072dce487fa828c27c17672ac18570d364c054d46861"
+      "bytes": 375676,
+      "sha256": "5063cbb3c4f072b3f99eb2c152f63ac076a5a64a62b7cb319392c6869eb18f30"
     },
     {
       "path": "decision-log.md",
-      "bytes": 69527,
-      "sha256": "6989b95680c9f3a04861e2ecb375a8226d1695000d73f0090ca4fba25f69078d"
+      "bytes": 70347,
+      "sha256": "dfc108a6d467320ec4a314d22cf49fbfdffd228852292db28dcf07cb047ed221"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 80259,
-      "sha256": "ee9ce60fc5e6dbe5498c259a3e48dd70a49dc2f44969176c180b7dfc7853b9d7"
+      "bytes": 81546,
+      "sha256": "22167854d863844a25838799cccf91d4de498b53817152efab63878f7a859efe"
     },
     {
       "path": "specs/01-marco-normativo.md",
