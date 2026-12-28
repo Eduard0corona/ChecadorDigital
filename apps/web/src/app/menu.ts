@@ -123,6 +123,14 @@ export const menu: readonly MenuItem[] = [
     icon: FilePenLine,
     permission: 'Correction.View',
   },
+  // UX-024 for HR and managers (09 §3.5 "Asistencia"; BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week, with the permission
+  // the API reads it with (07 GET /timesheets, Timesheet.View over others: the manager over the team, HR, the administrator, payroll and the auditor).
+  {
+    path: '/asistencia/resumenes-semanales',
+    label: keyFromSelector(($) => $.nav.timesheetProgress),
+    icon: CalendarCheck,
+    permission: 'Timesheet.View',
+  },
   // The workers (UX-077): GET /employees asks for Organization.Manage (HR and the administrator), so the auditor and support, who read the structure
   // with Organization.View, would open an empty section that answers 403 (BLK-F1-008 part 8b).
   {

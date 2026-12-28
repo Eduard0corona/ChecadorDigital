@@ -359,6 +359,8 @@ export const esMX = {
     attendance: 'Asistencia',
     // UX-072 (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c), for whoever reads the corrections of others.
     corrections: 'Correcciones y disputas',
+    // UX-024 for HR and managers (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week, for whoever reads them over others.
+    timesheetProgress: 'Resúmenes semanales',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
     reports: 'Reportes',
@@ -1846,6 +1848,58 @@ export const esMX = {
     // UX-111 "Reportes" básicos in the web (09 UX-111, §2.4, §6; BLK-F1-032 part 32g-3): attendance (REP-005) and its matrix (REP-004), worked vs.
     // scheduled hours (REP-010) and record quality (REP-019) of 07 GET /reports/{reportCode}, with the filters in the address, the filters saved in
     // this browser and the CSV of 07 GET /reports/{reportCode}/export. A scheduled day without a punch is "Sin registro", never an absence (S3).
+    // The conformity of a week for HR and managers (07 GET /timesheets, MET-046; BLK-F1-028 part 28g-2a): the counts of the week in the scope of the
+    // person and the last version of each worker. A version without an answer is never shown as agreed (D14).
+    timesheetProgress: {
+      intro:
+        'Cuántos trabajadores a tu alcance confirmaron, objetaron o no respondieron su resumen de la semana. Cada trabajador cuenta una vez, con su última versión.',
+      counters: {
+        title: 'La semana',
+        help: 'Los porcentajes son sobre los resúmenes respondidos o vencidos. Toca un contador para filtrar la lista; los contadores no cambian con el filtro.',
+        issued: 'Entregados',
+        pending: 'Esperando al trabajador',
+        acknowledged: 'Conformes',
+        objected: 'Con objeciones',
+        noResponse: 'Sin respuesta',
+        anyVersion: 'Confirmados en alguna versión',
+        objectedDates: 'Días objetados',
+        rate: '{{rate}} de {{closed}} respondidos o vencidos',
+        noBase: 'Sin respondidos ni vencidos todavía',
+      },
+      zone: 'Fechas y horas en la zona {{zone}}, la de referencia: no es necesariamente la zona de cada trabajador. Cada hora lleva su diferencia con UTC.',
+      stamp: '{{date}} {{time}} ({{offset}})',
+      list: {
+        title: 'Trabajadores',
+        caption: 'Resúmenes de la semana del {{from}} al {{to}}',
+        filtered: 'Solo «{{label}}».',
+        showAll: 'Mostrar todos',
+        employee: 'Trabajador',
+        version: 'Versión',
+        status: 'Estado',
+        delivered: 'Entrega',
+        due: 'Plazo',
+        case: 'Objeción',
+        hasCase: 'Con caso para RH',
+        noCase: '—',
+        more: 'Ver más trabajadores',
+        loaded: 'Se muestra {{count}} trabajador.',
+        loaded_other: 'Se muestran {{count}} trabajadores.',
+      },
+      status: {
+        Pending: 'Esperando al trabajador',
+        Acknowledged: 'Conforme',
+        Objected: 'Con objeciones',
+        NoResponse: 'Sin respuesta',
+        other: 'En otro estado',
+      },
+      empty: {
+        title: 'No hay resúmenes de esta semana a tu alcance',
+        body: 'Los resúmenes se entregan después de que termina la semana. Elige otra semana o revisa más tarde.',
+      },
+      emptyFiltered: 'Ningún trabajador tiene ese estado esta semana.',
+      weekLoading: 'Leyendo en qué día empieza la semana de tu empresa…',
+      weekStartFailed: 'No pudimos saber en qué día empieza la semana en tu empresa.',
+    },
     reports: {
       title: 'Reportes',
       intro:

@@ -964,6 +964,29 @@ test('el administrador configura la organización desde la web: asistente, razó
     await expectAccessible(page);
     await capture(page, `admin-aprobaciones-${String(width)}`);
   }
+
+  // 20. "Resúmenes semanales" (UX-024 for HR; BLK-F1-028 part 28g-2a), from the menu: the administrator reads the conformity of the whole organization
+  // (Timesheet.View), opening on the last week that ended. A run in CI may find no summary issued for it yet, and a database used before may show its
+  // counters and workers: the empty state or the table. Read-only, with axe and its capture at both widths.
+  const progress = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/timesheets',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Resúmenes semanales' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Resúmenes semanales' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/asistencia/resumenes-semanales');
+  expect((await progress).status()).toBe(200);
+  const progressShown = page
+    .getByRole('heading', { level: 2, name: 'No hay resúmenes de esta semana a tu alcance' })
+    .or(page.getByRole('table', { name: /^Resúmenes de la semana del / }));
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(progressShown).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-resumenes-semanales-${String(width)}`);
+  }
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */

@@ -1,0 +1,423 @@
+import {
+  getTimesheetsProgressQueryKey,
+  serverNow,
+  timesheetsProgress,
+  type ApiProblem,
+  type TimesheetProgress,
+  type TimesheetProgressItem,
+  type TimesheetsProgressParams,
+} from '@jornada/api-client';
+import { formatDate, formatTime } from '@jornada/i18n';
+import {
+  Button,
+  EmptyState,
+  KpiTile,
+  PeriodPicker,
+  addDays,
+  formatLocalDate,
+  startOfWeek,
+} from '@jornada/ui-web';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { CalendarCheck } from 'lucide-react';
+import { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
+import { REFERENCE_ZONE } from '../authority/authorityExport';
+import { offsetText, shownStatus } from '../my/timesheets';
+import { formatCount, formatRate, todayOf, useWeekStart, validDate } from '../reports/reports';
+import { LoadingRows } from '../schedules/SchedulesPage';
+import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
+import {
+  countsOf,
+  lastClosedWeek,
+  progressStatusOf,
+  rateOf,
+  type ProgressStatus,
+} from './progress';
+
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** The size of a page of the list (07 §1.5: 50 by default). */
+const PAGE_SIZE = 50;
+
+/** The status of a version in the words of HR (09 §2.5 `timesheet.ack.*`, `correction.status.pendingEmployee` for HR); any other says so. */
+function statusText(t: Translate, status: string): string {
+  const known = progressStatusOf(status);
+  return known === null
+    ? t(($) => $.page.timesheetProgress.status.other)
+    : t(($) => $.page.timesheetProgress.status[known]);
+}
+
+/** An instant in the zone of reference with its offset, "14/12/2026 00:00 (UTC−06:00)": never read as the zone of the worker. */
+function stamp(t: Translate, instant: string): string {
+  return t(($) => $.page.timesheetProgress.stamp, {
+    date: formatDate(instant, REFERENCE_ZONE),
+    time: formatTime(instant, REFERENCE_ZONE),
+    offset: offsetText(instant, REFERENCE_ZONE),
+  });
+}
+
+/**
+ * UX-024 for HR and managers (BLK-F1-028 part 28g-2a; 09 §3.5 "Asistencia"; 07 `GET /timesheets`, Timesheet.View over others): the conformity of the
+ * weekly summaries of one week in the scope of the person, which the API decides (D63): the counts of MET-046 and the last version of each worker, a
+ * page at a time. The week goes in the address (`?semana=`, any day of it) and opens on the last one that ended; its first day is that of the tenant
+ * (`useWeekStart`, RN-006). A counter filters the list (`?estado=`, 07 `status`), never the counts. A version past its term without an answer is
+ * "Sin respuesta", never agreed (D14). The cases of objection are part 28g-2b.
+ */
+export function TimesheetProgressPage() {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const [today] = useState(() => todayOf(serverNow()));
+  const [search, setSearch] = useSearchParams();
+  const weekStart = useWeekStart(true, today);
+  const weekStartDay = weekStart.data ?? null;
+  const asked = validDate(search.get('semana'));
+  const filter = progressStatusOf(search.get('estado') ?? '');
+  const week =
+    weekStartDay === null
+      ? null
+      : startOfWeek(asked ?? lastClosedWeek(today, weekStartDay), weekStartDay);
+  const go = (next: { week: string; filter: ProgressStatus | null }) => {
+    setSearch(
+      { semana: next.week, ...(next.filter === null ? {} : { estado: next.filter }) },
+      { replace: true },
+    );
+  };
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <h1 className="text-title font-semibold" id={headingId}>
+        {t(($) => $.nav.timesheetProgress)}
+      </h1>
+      <p className="max-w-prose text-muted-foreground">
+        {t(($) => $.page.timesheetProgress.intro)}
+      </p>
+      {week === null || weekStartDay === null ? (
+        weekStart.isPending || weekStart.isFetching ? (
+          <p className="text-note text-muted-foreground">
+            {t(($) => $.page.timesheetProgress.weekLoading)}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2" role="alert">
+            <p>{t(($) => $.page.timesheetProgress.weekStartFailed)}</p>
+            <Button
+              onClick={() => {
+                void weekStart.refetch();
+              }}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.state.error.retry)}
+            </Button>
+          </div>
+        )
+      ) : (
+        <>
+          <PeriodPicker
+            granularity="week"
+            onChange={(value) => {
+              const date = validDate(value);
+              if (date !== null) {
+                go({ week: startOfWeek(date, weekStartDay), filter });
+              }
+            }}
+            value={week}
+            weekStartDay={weekStartDay}
+          />
+          <Progress
+            filter={filter}
+            key={week}
+            onFilter={(next) => {
+              go({ week, filter: next });
+            }}
+            week={week}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The progress of a week (07 GET /timesheets), its pages by cursor: read when asked, never polled. */
+function useProgress(week: string, filter: ProgressStatus | null) {
+  const params: TimesheetsProgressParams = {
+    weekStart: week,
+    ...(filter === null ? {} : { status: [filter] }),
+    limit: PAGE_SIZE,
+  };
+  return useInfiniteQuery<
+    TimesheetProgress,
+    ApiProblem,
+    { pages: TimesheetProgress[] },
+    readonly unknown[],
+    string | null
+  >({
+    queryKey: [...getTimesheetsProgressQueryKey(params), 'pages'],
+    queryFn: ({ pageParam, signal }) =>
+      timesheetsProgress(pageParam === null ? params : { ...params, cursor: pageParam }, {
+        signal,
+      }),
+    initialPageParam: null,
+    getNextPageParam: (page) => page.nextCursor,
+  });
+}
+
+/** The counters of the week and the list of its workers. */
+function Progress({
+  week,
+  filter,
+  onFilter,
+}: {
+  week: string;
+  filter: ProgressStatus | null;
+  onFilter: (filter: ProgressStatus | null) => void;
+}) {
+  const { t } = useTranslation();
+  const countersId = useId();
+  const progress = useProgress(week, filter);
+  if (progress.isPending) {
+    return <LoadingRows />;
+  }
+
+  if (progress.isError) {
+    return <WorkdaysFailure error={progress.error} onRetry={() => void progress.refetch()} />;
+  }
+
+  const first = progress.data.pages[0];
+  const items = progress.data.pages.flatMap((page) => page.items);
+  const counts = first === undefined ? null : countsOf(first.counts);
+  if (counts === null || counts.issued === 0) {
+    return (
+      <EmptyState
+        body={t(($) => $.page.timesheetProgress.empty.body)}
+        icon={CalendarCheck}
+        title={t(($) => $.page.timesheetProgress.empty.title)}
+      />
+    );
+  }
+
+  const rated = (count: number | null) => {
+    const rate = formatRate(rateOf(count, counts.closed));
+    return rate === null || counts.closed === null
+      ? t(($) => $.page.timesheetProgress.counters.noBase)
+      : t(($) => $.page.timesheetProgress.counters.rate, {
+          rate,
+          closed: formatCount(counts.closed),
+        });
+  };
+  const figure = (count: number | null) => (count === null ? null : formatCount(count));
+  const tiles: {
+    key: string;
+    label: string;
+    value: string | null;
+    detail?: string;
+    filter?: ProgressStatus;
+  }[] = [
+    {
+      key: 'issued',
+      label: t(($) => $.page.timesheetProgress.counters.issued),
+      value: figure(counts.issued),
+    },
+    {
+      key: 'pending',
+      label: t(($) => $.page.timesheetProgress.counters.pending),
+      value: figure(counts.pending),
+      filter: 'Pending',
+    },
+    {
+      key: 'acknowledged',
+      label: t(($) => $.page.timesheetProgress.counters.acknowledged),
+      value: figure(counts.acknowledged),
+      detail: rated(counts.acknowledged),
+      filter: 'Acknowledged',
+    },
+    {
+      key: 'objected',
+      label: t(($) => $.page.timesheetProgress.counters.objected),
+      value: figure(counts.objected),
+      detail: rated(counts.objected),
+      filter: 'Objected',
+    },
+    {
+      key: 'noResponse',
+      label: t(($) => $.page.timesheetProgress.counters.noResponse),
+      value: figure(counts.noResponse),
+      detail: rated(counts.noResponse),
+      filter: 'NoResponse',
+    },
+    {
+      key: 'anyVersion',
+      label: t(($) => $.page.timesheetProgress.counters.anyVersion),
+      value: figure(counts.acknowledgedAnyVersion),
+      detail: rated(counts.acknowledgedAnyVersion),
+    },
+    {
+      key: 'objectedDates',
+      label: t(($) => $.page.timesheetProgress.counters.objectedDates),
+      value: figure(counts.objectedDates),
+    },
+  ];
+  return (
+    <>
+      <section aria-labelledby={countersId} className="flex flex-col gap-3">
+        <h2 className="text-body font-semibold" id={countersId}>
+          {t(($) => $.page.timesheetProgress.counters.title)}
+        </h2>
+        <p className="max-w-prose text-note text-muted-foreground">
+          {t(($) => $.page.timesheetProgress.counters.help)}
+        </p>
+        <ul
+          aria-labelledby={countersId}
+          className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3"
+        >
+          {tiles.map((tile) => {
+            const tileFilter = tile.filter;
+            return (
+              <li className="flex" key={tile.key}>
+                <KpiTile
+                  className="flex-1"
+                  detail={tile.detail}
+                  label={tile.label}
+                  value={tile.value}
+                  {...(tileFilter === undefined
+                    ? {}
+                    : {
+                        // Touching the tile of the filter applied shows everybody again; the focus stays on the tile.
+                        onToggle: () => {
+                          onFilter(filter === tileFilter ? null : tileFilter);
+                        },
+                        pressed: filter === tileFilter,
+                      })}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <Workers
+        filter={filter}
+        hasMore={progress.hasNextPage}
+        items={items}
+        loadingMore={progress.isFetchingNextPage}
+        onMore={() => void progress.fetchNextPage()}
+        onShowAll={() => {
+          onFilter(null);
+        }}
+        week={week}
+      />
+    </>
+  );
+}
+
+/** The last version of each worker, as the API gives them (by worker, the counts above). */
+function Workers({
+  week,
+  items,
+  filter,
+  hasMore,
+  loadingMore,
+  onMore,
+  onShowAll,
+}: {
+  week: string;
+  items: TimesheetProgressItem[];
+  filter: ProgressStatus | null;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onMore: () => void;
+  onShowAll: () => void;
+}) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  // The status of each version is the one of the API; the one of a Pending whose term ended while the page is open is "Sin respuesta" (D14).
+  const now = serverNow();
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <h2 className="text-body font-semibold" id={titleId}>
+        {t(($) => $.page.timesheetProgress.list.title)}
+      </h2>
+      {filter !== null && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>
+            {t(($) => $.page.timesheetProgress.list.filtered, { label: statusText(t, filter) })}
+          </p>
+          <Button onClick={onShowAll} type="button" variant="outline">
+            {t(($) => $.page.timesheetProgress.list.showAll)}
+          </Button>
+        </div>
+      )}
+      <p className="max-w-prose text-note text-muted-foreground">
+        {t(($) => $.page.timesheetProgress.zone, { zone: REFERENCE_ZONE })}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {t(($) => $.page.timesheetProgress.list.loaded, { count: items.length })}
+      </p>
+      {items.length === 0 ? (
+        <p>{t(($) => $.page.timesheetProgress.emptyFiltered)}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <caption className="sr-only">
+              {t(($) => $.page.timesheetProgress.list.caption, {
+                from: formatLocalDate(week),
+                to: formatLocalDate(addDays(week, 6)),
+              })}
+            </caption>
+            <thead>
+              <tr className="border-b border-border">
+                <th className="p-2" scope="col">
+                  {t(($) => $.page.timesheetProgress.list.employee)}
+                </th>
+                <th className="p-2" scope="col">
+                  {t(($) => $.page.timesheetProgress.list.version)}
+                </th>
+                <th className="p-2" scope="col">
+                  {t(($) => $.page.timesheetProgress.list.status)}
+                </th>
+                <th className="p-2" scope="col">
+                  {t(($) => $.page.timesheetProgress.list.delivered)}
+                </th>
+                <th className="p-2" scope="col">
+                  {t(($) => $.page.timesheetProgress.list.due)}
+                </th>
+                <th className="p-2" scope="col">
+                  {t(($) => $.page.timesheetProgress.list.case)}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr className="border-b border-border" key={item.timesheetId}>
+                  <th className="p-2 font-medium" scope="row">
+                    {item.employee.displayName}
+                  </th>
+                  <td className="p-2 tabular-nums">{String(item.version)}</td>
+                  <td className="p-2">{statusText(t, shownStatus(item, now))}</td>
+                  <td className="p-2 tabular-nums">{stamp(t, item.deliveredAt)}</td>
+                  <td className="p-2 tabular-nums">{stamp(t, item.responseDueAt)}</td>
+                  <td className="p-2">
+                    {item.objectionCaseId === null
+                      ? t(($) => $.page.timesheetProgress.list.noCase)
+                      : t(($) => $.page.timesheetProgress.list.hasCase)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {hasMore && (
+        <div>
+          <Button
+            aria-busy={loadingMore}
+            disabled={loadingMore}
+            onClick={onMore}
+            type="button"
+            variant="outline"
+          >
+            {t(($) => $.page.timesheetProgress.list.more)}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
