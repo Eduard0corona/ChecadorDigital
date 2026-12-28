@@ -25,7 +25,7 @@ internal static class ImportVocabulary
     public static readonly string[] CommitModes = ["ValidOnly", "AllOrNothing"];
 
     /// <summary>The states of a row (<c>ImportJobRow.Status</c>).</summary>
-    public static readonly string[] RowStatuses = ["Valid", "Error", "Applied", "Isolated"];
+    public static readonly string[] RowStatuses = [ValidRow, ErrorRow, AppliedRow, IsolatedRow];
 
     /// <summary>The states of a reservation of an upload (<c>ImportUpload.Status</c>).</summary>
     public static readonly string[] UploadStatuses = [Streaming, Completed, Aborted];
@@ -52,6 +52,12 @@ internal static class ImportVocabulary
 
     /// <summary>A row of the file with errors (<c>ImportJobRow.Status</c>).</summary>
     public const string ErrorRow = "Error";
+
+    /// <summary>A row applied by the confirmation, with its effects (<c>ImportJobRow.Status</c>; 06 ENT-ImportJob, Confirmación y reanudación).</summary>
+    public const string AppliedRow = "Applied";
+
+    /// <summary>A row isolated by a conflict of keys, without effects (<c>ImportJobRow.Status</c>; 06, Turno liberado y conflicto de claves).</summary>
+    public const string IsolatedRow = "Isolated";
 
     public const string Streaming = nameof(Streaming);
     public const string Completed = nameof(Completed);

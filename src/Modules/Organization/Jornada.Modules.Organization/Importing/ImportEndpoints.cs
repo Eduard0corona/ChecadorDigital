@@ -98,19 +98,26 @@ internal static class ImportEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/imports/{importId:guid}/commit", CommitAsync).WithName("Imports_Commit")
-            .WithSummary("Pedir la confirmación de una importación validada")
+            .WithSummary("Pedir la confirmación de una importación validada o reanudar una detenida")
             .WithDescription(
                 "mode es ValidOnly (solo las filas válidas) o AllOrNothing (todas o ninguna); otro valor, o sin él, 400 ValidationFailed en mode. Es la "
                 + "admisión: en esta petición la importación pasa de Validated a Committing con el modo, la hora real de la solicitud y su posición de "
-                + "admisión en la organización, y responde 202 con Location y la importación en Committing. 409 InvalidStateTransition si no está "
-                + "Validated (Uploaded, Validating, Failed o Expired), si ya se está confirmando o ya se confirmó, o si pasaron 24 horas desde la subida "
+                + "admisión en la organización, y responde 202 con Location y la importación en Committing. Si la confirmación está detenida en "
+                + "Committing (haltReason), la misma petición con el mismo mode la reanuda: vuelve a esperar turno con quien reanuda, conserva su "
+                + "posición de admisión, a quien la pidió y su modo, limpia la detención y responde 202 igual; reanudar no depende de las 24 horas de "
+                + "la subida. 409 InvalidStateTransition si no está Validated (Uploaded, Validating, Failed o Expired), si ya se está confirmando sin "
+                + "detención o ya se confirmó, si está detenida con otro modo (o ya la reanudó otra petición), o si pasaron 24 horas desde la subida "
                 + "aunque el mantenimiento todavía no la haya vencido; entonces no cambia nada. 404 si no existe, es de otra organización o no la subiste "
                 + "y no alcanzas toda la organización. Pide Idempotency-Key: la misma clave con el mismo cuerpo repite la respuesta "
-                + "(Idempotent-Replayed: true) sin pedir otra confirmación, con otro cuerpo 422 IdempotencyKeyReused. Mientras la organización no acepte el "
-                + "contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén habilitadas en el ambiente, "
-                + "503 con Retry-After antes de todo; si el turno de las importaciones de la organización no se pudo tomar a tiempo, 503 con Retry-After y "
-                + "la misma clave sirve para reintentar. En este corte la confirmación en sí (aplicar las filas) todavía no está disponible: la importación "
-                + "admitida espera en Committing.")
+                + "(Idempotent-Replayed: true) sin pedir otra confirmación ni otra reanudación, con otro cuerpo 422 IdempotencyKeyReused. Mientras la "
+                + "organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001). Mientras las importaciones no estén "
+                + "habilitadas en el ambiente, 503 con Retry-After antes de todo; si el turno de las importaciones de la organización no se pudo tomar a "
+                + "tiempo, 503 con Retry-After y la misma clave sirve para reintentar. La admisión y la reanudación encolan la confirmación, que toma el "
+                + "turno de la organización en su orden. Al tomarlo revalida a quien confirma, el archivo y cada fila contra la organización vigente, da "
+                + "de alta a los trabajadores (ValidOnly: cada fila por separado, y la que dejó de ser válida queda como error; AllOrNothing: todas o "
+                + "ninguna) y termina en Committed con su recibo. En este corte, una fila que actualizaría a un trabajador vigente o que nombra a un jefe "
+                + "directo, una fila en conflicto con una confirmación anterior y cualquier fallo definitivo dejan la importación detenida en Committing "
+                + "con su haltReason, nunca en Failed, y se puede reanudar con el mismo mode.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
             .RequireIdempotencyKey()
             .Produces<ImportView>(StatusCodes.Status202Accepted)
@@ -123,8 +130,9 @@ internal static class ImportEndpoints
         return endpoints;
     }
 
-    // The admission of the confirmation (07 POST /imports/{id}/commit; 06 ENT-ImportJob, Admisión; BLK-F1-009 part 9g-1). The middleware of the keys keeps
-    // and repeats the answer (07 §1.4); the handler runs in the transaction of the dispatcher.
+    // The admission of the confirmation, or the resumption of a halted one (07 POST /imports/{id}/commit; 06 ENT-ImportJob, Admisión and Concurrencia de la
+    // reanudación; BLK-F1-009 parts 9g-1 and 9g-2). The middleware of the keys keeps and repeats the answer (07 §1.4); the handler runs in the
+    // transaction of the dispatcher.
     private static async Task<IResult> CommitAsync(
         Guid importId,
         ImportCommitDraft draft,
@@ -145,8 +153,8 @@ internal static class ImportEndpoints
         var result = await dispatcher.Send(new CommitImportCommand(Person(user), scope, importId, draft), cancellationToken).ConfigureAwait(false);
         if (result.IsFailure && result.Error.Code == ImportCommitRules.LockNotGrantedCode)
         {
-            // SUPUESTO: a lock of the tenant that did not come in time decided nothing; a 503 frees the Idempotency-Key for the retry (the middleware keeps
-            // every answer below 500), where a 409 would be repeated to it. 07 names no code for it.
+            // SUPUESTO: a lock of the tenant that did not come in time decided nothing, and the contention is transient: a 503 with Retry-After says to try
+            // again in a moment (ImportCommitRules.LockNotGrantedCode). 07 names no code for it.
             http.Response.Headers.RetryAfter = RetryAfterInProgress;
             return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }

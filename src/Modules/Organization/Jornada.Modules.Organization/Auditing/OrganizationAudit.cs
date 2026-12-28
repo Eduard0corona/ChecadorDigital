@@ -137,6 +137,30 @@ internal static class OrganizationAudit
         /// <c>SUPUESTO:</c> 06 and 07 do not name the action of the admission.
         /// </summary>
         public const string ImportCommitRequested = nameof(ImportCommitRequested);
+
+        /// <summary>
+        /// The resumption of a confirmation halted in <c>Committing</c> (07 <c>POST /imports/{id}/commit</c>; 06 ENT-ImportJob, Detención en
+        /// <c>Committing</c>; BLK-F1-009 part 9g-2): the actor is who resumes, and the scope keeps the mode, the <c>AdmissionSequence</c> the job keeps, the
+        /// <c>HaltReason</c> the resumption cleared and the original requester (<c>requestedByUserId</c>), as 06 asks to record both; never the content of
+        /// the file, and never a change to the <see cref="ImportCommitRequested"/> of the admission. <c>SUPUESTO:</c> 06 names the action but not its payload.
+        /// </summary>
+        public const string ImportCommitResumed = nameof(ImportCommitResumed);
+
+        /// <summary>
+        /// A confirmation halted in <c>Committing</c> (06 ENT-ImportJob, Detención en <c>Committing</c>: "con <c>ImportCommitHalted</c> en la bitácora";
+        /// BLK-F1-009 part 9g-3a): by the system (<c>ImportCommitJob</c>), once per halt the compare-and-set confirms, with the reason of the closed list
+        /// (<see cref="Importing.ImportHaltReasons"/>) and the rows applied when it stopped; never the content of the file. <c>SUPUESTO:</c> 06 names the
+        /// action but not its payload.
+        /// </summary>
+        public const string ImportCommitHalted = nameof(ImportCommitHalted);
+
+        /// <summary>
+        /// A confirmation that reached <c>Committed</c> (06 ENT-ImportJob, Recibo de aplicación: "registra el mismo hecho que la bitácora
+        /// (<c>ImportCommitted</c>)"; BLK-F1-009 part 9g-3b-1): by the system (<c>ImportCommitJob</c>), once, in the transaction of the transition and of the
+        /// <c>ImportReceipt</c>, with the mode and the rows applied; never the content of the file, a row, a key or a personal value. <c>SUPUESTO:</c> 06
+        /// names the action but not its payload.
+        /// </summary>
+        public const string ImportCommitted = nameof(ImportCommitted);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>

@@ -6,12 +6,14 @@ using System.Text.RegularExpressions;
 using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Importing;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Organization;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Importing;
 using Jornada.Modules.Platform;
 using Jornada.SharedKernel;
@@ -496,7 +498,7 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
         return world;
     }
 
-    private sealed class World(TestDatabase database) : IAsyncDisposable
+    private sealed partial class World(TestDatabase database) : IAsyncDisposable
     {
         public ManualTime Clock { get; } = new(T0);
 
@@ -514,6 +516,9 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
         public Files Files { get; } = new();
 
         public Jobs Jobs { get; } = new();
+
+        /// <summary>Who confirms (their membership and roles now) and whether the tenant accepted the agreement in force.</summary>
+        public Authors Authors { get; } = new();
 
         private ServiceProvider? _one;
         private ServiceProvider? _two;
@@ -680,6 +685,30 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             return rows;
         }
 
+        // The sealed CURP of a worker as SQL keeps it, read back with the keys of the instance that sealed it: what it decrypts to and whether its blind
+        // index is the one of that value (SEC-034; MINOR 5065617574 of #560).
+        public async Task<(string Curp, bool IndexMatches)> CurpAsync(ServiceProvider instance, TenantId tenant, Guid employee)
+        {
+            byte[] cipher, index;
+            await using (var connection = await database.OpenAsync(tenant))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT CurpCipher, CurpBlindIndex FROM org.Employee WHERE Id = '{employee}';";
+                await using var reader = await command.ExecuteReaderAsync(Token);
+                (await reader.ReadAsync(Token)).ShouldBeTrue();
+                (cipher, index) = ((byte[])reader[0], (byte[])reader[1]);
+            }
+
+            using (TenantScope.Begin(tenant))
+            {
+                await using var scope = instance.CreateAsyncScope();
+                var encryptor = scope.ServiceProvider.GetRequiredService<IFieldEncryptor>();
+                var curp = await encryptor.DecryptAsync(Jornada.Modules.Organization.Employees.EmployeeVocabulary.CurpColumn, employee, cipher, Token);
+                var blind = await encryptor.BlindIndexAsync(Jornada.Modules.Organization.Employees.EmployeeVocabulary.CurpIndexColumn, curp, Token);
+                return (curp, CryptographicOperations.FixedTimeEquals(blind, index));
+            }
+        }
+
         public async Task<byte[]> KeyAsync(TenantId tenant, Guid job, int row)
         {
             await using var connection = await database.OpenAsync(tenant);
@@ -750,7 +779,7 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             return values;
         }
 
-        private static async Task<Result<TResult>> SendAsync<TResult>(ServiceProvider instance, TenantId tenant, ICommand<TResult> command)
+        public static async Task<Result<TResult>> SendAsync<TResult>(ServiceProvider instance, TenantId tenant, ICommand<TResult> command)
         {
             using var tenantScope = TenantScope.Begin(tenant);
             await using var scope = instance.CreateAsyncScope();
@@ -776,6 +805,13 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             var audit = services.Last(static service => service.ServiceType == typeof(IAuditTrail));
             services.Remove(audit);
             services.AddScoped<IAuditTrail>(provider => new SwitchedAudit((IAuditTrail)ActivatorUtilities.CreateInstance(provider, audit.ImplementationType!), this));
+
+            // Who confirms and the agreement of the tenant as the test sets them (the identity schema is not in this database): since 9g-3b-1 the
+            // confirmation revalidates both at each take.
+            services.RemoveAll<IPersonAccess>();
+            services.AddSingleton<IPersonAccess>(Authors);
+            services.RemoveAll<IDpaStatus>();
+            services.AddSingleton<IDpaStatus>(Authors);
 
             // No path of the imports under test may ask the legal holds: any question is counted and fails.
             services.RemoveAll<ILegalHoldQueries>();

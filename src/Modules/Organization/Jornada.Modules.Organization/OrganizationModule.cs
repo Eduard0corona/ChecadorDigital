@@ -135,7 +135,8 @@ public static class OrganizationModule
     /// Registers what only the worker runs of the module (after <see cref="AddOrganizationModule"/>, <c>AddOutboxDispatcher</c> and Hangfire): the invitations
     /// by e-mail (D58; BLK-F1-009 part 9e), the consumer of <see cref="InvitationEmailRequestedV1"/> and the job of the queue <c>notifications</c> that issues
     /// each code and sends it through Notifications; and the validation of the imports (part 9f-2b), the consumer of
-    /// <see cref="ImportValidationRequestedV1"/> and the job of the queue <c>imports</c>. The worker issues codes only with e-mail on, when it also registers their pepper
+    /// <see cref="ImportValidationRequestedV1"/> and the job of the queue <c>imports</c>, and its confirmation (part 9g-3a), the consumer of
+    /// <see cref="ImportCommitRequestedV1"/> and its job in the same queue. The worker issues codes only with e-mail on, when it also registers their pepper
     /// (<c>AddActivationCodeIssuing</c>); with it off the job sends nothing and issues nothing.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -153,6 +154,12 @@ public static class OrganizationModule
         services.TryAddScoped<IImportValidationJobs, HangfireImportValidationJobs>();
         services.TryAddScoped<ImportValidationJob>();
         services.AddIntegrationEventConsumer<ImportValidationRequestedV1, ImportValidationRequestedConsumer>();
+
+        // The confirmation of the imports (06 ENT-ImportJob, 05 §9.2; BLK-F1-009 part 9g-3a): the consumer of ImportCommitRequestedV1 and the job of the
+        // queue imports, which takes the turn of the tenant by the order of 06 and, in this cut, halts the confirmation without applying any row.
+        services.TryAddScoped<IImportCommitJobs, HangfireImportCommitJobs>();
+        services.TryAddScoped<ImportCommitJob>();
+        services.AddIntegrationEventConsumer<ImportCommitRequestedV1, ImportCommitRequestedConsumer>();
 
         // The maintenance of the imports (05 §9.2, BLK-F1-009 part 9f-2c-1): every hour, per tenant, in the queue maintenance. It deletes nothing yet.
         services.TryAddScoped<ImportMaintenanceFanOut>();

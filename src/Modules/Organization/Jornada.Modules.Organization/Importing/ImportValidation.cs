@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Modules.Organization.Auditing;
-using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Telemetry;
@@ -69,7 +68,7 @@ internal sealed record ImportValidationTurn(
 /// <c>LastProgressAtUtc</c>: <c>Uploaded</c> to <c>Validating</c> (with <c>RetakeCount</c> 0), or a fallen <c>Validating</c> (the same
 /// <c>AttemptId</c> it found, with its deadline passed) taken back with <c>RetakeCount</c> + 1 and its partial rows deleted in the same transaction. A
 /// retake past the limit does not take the turn: the validation goes to <c>Failed</c>. When the turn is another job's and none is in progress, it asks
-/// for that job's validation in the same transaction (through the outbox).
+/// for that job's validation or confirmation in the same transaction (through the outbox; <see cref="ImportTurn.Request"/>).
 /// </summary>
 /// <param name="ImportId">The import.</param>
 internal sealed record TakeImportValidationTurnCommand(Guid ImportId) : ICommand<ImportValidationTurn>;
@@ -143,25 +142,22 @@ internal static class ImportValidationRules
     public static void Count(string status) => Outcomes.Add(1, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Status, status));
 
     /// <summary>
-    /// Asks, through the outbox of the transaction of the caller (under the lock of the tenant), for the validation of the import whose turn it is now, if
-    /// there is one and none is in progress. A confirmation that waits is left to its own job (9g-3).
+    /// Asks, through the outbox of the transaction of the caller (under the lock of the tenant), for the job of the import whose turn it is now, if there
+    /// is one and none is in progress: its validation, or its confirmation (<c>ImportCommitJob</c>, part 9g-3a; 06: "esa misma transacción encola al
+    /// siguiente job que espera turno").
     /// </summary>
-    /// <returns>The import whose validation was asked for, if any.</returns>
+    /// <returns>The import whose job was asked for, if any.</returns>
     public static async Task<Guid?> ReleaseAsync(
         OrganizationDbContext context, IOutbox outbox, DateTime nowUtc, TimeSpan phaseTimeout, CancellationToken cancellationToken)
     {
         var next = ImportTurn.Next(await ImportTurn.ReadAsync(context, cancellationToken).ConfigureAwait(false), nowUtc, phaseTimeout);
-
-        // SUPUESTO: the admission of the confirmation exists since 9g-1 (POST /imports/{id}/commit), but its consumer, ImportCommitJob, arrives with 9g-3;
-        // until then a confirmation chosen here is left for it and an admitted commit waits in Committing (only reachable where Imports:Enabled is on,
-        // i.e. the tests).
-        if (next is { IsValidation: true })
+        if (next is null)
         {
-            outbox.Add(new ImportValidationRequestedV1(next.Id));
-            return next.Id;
+            return null;
         }
 
-        return null;
+        ImportTurn.Request(outbox, next);
+        return next.Id;
     }
 }
 
@@ -211,11 +207,9 @@ internal sealed partial class TakeImportValidationTurnHandler(
 
         if (next.Id != mine.Id)
         {
-            // None in progress, and another waits since earlier: ask for its validation now, without waiting for ImportMaintenanceJob (06, SUPUESTO).
-            if (next.IsValidation)
-            {
-                outbox.Add(new ImportValidationRequestedV1(next.Id));
-            }
+            // None in progress, and another waits since earlier: ask for its validation or its confirmation now, without waiting for ImportMaintenanceJob
+            // (06, SUPUESTO).
+            ImportTurn.Request(outbox, next);
 
             return Ended(ImportTurnOutcome.NotItsTurn);
         }
