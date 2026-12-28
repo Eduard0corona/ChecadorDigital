@@ -1781,22 +1781,36 @@ Van en un PR de documentación aparte:
 
 ## 24. Los triggers de la procedencia, tras la barrera de versiones (parte 9g-3b-2a-2)
 
-**Base:** `main` 7ee6ce24 tras #566. **Compuerta de fusión:** este PR no se fusiona hasta que el dueño confirme que todos los escritores (API y Worker) de cada ambiente corren un binario con el modelo de #566, que declara `HasTrigger` y guarda sin `OUTPUT` (revisión 8139477909). `Imports:Enabled` sigue en `false`.
+**Base:** `main` 7ee6ce24 tras #566.
+
+**Compuerta de fusión (8139477909 y respuesta 8141948172 de #567).** Que #566 esté en `main` no prueba que esté desplegado, y un CI verde no sustituye esta compuerta. `Imports:Enabled` sigue en `false`. La barrera se cierra de una de estas dos formas:
+- **Primer despliegue.** El dueño confirma que no hay ningún ambiente con escritores activos, ni antiguos que puedan reiniciarse (incluidos dev y staging, y los procesos locales o manuales que compartan su base). Se documenta como «primer despliegue, cero escritores anteriores». Ese primer despliegue aplica el esquema y `090` antes de abrir tráfico y arranca solo binarios que contienen #566, con Imports apagado.
+- **Ambientes existentes.** Se arma un inventario por ambiente de instancias, slots, jobs y revisiones con su SHA o digest real, no solo una etiqueta de imagen o de rama. Hay que confirmar que todo escritor que pueda llegar a esa base contiene #566 (o algo compatible y probado), incluidas réplicas o slots antiguos reactivables. Tampoco pueden quedar sesiones antiguas, jobs de reintento ni rollback automático hacia un binario con `OUTPUT`. Se comprueba la escritura ordinaria y el `rowversion` con los roles reales, y se registra la evidencia mínima, sin secretos.
+
+Si falta evidencia, no se fusiona ni se instala `090`. Esta compuerta no autoriza ningún despliegue.
 
 - **`db/security/090_import_provenance.sql`** (condición 2):
-  - `TR_<tabla>_SourceImportJobId` (52010) en `Employee`, `Employment` y `EmployeeAssignment` rechaza cualquier `UPDATE` que cambie, anule o asigne la procedencia (también a una fila previa), para todos, el rol de la aplicación incluido.
-  - `TR_ImportJob_ProvenanceVersion` (52011) es ahora `AFTER INSERT, UPDATE`: un `INSERT` con cobertura no nula falla, la cobertura solo se fija en `Validated` → `Committing`, y una vez fijada no cambia ni vuelve a `NULL`.
+  - `TR_<tabla>_SourceImportJobId` (52010) en `Employee`, `Employment` y `EmployeeAssignment` rechaza cualquier `UPDATE` que cambie, anule o asigne la procedencia (también a una fila previa).
+  - `TR_ImportJob_ProvenanceVersion` (52011) es ahora `AFTER INSERT, UPDATE`. Una fila nueva con cobertura falla; se mira fila por fila: `inserted` sin fila del mismo `Id` en `deleted`. La cobertura solo se fija en `Validated` → `Committing`, y una vez fijada no cambia ni vuelve a `NULL`.
   - Cada caso de `NULL` se escribe explícito, por la lógica de tres valores.
-  - Cada trigger exige que su tabla y su columna existan (`COL_LENGTH`): un esquema sin la migración no los crea.
-- **Rollback:** se corrige hacia adelante. Si alguna vez hiciera falta el `Down` de `ImportProvenance` (solo antes de cualquier marca o cobertura), primero se retiran estos cuatro triggers.
+  - Cada trigger exige que su tabla y su columna existan (`COL_LENGTH`).
+- **`MERGE`.** SQL Server dispara el trigger una vez por cada acción del `MERGE`, con solo las filas de esa acción, así que la guarda anterior (`deleted` vacía) ya lo rechazaba: la mutación con la guarda anterior sigue dando 52011. La guarda fila por fila no depende de ese detalle. El caso queda como prueba de regresión (MINOR 5070939699).
+- **Rollback (8141948172).** Retirar estos triggers solo se admite en una ventana coordinada, con cero marcas y cero coberturas demostradas y todos los escritores cercados. Si ya hay alguna marca o cobertura, se corrige hacia adelante conservando el esquema y los triggers. Si una emergencia obligara a retirarlos, todo escritor queda cerrado hasta reponerlos y verificarlos, sin `Down` y sin reabrir con un esquema indefenso. Retirar `090` con escritores abiertos dejaría de imponer P-09 en SQL, incluso con Imports apagado.
 
 **Pruebas:**
-- `ImportValidationTests.Apply.cs`, la de `ValidOnly`. Con 52010: anular, cambiar o asignar la procedencia en las tres tablas, asignarla a filas que no eran del job (`Employment`, `Employee` y una `EmployeeAssignment` sembrada), y un `UPDATE` de varias filas donde una sola rompe la regla y se deshace toda la sentencia (MINOR 5070300662). Con 52011: reescribir la cobertura, volverla a `NULL`, fijarla en un job `Validated` sin pasarlo a `Committing` y un `INSERT` con cobertura (punto 2 de 8139477909).
-- `StructureEndpointsTests.Employees.cs`, CA1: un alta de `POST /employees` deja `SourceImportJobId` en `NULL` en sus tres filas (MINOR 5070479243). Reemplaza la aserción de E-203, que solo veía lo que sembraba la prueba.
-- Mutación: quitar la guarda de `INSERT` deja la prueba de `ValidOnly` en rojo.
+- `ImportValidationTests.Apply.cs`, la de `ValidOnly`. Cada caso corre dos veces: con la conexión del dueño y con un login que solo tiene `jornada_app_role`, con el tenant en `SESSION_CONTEXT` (MINOR 5070939773).
+  - Con 52010: anular, cambiar o asignar la procedencia en las tres tablas; asignarla a filas que no eran del job, incluida una adscripción de E-203 sembrada en la misma transacción; y un `UPDATE` de varias filas donde una sola rompe la regla (MINOR 5070300662).
+  - Con 52011: reescribir la cobertura, volverla a `NULL`, fijarla en un job `Validated` sin pasarlo a `Committing`, un `INSERT` con cobertura y un `MERGE` que actualiza un job e inserta otro con cobertura.
+  - Después de cada conexión, la prueba confirma que nada quedó escrito (MINOR 5070941719): 2 filas marcadas por tabla, E-203 sin marca ni adscripción nueva, la cobertura del job en 1, el job `Validated` sin cobertura y el mismo número de jobs.
+- `StructureEndpointsTests.Employees.cs`, CA1: un alta de `POST /employees` deja `SourceImportJobId` en `NULL` en sus tres filas (MINOR 5070479243).
+- Mutación: quitar la guarda de filas nuevas deja la prueba en rojo (el `INSERT` con cobertura).
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
 - Integración: `*Import*` 55/55; `*RF_ADM_006*` 4/4; `MigrationsModelTests` 14/14; `ImportSchemaTests` 6/6; `OrganizationRetentionTests` 2/2.
 
-**Pendiente (9g-3b-2b):** la reconciliación en ambas direcciones con cardinalidades (una marca aislada nunca es prueba: 52010 no autentica el origen de un `INSERT`), la cerca de versión, la prueba de cero efectos con cobertura válida antes de `Failed` y la revalidación de las guardas en cada transacción.
+**Pendiente (9g-3b-2b):**
+- La reconciliación en ambas direcciones con cardinalidades. Ni una marca aislada ni estos triggers prueban el origen: 52010 no autentica el origen de un `INSERT`.
+- La cerca de versión.
+- La prueba de cero efectos con cobertura válida antes de `Failed`.
+- La revalidación de las guardas en cada transacción.

@@ -743,6 +743,38 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
 
         public Task<int> RetakesAsync(TenantId tenant) => ScalarAsync(tenant, "SELECT ISNULL(SUM(CONVERT(int, RetakeCount)), 0) FROM org.ImportJob;");
 
+        // A login that only has jornada_app_role, made once per world, with the tenant of the request in SESSION_CONTEXT like the hosts.
+        private string? _application;
+
+        public async Task<int> AppScalarAsync(TenantId tenant, string query)
+        {
+            if (_application is null)
+            {
+                var login = "imp_" + Guid.NewGuid().ToString("N")[..12];
+                var password = "Aa1!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+                await using (var owner = await database.OpenAsync())
+                {
+                    await AppendOnlyTests.ExecuteAsync(owner, $"CREATE LOGIN [{login}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF;");
+                    await AppendOnlyTests.ExecuteAsync(owner, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE jornada_app_role ADD MEMBER [{login}];");
+                }
+
+                _application = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString;
+            }
+
+            await using var connection = new Microsoft.Data.SqlClient.SqlConnection(_application);
+            await connection.OpenAsync(Token);
+            await using (var context = connection.CreateCommand())
+            {
+                context.CommandText = "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;";
+                context.Parameters.AddWithValue("@tenant", tenant.Value);
+                await context.ExecuteNonQueryAsync(Token);
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = query;
+            return (int)(await command.ExecuteScalarAsync(Token))!;
+        }
+
         public async Task<int> ScalarAsync(TenantId tenant, string query)
         {
             await using var connection = await database.OpenAsync(tenant);

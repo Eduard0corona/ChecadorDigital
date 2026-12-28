@@ -9,9 +9,11 @@
 --   * el DELETE no se mira: la purga de un ImportJob o la retención de un trabajador siguen sus propias reglas.
 -- Despliegue (revisión 8139477909): estos triggers se instalan solo después de que todos los escritores (API y Worker) corran el modelo que declara
 -- HasTrigger en las cuatro tablas (#566), porque EF sin esa declaración usa OUTPUT, que SQL Server rechaza en una tabla con triggers. La barrera se
--- comprueba con la versión desplegada, no con Imports:Enabled. Rollback: se corrige hacia adelante; si alguna vez hiciera falta el Down de
--- ImportProvenance (solo antes de cualquier marca o cobertura), primero se retiran estos triggers. Cada trigger exige además que su columna exista
--- (COL_LENGTH), así que un esquema sin la migración no los crea.
+-- comprueba con el inventario de escritores efectivos de cada ambiente, no con Imports:Enabled ni con el CI (respuesta 8141948172 de #567).
+-- Rollback (8141948172): retirar estos triggers solo se admite en una ventana coordinada, con cero marcas y cero coberturas demostradas y todos los
+-- escritores cercados. Con alguna marca o cobertura se corrige hacia adelante conservando esquema y triggers; si una emergencia obligara a retirarlos,
+-- todo escritor queda cerrado hasta reponerlos y verificarlos, sin Down y sin reabrir con un esquema indefenso. Cada trigger exige además que su columna
+-- exista (COL_LENGTH), así que un esquema sin la migración no los crea.
 -- Cada caso de NULL se escribe explícito: con la lógica de tres valores, NOT (i = d OR ambos NULL) da UNKNOWN cuando solo uno es NULL y no detecta
 -- que se anuló o que se asignó a una fila previa.
 -- Idempotente; las tablas las crea la migración de OrganizationDbContext antes de db/security (06 §9.1), y sin ellas no se hace nada. EF declara los
@@ -69,8 +71,10 @@ BEGIN
     EXEC (N'CREATE OR ALTER TRIGGER org.TR_ImportJob_ProvenanceVersion ON org.ImportJob AFTER INSERT, UPDATE AS
 BEGIN
     SET NOCOUNT ON;
-    -- Un INSERT (sin fila en deleted) con cobertura: la cobertura nace solo en la admisión.
-    IF NOT EXISTS (SELECT 1 FROM deleted) AND EXISTS (SELECT 1 FROM inserted WHERE ProvenanceVersion IS NOT NULL)
+    -- Una fila nueva (sin fila del mismo Id en deleted) con cobertura: la cobertura nace solo en la admisión. Se mira fila por fila, no por deleted vacía,
+    -- para que un MERGE que actualiza una fila e inserta otra en la misma sentencia no la evada (MINOR 5070939699 de #567).
+    IF EXISTS (SELECT 1 FROM inserted AS i
+               WHERE i.ProvenanceVersion IS NOT NULL AND NOT EXISTS (SELECT 1 FROM deleted AS d WHERE d.Id = i.Id))
         THROW 52011, N''La cobertura de procedencia de una importación se fija una sola vez, en su admisión (06 ENT-ImportJob, Procedencia de los efectos).'', 1;
     -- Una cobertura ya fijada que cambia o vuelve a NULL (o cuyo Id desaparece), o una cobertura nueva fuera de la admisión.
     IF EXISTS (SELECT 1
