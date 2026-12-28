@@ -499,8 +499,15 @@ public sealed class TenantProvisioningTests(SqlServerFixture sql)
     }
 
     // A duplicate key of the unique identity of the routes (2601, 2627) or, at worst, a deadlock victim (1205): each rolls back and is retried.
-    private static bool IsDuplicateOrVictim(Exception exception) =>
-        exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } } or SqlException { Number: 1205 };
+    // A duplicate or a deadlock victim, the outcomes the race allows. EF's execution strategy may wrap the victim in an InvalidOperationException
+    // ("likely due to a transient failure"), so that wrapper is looked through (CI of #578: 1205 inside InvalidOperationException → DbUpdateException).
+    private static bool IsDuplicateOrVictim(Exception exception) => exception switch
+    {
+        InvalidOperationException { InnerException: { } inner } => IsDuplicateOrVictim(inner),
+        DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } } => true,
+        SqlException { Number: 1205 } => true,
+        _ => false,
+    };
 
     private static async Task<List<Jornada.Infrastructure.Outbox.OutboxMessageRow>> TenantEventsAsync(TestDatabase database) =>
         [.. (await PunchPipelineTests.EventsAsync(database)).Where(static message => message.Type == nameof(TenantCreatedV1))];
