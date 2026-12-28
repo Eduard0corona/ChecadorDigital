@@ -1905,3 +1905,35 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 - Integración `*Import*`: 62/62, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
+
+## 27. La página de importación de trabajadores (parte 9h-1, UX-079)
+
+**Base:** `main` 75682936 tras #574. `Imports:Enabled` sigue en `false` en todos los ambientes, así que en producción la página muestra «La importación no está disponible por ahora».
+
+**Qué hace.** `personas/importar` (`ImportPage.tsx`, con `Organization.Manage`), enlazada desde Personas («Importar»). Solo el tipo Trabajadores. La importación que se sigue va en `?importacion=<id>`, así que recargar vuelve a ella.
+1. **Preparar el archivo.** Explicación de la plantilla. «Descargar plantilla CSV» arma en el navegador el encabezado de `EmployeeImportColumns` (21 columnas, 7 obligatorias), con BOM UTF-8 y CRLF, sin llamar al servidor. «Ver descripción de columnas» muestra cada columna y si es obligatoria.
+2. **Subir.** Zona de arrastre con un botón visible equivalente (WCAG 2.5.7). El navegador comprueba un solo archivo `.csv`, no vacío y de 20 MiB como máximo. `POST /imports` lleva `kind=Employees`, el archivo y una `Idempotency-Key`. Respuestas:
+   - 503 (interruptor apagado o sin almacenamiento): estado «no disponible», con enlace a «Nuevo trabajador».
+   - 409 `DpaNotAccepted`: el aviso existente del contrato.
+   - 409 `ImportAlreadyExists`: un mensaje y, si llega `existingImportId`, «Ver esa importación».
+   - 429, 413 y 400/415: mensajes genéricos.
+   - Cualquier otra: `ErrorState` con el código de soporte.
+3. **Revisar.** Consulta `GET /imports/{id}` cada 2 s mientras valida o confirma. Un resumen en una región viva («N filas · V válidas · E con errores»), la tabla de errores de `/errors` paginada (fila, columna o «Toda la fila», motivo; nunca el valor de la celda) y `fileProblem` cuando lo hay. «Importar solo las válidas» aparece con filas válidas; «Importar todo o nada», solo sin filas con errores. «Corregir y volver a subir» regresa al paso 2. Confirmar pide un diálogo y envía `POST /imports/{id}/commit` con el modo y una `Idempotency-Key`.
+4. **Resultado.** `Committed` con las altas aplicadas; una detención con un mensaje genérico, el código y lo aplicado hasta entonces; `Failed` con un mensaje genérico, el `FailureCode` y el problema del archivo; `Expired` con las 24 h.
+
+**Fuera de este corte:** «Invitar a los nuevos», actualizaciones de trabajadores existentes y el desglose altas, actualizaciones y sin cambios (el servidor solo da altas), «Descargar errores», reanudar una detención y los otros tipos de importación.
+
+**`SUPUESTO:`**
+- «Importar todo o nada» solo se ofrece sin filas con errores: con errores no aplicaría ninguna.
+- Una detención no tiene botón «Reanudar»: la página dice que necesita atención de RH o de operación.
+- Los textos de `fileProblem` y de los errores por fila se muestran tal como llegan; la API no incluye datos del archivo.
+- El diálogo de confirmación antes de confirmar (09 §2.5, acciones con efectos).
+- La `PREGUNTA ABIERTA` de UX-079 sobre un detalle estable en el problema del archivo (§18) sigue abierta; la página usa el mensaje genérico.
+
+**Pruebas** (`ImportPage.test.tsx`, 12): el encabezado de la plantilla coincide con el del servidor y sus columnas obligatorias; la descarga no hace ninguna petición; subir envía `kind`, el archivo y la clave, y lleva al resumen y la tabla sin «todo o nada» cuando hay errores; el 503 muestra el estado «no disponible»; un archivo que no es CSV se rechaza antes de enviar; «solo las válidas» envía el modo con su clave y termina en `Committed`; las reglas de los modos; «Corregir y volver a subir»; los resultados detenido, `Failed` y `Expired`; el enlace en Personas. Sin cubrir: la transición de sondeo `Validating` → `Validated` y los 409 de la confirmación.
+
+**Comandos:** `pnpm --filter @jornada/web typecheck` y `lint` sin avisos; `ImportPage.test.tsx` 12/12 y `People.test.tsx` en verde; `pnpm --filter @jornada/web test`: 2051 en verde y 1 en rojo, `verify/zip.test.ts`, que no se toca aquí y también falla sin este cambio en este equipo (Node 22; el repositorio pide Node 24, el del CI).
+
+**RF-ADM-007, sin acreditarlo:** faltan 9f-2c-2 y las preguntas abiertas de actualizaciones y jefe. Ninguna prueba lleva el prefijo `RF_ADM_007_CA` y `tools/gates/implemented-rf.txt` no cambia.
+
+**Rollback:** revertir el commit; no hay migraciones ni cambios de contrato.
