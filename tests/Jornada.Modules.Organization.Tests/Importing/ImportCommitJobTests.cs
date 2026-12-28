@@ -31,9 +31,12 @@ public sealed class ImportCommitJobTests
             reason.ShouldAllBe(static character => char.IsAsciiLetter(character));
         }
 
-        // A halt is recoverable and keeps the confirmation: no reason of its own is a failure code (resolution of the owner 8073872451); RetriesExhausted
-        // is shared by name with the failure of the validation since 9g-3a.
-        ImportHaltReasons.All.Where(static reason => reason != ImportHaltReasons.RetriesExhausted).ShouldAllBe(static reason => !ImportFailureCodes.IsKnown(reason));
+        // A halt is recoverable and keeps the confirmation: no reason of its own is a failure code (resolution of the owner 8073872451), except the three
+        // definitive failures of the confirmation, which end in Failed with that same code once the zero effects are proven (06, Fallo de la confirmación;
+        // P-10). Every block of policy or of authority stays only a halt.
+        string[] failures = [ImportHaltReasons.RetriesExhausted, ImportHaltReasons.RowsNotValid, ImportHaltReasons.NoRowApplied];
+        failures.ShouldAllBe(static reason => ImportFailureCodes.IsKnown(reason));
+        ImportHaltReasons.All.Except(failures).ShouldAllBe(static reason => !ImportFailureCodes.IsKnown(reason));
         ImportHaltReasons.IsKnown("applynotavailable").ShouldBeFalse("ordinal");
         ImportHaltReasons.IsKnown(null).ShouldBeFalse();
     }

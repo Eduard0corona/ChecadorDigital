@@ -15,7 +15,7 @@ public sealed class ImportFailureCodesTests
         ImportFailureCodes.All.ShouldBe(
             [
                 "ImportFileMissing", "ImportFileChanged", "ImportFileTooLarge", "ImportFileNotText", "ImportFileEmpty", "ImportFileMalformed",
-                "ImportMissingColumns", "ImportRepeatedColumn", "ImportUnknownColumn", "ImportTooManyRows", "ImportKindNotSupported", "RetriesExhausted",
+                "ImportMissingColumns", "ImportRepeatedColumn", "ImportUnknownColumn", "ImportTooManyRows", "ImportKindNotSupported", "RetriesExhausted", "RowsNotValid", "NoRowApplied",
             ],
             ignoreOrder: true);
         foreach (var code in ImportFailureCodes.All)
