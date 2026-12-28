@@ -1865,14 +1865,18 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - un `AllOrNothing` con una fila no válida, en el lote (`ApplyAllImportRowsHandler`) y en el rechazo (`RefuseImportRowsHandler`);
   - el cierre sin filas aplicadas (`CloseImportCommitHandler`: `RowsNotValid` en `AllOrNothing` y `NoRowApplied` en `ValidOnly`).
 
-  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `FileNotVerified`, `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
-- **`GET /imports/{id}` y `/errors`** (07 §3, ajustado en #570): el `Failed` de una confirmación, que se distingue por tener `CommitMode`, conserva los conteos de sus filas con `AppliedRows` = 0, y `/errors` lista sus filas con errores sin `fileProblem`. El de una validación sigue con los conteos en 0 y `/errors` vacío con `fileProblem`. Se actualizaron las descripciones de los dos endpoints y `openapi/v1.json`.
+  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `FileNotVerified` (hasta P-11, #570), `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
+- **`GET /imports/{id}` y `/errors`** (07 §3, ajustado en #570; recomendación técnica 8146250372):
+  - La fase de un `Failed` se reconoce por la admisión registrada (`AdmissionSequence`), no por el código ni por tener filas.
+  - El de una confirmación conserva sus conteos de diagnóstico con `AppliedRows` = 0, y `/errors` pagina sus filas `Error` junto con `fileProblem`, con el motivo.
+  - El de una validación, o uno sin admisión, conserva el contrato anterior: conteos en 0 y `/errors` vacío con `fileProblem`.
+  - Se actualizaron las descripciones de los dos endpoints, `openapi/v1.json` y el cliente generado (`packages/api-client`). Ninguna pantalla de la web consume `fileProblem` ni los conteos de un `Failed`.
 - **`ImportFailureCodes`** gana `RowsNotValid` y `NoRowApplied`, con su mensaje genérico. El de `RetriesExhausted` ya no habla solo de la validación. **`OrganizationAudit.Actions.ImportCommitFailed`** es la acción nueva.
 - Un efecto marcado con el job lo detecta primero la reconciliación de la toma (`EffectsNotReconciled`, §25). La comprobación propia del fallo cubre el que aparece después de esa reconciliación.
 
 **Pruebas (`ImportValidationTests`):**
 - Retomas agotadas sin efectos: `Failed` con `FailureCode` `RetriesExhausted`, una sola `ImportCommitFailed`, sin detención, filas conservadas, sin recibo y la admisión intacta.
-- `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` lista la fila 3; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
+- `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` pagina la fila 3 junto con `fileProblem`; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
 - Una fila cuya clave ya no es la validada falla con `RowsNotValid`; las detenciones por contrato, autor, alcance y archivo siguen siendo detenciones.
 - La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
 - Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno.

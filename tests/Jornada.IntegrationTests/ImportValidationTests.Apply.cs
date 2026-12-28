@@ -230,14 +230,15 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
         (await world.FailureCodeAsync(TestDatabase.TenantA, c1)).ShouldBe("RowsNotValid");
 
-        // GET /imports/{id} keeps the counts of its rows with none applied, and /errors lists the row with errors, never a file problem (07 §3; P-10).
+        // GET /imports/{id} keeps the counts of diagnosis with none applied, and /errors pages the row with errors next to the reason (07 §3; P-10).
         var view = await world.ViewAsync(TestDatabase.TenantA, c1);
         (view.Status, view.TotalRows, view.ValidRows, view.ErrorRows, view.AppliedRows, view.FailureCode, view.HaltReason)
             .ShouldBe(("Failed", 2, 1, 1, 0, "RowsNotValid", (string?)null));
         view.FailureMessage.ShouldNotBeNull().ShouldContain("todo o nada");
         var errors = await world.ErrorsAsync(TestDatabase.TenantA, c1);
-        errors.FileProblem.ShouldBeNull();
+        errors.FileProblem.ShouldNotBeNull().Code.ShouldBe("RowsNotValid", "the reason next to the rows (8146250372 on #570)");
         errors.Items.Select(static item => item.RowNumber).ShouldBe([3]);
+        errors.NextCursor.ShouldBeNull();
         (await world.RowsAsync(TestDatabase.TenantA, c1)).Select(static row => (row.Number, row.Status)).ShouldBe([(2, "Valid"), (3, "Error")], "the refused row, the other kept");
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employee WHERE FamilyName IN (N'Zamora', N'Ríos');")).ShouldBe(0, "every row or none");
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employee WHERE CurpBlindIndex IS NOT NULL;")).ShouldBe(0);
