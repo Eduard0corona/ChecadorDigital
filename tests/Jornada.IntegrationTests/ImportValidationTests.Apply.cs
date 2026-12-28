@@ -166,6 +166,12 @@ public sealed partial class ImportValidationTests
             foreach (var table in new[] { "Employee", "Employment", "EmployeeAssignment" })
             {
                 (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.{table} WHERE SourceImportJobId = '{job}';")).ShouldBe(2, $"{connection}: {table}");
+
+                // The control: an imported row is still edited (only its provenance is fixed), and its provenance to the same value is no change (MINOR
+                // 5071385906 of #567). A trigger wider than the rule (IF UPDATE(SourceImportJobId), or any update of a marked row) would refuse these.
+                (await run($"UPDATE org.{table} SET UpdatedAtUtc = UpdatedAtUtc WHERE SourceImportJobId = '{job}'; SELECT @@ROWCOUNT;")).ShouldBe(2, $"{connection}: {table}");
+                (await run($"UPDATE org.{table} SET SourceImportJobId = SourceImportJobId WHERE SourceImportJobId = '{job}'; SELECT @@ROWCOUNT;"))
+                    .ShouldBe(2, $"{connection}: {table}");
             }
 
             (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.Employee WHERE Id IN ({E203}) AND SourceImportJobId IS NULL;")).ShouldBe(1, connection);
@@ -495,6 +501,87 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, moved)).ShouldBe(new CommitState("Committed", null, false, 0, 2));
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber IN ('E-811', 'E-812');")).ShouldBe(2, "never twice");
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{moved}' AND AppliedRows = 2;")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_reconciliation_squares_in_both_directions_and_the_fence_of_version_halts_a_job_without_coverage()
+    {
+        await using var world = await WorldAsync();
+        var orphan = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0, Header, "E-901,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,", "E-902,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,");
+        var uncovered = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-921,ALF990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,", "E-922,ALF990101AB1,Iván,Mar,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, orphan, sequence: 1, "ValidOnly");
+
+        // 06, Procedencia de los efectos, condition 3: a row marked with the job that no evidence names (an INSERT the triggers of 090 do not authenticate)
+        // is an effect without evidence; the evidence still squares by itself, so only the other direction catches it. The take back halts before E-902.
+        world.FailApplyAt = 2;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, orphan)).AppliedRows.ShouldBe(1);
+        await world.ExecuteAsync(
+            TestDatabase.TenantA,
+            $"""
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, DepartmentId, Position, ValidFrom, ValidTo, CreatedAtUtc, SourceImportJobId)
+            SELECT TOP (1) NEWID(), TenantId, EmployeeId, WorkSiteId, NULL, NULL, '2025-01-01', '2025-06-01', CreatedAtUtc, '{orphan}'
+            FROM org.EmployeeAssignment WHERE SourceImportJobId = '{orphan}';
+            """);
+        world.Clock.Now = world.CommitJobs.Scheduled[^1].At;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, orphan)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 1, 1));
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-902';")).ShouldBe(0, "no row more");
+
+        // Condition 6: a job admitted without the coverage of this writer (a NULL, as an earlier writer leaves it) is uncertain coverage. The take of the
+        // Worker reconciles it and halts before any row; and a write that applies rows never passes the fence, with the attempt that holds the turn.
+        await world.AdmitAsync(TestDatabase.TenantA, uncovered, sequence: 2, "ValidOnly", covered: false);
+        var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, uncovered);
+        var site = Guid.Parse(await world.TextOfAsync(TestDatabase.TenantA, "SELECT CONVERT(nvarchar(36), Id) FROM org.WorkSite WHERE Code = 'CDMX-01';"));
+        var work = new ImportRowWork(
+            2,
+            ImportBusinessKey.Employees(TestDatabase.TenantA, Alfa, "E-921"),
+            new NewEmployeeDraft(
+                new PersonDraft("Eva", "Luna", null, "Eva", null, null, true, null, null, null, null, null, false),
+                new EmploymentDraft(Alfa, "E-921", "2026-01-01", null, false, "Monthly"),
+                new AssignmentDraft(site, null, null)));
+        var author = UserId.From(Guid.NewGuid());
+        (await World.SendAsync(world.One, TestDatabase.TenantA, new ApplyImportRowCommand(uncovered, taken.AttemptId!.Value, "Employees", 2, author, EmployeeScope.WholeTenant, work)))
+            .Error!.Code.ShouldBe("ImportAttemptLost");
+        (await World.SendAsync(world.One, TestDatabase.TenantA, new ApplyAllImportRowsCommand(uncovered, taken.AttemptId!.Value, "Employees", 2, author, EmployeeScope.WholeTenant, [work], [])))
+            .Error!.Code.ShouldBe("ImportAttemptLost");
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AttemptId = NULL, LastProgressAtUtc = NULL WHERE Id = '{uncovered}' AND AttemptId = '{taken.AttemptId}';");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, uncovered)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 0, 0));
+        (await world.RowsAsync(TestDatabase.TenantA, uncovered)).Select(static row => row.Status).ShouldBe(["Valid", "Valid"]);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber LIKE 'E-92%';")).ShouldBe(0);
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{uncovered}' AND ProvenanceVersion IS NULL;")).ShouldBe(1, "never filled in");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_an_evidence_outside_applied_halts_the_take_without_touching_the_row_even_with_zero_marks_and_counts()
+    {
+        await using var world = await WorldAsync();
+        var inValid = await world.ValidatedAsync(TestDatabase.TenantA, T0, Header, "E-961,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        var inError = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-971,ALF990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,", "E-972,ZZZ990101AB1,Iván,Mar,2026-01-01,mensual,CDMX-01,,");
+        var unknown = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(2), Header, "E-981,ALF990101AB1,Olga,Sol,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, inValid, sequence: 1, "ValidOnly");
+        await world.AdmitAsync(TestDatabase.TenantA, inError, sequence: 2, "AllOrNothing");
+        await world.AdmitAsync(TestDatabase.TenantA, unknown, sequence: 3, "ValidOnly");
+
+        // 06, Procedencia de los efectos, condition 5 (owner technical recommendation 8145501588 on #569): an evidence import-applied/v1 left on a row that
+        // is not Applied (Valid or Error), or a NormalizedJson this cut cannot classify, with AppliedRows 0, no mark of the job and the coverage of this
+        // writer, is uncertain history, never a row without effects. The take halts with EffectsNotReconciled before any row, and the row keeps its bytes.
+        var evidence = $$"""{"v":"import-applied/v1","employeeId":"{{Guid.NewGuid()}}","employmentId":"{{Guid.NewGuid()}}","assignmentId":"{{Guid.NewGuid()}}","employerId":"{{Guid.NewGuid()}}","workSiteId":"{{Guid.NewGuid()}}","departmentId":null}""";
+        foreach (var (job, row, json) in new[] { (inValid, 2, evidence), (inError, 3, evidence), (unknown, 2, """{"shape":"unknown"}""") })
+        {
+            await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJobRow SET NormalizedJson = N'{json}' WHERE ImportJobId = '{job}' AND RowNumber = {row};");
+            var before = (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static item => item.Status).ToList();
+            (await world.RunCommitAsync(world.One, TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 0, 0), $"{job}");
+            (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static item => item.Status).ShouldBe(before, "no row marked");
+            (await world.TextOfAsync(TestDatabase.TenantA, $"SELECT NormalizedJson FROM org.ImportJobRow WHERE ImportJobId = '{job}' AND RowNumber = {row};")).ShouldBe(json, "never rewritten");
+            (await world.CommitAuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+        }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber LIKE 'E-96%' OR EmployeeNumber LIKE 'E-97%' OR EmployeeNumber LIKE 'E-98%';")).ShouldBe(0);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status IN ('Committed', 'Failed');")).ShouldBe(0);
     }
 
     private sealed partial class World
