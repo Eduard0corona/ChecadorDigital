@@ -19,7 +19,7 @@ import {
 } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { CalendarCheck } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
@@ -158,7 +158,22 @@ function useProgress(week: string, filter: ProgressStatus | null) {
       }),
     initialPageParam: null,
     getNextPageParam: (page) => page.nextCursor,
+    // A new filter of the same week keeps the previous answer on screen until its own arrives, so the
+    // counters (the same for every filter) never leave the page under the focus (WCAG 2.4.3, 3.2.2).
+    // Another week never borrows them: its counts would be shown under the new week.
+    placeholderData: (previous, previousQuery) =>
+      sameWeek(previousQuery?.queryKey, week) ? previous : undefined,
   });
+}
+
+/** Whether a progress query key (07 GET /timesheets) reads the week given. */
+function sameWeek(queryKey: readonly unknown[] | undefined, week: string): boolean {
+  const params = queryKey?.[1];
+  return (
+    typeof params === 'object' &&
+    params !== null &&
+    (params as TimesheetsProgressParams).weekStart === week
+  );
 }
 
 /** The counters of the week and the list of its workers. */
@@ -302,6 +317,7 @@ function Progress({
         onShowAll={() => {
           onFilter(null);
         }}
+        updating={progress.isPlaceholderData}
         week={week}
       />
     </>
@@ -317,6 +333,7 @@ function Workers({
   loadingMore,
   onMore,
   onShowAll,
+  updating,
 }: {
   week: string;
   items: TimesheetProgressItem[];
@@ -325,14 +342,17 @@ function Workers({
   loadingMore: boolean;
   onMore: () => void;
   onShowAll: () => void;
+  /** The rows on screen are of the previous filter: they are not shown under the new one. */
+  updating: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
   // The status of each version is the one of the API; the one of a Pending whose term ended while the page is open is "Sin respuesta" (D14).
   const now = serverNow();
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3">
-      <h2 className="text-body font-semibold" id={titleId}>
+    <section aria-busy={updating} aria-labelledby={titleId} className="flex flex-col gap-3">
+      <h2 className="text-body font-semibold" id={titleId} ref={titleRef} tabIndex={-1}>
         {t(($) => $.page.timesheetProgress.list.title)}
       </h2>
       {filter !== null && (
@@ -340,7 +360,15 @@ function Workers({
           <p>
             {t(($) => $.page.timesheetProgress.list.filtered, { label: statusText(t, filter) })}
           </p>
-          <Button onClick={onShowAll} type="button" variant="outline">
+          <Button
+            onClick={() => {
+              // The button leaves with the filter: the focus goes to the title of the list, not to the body.
+              onShowAll();
+              titleRef.current?.focus();
+            }}
+            type="button"
+            variant="outline"
+          >
             {t(($) => $.page.timesheetProgress.list.showAll)}
           </Button>
         </div>
@@ -349,9 +377,11 @@ function Workers({
         {t(($) => $.page.timesheetProgress.zone, { zone: REFERENCE_ZONE })}
       </p>
       <p aria-live="polite" className="sr-only">
-        {t(($) => $.page.timesheetProgress.list.loaded, { count: items.length })}
+        {updating ? '' : t(($) => $.page.timesheetProgress.list.loaded, { count: items.length })}
       </p>
-      {items.length === 0 ? (
+      {updating ? (
+        <LoadingRows />
+      ) : items.length === 0 ? (
         <p>{t(($) => $.page.timesheetProgress.emptyFiltered)}</p>
       ) : (
         <div className="overflow-x-auto">
@@ -405,7 +435,7 @@ function Workers({
           </table>
         </div>
       )}
-      {hasMore && (
+      {!updating && hasMore && (
         <div>
           <Button
             aria-busy={loadingMore}

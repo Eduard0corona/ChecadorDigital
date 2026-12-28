@@ -68,7 +68,7 @@ interface Reply {
 
 interface Api {
   /** The answer to each read of `GET /timesheets`, by its query; the default is the week above in one page. */
-  progress?: (search: URLSearchParams) => Reply;
+  progress?: (search: URLSearchParams) => Reply | Promise<Reply>;
   /** The first day of the week a report says (RN-006), or a failure. */
   weekStart?: string | Reply;
 }
@@ -100,16 +100,18 @@ function renderProgress(session: ReturnType<typeof sessionOf>, api: Api = {}, pa
         );
       }
       case '/api/v1/timesheets':
-        return reply(
-          api.progress?.(parsed.searchParams) ?? {
-            status: 200,
-            body: {
-              weekStart: parsed.searchParams.get('weekStart'),
-              counts: counts(),
-              items: WEEK,
-              nextCursor: null,
+        return Promise.resolve(api.progress?.(parsed.searchParams)).then((answer) =>
+          reply(
+            answer ?? {
+              status: 200,
+              body: {
+                weekStart: parsed.searchParams.get('weekStart'),
+                counts: counts(),
+                items: WEEK,
+                nextCursor: null,
+              },
             },
-          },
+          ),
         );
       default:
         return reply({ status: 404, body: { status: 404, code: 'NotFound', traceId: TRACE } });
@@ -264,6 +266,43 @@ describe('UX-024 for HR and managers: the conformity of a week (07 GET /timeshee
       'weekStart=2026-12-07&status=Objected&limit=50',
       'weekStart=2026-12-07&limit=50',
     ]);
+  });
+
+  it('keeps the focus on the counter while the filter loads, and on the list title after showing everybody', async () => {
+    const user = userEvent.setup();
+    let release: (reply: Reply) => void = () => undefined;
+    renderProgress(hr, {
+      progress: (search) =>
+        search.get('status') === 'Objected'
+          ? new Promise<Reply>((resolve) => {
+              release = resolve;
+            })
+          : {
+              status: 200,
+              body: { weekStart: '2026-12-07', counts: counts(), items: WEEK, nextCursor: null },
+            },
+    });
+
+    await screen.findByRole('table');
+    const objected = screen.getByRole('button', { name: /^Con objeciones/ });
+    objected.focus();
+    await user.keyboard('{Enter}');
+    // While the filter loads, the counters stay and the rows of everybody are not shown under the filter.
+    expect(await screen.findByText('Solo «Con objeciones».')).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Con objeciones/ })).toHaveFocus();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(tile('Entregados')).toHaveTextContent(/^Entregados\s*5/);
+
+    release({
+      status: 200,
+      body: { weekStart: '2026-12-07', counts: counts(), items: [WEEK[1]], nextCursor: null },
+    });
+    expect(await screen.findAllByRole('row')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /^Con objeciones/ })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Mostrar todos' }));
+    expect(await screen.findAllByRole('row')).toHaveLength(6);
+    expect(screen.getByRole('heading', { level: 2, name: 'Trabajadores' })).toHaveFocus();
   });
 
   it('moves week by week and reads any day of the week in the address as its first day', async () => {

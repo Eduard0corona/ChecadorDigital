@@ -1272,11 +1272,12 @@ La parte agrega la vista web del avance de conformidad de una semana para quien 
 | 07 `status` (filtra los elementos, no los conteos), §1.5 (cursor) | `useProgress`, `KpiTile` con `onToggle` | `filters the list by a counter, which keeps the counts …`, `reads the next page with the cursor of the API` |
 | RN-006 (el primer día de la semana de la empresa) | `useWeekStart`, `lastClosedWeek`, `startOfWeek` | `moves week by week …`, `takes the first day of the week of the tenant …`, `says when the first day of the week cannot be read …` |
 | D63, 05 §8.5 (la API decide el alcance; la UI solo oculta) | `menu.ts` (`Timesheet.View` sobre otros), `RequirePermission` | `shows what the API refuses as such (403), and never offers the section …` |
+| WCAG 2.2 AA 2.4.3 y 3.2.2 (revisión `5079426106`): el foco no se pierde al filtrar | `useProgress` (`placeholderData` solo en la misma semana), `Workers` (`updating`, foco al título con «Mostrar todos») | `keeps the focus on the counter while the filter loads, and on the list title after showing everybody` |
 | TST-111 (axe a 360 y 1280 px) | — | `tests/e2e/specs/web-admin.spec.ts`, paso 20 |
 
 ### Pruebas
 
-- `apps/web/src/pages/timesheets/TimesheetProgress.test.tsx` (10 pruebas, Vitest y Testing Library, la app completa con `createMemoryRouter`, `fetch` sustituido y la hora fija el miércoles 16 de diciembre de 2026 a las 12:00 en Ciudad de México). La semana del 7 al 13 de diciembre: Ana conforme en su versión 2, Beto con objeciones y su caso, Ciro sin respuesta, Dana esperando y Eva con el plazo vencido sin que el job lo haya escrito.
+- `apps/web/src/pages/timesheets/TimesheetProgress.test.tsx` (11 pruebas, Vitest y Testing Library, la app completa con `createMemoryRouter`, `fetch` sustituido y la hora fija el miércoles 16 de diciembre de 2026 a las 12:00 en Ciudad de México). La semana del 7 al 13 de diciembre: Ana conforme en su versión 2, Beto con objeciones y su caso, Ciro sin respuesta, Dana esperando y Eva con el plazo vencido sin que el job lo haya escrito.
   - La semana por omisión, la entrada del menú, la lectura con `weekStart` y `limit`, los siete contadores y sus porcentajes.
   - La lista: los estados (Eva "Sin respuesta"), la fila de Beto completa con las horas y su diferencia con UTC, y el rótulo de la zona.
   - Sin base: "Sin respondidos ni vencidos todavía", nunca 0 %.
@@ -1291,7 +1292,7 @@ La parte agrega la vista web del avance de conformidad de una semana para quien 
 Con Node 22 (el repositorio pide Node 24):
 
 - `pnpm install --frozen-lockfile`; `pnpm --filter @jornada/web typecheck` y `lint`: correctos.
-- `vitest run src/pages/timesheets/`: 14 pruebas correctas. `pnpm --filter @jornada/i18n test`: correcto.
+- `vitest run src/pages/timesheets/`: 15 pruebas correctas. `pnpm --filter @jornada/i18n test`: correcto.
 - `pnpm --filter @jornada/e2e typecheck` y `lint`, `pnpm run format:check`: correctos.
 - `python3 tools/check_rf_tests.py`, `check_sec_tests.py` y `check_conventional_commits.py --base origin/main --head HEAD`: OK.
 
