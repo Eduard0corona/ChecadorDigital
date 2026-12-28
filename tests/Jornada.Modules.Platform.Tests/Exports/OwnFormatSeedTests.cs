@@ -63,6 +63,22 @@ public sealed class OwnFormatSeedTests
         punches.ShouldNotContain(ExportVocabulary.PunchEntryHash);
     }
 
+    [Fact]
+    public void Version_1_stays_exact_and_its_flags_column_is_the_extensible_list_of_the_flags_of_a_workday()
+    {
+        // RN-242: a published version never changes; its text is the one published (the seed itself fails on any other). RN-026 "Pausa sin clasificar"
+        // (BLK-F1-016 16b; review of PR #571, answer 6): «Señales» writes every flag of the workday, so a new export says UnclassifiedBreakPending there
+        // without a new column; the minutes and the mark of the vocabulary wait for a version 2.
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Definition())))
+            .ShouldBe("3eaad34a012b9559c3e9041349f6636d97227aad436b1e9c9fef8ff7e1fb05ea");
+        var workdays = ExportTemplateParser.Parse(Definition(), out _).ShouldNotBeNull().Files.Single(static file => file.Name == "jornadas").Columns;
+        workdays.Count.ShouldBe(27);
+        workdays.ShouldContain(new ExportColumnDefinition("workday.flags", "Señales"));
+        ExportVocabulary.Field(ExportVocabulary.Workdays, "workday.flags")!.Type.ShouldBe(ExportFieldType.Flags);
+        workdays.Select(static column => column.Field).ShouldNotContain("workday.unclassifiedBreakMinutes");
+        workdays.Select(static column => column.Field).ShouldNotContain("workday.unclassifiedBreakPending");
+    }
+
     private static string Definition()
     {
         var start = Seed.IndexOf(DefinitionStart, StringComparison.Ordinal);
