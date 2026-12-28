@@ -12,9 +12,11 @@ using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Attendance;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Attendance.Domain.Timesheets;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Timesheets;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Contracts.Tenants;
@@ -184,6 +186,54 @@ public sealed class TimesheetIssuingTests(SqlServerFixture sql)
             (LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0)),
             (LogLevel.Information, Run(issued: 1, late: 0, raced: 0, failed: 0)),
         ]);
+    }
+
+    [Fact]
+    public async Task RN_031_a_punch_out_of_sequence_after_version_1_gives_a_version_2_of_form_1_that_says_Provisional_with_its_incident_and_version_1_stays_as_issued()
+    {
+        // #572 §6 e (review of #572, answer 3): version 1 of the week is issued with Wednesday plain, the agreement accepted the day before. Then the end of
+        // a break at 12:00 that never started arrives (RN-022: kept and not paired), the only cause of Provisional (RN-031). The recalculation changes the
+        // content, so the next run issues version 2, still form 1: Provisional and the incident OutOfSequence as calculated, no new member and no minute
+        // discounted. Version 1 keeps its bytes and its hash.
+        var (world, ledger, _, logs) = World();
+        world.Agreement = new AgreementAcceptanceHistory([new(Guid.Parse("0199c000-0000-7000-8000-0000000001a1"), 1, At(9, 0) - Duration.FromDays(1))]);
+        await using var database = await CreateAsync(world, ledger, new Registration(), logs);
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+        world.Now = Due;
+        await RunAsync(database, TestDatabase.TenantA);
+        var issued = (await VersionsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+
+        var stray = Guid.Parse("0199c000-0000-7000-8000-000000000105");
+        world.Punches =
+            [Punch(WorkdayWorld.ClockIn, PunchTypeCode.ClockIn, 9), Punch(stray, PunchTypeCode.BreakEnd, 12), Punch(WorkdayWorld.ClockOut, PunchTypeCode.ClockOut, 18)];
+        await RecalculateAsync(database, world, TestDatabase.TenantA);
+        world.Now = Due + Duration.FromHours(1);
+        await RunAsync(database, TestDatabase.TenantA);
+
+        var versions = await VersionsAsync(database, TestDatabase.TenantA);
+        versions.Select(static version => (version.Version, version.Status)).ShouldBe([(1, "Superseded"), (2, "Pending")]);
+        var (v1, v2) = (versions[0], versions[1]);
+        (v1.Id, v1.GeneratedAtUtc, v1.DeliveredAtUtc).ShouldBe((issued.Id, issued.GeneratedAtUtc, issued.DeliveredAtUtc));
+        v1.ContentJson.ShouldBe(issued.ContentJson, "the summary already issued is not touched");
+        v1.ContentSha256.ShouldBe(issued.ContentSha256);
+        var before = WorkdayOfWednesday(v1);
+        var after = WorkdayOfWednesday(v2);
+        ((int)JsonNode.Parse(TimesheetSources.Decompress(v2.ContentJson))!["v"]!).ShouldBe(TimesheetCanonical.FormVersion);
+        TimesheetCanonical.FormVersion.ShouldBe(1);
+        after.Select(static member => member.Key).ShouldBe(before.Select(static member => member.Key), "the cause adds no member to form 1");
+        Codes(before["flags"]).ShouldBeEmpty();
+        Codes(before["incidents"]).ShouldBeEmpty();
+        Codes(after["flags"]).ShouldBe(["Provisional"], "the value form 1 already had");
+        Codes(after["incidents"]).ShouldBe(["OutOfSequence"]);
+        ((int)after["effectiveMinutes"]!, (int)after["provisionalMinutes"]!).ShouldBe(((int)before["effectiveMinutes"]!, 0), "no minute is discounted");
+        ((int)before["effectiveMinutes"]!).ShouldBe(480);
+        after["punches"]!.AsArray().Select(static punch => ((string)punch!["punchId"]!, (string)punch["status"]!))
+            .ShouldBe([(WorkdayWorld.ClockIn.ToString("D"), "Valid"), (stray.ToString("D"), "Valid"), (WorkdayWorld.ClockOut.ToString("D"), "Valid")]);
+
+        static JsonObject WorkdayOfWednesday(VersionRow version) =>
+            JsonNode.Parse(TimesheetSources.Decompress(version.ContentJson))!["days"]![2]!["workdays"]!.AsArray().ShouldHaveSingleItem()!.AsObject();
+
+        static List<string> Codes(JsonNode? codes) => [.. codes!.AsArray().Select(static code => (string)code!)];
     }
 
     [Fact]

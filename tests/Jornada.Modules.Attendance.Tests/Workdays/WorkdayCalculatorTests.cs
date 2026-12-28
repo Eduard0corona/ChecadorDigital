@@ -380,6 +380,132 @@ public sealed class WorkdayCalculatorTests
     }
 
     [Theory]
+    [InlineData(PunchTypeCode.BreakEnd, "2027-01-18T12:00", PunchStatusCode.Valid)]
+    [InlineData(PunchTypeCode.BreakEnd, "2027-01-18T12:00", PunchStatusCode.UnderReview)]
+    [InlineData(PunchTypeCode.ClockIn, "2027-01-18T12:00", PunchStatusCode.Valid)]
+    [InlineData(PunchTypeCode.ClockIn, "2027-01-18T12:00", PunchStatusCode.UnderReview)]
+    [InlineData(PunchTypeCode.ClockOut, "2027-01-18T17:00:30", PunchStatusCode.Valid)]
+    [InlineData(PunchTypeCode.ClockOut, "2027-01-18T17:00:30", PunchStatusCode.UnderReview)]
+    public void RN_031_a_punch_out_of_sequence_alone_makes_the_workday_provisional_with_no_provisional_minute_and_the_same_W_d(
+        PunchTypeCode type, string at, PunchStatusCode status)
+    {
+        // RN-022: the end of a break that never started, a second entry and a second exit within duplicate_window_seconds (RN-023) are kept and not
+        // paired, so they are in no segment. RN-031 (#572 §6 a): the anomaly alone makes the workday Provisional, valid or "en revisión", and adds no
+        // provisional minute; W_d and the segments are those of the same workday without the punch.
+        var (entry, exit) = (In($"{Monday}T09:00"), Out($"{Monday}T17:00"));
+        var stray = Punch(type, at, status);
+        var without = Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem();
+
+        var result = Calculate(Week(Monday, Monday), Later, entry, stray, exit).ShouldHaveSingleItem();
+
+        without.Flags.ShouldBe(WorkdayFlags.None);
+        result.Flags.ShouldBe(WorkdayFlags.Provisional, "the cause of sequence, never UnclassifiedBreakPending");
+        result.Anomalies.ShouldBe([new OutOfSequence(stray.PunchId)]);
+        result.Punches.ShouldContain(stray, "kept with its status (P-4, D18)");
+        result.Segments.Select(static segment => (segment.Start, segment.End)).ShouldBe(without.Segments.Select(static segment => (segment.Start, segment.End)));
+        (result.Time.GrossMinutes, result.Time.EffectiveMinutes).ShouldBe((without.Time.GrossMinutes, 480));
+        (result.Time.Provisional, result.Time.ProvisionalMinutes, result.Time.UnclassifiedBreakMinutes).ShouldBe((Duration.Zero, 0, 0));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, (int)WorkdayFlags.None, 0)]
+    [InlineData(true, false, false, (int)WorkdayFlags.Provisional, 180)]
+    [InlineData(false, true, false, (int)(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending), 30)]
+    [InlineData(false, false, true, (int)WorkdayFlags.Provisional, 0)]
+    [InlineData(true, true, false, (int)(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending), 180)]
+    [InlineData(true, false, true, (int)WorkdayFlags.Provisional, 180)]
+    [InlineData(false, true, true, (int)(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending), 30)]
+    [InlineData(true, true, true, (int)(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending), 180)]
+    public void RN_031_each_cause_of_a_provisional_workday_alone_or_with_the_others_counts_only_what_its_segments_keep_in_W_d_and_never_twice(
+        bool underReview, bool untyped, bool outOfSequence, int flags, int provisional)
+    {
+        // #572 §6 b and c. Shift 09:00–17:00 with early_arrival_counts = false; the entry at 08:00, a break of 08:30–09:30, the exit at 12:00, the entry
+        // at 13:00 and the exit at 17:00. The break has the type Lactation, which always counts (RN-026), or none (pending classification, neither
+        // deducted nor credited), so W_d is the same either way: 480 worked less the 60 of 08:00–09:00 before the expected start. The causes are each
+        // measured by what their segments keep in W_d (RN-027): the entry under review, the 09:00–12:00 of its segment of 08:00–12:00 (180, not its 240
+        // gross); the break without its type, its 09:00–09:30 (30, not its 60 real minutes); the end of a break at 12:30 out of sequence, nothing.
+        // Together, the union of their instants: the break lies inside the segment under review, so 180 and not 210 (RN-030, RN-031).
+        var entry = In($"{Monday}T08:00", underReview ? PunchStatusCode.UnderReview : PunchStatusCode.Valid);
+        var pause = untyped ? BreakStart($"{Monday}T08:30") with { BreakType = null } : BreakStart($"{Monday}T08:30", type: BreakKind.Lactation);
+        var stray = BreakEnd($"{Monday}T12:30");
+        List<WorkdayPunch> punches = [entry, pause, BreakEnd($"{Monday}T09:30"), Out($"{Monday}T12:00"), In($"{Monday}T13:00"), Out($"{Monday}T17:00")];
+        if (outOfSequence)
+        {
+            punches.Add(stray);
+        }
+
+        var ruleSet = RuleSet with { WorkedTime = new WorkedTimeRules(Duration.Zero, EarlyArrivalCounts: false) };
+        PairingAnomaly[] anomalies = outOfSequence ? [new OutOfSequence(stray.PunchId)] : [];
+
+        var result = Calculate(Week(Monday, Monday, (Monday, Shift(($"{Monday}T09:00", $"{Monday}T17:00")))), Later, ruleSet, [.. punches]).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe((WorkdayFlags)flags);
+        (result.Time.GrossMinutes, result.Time.EarlyArrivalExcludedMinutes, result.Time.EffectiveMinutes).ShouldBe((480, 60, 420), "no cause changes W_d");
+        result.Time.ProvisionalMinutes.ShouldBe(provisional);
+        result.Time.UnclassifiedBreakMinutes.ShouldBe(untyped ? 60 : 0, "the real minutes of the break, which are not its provisional part");
+        result.Anomalies.ShouldBe(anomalies);
+        result.Punches.ShouldBe(punches, ignoreOrder: true, "every punch is kept as it came: no cause changes its status");
+    }
+
+    [Fact]
+    public void RN_031_correcting_the_sequence_takes_away_only_its_cause_and_the_review_stays_until_its_punch_is_validated()
+    {
+        // #572 §6 c and d, RN-022 bordes: two entries in a row; the second, out of sequence, went "en revisión" with the signal of D35 (RN-022, D18).
+        var first = In($"{Monday}T08:00");
+        var second = In($"{Monday}T09:00", PunchStatusCode.UnderReview);
+        var exit = Out($"{Monday}T17:00");
+        var days = Week(Monday, Monday);
+
+        var broken = Calculate(days, Later, first, second, exit).ShouldHaveSingleItem();
+        broken.Flags.ShouldBe(WorkdayFlags.Provisional);
+        broken.Anomalies.ShouldBe([new OutOfSequence(second.PunchId)]);
+        (broken.Time.EffectiveMinutes, broken.Time.ProvisionalMinutes).ShouldBe((540, 0), "the punch under review is in no segment");
+
+        // Validated without a correction: the punch is real, but the order is still broken, so the cause stays (RN-031: validating does not restore it).
+        var validated = Calculate(days, Later, first, second with { Status = PunchStatusCode.Valid }, exit).ShouldHaveSingleItem();
+        validated.Flags.ShouldBe(WorkdayFlags.Provisional);
+        validated.Anomalies.ShouldBe([new OutOfSequence(second.PunchId)]);
+        (validated.Time.EffectiveMinutes, validated.Time.ProvisionalMinutes).ShouldBe((540, 0));
+
+        // A correction invalidates the first entry: the order is restored and the cause of sequence goes; the one of review stays while the second entry is
+        // "en revisión", and its segment enters ProvisionalMinutes.
+        var invalidated = first with { Status = PunchStatusCode.Invalidated, Corrected = true };
+        var restored = Calculate(days, Later, invalidated, second, exit).ShouldHaveSingleItem();
+        restored.Flags.ShouldBe(WorkdayFlags.Provisional | WorkdayFlags.Corrected);
+        restored.Anomalies.ShouldBeEmpty();
+        (restored.Time.EffectiveMinutes, restored.Time.ProvisionalMinutes).ShouldBe((480, 480));
+
+        // Validated after the correction: no cause is left.
+        var settled = Calculate(days, Later, invalidated, second with { Status = PunchStatusCode.Valid }, exit).ShouldHaveSingleItem();
+        settled.Flags.ShouldBe(WorkdayFlags.Corrected);
+        (settled.Time.EffectiveMinutes, settled.Time.ProvisionalMinutes).ShouldBe((480, 0));
+    }
+
+    [Theory]
+    [InlineData(PunchStatusCode.Valid, 30)]
+    [InlineData(PunchStatusCode.UnderReview, 480)]
+    public void RN_031_a_late_punch_that_restores_the_order_takes_away_the_cause_of_sequence_and_the_other_causes_stay(PunchStatusCode status, int provisional)
+    {
+        // #572 §6 d: the end of a break at 12:30 arrives before its start, a BreakStart without its type recorded offline at 12:00 and received at 18:00.
+        // Until then the end is out of sequence (valid, or "en revisión" with the signal of D35) and adds nothing; once the start arrives, the order is
+        // restored: the cause of sequence goes, the break without its type keeps its own, and the end under review makes its segment provisional.
+        var entry = In($"{Monday}T08:00");
+        var end = BreakEnd($"{Monday}T12:30", status);
+        var exit = Out($"{Monday}T16:00");
+        var late = Punch(PunchTypeCode.BreakStart, $"{Monday}T12:00", receivedAt: Punches.At($"{Monday}T18:00")) with { BreakType = null };
+
+        var before = Calculate(Week(Monday, Monday), Later, entry, end, exit).ShouldHaveSingleItem();
+        var after = Calculate(Week(Monday, Monday), Later, entry, end, exit, late).ShouldHaveSingleItem();
+
+        before.Flags.ShouldBe(WorkdayFlags.Provisional);
+        before.Anomalies.ShouldBe([new OutOfSequence(end.PunchId)]);
+        (before.Time.EffectiveMinutes, before.Time.ProvisionalMinutes).ShouldBe((480, 0));
+        after.Flags.ShouldBe(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending);
+        after.Anomalies.ShouldBeEmpty();
+        (after.Time.EffectiveMinutes, after.Time.UnclassifiedBreakMinutes, after.Time.ProvisionalMinutes).ShouldBe((480, 30, provisional));
+    }
+
+    [Theory]
     [InlineData(false, false, (int)WorkdayFlags.None)]
     [InlineData(true, false, (int)WorkdayFlags.Corrected)]
     [InlineData(false, true, (int)WorkdayFlags.Disputed)]
