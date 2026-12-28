@@ -15,7 +15,7 @@
 
 1. **Una definición por métrica** (`MET-###`, versionada `met/v1`), construida solo sobre resultados de 03 persistidos en los hechos; ningún reporte reimplementa reglas (fuente única `WorkdayCalculator`, 05 §11.2).
 2. **Tasas = cociente de sumas** del periodo, nunca promedio de tasas diarias; variaciones de tasas en puntos porcentuales y de conteos en % (09 §6.1).
-3. **En revisión cuenta, señalizado** (D18, RN-030): todo valor expone `n_prov`; la UI dice "incluye N provisionales". También son provisionales: faltas `Preliminary`, incapacidades `PendingValidation`, avisos sin clasificar y extra de una semana no terminada.
+3. **En revisión cuenta, señalizado** (D18, RN-030): todo valor expone `n_prov`; la UI dice "incluye N provisionales". También son provisionales: faltas `Preliminary`, incapacidades `PendingValidation`, avisos sin clasificar, pausas sin clasificar (RN-026, RN-031) y extra de una semana no terminada.
 4. **En disputa cuenta con el valor vigente** (RN-162, D14) y se señaliza con `n_disp` y la bandera `Disputed`; correcciones pendientes no alteran nada (RN-020); una objeción al resumen (D29) no cambia cálculos hasta resolverse por corrección.
 5. **Día = `WorkdayDate`** en la `ReferenceTimeZone` del trabajador (RN-002…004); la zona del usuario solo cambia la presentación de horas (Z7). "Por día natural" existe solo en métricas de horas (reparto calendario de RN-049).
 6. **Periodos:** día; semana `[WeekStart, WeekStart+6]` con `L.week_start_day` del tenant (RN-006, lunes por defecto); mes y año calendario; año por aniversario solo en vacaciones (RN-100); periodo de nómina (`PayPeriod`) como grano adicional.
@@ -341,7 +341,7 @@ Ejemplo de referencia usado en varias fichas (salvo indicación): centro León, 
 #### MET-018 · Horas trabajadas efectivas
 - **Fórmula:** `HT = Σ_{R} W_d / 60` (todas las fechas, con o sin horario); `HT_prov = Σ ProvisionalMinutes / 60`; `HT_disp = Σ DisputedMinutes / 60`; `HT_porDía = HT / |TRAB|`. **Por día natural:** se reasignan `MinutesPrev/Same/NextCalendarDate` a su fecha calendario (RN-049).
 - **Unidad · Gran.:** horas · D S M A P · **Cortes:** `ORG`, `MOD`, `TJ` (`WorkdayType`), tipo de día, `TRAB`.
-- **Bordes:** incompletas aportan solo tramos cerrados (RN-025); `EmergencyMinutes` incluidos y desglosados; exentos solo en la vista "toda la plantilla".
+- **Bordes:** incompletas aportan solo tramos cerrados (RN-025); `EmergencyMinutes` incluidos y desglosados; exentos solo en la vista "toda la plantilla". `ProvisionalMinutes` incluye la parte de `W_d` de las pausas sin clasificar como unión con los tramos en revisión (RN-027), y así `HT_prov`; su desglose por causa es una parte posterior (10 BLK-F1-016) y la duración real de esas pausas no se suma a `HT`.
 - **RN:** RN-027, 045, 049, 089 · **Para:** T, J, RH, Dir, Nom · **Semáforo:** n/a.
 - **Ej.:** 14,212 h (61 h provisionales, 8 h en disputa); 7.93 h por día trabajado.
 
