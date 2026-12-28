@@ -2,7 +2,7 @@ import type { TimesheetProgressCounts } from '@jornada/api-client';
 import { addDays, startOfWeek } from '@jornada/ui-web';
 import { countOf } from '../home/dashboard';
 
-/** UX-024 for HR and managers, the conformity of a week (BLK-F1-028 part 28g-2a): its place in "Asistencia" (09 §3.5). */
+/** The conformity view for HR and managers (no UX id yet, PA-028-60), the conformity of a week (BLK-F1-028 part 28g-2a): its place in "Asistencia" (09 §3.5). */
 export const TIMESHEET_PROGRESS_PATH = '/asistencia/resumenes-semanales';
 
 /** The permission the API reads the progress with (07 GET /timesheets, Timesheet.View: MGR over the team, HR, ADM, PAY and AUD), held over others. */

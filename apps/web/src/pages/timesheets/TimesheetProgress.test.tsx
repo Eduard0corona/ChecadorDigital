@@ -153,7 +153,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('UX-024 for HR and managers: the conformity of a week (07 GET /timesheets, MET-046; BLK-F1-028 part 28g-2a)', () => {
+describe('The conformity view for HR and managers (no UX id yet, PA-028-60): the conformity of a week (07 GET /timesheets, MET-046; BLK-F1-028 part 28g-2a)', () => {
   it('opens on the last week that ended, from the menu, with the counts of the API and their rates over the answered or expired', async () => {
     const { sent } = renderProgress(hr);
 

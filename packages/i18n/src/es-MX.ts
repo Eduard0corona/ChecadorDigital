@@ -359,7 +359,7 @@ export const esMX = {
     attendance: 'Asistencia',
     // UX-072 (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c), for whoever reads the corrections of others.
     corrections: 'Correcciones y disputas',
-    // UX-024 for HR and managers (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week, for whoever reads them over others.
+    // The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week, for whoever reads them over others.
     timesheetProgress: 'Resúmenes semanales',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',

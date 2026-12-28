@@ -59,7 +59,7 @@ function stamp(t: Translate, instant: string): string {
 }
 
 /**
- * UX-024 for HR and managers (BLK-F1-028 part 28g-2a; 09 §3.5 "Asistencia"; 07 `GET /timesheets`, Timesheet.View over others): the conformity of the
+ * The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a; 09 §3.5 "Asistencia"; 07 `GET /timesheets`, Timesheet.View over others): the conformity of the
  * weekly summaries of one week in the scope of the person, which the API decides (D63): the counts of MET-046 and the last version of each worker, a
  * page at a time. The week goes in the address (`?semana=`, any day of it) and opens on the last one that ended; its first day is that of the tenant
  * (`useWeekStart`, RN-006). A counter filters the list (`?estado=`, 07 `status`), never the counts. A version past its term without an answer is

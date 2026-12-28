@@ -188,7 +188,7 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/asistencia': <PunchReviewsPage />,
   // UX-072 "Correcciones y disputas" (BLK-F1-022 part 22c): the corrections by tab, each opening its page below.
   '/asistencia/correcciones': <CorrectionsPage />,
-  // UX-024 for HR and managers (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week in the scope of the person.
+  // The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week in the scope of the person.
   [TIMESHEET_PROGRESS_PATH]: <TimesheetProgressPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,

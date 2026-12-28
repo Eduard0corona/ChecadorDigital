@@ -965,7 +965,7 @@ test('el administrador configura la organización desde la web: asistente, razó
     await capture(page, `admin-aprobaciones-${String(width)}`);
   }
 
-  // 20. "Resúmenes semanales" (UX-024 for HR; BLK-F1-028 part 28g-2a), from the menu: the administrator reads the conformity of the whole organization
+  // 20. "Resúmenes semanales" (the conformity view for HR, no UX id yet, PA-028-60; BLK-F1-028 part 28g-2a), from the menu: the administrator reads the conformity of the whole organization
   // (Timesheet.View), opening on the last week that ended. A run in CI may find no summary issued for it yet, and a database used before may show its
   // counters and workers: the empty state or the table. Read-only, with axe and its capture at both widths.
   const progress = page.waitForResponse(
@@ -977,10 +977,17 @@ test('el administrador configura la organización desde la web: asistente, razó
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'Resúmenes semanales' })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/asistencia/resumenes-semanales');
-  expect((await progress).status()).toBe(200);
-  const progressShown = page
-    .getByRole('heading', { level: 2, name: 'No hay resúmenes de esta semana a tu alcance' })
-    .or(page.getByRole('table', { name: /^Resúmenes de la semana del / }));
+  const progressResponse = await progress;
+  expect(progressResponse.status()).toBe(200);
+  // The answer says which of the two states the page must show: the empty state with no summary issued, the table otherwise.
+  const { counts } = (await progressResponse.json()) as { counts: { issued: number | string } };
+  const progressShown =
+    Number(counts.issued) === 0
+      ? page.getByRole('heading', {
+          level: 2,
+          name: /^No encontramos resúmenes a tu alcance para la semana que empieza el /,
+        })
+      : page.getByRole('table', { name: /^Resúmenes de la semana del / });
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(progressShown).toBeVisible();

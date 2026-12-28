@@ -50,8 +50,8 @@ semanal" (UX-024, `/mi/semana`), que muestra la lista o su estado vacío según 
 y una versión que no existe ("No encontramos este resumen", sin "Sí, estoy de acuerdo" ni "No, quiero objetar"), cada
 una con axe y su captura a 360 y 1280 px.
 Desde BLK-F1-028 (parte 28g-2a) el paso 20 de `specs/web-admin.spec.ts` abre, desde el menú, "Resúmenes semanales"
-(UX-024 de RH, `/asistencia/resumenes-semanales`) en la última semana terminada: el estado vacío o la tabla, según lo
-que haya emitido `IssueTimesheetsJob`, solo lectura, con axe y su captura a 360 y 1280 px.
+(la vista de conformidad de RH, sin id de UX todavía por `PA-028-60`; `/asistencia/resumenes-semanales`) en la última semana terminada: el estado vacío o la tabla, según los conteos que devuelva la API (lo
+que haya emitido `IssueTimesheetsJob`), solo lectura, con axe y su captura a 360 y 1280 px.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.
