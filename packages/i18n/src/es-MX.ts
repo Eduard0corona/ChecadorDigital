@@ -522,6 +522,8 @@ export const esMX = {
       title: 'Mi equipo hoy',
       intro:
         'Quién está, quién no ha registrado su entrada y quién tiene algo en revisión, de lo más urgente a lo menos urgente. Se actualiza cada 30 segundos.',
+      // The way to the conformity of the weekly summaries of the team (BLK-F1-028 part 28g-2a), with the permission of that page.
+      summaries: 'Ver los resúmenes semanales del equipo',
       filters: {
         legend: 'Qué personas ver',
         shift: 'Turno',
@@ -1892,9 +1894,16 @@ export const esMX = {
         NoResponse: 'Sin respuesta',
         other: 'En otro estado',
       },
+      // PA-028-61 (recommendation of comment 8166089565): the week is the one of the rule in force today; an empty one is not a proven absence.
       empty: {
-        title: 'No hay resúmenes de esta semana a tu alcance',
-        body: 'Los resúmenes se entregan después de que termina la semana. Elige otra semana o revisa más tarde.',
+        title: 'No encontramos resúmenes a tu alcance para la semana que empieza el {{date}}',
+        body: 'Esa semana es la de la regla de inicio vigente hoy en tu empresa. Si la regla cambió, los resúmenes de esa época pueden estar en una semana que empieza otro día. También puede ser que aún no se entreguen.',
+      },
+      rule: 'Las semanas empiezan en {{weekday}}, según la regla vigente hoy en tu empresa. Si esa regla cambió, una semana anterior pudo empezar otro día y esta página no lo sabe.',
+      unresolved: {
+        title: 'No podemos ubicar esa semana sin ambigüedad',
+        body: 'El {{date}} no es un primer día de semana con la regla vigente hoy en tu empresa ({{weekday}}). Pudo serlo con una regla anterior: esta página no lo puede saber, así que no la cambia por otra.',
+        link: 'Ver la semana que empieza el {{date}}',
       },
       emptyFiltered: 'Ningún trabajador tiene ese estado esta semana.',
       weekLoading: 'Leyendo en qué día empieza la semana de tu empresa…',

@@ -21,11 +21,12 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { CalendarCheck } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { offsetText, shownStatus } from '../my/timesheets';
 import { formatCount, formatRate, todayOf, useWeekStart, validDate } from '../reports/reports';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { weekdayText } from '../reviews/evidence';
 import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
 import {
   countsOf,
@@ -73,10 +74,10 @@ export function TimesheetProgressPage() {
   const weekStartDay = weekStart.data ?? null;
   const asked = validDate(search.get('semana'));
   const filter = progressStatusOf(search.get('estado') ?? '');
-  const week =
-    weekStartDay === null
-      ? null
-      : startOfWeek(asked ?? lastClosedWeek(today, weekStartDay), weekStartDay);
+  // The rule read is the one in force today (`useWeekStart`), not evidence of the rule of a past week (RN-006 has validities; recommendation of comment
+  // 8166089565, PA-028-61): a date of the address is never moved to another first day; one that is not a first day under today's rule is said so.
+  const week = weekStartDay === null ? null : (asked ?? lastClosedWeek(today, weekStartDay));
+  const aligned = week === null || weekStartDay === null ? null : startOfWeek(week, weekStartDay);
   const go = (next: { week: string; filter: ProgressStatus | null }) => {
     setSearch(
       { semana: next.week, ...(next.filter === null ? {} : { estado: next.filter }) },
@@ -91,7 +92,7 @@ export function TimesheetProgressPage() {
       <p className="max-w-prose text-muted-foreground">
         {t(($) => $.page.timesheetProgress.intro)}
       </p>
-      {week === null || weekStartDay === null ? (
+      {week === null || weekStartDay === null || aligned === null ? (
         weekStart.isPending || weekStart.isFetching ? (
           <p className="text-note text-muted-foreground">
             {t(($) => $.page.timesheetProgress.weekLoading)}
@@ -110,8 +111,13 @@ export function TimesheetProgressPage() {
             </Button>
           </div>
         )
+      ) : aligned !== week ? (
+        <Unresolved aligned={aligned} asked={week} filter={filter} />
       ) : (
         <>
+          <p className="max-w-prose text-note text-muted-foreground">
+            {t(($) => $.page.timesheetProgress.rule, { weekday: weekdayText(t, week) })}
+          </p>
           <PeriodPicker
             granularity="week"
             onChange={(value) => {
@@ -133,6 +139,49 @@ export function TimesheetProgressPage() {
           />
         </>
       )}
+    </section>
+  );
+}
+
+/**
+ * A week of the address that is not a first day under the rule read today: it cannot be resolved without ambiguity, since it may have been the first
+ * day under an earlier rule. Nothing is asked of `GET /timesheets` and the address is kept; the week that starts by today's rule is offered as a choice.
+ */
+function Unresolved({
+  asked,
+  aligned,
+  filter,
+}: {
+  asked: string;
+  aligned: string;
+  filter: ProgressStatus | null;
+}) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const search = new URLSearchParams({
+    semana: aligned,
+    ...(filter === null ? {} : { estado: filter }),
+  });
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex max-w-prose flex-col gap-2 rounded-card border border-status-review bg-status-review-background p-4"
+    >
+      <h2 className="font-semibold" id={headingId}>
+        {t(($) => $.page.timesheetProgress.unresolved.title)}
+      </h2>
+      <p>
+        {t(($) => $.page.timesheetProgress.unresolved.body, {
+          date: formatLocalDate(asked),
+          weekday: weekdayText(t, aligned),
+        })}
+      </p>
+      <Link
+        className="inline-flex min-h-touch items-center self-start text-primary underline underline-offset-4"
+        to={{ search: `?${search.toString()}` }}
+      >
+        {t(($) => $.page.timesheetProgress.unresolved.link, { date: formatLocalDate(aligned) })}
+      </Link>
     </section>
   );
 }
@@ -205,7 +254,7 @@ function Progress({
       <EmptyState
         body={t(($) => $.page.timesheetProgress.empty.body)}
         icon={CalendarCheck}
-        title={t(($) => $.page.timesheetProgress.empty.title)}
+        title={t(($) => $.page.timesheetProgress.empty.title, { date: formatLocalDate(week) })}
       />
     );
   }

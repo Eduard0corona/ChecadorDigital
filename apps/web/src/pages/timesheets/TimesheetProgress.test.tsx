@@ -73,8 +73,10 @@ interface Api {
   weekStart?: string | Reply;
 }
 
-function renderProgress(session: ReturnType<typeof sessionOf>, api: Api = {}, path = PATH) {
+function renderProgress(initial: ReturnType<typeof sessionOf>, api: Api = {}, path = PATH) {
   const sent: { path: string; search: URLSearchParams }[] = [];
+  // The session the BFF answers now: a test may change it (authorization lost) and read the session again.
+  const current = { session: initial };
   vi.stubGlobal('fetch', (url: string) => {
     const parsed = new URL(url, 'https://web.test');
     sent.push({ path: parsed.pathname, search: parsed.searchParams });
@@ -90,7 +92,7 @@ function renderProgress(session: ReturnType<typeof sessionOf>, api: Api = {}, pa
       );
     switch (parsed.pathname) {
       case '/api/v1/bff/session':
-        return reply({ status: 200, body: session });
+        return reply({ status: 200, body: current.session });
       case '/api/v1/reports/attendance': {
         const weekStart = api.weekStart ?? 'Monday';
         return reply(
@@ -118,8 +120,9 @@ function renderProgress(session: ReturnType<typeof sessionOf>, api: Api = {}, pa
     }
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient, current };
 }
 
 const reads = (sent: { path: string; search: URLSearchParams }[]) =>
@@ -305,21 +308,94 @@ describe('UX-024 for HR and managers: the conformity of a week (07 GET /timeshee
     expect(screen.getByRole('heading', { level: 2, name: 'Trabajadores' })).toHaveFocus();
   });
 
-  it('moves week by week and reads any day of the week in the address as its first day', async () => {
+  it('moves week by week, with neither the counters nor the rows of the previous week while the next one loads', async () => {
     const user = userEvent.setup();
-    const { sent, router } = renderProgress(hr, {}, `${PATH}?semana=2026-12-10`);
+    let release: (reply: Reply) => void = () => undefined;
+    const { sent, router } = renderProgress(hr, {
+      progress: (search) =>
+        search.get('weekStart') === '2026-11-30'
+          ? new Promise<Reply>((resolve) => {
+              release = resolve;
+            })
+          : {
+              status: 200,
+              body: { weekStart: '2026-12-07', counts: counts(), items: WEEK, nextCursor: null },
+            },
+    });
 
     await screen.findByRole('table', { name: /del 07\/12\/2026 al 13\/12\/2026/ });
     await user.click(screen.getByRole('button', { name: 'Periodo anterior' }));
-    await screen.findByRole('table', { name: /del 30\/11\/2026 al 06\/12\/2026/ });
     expect(router.state.location.search).toBe('?semana=2026-11-30');
+    // Loading the week of 30-nov: nothing of the week of 7-dic is shown or announced under it.
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('Ana')).toBeNull();
+    expect(tile('Entregados')).toBeUndefined();
+    expect(screen.queryByText(/^Se muestran? \d+ trabajador/)).toBeNull();
+
+    release({
+      status: 200,
+      body: {
+        weekStart: '2026-11-30',
+        counts: counts({
+          issued: 1,
+          pending: 0,
+          acknowledged: 1,
+          objected: 0,
+          noResponse: 0,
+          closed: 1,
+          acknowledgedAnyVersion: 1,
+          objectedDates: 0,
+        }),
+        items: [item('Fede')],
+        nextCursor: null,
+      },
+    });
+    await screen.findByRole('table', { name: /del 30\/11\/2026 al 06\/12\/2026/ });
+    expect(tile('Entregados')).toHaveTextContent(/^Entregados\s*1/);
+    expect(screen.getByText('Se muestra 1 trabajador.')).toBeInTheDocument();
     expect(reads(sent)).toEqual(['weekStart=2026-12-07&limit=50', 'weekStart=2026-11-30&limit=50']);
+  });
+
+  it('keeps a week of the address that is not a first day under the rule of today, says so and offers the aligned one, never asking for it', async () => {
+    const user = userEvent.setup();
+    const { sent, router } = renderProgress(hr, {}, `${PATH}?semana=2026-12-10&estado=Objected`);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: 'No podemos ubicar esa semana sin ambigüedad',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /^El 10\/12\/2026 no es un primer día de semana con la regla vigente hoy en tu empresa \(Lunes\)/,
+      ),
+    ).toBeVisible();
+    expect(router.state.location.search).toBe('?semana=2026-12-10&estado=Objected');
+    expect(reads(sent)).toEqual([]);
+    expect(screen.queryByRole('table')).toBeNull();
+
+    await user.click(screen.getByRole('link', { name: 'Ver la semana que empieza el 07/12/2026' }));
+    expect(router.state.location.search).toBe('?semana=2026-12-07&estado=Objected');
+    await screen.findByRole('table', { name: /del 07\/12\/2026 al 13\/12\/2026/ });
+    expect(reads(sent)).toEqual(['weekStart=2026-12-07&status=Objected&limit=50']);
+  });
+
+  it('keeps the canonical date of a link to a past week that is a first day under the rule of today', async () => {
+    const { sent, router } = renderProgress(hr, {}, `${PATH}?semana=2026-11-02`);
+
+    await screen.findByRole('table', { name: /del 02\/11\/2026 al 08\/11\/2026/ });
+    expect(router.state.location.search).toBe('?semana=2026-11-02');
+    expect(reads(sent)).toEqual(['weekStart=2026-11-02&limit=50']);
   });
 
   it('takes the first day of the week of the tenant, never Monday as a constant (RN-006)', async () => {
     const { sent } = renderProgress(hr, { weekStart: 'Sunday' });
 
     await screen.findByRole('table', { name: /del 06\/12\/2026 al 12\/12\/2026/ });
+    expect(
+      screen.getByText(/^Las semanas empiezan en Domingo, según la regla vigente hoy/),
+    ).toBeVisible();
     expect(reads(sent)).toEqual(['weekStart=2026-12-06&limit=50']);
   });
 
@@ -368,10 +444,51 @@ describe('UX-024 for HR and managers: the conformity of a week (07 GET /timeshee
       }),
     });
 
+    // A valid week without summaries is said for the week of the rule of today, never as a proven absence (PA-028-61).
     expect(
-      await screen.findByRole('heading', { name: 'No hay resúmenes de esta semana a tu alcance' }),
+      await screen.findByRole('heading', {
+        name: 'No encontramos resúmenes a tu alcance para la semana que empieza el 07/12/2026',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/^Esa semana es la de la regla de inicio vigente hoy en tu empresa/),
     ).toBeVisible();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('No podemos ubicar esa semana sin ambigüedad')).toBeNull();
+  });
+
+  it('a Sunday-start tenant: a Monday in the address is a week it cannot resolve, not an empty one', async () => {
+    const { sent } = renderProgress(hr, { weekStart: 'Sunday' }, `${PATH}?semana=2026-12-07`);
+
+    expect(
+      await screen.findByRole('heading', { name: 'No podemos ubicar esa semana sin ambigüedad' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Ver la semana que empieza el 06/12/2026' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/No encontramos resúmenes/)).toBeNull();
+    expect(reads(sent)).toEqual([]);
+  });
+
+  it('says when the progress cannot be read, and reads it again', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    const { sent } = renderProgress(hr, {
+      progress: () =>
+        failing
+          ? { status: 429, body: { status: 429, code: 'RateLimited', traceId: TRACE } }
+          : {
+              status: 200,
+              body: { weekStart: '2026-12-07', counts: counts(), items: WEEK, nextCursor: null },
+            },
+    });
+
+    const retry = await screen.findByRole('button', { name: 'Reintentar' });
+    expect(screen.queryByRole('table')).toBeNull();
+    failing = false;
+    await user.click(retry);
+    expect(await screen.findByRole('table')).toBeVisible();
+    expect(reads(sent)).toEqual(['weekStart=2026-12-07&limit=50', 'weekStart=2026-12-07&limit=50']);
   });
 
   it('says when the first day of the week cannot be read, and reads it again', async () => {
@@ -414,5 +531,50 @@ describe('UX-024 for HR and managers: the conformity of a week (07 GET /timeshee
       }),
     ).toBeNull();
     expect(reads(sent)).toEqual([]);
+  });
+
+  it('offers the same page to a manager, from the menu and from "Mi equipo hoy", with the same permission (PA-028-60)', async () => {
+    renderProgress(
+      { ...sessionOf(['Timesheet.View', 'Report.View', 'Team.View']), roles: ['Manager'] },
+      {},
+      '/equipo',
+    );
+
+    const link = await screen.findByRole('link', {
+      name: 'Ver los resúmenes semanales del equipo',
+    });
+    expect(link).toHaveAttribute('href', PATH);
+    expect(
+      within(screen.getByRole('navigation', { name: 'Menú principal' })).getByRole('link', {
+        name: 'Resúmenes semanales',
+      }),
+    ).toHaveAttribute('href', PATH);
+  });
+
+  it('never shows people to an executive viewer, who holds no Timesheet.View', async () => {
+    const { sent } = renderProgress({
+      ...sessionOf(['Report.View']),
+      roles: ['ExecutiveViewer'],
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sin acceso' })).toBeVisible();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Menú principal' })).queryByRole('link', {
+        name: 'Resúmenes semanales',
+      }),
+    ).toBeNull();
+    expect(reads(sent)).toEqual([]);
+  });
+
+  it('shows nothing of the week once the session no longer holds Timesheet.View', async () => {
+    const { queryClient, current } = renderProgress(hr);
+
+    expect(await screen.findByRole('rowheader', { name: 'Ana' })).toBeVisible();
+    current.session = sessionOf([]);
+    await queryClient.invalidateQueries();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sin acceso' })).toBeVisible();
+    expect(screen.queryByText('Ana')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 });
