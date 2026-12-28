@@ -296,7 +296,7 @@ schedule:
     breaks: [{ start: "01:00", end: "01:30", countsAsWork: true }]
 punches:
   - { type: ClockIn,    local: "2027-01-18T21:55" }
-  - { type: BreakStart, local: "2027-01-19T01:00" }
+  - { type: BreakStart, local: "2027-01-19T01:00", breakType: Meal }
   - { type: BreakEnd,   local: "2027-01-19T01:30" }
   - { type: ClockOut,   local: "2027-01-19T05:20" }
 expect:
