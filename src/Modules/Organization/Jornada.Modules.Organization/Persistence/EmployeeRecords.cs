@@ -13,7 +13,7 @@ internal sealed class Employee : ITenantOwned, IAudited
 
     /// <summary>
     /// The <c>ImportJob</c> that created the row (06 ENT-ImportJob, Procedencia de los efectos; P-09, opción A): set only in the insert of an imported
-    /// registration, never afterwards (db/security/090_import_provenance.sql refuses any change), and never a foreign key, so the purge of the job keeps it.
+    /// registration, never afterwards (a later trigger of db/security refuses any change), and never a foreign key, so the purge of the job keeps it.
     /// A pseudonymised metadatum: never in responses, logs nor telemetry.
     /// </summary>
     public Guid? SourceImportJobId { get; set; }
@@ -86,7 +86,7 @@ internal sealed class Employment : ITenantOwned, IAudited
 
     /// <summary>
     /// The <c>ImportJob</c> that created the row (06 ENT-ImportJob, Procedencia de los efectos; P-09, opción A): set only in the insert of an imported
-    /// registration, never afterwards (db/security/090_import_provenance.sql refuses any change), and never a foreign key, so the purge of the job keeps it.
+    /// registration, never afterwards (a later trigger of db/security refuses any change), and never a foreign key, so the purge of the job keeps it.
     /// A pseudonymised metadatum: never in responses, logs nor telemetry.
     /// </summary>
     public Guid? SourceImportJobId { get; set; }
@@ -138,7 +138,7 @@ internal sealed class EmployeeAssignment : ITenantOwned, IAudited
 
     /// <summary>
     /// The <c>ImportJob</c> that created the row (06 ENT-ImportJob, Procedencia de los efectos; P-09, opción A): set only in the insert of an imported
-    /// registration, never afterwards (db/security/090_import_provenance.sql refuses any change), and never a foreign key, so the purge of the job keeps it.
+    /// registration, never afterwards (a later trigger of db/security refuses any change), and never a foreign key, so the purge of the job keeps it.
     /// A pseudonymised metadatum: never in responses, logs nor telemetry.
     /// </summary>
     public Guid? SourceImportJobId { get; set; }

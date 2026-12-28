@@ -380,8 +380,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         {
             entity.ToTable("Employee", static table =>
             {
-                // Provenance (db/security/090_import_provenance.sql): SourceImportJobId never changes once the row exists. Declared so that EF saves without
-                // OUTPUT, which SQL Server refuses on a table with triggers.
+                // Provenance (06 ENT-ImportJob, Procedencia de los efectos): the trigger that keeps SourceImportJobId immutable comes in a later step, once
+                // every writer runs this model (review 8139477909 of #566). Declared now so that EF already saves without OUTPUT, which SQL Server refuses on a
+                // table with triggers: a binary of this model works with and without the trigger.
                 table.HasTrigger("TR_Employee_SourceImportJobId");
                 table.HasCheckConstraint("CK_Employee_DataLifecycleState", "[DataLifecycleState] IN ('Active', 'Blocked', 'Dissociated')");
 
@@ -436,8 +437,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         {
             entity.ToTable("Employment", static table =>
             {
-                // Provenance (db/security/090_import_provenance.sql): SourceImportJobId never changes once the row exists. Declared so that EF saves without
-                // OUTPUT, which SQL Server refuses on a table with triggers.
+                // Provenance (06 ENT-ImportJob, Procedencia de los efectos): the trigger that keeps SourceImportJobId immutable comes in a later step, once
+                // every writer runs this model (review 8139477909 of #566). Declared now so that EF already saves without OUTPUT, which SQL Server refuses on a
+                // table with triggers: a binary of this model works with and without the trigger.
                 table.HasTrigger("TR_Employment_SourceImportJobId");
                 table.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
                 table.HasCheckConstraint("CK_Employment_PayPeriodFrequency", "[PayPeriodFrequency] IN ('Weekly', 'Biweekly14', 'Semimonthly', 'Monthly')");
@@ -475,8 +477,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         {
             entity.ToTable("EmployeeAssignment", static table =>
             {
-                // Provenance (db/security/090_import_provenance.sql): SourceImportJobId never changes once the row exists. Declared so that EF saves without
-                // OUTPUT, which SQL Server refuses on a table with triggers.
+                // Provenance (06 ENT-ImportJob, Procedencia de los efectos): the trigger that keeps SourceImportJobId immutable comes in a later step, once
+                // every writer runs this model (review 8139477909 of #566). Declared now so that EF already saves without OUTPUT, which SQL Server refuses on a
+                // table with triggers: a binary of this model works with and without the trigger.
                 table.HasTrigger("TR_EmployeeAssignment_SourceImportJobId");
                 table.HasCheckConstraint("CK_EmployeeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
             });
@@ -968,8 +971,8 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         {
             entity.ToTable("ImportJob", static table =>
             {
-                // Coverage (db/security/090_import_provenance.sql): ProvenanceVersion is set once, by the admission, and never changed. Declared so that EF
-                // saves without OUTPUT.
+                // Coverage (06 ENT-ImportJob, Procedencia de los efectos): the trigger that keeps ProvenanceVersion set once comes in a later step, after the
+                // barrier of versions (review 8139477909 of #566). Declared now so that EF already saves without OUTPUT.
                 table.HasTrigger("TR_ImportJob_ProvenanceVersion");
                 table.HasCheckConstraint("CK_ImportJob_Kind", $"[Kind] IN ({Quoted(ImportVocabulary.Kinds)})");
                 table.HasCheckConstraint("CK_ImportJob_Status", $"[Status] IN ({Quoted(ImportVocabulary.Statuses)})");

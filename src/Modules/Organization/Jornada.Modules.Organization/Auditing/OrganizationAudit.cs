@@ -339,7 +339,7 @@ internal static class OrganizationAudit
             nameof(Persistence.Employee.NssCipher), nameof(Persistence.Employee.NssBlindIndex),
 
             // The provenance of an imported registration (06 ENT-ImportJob, Procedencia de los efectos): set once in the insert and never changed
-            // (db/security/090_import_provenance.sql), a pseudonymised metadatum kept out of the entries; the import audits itself (ImportCommitted).
+            // (a later trigger of db/security keeps it), a pseudonymised metadatum kept out of the entries; the import audits itself (ImportCommitted).
             nameof(Persistence.Employee.SourceImportJobId),
         ]);
 
