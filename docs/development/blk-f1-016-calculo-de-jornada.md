@@ -2,7 +2,7 @@
 
 > **Estado (6-dic-2026):** terminado. Las cinco partes están en `main`: 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)), 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)), 16d ([Eduard0corona/ChecadorDigital#229](https://github.com/Eduard0corona/ChecadorDigital/pull/229)) y 16e ([Eduard0corona/ChecadorDigital#230](https://github.com/Eduard0corona/ChecadorDigital/pull/230)). Este PR atiende el MINOR de la 16e: el `S_d` de CP-01 y CP-03 se prueba también con el cálculo de Scheduling (§5).
 >
-> **Alineación con RN-026 «Pausa sin clasificar» (28-dic-2026):** el dueño decidió que un `BreakStart` sin tipo ni se descuenta ni se acredita (PR de documentación #563, sin fusionar). El cálculo de pausas sin tipo de la 16b (§2) se reemplaza en dos partes nuevas: la parte 16a de la alineación, el motor y su persistencia sin migración (§6), y la parte 16b, la columna, los contratos, la API, la exportación y la web (§7). La parte 16c de la alineación solo agrega pruebas de las tres causas de `Provisional` de RN-031 (#572): un marcaje en revisión, una anomalía `OutOfSequence` y una pausa sin clasificar (§8).
+> **Alineación con RN-026 «Pausa sin clasificar» (28-dic-2026):** el dueño decidió que un `BreakStart` sin tipo ni se descuenta ni se acredita (PR de documentación #563, sin fusionar). El cálculo de pausas sin tipo de la 16b (§2) se reemplaza en dos partes nuevas: la parte 16a de la alineación, el motor y su persistencia sin migración (§6), y la parte 16b, la columna, los contratos, la API, la exportación y la web (§7). La parte 16c de la alineación solo agrega pruebas de las tres causas de `Provisional` de RN-031 (#572): un marcaje en revisión, una anomalía `OutOfSequence` y una pausa sin clasificar (§8). La parte 16d cambia solo la web: la jornada provisional dice «Cálculo provisional» y, en su día, las causas que sus datos prueban (§9).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
@@ -867,3 +867,101 @@ Revertir el PR (*squash*). Solo agrega pruebas y esta sección: no hay código, 
 ### Cambios a docs propuestos
 
 Ninguno nuevo. Lo que estas pruebas confirman es lo que #572 ya propone para 03 RN-022, RN-030 y RN-031, 04 §1 y 06 ENT-WorkdayRecord; su tabla del §2.3 («Qué falta») puede apuntar a estas pruebas cuando se consolide.
+
+## 9. Rótulos de una jornada provisional por causa en la web (alineación con RN-031, parte 16d)
+
+> Rama `blk/f1-016-rotulos-provisional`, apilada sobre la 16c (PR [#573](https://github.com/Eduard0corona/ChecadorDigital/pull/573), `839a5673`). **Solo la web y `@jornada/i18n`:** no cambia el cálculo, la API, el cliente generado ni `docs/normative/**`. Sigue la respuesta 2 de la revisión de #572 ([comentario 8146260887](https://github.com/Eduard0corona/ChecadorDigital/pull/572#issuecomment-8146260887)). Esa respuesta recomienda una insignia general «Cálculo provisional» con las causas demostradas debajo, sin cambiar la insignia del estado de un marcaje y sin inferir una causa de un dato histórico o nulo. Es una recomendación técnica del asistente autorizado por Eduardo, no una ratificación del dueño.
+>
+> Antes, la web decía «En revisión» (la palabra del estado de un marcaje) en toda jornada `Provisional`. Eso era falso con el marcaje ya validado y la secuencia todavía rota, y cuando la única causa era una pausa sin clasificar.
+
+### Textos
+
+| Dónde | Texto | Clave |
+|---|---|---|
+| Insignia de la jornada `Provisional` (detalle, lista y calendario) | «Cálculo provisional» | `workday.flag.provisional`; `page.workdays.history.calendar.marks.provisional` en la leyenda |
+| Causa: un marcaje de la jornada está en revisión | «Marcaje en revisión» | `page.workdays.summary.causes.UnderReview` |
+| Causa: la secuencia sigue rota | «Secuencia por corregir» | `page.workdays.summary.causes.OutOfSequence` |
+| Causa: una pausa sin clasificar | «Pausa sin clasificar» (el texto y el ícono del *chip* de la 16b) | `page.workdays.summary.flags.UnclassifiedBreakPending` |
+| Nombre accesible de la insignia con sus causas | «Cálculo provisional: marcaje en revisión, secuencia por corregir y pausa sin clasificar» (las que haya, unidas con `Intl.ListFormat` `es-MX`) | `page.workdays.summary.causes.name` y `…causes.spoken.*` |
+
+### Lugares
+
+| Lugar | Antes | Ahora |
+|---|---|---|
+| El día de una jornada (`WorkdayDay.tsx`: `WorkdaySummary`, `WorkdayFlags`, `ProvisionalBadge`), del trabajador (UX-021) y de RR. HH. o del jefe (UX-055) | `StatusBadge` «En revisión» y, aparte, el *chip* «Pausa sin clasificar» | La insignia «Cálculo provisional» (el aspecto del estado *review* de 09 §2.2 con su propio texto). Si el día prueba alguna causa, la insignia y los *chips* de las causas forman un `role="group"` con el nombre accesible de arriba; la pausa sin clasificar es una de las causas y ya no un *chip* aparte |
+| Las listas del mes y de la semana (`WorkdayDaysTable`) | «En revisión» | «Cálculo provisional» solo, sin causas. El *chip* «Pausa sin clasificar» sigue saliendo por la bandera, como en la 16b |
+| El calendario del mes (`MonthCalendar`, `dayMarkOf`, `dayStateText`, `flagText`) | La marca `review` y «En revisión» en el nombre del día y en la leyenda | La marca `provisional` (mismo ícono y color) y «Cálculo provisional» |
+
+**Encontrados y sin cambio** (fuera de esta parte):
+
+- La insignia del estado de un marcaje (`PunchStatusBadge` en `WorkdayTimeline`, el recibo y las revisiones): sigue diciendo «En revisión».
+- `HistorySummary`. Dice «Días en revisión» para `totals.underReviewDays`, que el servidor cuenta como `IsProvisional ∨ marcaje en revisión` (`MySummary.cs:155`), y «De lo trabajado, {{duration}} está en revisión» para `HT_prov`. El resumen del día dice «De lo trabajado, en revisión» para `ProvisionalMinutes`, que también incluye la parte de una pausa sin clasificar (16b). Son cuentas y minutos, no la bandera de una jornada, y tienen la misma imprecisión: queda como seguimiento.
+- La matriz de reportes: su estado `UnderReview`, «En revisión», sale de `IsProvisional ∨ marcaje en revisión` (`AttendanceMatrix.cs:113`), y su CSV escribe «En revisión» (`ReportCsv.cs:145`). Lo define Reporting en el servidor y lo comparten la web y el CSV, así que queda como seguimiento.
+- «Hoy en el equipo» (`TeamTodayPage`, `team.ts`) y el tablero de RR. HH.: «En revisión» cuenta personas con un marcaje en revisión (MET-005), otro concepto. Sin cambio.
+- La app móvil no tiene vistas de jornadas (solo la sesión, la activación y el inicio), así que no hay nada que cambiar. No hay PDF de jornadas: el PDF de reportes responde 422 hasta 29h-2. La web no tiene vista del resumen semanal.
+- Las pruebas e2e (`tests/e2e/specs/web-jornada.spec.ts`) no esperan el rótulo de una jornada provisional: no hubo que cambiarlas.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las causas solo se muestran en el día de la jornada**, que tiene los marcajes de la fecha con su estado de ahora (`WorkdayDetail.punches`). La lista y el calendario juntan las jornadas de una fecha y solo usan sus banderas, así que dicen «Cálculo provisional» sin adivinar una causa.
+- `SUPUESTO:` **«Marcaje en revisión» sale del estado de los marcajes de esa jornada ahora**, el mismo que muestra la línea del tiempo. Los marcajes de la jornada son los de sus tramos y pausas más los de sus incidencias, porque un marcaje fuera de secuencia no está en ningún tramo (RN-022). No se usa el estado guardado en los tramos: un marcaje validado cuyo recálculo está pendiente no es una causa. Un marcaje en revisión de la otra jornada de un doble turno tampoco lo es.
+- `SUPUESTO:` **«Secuencia por corregir» sale de la incidencia `OutOfSequence` del cálculo vigente.** Se queda aunque el marcaje esté validado, mientras el orden siga roto (respuesta 3 de #572).
+- `SUPUESTO:` **«Pausa sin clasificar» sale solo de la bandera `UnclassifiedBreakPending`.** La API ya la da solo para una jornada de la versión 5 (16b).
+- `SUPUESTO:` **Sin causa probada, solo la insignia.** Una jornada `Provisional` de un cálculo anterior, o una cuyo marcaje se validó después, dice solo «Cálculo provisional». Nunca se infiere una causa de `provisionalMinutes`, de un dato nulo ni de la sola bandera.
+- `SUPUESTO:` **Mismos componentes que ya existen.** La insignia es un `StatusBadge` con el aspecto *review* y su propia etiqueta. Las causas son *chips* como los de las banderas (fondo neutro, ícono y texto): «Marcaje en revisión» con el ícono del estado *review*, «Secuencia por corregir» con `ListOrdered` y «Pausa sin clasificar» con `CircleHelp`. Ningún significado depende solo del color.
+- `SUPUESTO:` **El nombre accesible es el del grupo** (`role="group"` y `aria-label`), y une las causas con `Intl.ListFormat` (`y`), como otras páginas de la web.
+- `SUPUESTO:` La marca interna del calendario cambia de `review` a `provisional` (`data-mark`). Su aspecto no cambia.
+
+### Pruebas
+
+| Prueba | Qué afirma |
+|---|---|
+| `Workdays.test.tsx` › «RN-031 «Cálculo provisional» by cause…» (9) | Cada causa sola: el marcaje en revisión; la secuencia con su marcaje en revisión, que da las dos; la pausa sola. Cada una con su grupo, su nombre accesible y ningún «En revisión» en el resumen. Las tres juntas, cada una una vez, con la pausa como causa y no como *chip* aparte. La secuencia con el marcaje validado: «Secuencia por corregir» y nunca «Marcaje en revisión», y en la línea del tiempo no hay «En revisión». La insignia «En revisión» del marcaje sigue en la línea del tiempo. Una jornada anterior, con la causa nula y minutos provisionales: solo la insignia, sin grupo. Una jornada no provisional, aunque tenga un marcaje en revisión: sin insignia. La lista del mes: solo «Cálculo provisional» |
+| `workdays.test.ts` › «the causes of «Cálculo provisional»…» (2) | `provisionalCausesOf`: cada causa de su dato y en su orden. El marcaje fuera de secuencia es de la jornada por su incidencia. Ninguna causa sale de un estado guardado viejo, de un marcaje de otra jornada, de los minutos ni de una jornada que no es provisional |
+| `workdays.test.ts`, `MyHistory.test.tsx` (actualizadas) | La marca `provisional` y «Cálculo provisional» en el nombre del día y en la leyenda |
+| `i18n.test.ts` (actualizada) | `workday.flag.provisional` es «Cálculo provisional» |
+
+Cuentas: `src/pages/workdays`, 76 → 87; la web completa, 2,042 → 2,053.
+
+### Evidencia de mutación
+
+Cada mutación se aplicó sola sobre una copia de respaldo y se corrieron las pruebas de `src/pages/workdays` (y las de `@jornada/i18n` en M13). Después se restauró el archivo desde el respaldo. Las 13 murieron:
+
+| # | Mutación | Casos que fallan |
+|---|---|---|
+| M01 | La insignia de la jornada vuelve a decir «En revisión» | 5 |
+| M02 | El nombre del día en el calendario vuelve a «En revisión» | 2 |
+| M03 | Toda jornada provisional se da por un marcaje en revisión | 5 |
+| M04 | La revisión se lee del estado guardado en los tramos | 3 |
+| M05 | Los marcajes de la jornada sin los de sus incidencias | 2 |
+| M06 | Cualquier marcaje de la fecha cuenta para la jornada | 1 |
+| M07 | Una secuencia rota se da por un marcaje en revisión | 2 |
+| M08 | La causa de secuencia no se muestra | 4 |
+| M09 | La pausa sin clasificar sale dos veces (causa y *chip*) | 2 |
+| M10 | Causas para una jornada que no es provisional | 1 |
+| M11 | El grupo sin nombre accesible | 5 |
+| M12 | La leyenda del calendario vuelve a «En revisión» | 1 |
+| M13 | El texto de la insignia es el de un marcaje | 8 (1 de i18n y 7 de la web) |
+
+### Verificación
+
+En local, con Node 22.23 (el CI usa Node 24, `.nvmrc`) y pnpm 10.28, el 28-dic-2026:
+
+| Comando | Resultado |
+|---|---|
+| `pnpm --filter @jornada/web typecheck` y `lint` | En verde |
+| `pnpm --filter @jornada/web exec vitest run src/pages/workdays` | 87 de 87 |
+| `pnpm --filter @jornada/web test` | 2,052 de 2,053. Solo falla `src/pages/verify/zip.test.ts` («Deflate with bytes after its end»), que no toca esta parte y falla igual en la rama base con Node 22 |
+| `pnpm --filter @jornada/i18n test`, `typecheck` y `lint` | 12 de 12, en verde |
+| `pnpm --filter @jornada/api-client generate` | Sin diferencias: el cliente generado no cambia |
+| `pnpm run format:check` | En verde |
+| `python3 tools/check_conventional_commits.py --base origin/blk/f1-016-pruebas-provisional --head HEAD --pr-title "[BLK-F1-016] Rótulos de una jornada provisional por causa en la web (16d)"` | OK |
+
+### Rollback
+
+Revertir el PR (*squash*). Solo cambia textos y componentes de la web: no hay datos, esquema ni contrato que corregir.
+
+### Cambios a docs propuestos
+
+- **09 §2.5 (vocabulario) y UX-020, UX-021 y UX-055:** «Cálculo provisional» para una jornada `Provisional`, distinto de «En revisión» de un marcaje; las causas «Marcaje en revisión», «Secuencia por corregir» y «Pausa sin clasificar», cada una con su fuente; y en la lista y el calendario, solo la insignia general.
+- **Seguimiento:** decidir los textos de «Días en revisión» y «De lo trabajado, en revisión» del resumen, y el estado `UnderReview` de la matriz de reportes y de su CSV, que hoy también cuentan días provisionales por otras causas.
