@@ -649,6 +649,16 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, gone)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
         (await world.FailureCodeAsync(TestDatabase.TenantA, gone)).ShouldBe("ImportFileMissing");
         (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitFailed");
+
+        // The right hash, but a row the validation wrote that the file does not produce: no demonstrated failure of the file (an inconsistency of the
+        // evidence or of the reader), so it halts with FileNotVerified even without effects, never Failed with ImportFileChanged (P-11, precision
+        // 8146996277 on #570).
+        var skewed = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(3), Header, "E-995,ALF990101AB1,Raúl,Mar,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, skewed, sequence: 4, "ValidOnly");
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJobRow SET RowNumber = 99 WHERE ImportJobId = '{skewed}' AND RowNumber = 2;");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, skewed)).ShouldBe(new CommitState("Committing", "FileNotVerified", false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, skewed)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, skewed)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
     }
 
     [Fact]

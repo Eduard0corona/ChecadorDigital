@@ -219,10 +219,12 @@ internal sealed partial class ImportCommitJob(
         }
         catch (InvalidDataException)
         {
-            // Longer than any file the validation accepted: not the version validated (P-11).
-            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileChanged);
+            // Not read whole: no demonstrated failure of the file, so it halts even without effects (P-11, owner technical precision 8146996277 on #570).
+            return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified);
         }
 
+        // P-11, only for a demonstrated failure of the file: the store answers null only when the expected blob is not found (a denied access, a timeout or a
+        // missing container throws, and the attempt is retried), and a different SHA-256 after a whole read is a changed file.
         if (bytes is null)
         {
             return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileMissing);
@@ -259,8 +261,9 @@ internal sealed partial class ImportCommitJob(
         {
             if (!byNumber.TryGetValue(row.RowNumber, out var fresh))
             {
-                // The same bytes give the same rows: a row the validation wrote and the file does not have is not this file (P-11).
-                return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileChanged);
+                // The same bytes give the same rows: a row the validation wrote and the file does not have, with the right hash, is an inconsistency of the
+                // evidence or of the reader, never a changed file; it halts even without effects (P-11, precision 8146996277).
+                return ImportCommitPlan.Halted(ImportHaltReasons.FileNotVerified);
             }
 
             if (fresh.Draft.Status != ImportVocabulary.ValidRow)
