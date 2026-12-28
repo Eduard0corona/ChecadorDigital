@@ -1816,3 +1816,33 @@ Si falta evidencia, no se fusiona ni se instala `090`. Esta compuerta no autoriz
 - La cerca de versión.
 - La prueba de cero efectos con cobertura válida antes de `Failed`.
 - La revalidación de las guardas en cada transacción.
+
+## 25. Reconciliación en ambas direcciones y cerca de versión (parte 9g-3b-2b-1)
+
+**Base:** `main` ee160ffb tras #567. `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
+
+Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Procedencia de los efectos; 8134292486 de #564) y el punto 4 de la revisión 8139477909 de #566: ni una marca aislada ni los triggers de `090` prueban el origen, y la prueba se arma con la reconciliación cardinal y la cerca.
+
+- **`ImportApplyRules.SquaresAsync`**, la misma reconciliación de cada toma (`ReconcileImportCommitHandler`) y del cierre (`CloseImportCommitHandler`), ahora cuadra solo si se cumplen tres condiciones:
+  - **Cobertura de este escritor:** el job tiene `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Un `NULL` u otra versión es cobertura incierta, nunca prueba (condición 6).
+  - **Ambas direcciones, por job:** las filas de `Employee`, `Employment` y `EmployeeAssignment` con `SourceImportJobId` = el job son exactamente los ids que nombran las evidencias `import-applied/v1`, una de cada tabla por evidencia. Como la evidencia no repite ids, conteos iguales y cada evidencia hallada entre las filas marcadas forman una biyección. Un efecto sin evidencia, una evidencia sin su efecto marcado o una marca repetida no cuadran (condición 3).
+  - **Cada efecto marcado es el de su fila:** la relación de ese trabajador con ese patrón, y la adscripción que creó el alta en ese centro y departamento. Una adscripción cerrada después por un movimiento legítimo sigue probando el efecto, porque se cierra (`ValidTo`) y no se reescribe (condición 4).
+  - Si algo no cuadra, el job se detiene con `EffectsNotReconciled` (condición 5).
+- **Cerca de versión en cada escritura que aplica filas (`RenewCoveredAsync`).** El *compare-and-set* del intento en `ApplyImportRowHandler` y en `ApplyAllImportRowsHandler` exige también `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Así la guarda se revalida en cada transacción que aplica, y no solo al tomar el turno. Sin la cobertura de este escritor no se aplica ninguna fila y el intento termina sin efectos (`ImportAttemptLost`); la siguiente toma lo reconcilia y lo detiene.
+- `SUPUESTO:` la cobertura incierta se detiene con `EffectsNotReconciled`, el motivo de «procedencia ajena o ambigua» de la condición 5, sin un motivo nuevo en la lista cerrada. Un job de una versión posterior también se detiene, en vez de esperar a un escritor más nuevo. Es lo más conservador mientras hay una sola versión (primer despliegue, §24).
+
+**Pruebas (`ImportValidationTests`):**
+- Nueva: `RF_ADM_007_the_reconciliation_squares_in_both_directions_and_the_fence_of_version_halts_a_job_without_coverage`.
+  - Una adscripción histórica insertada con la marca del job, que ninguna evidencia nombra: la retoma se detiene con `EffectsNotReconciled` sin aplicar E-902.
+  - Un job admitido sin cobertura: con el intento que tiene el turno, ni `ApplyImportRowCommand` ni `ApplyAllImportRowsCommand` aplican (`ImportAttemptLost`), y el Worker lo detiene antes de cualquier fila, sin rellenar la cobertura.
+- `CommittingAsync` del mundo de pruebas admite ahora en dos pasos (`Validated` → `Committing`) con la cobertura, como la admisión real. `AdmitAsync` acepta `covered: false`.
+- MINOR 5071385906 de #567 (control positivo), en la de `ValidOnly`, con la conexión del dueño y con `jornada_app_role`, en las tres tablas: un `UPDATE` de otra columna de las filas importadas y `SET SourceImportJobId = SourceImportJobId` devuelven 2 filas sin error.
+- Mutaciones: quitar la dirección inversa o la cerca deja la prueba nueva en rojo.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración `*Import*`: 56/56.
+- `Jornada.Modules.Organization.Tests`: 789/789.
+- `Jornada.ArchitectureTests`: 241/241.
+
+**Pendiente (9g-3b-2b-2):** la prueba de cero efectos con cobertura válida antes de `Failed` (retomas agotadas, `AllOrNothing` sin filas válidas, `NoRowApplied`), atómica bajo el bloqueo y la transición, y nunca `Failed` para un bloqueo de política o de autoridad (Política vigente).

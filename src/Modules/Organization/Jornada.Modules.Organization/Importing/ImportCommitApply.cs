@@ -214,6 +214,18 @@ internal static class ImportApplyRules
             .ConfigureAwait(false) == 1;
 
     /// <summary>
+    /// <see cref="RenewAsync"/> of a write that applies rows, with the fence of version (06, Procedencia de los efectos, condition 6): the job must carry
+    /// the coverage of this writer (<see cref="ImportVocabulary.ProvenanceVersion"/>), revalidated in the compare-and-set of every transaction that
+    /// applies, so a writer never applies rows of a job admitted under another contract. False, without effects, otherwise.
+    /// </summary>
+    public static async Task<bool> RenewCoveredAsync(OrganizationDbContext context, Guid importId, Guid attempt, DateTime now, CancellationToken cancellationToken) =>
+        await context.ImportJobs
+            .Where(row => row.Id == importId && row.Status == ImportVocabulary.Committing && row.HaltedAtUtc == null && row.AttemptId == attempt
+                && row.ProvenanceVersion == ImportVocabulary.ProvenanceVersion)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastProgressAtUtc, now), cancellationToken)
+            .ConfigureAwait(false) == 1;
+
+    /// <summary>
     /// The checks of a row before its effects, in the transaction that applies it (06, Turno liberado y conflicto de claves, point 4; Identidad de negocio
     /// duradera): the lock of update on its natural key (<c>UPDLOCK, HOLDLOCK</c> over the relation in force with that number in that employer), and the
     /// conflict with another job of the tenant and the kind still in <c>Committing</c>, admitted before, with a row of the same key outside <c>Error</c>.
@@ -365,38 +377,54 @@ internal static class ImportApplyRules
                 cancellationToken);
 
     /// <summary>
-    /// The reconciliation of 06 (Efectos parciales o inciertos), the same before applying a row more and before closing: <c>AppliedRows</c> squares with
-    /// the rows <c>Applied</c>, their evidence reads fail-closed (<see cref="Evidence"/>), and each effect it names exists as created for that row: the
-    /// relation of that worker with that employer, and the adscription of that worker at that work site and department. The adscription is the row the
-    /// registration created, which a later change closes (<c>ValidTo</c>) but never rewrites, so a legitimate move does not undo the proof. The
-    /// reconciliation decides, never the count in memory.
+    /// The reconciliation of 06 (Efectos parciales o inciertos; Procedencia de los efectos, conditions 3 to 6), the same before applying a row more and
+    /// before closing. It squares only when:
+    /// <list type="bullet">
+    /// <item>the job carries the coverage of this writer (<paramref name="coverage"/> = <see cref="ImportVocabulary.ProvenanceVersion"/>): a null or
+    ///   another version is uncertain coverage, never proof (condition 6);</item>
+    /// <item><c>AppliedRows</c> squares with the rows <c>Applied</c> and their evidence reads fail-closed (<see cref="Evidence"/>);</item>
+    /// <item>in both directions, by job: the rows of the three tables marked with <c>SourceImportJobId</c> = the job are exactly the ids the evidence
+    ///   names, one of each table by evidence, so an effect without evidence, an evidence without its marked effect or a mark repeated do not square
+    ///   (condition 3);</item>
+    /// <item>each marked effect is the one created for its row: the relation of that worker with that employer, and the adscription of that worker at that
+    ///   work site and department. The adscription is the row the registration created, which a later change closes (<c>ValidTo</c>) but never
+    ///   rewrites, so a legitimate move does not undo the proof (condition 4).</item>
+    /// </list>
+    /// The reconciliation decides, never the count in memory; the provenance is read by the job, never returned.
     /// </summary>
     public static async Task<bool> SquaresAsync(
-        OrganizationDbContext context, IReadOnlyCollection<string?> applied, int appliedRows, CancellationToken cancellationToken)
+        OrganizationDbContext context, Guid importId, byte? coverage, IReadOnlyCollection<string?> applied, int appliedRows, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(applied);
-        if (applied.Count != appliedRows || Evidence(applied) is not { } evidence)
+        if (coverage != ImportVocabulary.ProvenanceVersion || applied.Count != appliedRows || Evidence(applied) is not { } evidence)
         {
             return false;
         }
 
-        if (evidence.Count == 0)
+        Guid? job = importId;
+        var employees = await context.Employees.AsNoTracking().Where(row => row.SourceImportJobId == job).Select(static row => row.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var employments = await context.Employments.AsNoTracking().Where(row => row.SourceImportJobId == job)
+            .Select(static row => new { row.Id, row.EmployeeId, row.EmployerId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var assignments = await context.EmployeeAssignments.AsNoTracking().Where(row => row.SourceImportJobId == job)
+            .Select(static row => new { row.Id, row.EmployeeId, row.WorkSiteId, row.DepartmentId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        // The evidence has no id repeated (Evidence), so equal counts and every evidence found among the marked rows is a bijection.
+        if (employees.Count != evidence.Count || employments.Count != evidence.Count || assignments.Count != evidence.Count)
         {
-            return true;
+            return false;
         }
 
-        var employmentIds = evidence.Select(static row => row.EmploymentId).ToList();
-        var employments = await context.Employments.AsNoTracking().Where(row => employmentIds.Contains(row.Id))
-            .Select(static row => new { row.Id, row.EmployeeId, row.EmployerId })
-            .ToDictionaryAsync(static row => row.Id, cancellationToken).ConfigureAwait(false);
-        var assignmentIds = evidence.Select(static row => row.AssignmentId).ToList();
-        var assignments = await context.EmployeeAssignments.AsNoTracking().Where(row => assignmentIds.Contains(row.Id))
-            .Select(static row => new { row.Id, row.EmployeeId, row.WorkSiteId, row.DepartmentId })
-            .ToDictionaryAsync(static row => row.Id, cancellationToken).ConfigureAwait(false);
+        var markedEmployees = employees.ToHashSet();
+        var markedEmployments = employments.ToDictionary(static row => row.Id);
+        var markedAssignments = assignments.ToDictionary(static row => row.Id);
         return evidence.All(row =>
-            employments.TryGetValue(row.EmploymentId, out var employment) && employment.EmployeeId == row.EmployeeId && employment.EmployerId == row.EmployerId
-            && assignments.TryGetValue(row.AssignmentId, out var assignment) && assignment.EmployeeId == row.EmployeeId
+            markedEmployees.Contains(row.EmployeeId)
+            && markedEmployments.TryGetValue(row.EmploymentId, out var employment) && employment.EmployeeId == row.EmployeeId && employment.EmployerId == row.EmployerId
+            && markedAssignments.TryGetValue(row.AssignmentId, out var assignment) && assignment.EmployeeId == row.EmployeeId
             && assignment.WorkSiteId == row.WorkSiteId && assignment.DepartmentId == row.DepartmentId);
     }
 
@@ -539,7 +567,7 @@ internal sealed class ApplyImportRowHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         var now = ImportClock.Now(timeProvider);
-        if (!await ImportApplyRules.RenewAsync(context, command.ImportId, command.AttemptId, now, cancellationToken).ConfigureAwait(false))
+        if (!await ImportApplyRules.RenewCoveredAsync(context, command.ImportId, command.AttemptId, now, cancellationToken).ConfigureAwait(false))
         {
             return ImportValidationRules.AttemptLost();
         }
@@ -648,7 +676,7 @@ internal sealed class ApplyAllImportRowsHandler(
                 : ImportValidationRules.AttemptLost();
         }
 
-        if (!await ImportApplyRules.RenewAsync(context, command.ImportId, command.AttemptId, now, cancellationToken).ConfigureAwait(false))
+        if (!await ImportApplyRules.RenewCoveredAsync(context, command.ImportId, command.AttemptId, now, cancellationToken).ConfigureAwait(false))
         {
             return ImportValidationRules.AttemptLost();
         }
@@ -739,7 +767,7 @@ internal sealed class CloseImportCommitHandler(
         }
 
         var job = await context.ImportJobs.AsNoTracking().Where(row => row.Id == command.ImportId)
-            .Select(static row => new { row.Kind, row.FileSha256, row.CommitMode, row.AppliedRows })
+            .Select(static row => new { row.Kind, row.FileSha256, row.CommitMode, row.AppliedRows, row.ProvenanceVersion })
             .SingleAsync(cancellationToken).ConfigureAwait(false);
         var rows = await context.ImportJobRows.AsNoTracking().Where(row => row.ImportJobId == command.ImportId)
             .Select(static row => new { row.Status, row.NormalizedJson }).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -751,7 +779,8 @@ internal sealed class CloseImportCommitHandler(
 
         // 06, Efectos parciales o inciertos: the reconciliation decides the state, not the count in memory.
         var applied = rows.Where(static row => row.Status == ImportVocabulary.AppliedRow).Select(static row => row.NormalizedJson).ToList();
-        var squares = await ImportApplyRules.SquaresAsync(context, applied, job.AppliedRows, cancellationToken).ConfigureAwait(false);
+        var squares = await ImportApplyRules.SquaresAsync(context, command.ImportId, job.ProvenanceVersion, applied, job.AppliedRows, cancellationToken)
+            .ConfigureAwait(false);
         var halt = rows.Exists(static row => row.Status == ImportVocabulary.IsolatedRow) ? ImportHaltReasons.KeyConflict
             : !squares ? ImportHaltReasons.EffectsNotReconciled
             : applied.Count == 0 && job.CommitMode == ImportApplyRules.AllOrNothing ? ImportHaltReasons.RowsNotValid
@@ -824,12 +853,12 @@ internal sealed class ReconcileImportCommitHandler(
             return ImportValidationRules.AttemptLost();
         }
 
-        var appliedRows = await context.ImportJobs.AsNoTracking().Where(row => row.Id == command.ImportId).Select(static row => row.AppliedRows)
-            .SingleAsync(cancellationToken).ConfigureAwait(false);
+        var job = await context.ImportJobs.AsNoTracking().Where(row => row.Id == command.ImportId)
+            .Select(static row => new { row.AppliedRows, row.ProvenanceVersion }).SingleAsync(cancellationToken).ConfigureAwait(false);
         var applied = await context.ImportJobRows.AsNoTracking()
             .Where(row => row.ImportJobId == command.ImportId && row.Status == ImportVocabulary.AppliedRow)
             .Select(static row => row.NormalizedJson).ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (await ImportApplyRules.SquaresAsync(context, applied, appliedRows, cancellationToken).ConfigureAwait(false))
+        if (await ImportApplyRules.SquaresAsync(context, command.ImportId, job.ProvenanceVersion, applied, job.AppliedRows, cancellationToken).ConfigureAwait(false))
         {
             return new ImportApplyStep(ImportApplyOutcome.Reconciled);
         }

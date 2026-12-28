@@ -281,7 +281,8 @@ public sealed partial class ImportValidationTests
         /// A confirmation admitted at <paramref name="queuedAt"/> with its position (as <c>POST /imports/{id}/commit</c> leaves it, 9g-1), with the two rows
         /// of its validation: row 2 valid with its key (<c>import-key/v1</c>), whose worker names the direct manager J-001, so the confirmation halts with
         /// <c>ApplyNotAvailable</c> before any effect (9g-3b-1 does not apply managers), and row 3 with an error (an RFC the organization does not have);
-        /// <paramref name="resumed"/> as a resumption leaves it (9g-2).
+        /// <paramref name="resumed"/> as a resumption leaves it (9g-2). The admission fixes the coverage of this writer (9g-3b-2a), so the fence of
+        /// version (9g-3b-2b) lets it reach its own halt.
         /// </summary>
         public async Task<Guid> CommittingAsync(TenantId tenant, long sequence, DateTimeOffset queuedAt, string number, bool resumed = false)
         {
@@ -289,10 +290,11 @@ public sealed partial class ImportValidationTests
                 tenant, queuedAt, File($"{number},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,J-001", $"X{number},ZZZ990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,"));
             var key = Convert.ToHexString(ImportBusinessKey.Employees(tenant, Alfa, number));
             await ExecuteAsync(tenant, $"""
-                UPDATE org.ImportJob SET Status = 'Committing', TotalRows = 2, ValidRows = 1, ErrorRows = 1, CommitMode = 'ValidOnly',
+                UPDATE org.ImportJob SET Status = 'Validated', TotalRows = 2, ValidRows = 1, ErrorRows = 1 WHERE Id = '{job}';
+                UPDATE org.ImportJob SET Status = 'Committing', CommitMode = 'ValidOnly',
                     CommitRequestedByUserId = NEWID(), CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence},
-                    CommitResumedByUserId = {(resumed ? "NEWID()" : "NULL")}
-                WHERE Id = '{job}';
+                    CommitResumedByUserId = {(resumed ? "NEWID()" : "NULL")}, ProvenanceVersion = {ImportVocabulary.ProvenanceVersion}
+                WHERE Id = '{job}' AND Status = 'Validated';
                 INSERT INTO org.ImportJobRow (TenantId, ImportJobId, RowNumber, Status, BusinessKeySha256, ErrorsJson)
                 VALUES ('{tenant.Value}', '{job}', 2, 'Valid', 0x{key}, NULL), ('{tenant.Value}', '{job}', 3, 'Error', NULL, NULL);
                 """);
@@ -307,11 +309,14 @@ public sealed partial class ImportValidationTests
             return job;
         }
 
-        /// <summary>A validated job admitted with <paramref name="mode"/> and its position, as <c>POST /imports/{id}/commit</c> leaves it (9g-1).</summary>
-        public Task AdmitAsync(TenantId tenant, Guid job, long sequence, string mode) =>
+        /// <summary>
+        /// A validated job admitted with <paramref name="mode"/> and its position, as <c>POST /imports/{id}/commit</c> leaves it (9g-1); without
+        /// <paramref name="covered"/>, with no coverage of provenance, as a writer before 9g-3b-2a would have admitted it.
+        /// </summary>
+        public Task AdmitAsync(TenantId tenant, Guid job, long sequence, string mode, bool covered = true) =>
             ExecuteAsync(tenant, $"""
                 UPDATE org.ImportJob SET Status = 'Committing', CommitMode = '{mode}', CommitRequestedByUserId = NEWID(),
-                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}, ProvenanceVersion = {ImportVocabulary.ProvenanceVersion}
+                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}, ProvenanceVersion = {(covered ? ImportVocabulary.ProvenanceVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) : "NULL")}
                 WHERE Id = '{job}' AND Status = 'Validated';
                 """);
 
