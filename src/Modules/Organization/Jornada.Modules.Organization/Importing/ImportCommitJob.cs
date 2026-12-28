@@ -413,6 +413,10 @@ internal sealed partial class ImportCommitJob(
         {
             LogCommitted(logger);
         }
+        else if (step.Outcome == ImportApplyOutcome.Failed)
+        {
+            LogFailed(logger, step.HaltReason!);
+        }
     }
 
     // Another took it back after its deadline: nothing was written by this step.
@@ -460,6 +464,9 @@ internal sealed partial class ImportCommitJob(
 
     [LoggerMessage(EventId = 3927, Level = LogLevel.Information, Message = "A confirmation of an import ended in Committed with its receipt.")]
     private static partial void LogCommitted(ILogger logger);
+
+    [LoggerMessage(EventId = 3928, Level = LogLevel.Warning, Message = "A confirmation of an import ended in Failed without effects: {Reason} (06 ENT-ImportJob, Fallo de la confirmación).")]
+    private static partial void LogFailed(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 3925, Level = LogLevel.Information, Message = "An attempt of confirmation of an import lost its turn to another and stopped without effects.")]
     private static partial void LogAttemptLost(ILogger logger);

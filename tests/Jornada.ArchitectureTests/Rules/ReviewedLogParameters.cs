@@ -201,6 +201,11 @@ internal static class ReviewedLogParameters
             "A reason of the closed list ImportHaltReasons (RetriesExhausted, KeyConflict, ApplyNotAvailable, FileNotVerified, AuthorNotAllowed, DpaNotAccepted, RowsNotValid, NoRowApplied, EffectsNotReconciled), a constant of the code; never a job, a file or a row (BLK-F1-009 parts 9g-3a and 9g-3b-1)."),
         new(
             "Jornada.Modules.Organization",
+            "Jornada.Modules.Organization.Importing.ImportCommitJob.LogFailed",
+            "reason",
+            "A definitive failure of the confirmation (RetriesExhausted, RowsNotValid, NoRowApplied), a constant of the code that is also its FailureCode; never a job, a file or a row (BLK-F1-009 part 9g-3b-2b-2, P-10)."),
+        new(
+            "Jornada.Modules.Organization",
             "Jornada.Modules.Organization.Importing.ImportMaintenanceJob.LogFailed",
             "failure",
             "The CLR type name of the exception (a class name of .NET, EF Core or SqlClient) or a code of an Error of the code (ImportTurnLockNotGranted); never a job, a file or a row (BLK-F1-009 part 9f-2c-1)."),

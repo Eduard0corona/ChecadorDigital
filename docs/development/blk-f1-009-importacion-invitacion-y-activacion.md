@@ -1846,3 +1846,37 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 - `Jornada.ArchitectureTests`: 241/241.
 
 **Pendiente (9g-3b-2b-2):** la prueba de cero efectos con cobertura válida antes de `Failed` (retomas agotadas, `AllOrNothing` sin filas válidas, `NoRowApplied`), atómica bajo el bloqueo y la transición, y nunca `Failed` para un bloqueo de política o de autoridad (Política vigente).
+
+## 26. Fallo de la confirmación con cero efectos probados (parte 9g-3b-2b-2)
+
+**Base:** #569 (9g-3b-2b-1). **Norma:** 06 ENT-ImportJob, Fallo de la confirmación (P-10, aprobada por el dueño el 28-dic-2026, PR de documentación #570). `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
+
+- **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`); cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
+  1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated` (por tanto, ninguna evidencia `import-applied/v1`) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
+  2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo, limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
+  3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit` (alerta a operación, junto con el registro 3928).
+  4. Conserva las `ImportJobRow` y no escribe `ImportReceipt`. `CommitMode`, `AdmissionSequence` y `ProvenanceVersion` no cambian, y el archivo se puede volver a subir.
+  5. Si la prueba no pasa o el *compare-and-set* no afecta una fila, se detiene con el mismo motivo (`HaltAsync`).
+- **Dónde se usa:**
+  - las retomas agotadas, en la toma del turno;
+  - un `AllOrNothing` con una fila no válida, en el lote (`ApplyAllImportRowsHandler`) y en el rechazo (`RefuseImportRowsHandler`);
+  - el cierre sin filas aplicadas (`CloseImportCommitHandler`: `RowsNotValid` en `AllOrNothing` y `NoRowApplied` en `ValidOnly`).
+
+  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `FileNotVerified`, `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
+- **`ImportFailureCodes`** gana `RowsNotValid` y `NoRowApplied`, con su mensaje genérico. El de `RetriesExhausted` ya no habla solo de la validación. **`OrganizationAudit.Actions.ImportCommitFailed`** es la acción nueva.
+- Un efecto marcado con el job lo detecta primero la reconciliación de la toma (`EffectsNotReconciled`, §25). La comprobación propia del fallo cubre el que aparece después de esa reconciliación.
+
+**Pruebas (`ImportValidationTests`):**
+- Retomas agotadas sin efectos: `Failed` con `FailureCode` `RetriesExhausted`, una sola `ImportCommitFailed`, sin detención, filas conservadas, sin recibo y la admisión intacta.
+- `AllOrNothing`: c1 falla con `RowsNotValid`, c2 con un efecto marcado se detiene, y el mismo archivo de c1 se vuelve a subir y validar.
+- Una fila cuya clave ya no es la validada falla con `RowsNotValid`; las detenciones por contrato, autor, alcance y archivo siguen siendo detenciones.
+- La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
+- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno.
+- MINOR 5072136539 de #569: la cerca también se prueba con un job admitido con otra versión (`ProvenanceVersion + 1`): no aplica filas, se detiene con `EffectsNotReconciled` y conserva la versión.
+- Mutaciones: quitar la comprobación propia de cero efectos, o debilitar la cerca a «no nula», deja su prueba en rojo.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración `*Import*`: 57/57.
+- `Jornada.Modules.Organization.Tests`: 789/789.
+- `Jornada.ArchitectureTests`: 241/241.

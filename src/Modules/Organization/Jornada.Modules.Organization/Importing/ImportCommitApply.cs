@@ -80,6 +80,9 @@ internal enum ImportApplyOutcome
     /// <summary>The confirmation reached <c>Committed</c> with its receipt.</summary>
     Committed,
 
+    /// <summary>The confirmation went to <c>Failed</c> with the zero effects proven (06, Fallo de la confirmación; the reason is <c>FailureCode</c>).</summary>
+    Failed,
+
     /// <summary>The effects already applied square with the rows <c>Applied</c> and <c>AppliedRows</c>: the confirmation may apply the rows still pending.</summary>
     Reconciled,
 }
@@ -212,6 +215,14 @@ internal static class ImportApplyRules
             .Where(row => row.Id == importId && row.Status == ImportVocabulary.Committing && row.HaltedAtUtc == null && row.AttemptId == attempt)
             .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastProgressAtUtc, now), cancellationToken)
             .ConfigureAwait(false) == 1;
+
+    /// <summary>The step of a definitive failure: <see cref="ImportCommitTurnRules.FailOrHaltAsync"/>, or the attempt lost.</summary>
+    public static Result<ImportApplyStep> Ended(ImportCommitEnd end, string reason) => end switch
+    {
+        ImportCommitEnd.Failed => new ImportApplyStep(ImportApplyOutcome.Failed, reason),
+        ImportCommitEnd.Halted => new ImportApplyStep(ImportApplyOutcome.Halted, reason),
+        _ => ImportValidationRules.AttemptLost(),
+    };
 
     /// <summary>
     /// <see cref="RenewAsync"/> of a write that applies rows, with the fence of version (06, Procedencia de los efectos, condition 6): the job must carry
@@ -669,6 +680,17 @@ internal sealed class ApplyAllImportRowsHandler(
             }
 
             await ImportApplyRules.RefuseAsync(context, command.ImportId, refusals, cancellationToken).ConfigureAwait(false);
+            if (halt == ImportHaltReasons.RowsNotValid)
+            {
+                // 06, Fallo de la confirmación (P-10): an AllOrNothing without conflicts and with a row not valid applied none; with the zero effects
+                // proven here it fails, keeping its rows with their errors.
+                return ImportApplyRules.Ended(
+                    await ImportCommitTurnRules.FailOrHaltAsync(
+                            context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
+                        .ConfigureAwait(false),
+                    halt);
+            }
+
             return await ImportCommitTurnRules.HaltAsync(
                     context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
                 .ConfigureAwait(false)
@@ -740,6 +762,15 @@ internal sealed class RefuseImportRowsHandler(
         }
 
         var halt = conflicting.Count > 0 ? ImportHaltReasons.KeyConflict : command.HaltReason;
+        if (halt == ImportHaltReasons.RowsNotValid)
+        {
+            return ImportApplyRules.Ended(
+                await ImportCommitTurnRules.FailOrHaltAsync(
+                        context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
+                    .ConfigureAwait(false),
+                halt);
+        }
+
         return await ImportCommitTurnRules.HaltAsync(
                 context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
             .ConfigureAwait(false)
@@ -786,6 +817,16 @@ internal sealed class CloseImportCommitHandler(
             : applied.Count == 0 && job.CommitMode == ImportApplyRules.AllOrNothing ? ImportHaltReasons.RowsNotValid
             : applied.Count == 0 ? ImportHaltReasons.NoRowApplied
             : null;
+        if (halt is ImportHaltReasons.RowsNotValid or ImportHaltReasons.NoRowApplied)
+        {
+            // 06, Fallo de la confirmación (P-10): nothing applied and nothing isolated; with the zero effects proven here it fails.
+            return ImportApplyRules.Ended(
+                await ImportCommitTurnRules.FailOrHaltAsync(
+                        context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
+                    .ConfigureAwait(false),
+                halt);
+        }
+
         if (halt is not null)
         {
             return await ImportCommitTurnRules.HaltAsync(

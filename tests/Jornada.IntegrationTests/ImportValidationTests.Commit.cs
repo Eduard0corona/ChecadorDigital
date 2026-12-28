@@ -113,7 +113,7 @@ public sealed partial class ImportValidationTests
 
     [Fact]
     [Trait("TST", "TST-076")]
-    public async Task RF_ADM_007_a_fallen_attempt_of_confirmation_is_taken_back_with_its_count_and_past_the_limit_halts_with_retries_exhausted_never_failed()
+    public async Task RF_ADM_007_a_fallen_attempt_of_confirmation_is_taken_back_with_its_count_and_past_the_limit_fails_with_retries_exhausted_without_effects()
     {
         await using var world = await WorldAsync();
         var job = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0, "E-101");
@@ -145,19 +145,23 @@ public sealed partial class ImportValidationTests
         (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", null, true, 3, 0));
         (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
 
-        // The fourth fall goes past the limit (3): the take does not take it; the confirmation halts with RetriesExhausted, audited, keeps everything, lets
-        // the turn go and asks for the next. Never Failed: the proof of zero effects is part 9g-3b-2 (06: "si no se puede hacer, queda detenida").
+        // The fourth fall goes past the limit (3): the take does not take it. Nothing applied, nothing isolated and nothing marked with the job, so with
+        // the zero effects proven in that same transaction it fails with RetriesExhausted (06, Fallo de la confirmación; P-10): FailureCode, no halt,
+        // ImportCommitFailed once, its rows kept, the turn let go and the next asked for.
         world.Clock.Now = T0.AddMinutes(40);
         (await World.TakeCommitAsync(world.Two, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.Halted);
-        (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "RetriesExhausted", false, 3, 0));
-        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+        (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Failed", null, false, 3, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBe("RetriesExhausted");
         var (action, scope) = (await world.AuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem();
-        (action, JsonDocument.Parse(scope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitHalted", "RetriesExhausted"));
-        (await world.RowsAsync(TestDatabase.TenantA, job)).Count.ShouldBe(2, "the halt keeps the evidence");
+        (action, JsonDocument.Parse(scope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitFailed", "RetriesExhausted"));
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND HaltedAtUtc IS NULL AND ProvenanceVersion = 1 AND AdmissionSequence = 1;"))
+            .ShouldBe(1, "no halt; the admission and its coverage unchanged");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+        (await world.RowsAsync(TestDatabase.TenantA, job)).Count.ShouldBe(2, "the rows stay (P-10)");
         (await world.RequestedAsync(TestDatabase.TenantA)).ShouldBe([next]);
         (await World.HaltAsync(world.One, TestDatabase.TenantA, job, attempt, ImportHaltReasons.ApplyNotAvailable)).Error!.Code
             .ShouldBe(ImportValidationRules.AttemptLostCode, "the last attempt neither");
-        (await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.NothingToDo, "halted: only a resumption");
+        (await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.NothingToDo, "failed: nothing to do");
         world.Logs.Text().ShouldContain("|3922|");
         world.Logs.ShouldNotLeak(world.Files, "E-101");
     }
@@ -245,8 +249,9 @@ public sealed partial class ImportValidationTests
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE AttemptId IS NOT NULL;")).ShouldBe(1);
 
         // The confirmation of A in progress does not hold the turn of B. B has no employer with that RFC: revalidated against B, its row is no longer valid
-        // and no row applies (never a row of A, never Failed in this cut).
-        (await world.RunCommitAsync(world.Two, TestDatabase.TenantB, ofB)).HaltReason.ShouldBe("NoRowApplied");
+        // and no row applies (never a row of A); with the zero effects proven, B fails with NoRowApplied (06, Fallo de la confirmación; P-10).
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantB, ofB)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantB, ofB)).ShouldBe("NoRowApplied");
         (await world.RowsAsync(TestDatabase.TenantB, ofB)).Select(static row => row.Status).ShouldBe(["Error", "Error"]);
         (await world.CommitRequestedAsync(TestDatabase.TenantB)).ShouldBeEmpty();
 
@@ -310,13 +315,14 @@ public sealed partial class ImportValidationTests
         }
 
         /// <summary>
-        /// A validated job admitted with <paramref name="mode"/> and its position, as <c>POST /imports/{id}/commit</c> leaves it (9g-1); without
-        /// <paramref name="covered"/>, with no coverage of provenance, as a writer before 9g-3b-2a would have admitted it.
+        /// A validated job admitted with <paramref name="mode"/> and its position, as <c>POST /imports/{id}/commit</c> leaves it (9g-1), with the coverage
+        /// <paramref name="coverage"/>: by default that of this writer; null as a writer before 9g-3b-2a would have admitted it; another version as a later
+        /// writer would (MINOR 5072136539 of #569).
         /// </summary>
-        public Task AdmitAsync(TenantId tenant, Guid job, long sequence, string mode, bool covered = true) =>
+        public Task AdmitAsync(TenantId tenant, Guid job, long sequence, string mode, byte? coverage = ImportVocabulary.ProvenanceVersion) =>
             ExecuteAsync(tenant, $"""
                 UPDATE org.ImportJob SET Status = 'Committing', CommitMode = '{mode}', CommitRequestedByUserId = NEWID(),
-                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}, ProvenanceVersion = {(covered ? ImportVocabulary.ProvenanceVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) : "NULL")}
+                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}, ProvenanceVersion = {(coverage is { } value ? value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "NULL")}
                 WHERE Id = '{job}' AND Status = 'Validated';
                 """);
 
