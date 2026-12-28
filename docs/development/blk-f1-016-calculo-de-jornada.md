@@ -628,6 +628,16 @@ Revertir el PR (`git revert` del *squash*). No hay migración. Las filas escrita
 - `SUPUESTO:` **La forma 1 del resumen semanal no recibe la causa** (revisión de #568, opción conservadora). El contenido del resumen toma las banderas de cada jornada con `WorkdayViews.Flags`, así que la 16b llevaba `UnclassifiedBreakPending` a la forma 1 (`TimesheetCanonical.FormVersion` 1). Eso agregaba un valor nuevo a un miembro de una forma firmada y emitida. `TimesheetSources` lo quita: la forma 1 conserva sus valores, y una jornada con una pausa sin clasificar sigue diciendo `Provisional`, un valor que la forma 1 ya tenía. La causa, los minutos reales, los intervalos y las ventanas van en la forma 2 (respuesta 2, abajo).
 - `SUPUESTO:` **ARCO entrega lo guardado y lo vigente por separado** (precisión (a) de la revisión de #568). El acceso ARCO entrega cada columna como está guardada, pero durante un *downgrade* una fila de versión 4 puede conservar el residuo físico de la versión 5 (*expand/contract*). Por eso cada columna sale con el sufijo `AsStored` (el valor guardado, histórico o residual) y con el sufijo `InForce` (el valor vigente según `calculationVersion`: desconocido, `null`, antes de la 5).
 - `SUPUESTO:` **La duración real nunca sustituye al aporte provisional** (precisión (b)). `UnclassifiedProvisionalMinutes` queda para MET-018, así que la API, la exportación, el resumen y ARCO describen `UnclassifiedBreakMinutes` como la duración real cerrada de las pausas sin clasificar. Donde se esperaría su aporte provisional a `W_d`, ese aporte ya está dentro de `ProvisionalMinutes` (la unión) y su desglose queda explícitamente pendiente: no hay campo, y la descripción lo dice.
+- `SUPUESTO:` **«Señales» de `JORNADA-PROPIA` v1 es la lista extensible de banderas de la jornada** (respuesta 6 de la revisión del PR de documentación #571, comentario 8145515470). No es el catálogo D35 de `RiskSignal`. Una exportación **nueva** de v1 sobre una jornada conocida de versión 5 dice `Provisional` y `UnclassifiedBreakPending` en esa columna, que ya existía, también con 0 minutos (una pausa abierta). Una fila de versión 3 o 4 nunca dice la causa, aunque sus columnas guarden el residuo de una versión 5. La plantilla v1, su forma, su manifiesto y su firma no cambian, y lo ya emitido no se toca.
+- **Consumidores de las banderas de v1 (revisados):** ninguno trata el conjunto de valores como cerrado.
+  - Los verificadores (C# `Jornada.Verifier` y la referencia en Python) revisan los archivos de `datos/` por su hash y su número de filas, nunca los valores de una columna.
+  - La página web de verificación (UX-132) solo lee el ZIP.
+  - La web de jornadas (`flagText`, `WorkdayFlags`, `dayMarkOf`) omite una bandera que no conoce.
+  - Reporting (`DailyFactProjection`) mira bits concretos con `HasFlag`.
+  - `TimesheetContent` acepta cualquier bandera no vacía y sin repetir, y la forma 1 del resumen ya quita la nueva.
+  - La app móvil no lee banderas.
+  - Ningún analizador del repositorio lee «Señales».
+  - Ninguno necesita una versión de contrato.
 - `SUPUESTO:` **Los paquetes dorados de `verify-v1` son paquetes de prueba del escritor, no un formato publicado.** Su plantilla es `STPS-JORNADAS` v1, una plantilla de prueba (`ExportSources.EveryField`, con todo el vocabulario y cada encabezado igual a su llave), no `JORNADA-PROPIA` ni una de la STPS. El formato del paquete (`jornada-manifest/v1`) lleva su propia plantilla en `plantilla/` y el manifiesto la nombra con su código y versión, así que las columnas de `datos/jornadas.csv` las fija la plantilla incluida, no el formato. Por eso los paquetes nuevos sustituyen a los de `packages/` y los anteriores se congelan en `packages-before-16b/` con su `packages-before-16b.json`, sin regenerarse. El verificador en C# (`PackageCaseGoldenVectorTests`, una teoría por conjunto) y el de referencia en Python (`check-vectors`, que lee cada `packages*.json`) verifican los dos.
 - `SUPUESTO:` **El total de una fecha es desconocido si una jornada lo es.** `AttendanceDay.UnclassifiedBreakMinutes` y `UnclassifiedBreakCoverage` se dejan en el contrato. Hoy nadie los proyecta, porque el hecho diario de Reporting y MET-018 son una parte posterior.
 
@@ -658,6 +668,8 @@ Recomendaciones técnicas, no ratificación del dueño. Se registran aquí y no 
 - La web con E2E de Playwright y axe sobre una jornada con pausa sin clasificar, que necesita la siembra de una jornada así.
 
 ### Pruebas
+
+**Nuevas con la revisión de #571 (respuesta 6):** `OwnFormatSeedTests.Version_1_stays_exact_and_its_flags_column_is_the_extensible_list_of_the_flags_of_a_workday` (Platform, 482 → 483: el SHA-256 del texto de la definición, sus 27 columnas de jornadas con «Señales» y sin los dos campos nuevos) y `RecalculateWorkdayTests.RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_says_UnclassifiedBreakPending_in_its_flags_only_for_a_workday_of_version_5`. Esta última lee filas reales de las versiones 3, 4 y 5 por `AttendanceQueries`, la v3 y la v4 con el residuo de una v5, y escribe el CSV con la plantilla v1 tal como está sembrada: la misma cabecera de 27 columnas, y «Señales» `Provisional`, `Provisional`, `Provisional|UnclassifiedBreakPending` (30 minutos) y `Provisional|UnclassifiedBreakPending` (0 minutos).
 
 **Nuevas con la revisión de #568:** `AttendanceAccessTests.PRV_018_a_row_written_by_version_5_and_then_by_version_4_delivers_what_is_stored_apart_from_what_is_in_force` y `TimesheetSourcesTests.RN_169_form_1_keeps_its_flags_so_a_break_without_its_type_says_Provisional_and_not_its_new_cause` (Attendance, 680 → 682); las dos teorías de `PackageCaseGoldenVectorTests` corren sobre los dos conjuntos de paquetes dorados (Verifier, 122 → 124); `ArcoAccessExportTests` pasa a 60 campos; el total de la web se rotula «Duración real de pausas sin clasificar».
 
@@ -715,6 +727,15 @@ Con la revisión de #568, siete más, por el mismo procedimiento (la P01 cambia 
 | C06 | La web rotula la duración real como el cálculo provisional | Web | 1: «shows a break punched without a type apart …» |
 | P01 | Un bit de `packages-before-16b/tramos.zip` cambiado | Verifier (C#) y `check-vectors` (Python) | C#: las dos teorías con `packages-before-16b.json`; Python: 12 vectores que no coinciden |
 
+Con la revisión de #571 (respuesta 6), cuatro más sobre la exportación v1. Murieron las cuatro:
+
+| # | Mutación | Suite | Casos que fallan |
+|---|---|---|---|
+| E1 | La exportación deja fuera de «Señales» la causa nueva | Integración (`RecalculateWorkdayTests`) | 1: `RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…` |
+| E2 | `JORNADA-PROPIA` v1 gana una columna en su semilla | Platform | 1: `OwnFormatSeedTests.Version_1_stays_exact_…` |
+| E3 | La puerta en la versión 4: el residuo de una fila v4 sale en «Señales» | Integración (`RecalculateWorkdayTests`) | 1: `RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…` (la fila v4) |
+| E4 | La causa sale en «Señales» solo con minutos (no con 0) | Integración (`RecalculateWorkdayTests`) | 1: `RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…` (la jornada v5 con 0 minutos) |
+
 ### Trazabilidad
 
 | Regla | Código | Pruebas |
@@ -727,6 +748,7 @@ Con la revisión de #568, siete más, por el mismo procedimiento (la P01 cambia 
 | RF-AUT-002, RN-225 (`export_as_pending`): el concepto pendiente con su marca, nunca 0 | `ExportVocabulary`, `WorkdayExportRow` | `AuthorityExportRowsTests.RN_026_a_break_without_its_type_is_exported_as_a_pending_concept_…`, `ExportVocabularyTests.A_break_without_its_type_has_its_minutes_…`, `ExportGenerationTests`, `EvidencePackageTests` |
 | PRV-018 (acceso ARCO): lo guardado y lo vigente por separado | `AttendanceAccess.Record` | `AttendanceAccessTests.PRV_018_a_calculated_workday_…`, `AttendanceAccessTests.PRV_018_a_row_written_by_version_5_and_then_by_version_4_…`, `ArcoAccessExportTests` |
 | RN-169: la forma 1 del resumen no recibe la causa | `TimesheetSources.Workday` | `TimesheetSourcesTests.RN_169_form_1_keeps_its_flags_…`, `TimesheetIssuingTests`, `TimesheetReadTests`, `TimesheetHrReadTests` |
+| RF-AUT-002, RN-242: una exportación nueva de `JORNADA-PROPIA` v1 con la causa en «Señales» solo para la versión 5, y v1 exacta | `WorkdayExportRow.Flags`, `WorkdayRecords.StatusOf`, `AttendanceQueries`, `db/seed/plat/020_authority_export_templates.sql` | `RecalculateWorkdayTests.RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…`, `OwnFormatSeedTests.Version_1_stays_exact_…` |
 | TST-045: los paquetes dorados de antes y de ahora | `vectors/verify-v1/packages`, `packages-before-16b`, `PackageCaseGoldenVectorTests`, `check-vectors` | Las dos teorías de `PackageCaseGoldenVectorTests` (2 conjuntos), `check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1`, `EvidencePackageTests` |
 | UX-021 (la web del día) | `WorkdayDay.tsx`, `workdays.ts`, `@jornada/i18n` | `Workdays.test.tsx`: «shows a break punched without a type apart …» y «says nothing of breaks without a type for a workday calculated before …» |
 
@@ -737,8 +759,8 @@ En local, con .NET SDK 10.0.404 y Node 22.23 (el CI usa Node 24, `.nvmrc`), el 2
 | Comando | Resultado |
 |---|---|
 | `dotnet build Jornada.slnx -c Release -warnaserror` | 0 advertencias, 0 errores; regenera `openapi/v1.json` |
-| `dotnet test` de `Jornada.Modules.Attendance.Tests` / `Reporting.Tests` / `Platform.Tests` / `ArchitectureTests` / `Api.Tests` / `Verifier.Tests` | 682 / 608 / 482 / 241 / 320 / 124, todas en verde; `OpenApiDocumentTests` 11 de 11 con el `openapi/v1.json` regenerado |
-| `dotnet test tests/Jornada.IntegrationTests -- --filter-class "*.<Clase>"` (Testcontainers, SQL Server 2022) | `AttendanceSchemaTests` 5, `MigrationsModelTests` 14, `RecalculateWorkdayTests` 9, `WorkdayReadEndpointsTests` 10, `ReportingDailyFactTests` 9 y `WorkdayEndToEndTests` 22; con la revisión de #568, otra vez `ArcoAccessExportTests` 38, `EvidencePackageTests` 29 y `ExportGenerationTests` 20, y `TimesheetIssuingTests` 16, `TimesheetReadTests` 5 y `TimesheetHrReadTests` 6: todas en verde |
+| `dotnet test` de `Jornada.Modules.Attendance.Tests` / `Reporting.Tests` / `Platform.Tests` / `ArchitectureTests` / `Api.Tests` / `Verifier.Tests` | 682 / 608 / 483 / 241 / 320 / 124, todas en verde; `OpenApiDocumentTests` 11 de 11 con el `openapi/v1.json` regenerado |
+| `dotnet test tests/Jornada.IntegrationTests -- --filter-class "*.<Clase>"` (Testcontainers, SQL Server 2022) | `AttendanceSchemaTests` 5, `MigrationsModelTests` 14, `RecalculateWorkdayTests` 9, `WorkdayReadEndpointsTests` 10, `ReportingDailyFactTests` 9 y `WorkdayEndToEndTests` 22; con la revisión de #568, otra vez `ArcoAccessExportTests` 38, `EvidencePackageTests` 29 y `ExportGenerationTests` 20, y `TimesheetIssuingTests` 16, `TimesheetReadTests` 5 y `TimesheetHrReadTests` 6; con la respuesta 6 de #571, `RecalculateWorkdayTests` 10, `ExportGenerationTests` 20 y `EvidencePackageTests` 29: todas en verde |
 | `pnpm --filter @jornada/api-client generate` | Regenerado; una segunda corrida no deja diferencias |
 | `pnpm --filter @jornada/web typecheck` y `lint`; `pnpm --filter @jornada/i18n test`; `pnpm --filter @jornada/api-client typecheck` y `test`; `pnpm run format:check` | En verde |
 | `pnpm --filter @jornada/web test` | 2,041 de 2,042: falla `src/pages/verify/zip.test.ts` («Deflate with bytes after its end»), que no toca esta parte y falla igual en la rama base con Node 22; las pruebas de `src/pages/workdays` pasan (76) |
