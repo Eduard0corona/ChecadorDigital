@@ -162,7 +162,8 @@ public sealed partial class ImportValidationTests
         (await World.HaltAsync(world.One, TestDatabase.TenantA, job, attempt, ImportHaltReasons.ApplyNotAvailable)).Error!.Code
             .ShouldBe(ImportValidationRules.AttemptLostCode, "the last attempt neither");
         (await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.NothingToDo, "failed: nothing to do");
-        world.Logs.Text().ShouldContain("|3922|");
+        world.Logs.Text().ShouldContain("|3929|", customMessage: "retakes exhausted that failed log a failure (MAJOR 5073244914 of #574)");
+        world.Logs.Text().ShouldNotContain("|3922|");
         world.Logs.ShouldNotLeak(world.Files, "E-101");
     }
 
@@ -218,7 +219,7 @@ public sealed partial class ImportValidationTests
         await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AppliedRows = 1, LastProgressAtUtc = '2026-12-25T18:03:07' WHERE Id = '{job}';");
 
         world.Clock.Now = T0.AddMinutes(5);
-        (await World.HaltAsync(world.One, TestDatabase.TenantA, job, taken.AttemptId!.Value, ImportHaltReasons.ApplyNotAvailable)).Value.ShouldBeTrue();
+        (await World.HaltAsync(world.One, TestDatabase.TenantA, job, taken.AttemptId!.Value, ImportHaltReasons.ApplyNotAvailable)).Value.ShouldBe(ImportCommitEnd.Halted);
         (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 1));
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND LastProgressAtUtc = '{progress:yyyy-MM-ddTHH:mm:ss}';"))
             .ShouldBe(1, "the halt keeps the last progress");
@@ -348,7 +349,7 @@ public sealed partial class ImportValidationTests
         public static Task<ImportCommitTurn> TakeCommitAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
             SendAsync(instance, tenant, new TakeImportCommitTurnCommand(job)).ContinueWith(static task => task.Result.Value!, TaskScheduler.Default);
 
-        public static Task<Result<bool>> HaltAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, string reason) =>
+        public static Task<Result<ImportCommitEnd>> HaltAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, string reason) =>
             SendAsync(instance, tenant, new HaltImportCommitCommand(job, attempt, reason));
 
         public async Task<CommitState> StateAsync(TenantId tenant, Guid job)

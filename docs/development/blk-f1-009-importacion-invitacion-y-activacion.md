@@ -1844,7 +1844,7 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 59/59.
+- Integración `*Import*`: 59/59, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
 
@@ -1854,10 +1854,10 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Base:** #569 (9g-3b-2b-1). **Norma:** 06 ENT-ImportJob, Fallo de la confirmación (P-10, aprobada por el dueño el 28-dic-2026, PR de documentación #570). `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
 
-- **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`); cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
+- **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos de P-10 (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`) y el fallo demostrado del archivo de P-11 (`FileNotVerified` con `ImportFileMissing` o `ImportFileChanged`). Cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
   1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated`, ninguna con `NormalizedJson` (una evidencia, también fuera de `Applied`, o una forma que este corte no clasifica; condición 5, 8145501588 de #569) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
-  2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo, limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
-  3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit` (alerta a operación, junto con el registro 3928).
+  2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo (o el código del archivo en P-11), limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
+  3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit`. La alerta a operación es el registro 3928 con el `FailureCode` (fallos de las filas y del archivo; `HaltImportCommitCommand` devuelve si el job falló o se detuvo), o el 3929 cuando fallan las retomas agotadas; nunca el 3924 ni el 3922 de una detención (MAJOR 5073244914 de #574).
   4. Conserva las `ImportJobRow` y no escribe `ImportReceipt`. `CommitMode`, `AdmissionSequence` y `ProvenanceVersion` no cambian, y el archivo se puede volver a subir.
   5. Si la prueba no pasa o el *compare-and-set* no afecta una fila, se detiene con el mismo motivo (`HaltAsync`).
 - **Dónde se usa:**
@@ -1892,6 +1892,6 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 59/59.
+- Integración `*Import*`: 59/59, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.

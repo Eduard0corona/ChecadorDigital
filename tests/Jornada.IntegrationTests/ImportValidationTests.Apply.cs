@@ -648,6 +648,7 @@ public sealed partial class ImportValidationTests
         world.Files.Remove(gone);
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, gone)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
         (await world.FailureCodeAsync(TestDatabase.TenantA, gone)).ShouldBe("ImportFileMissing");
+        world.Logs.Text().ShouldContain("|3928|", customMessage: "the alert of a failure, never 3924 halted (MAJOR 5073244914 of #574)");
         (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitFailed");
         (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, gone)).Status.ShouldBe("Failed", "a repeated delivery does nothing");
         (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).Count.ShouldBe(1, "ImportCommitFailed once, never repeated");

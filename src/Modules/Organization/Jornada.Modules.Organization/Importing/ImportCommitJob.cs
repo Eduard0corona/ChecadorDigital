@@ -410,7 +410,15 @@ internal sealed partial class ImportCommitJob(
             throw new InvalidOperationException($"The confirmation of the import could not be halted ({halted.Error!.Code}).");
         }
 
-        LogHalted(logger, reason);
+        // A failure of the file proven without effects ended in Failed (P-11): the alert of a failure, with its code, never "halted".
+        if (halted.Value == ImportCommitEnd.Failed)
+        {
+            LogFailed(logger, failure!);
+        }
+        else
+        {
+            LogHalted(logger, reason);
+        }
     }
 
     private void Report(ImportApplyStep step)

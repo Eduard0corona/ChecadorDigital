@@ -150,7 +150,7 @@ internal sealed record TakeImportCommitTurnCommand(Guid ImportId) : ICommand<Imp
 /// With <c>FileNotVerified</c>, the failure of the file (<c>ImportFileMissing</c> or <c>ImportFileChanged</c>): the confirmation ends in <c>Failed</c> with
 /// that code once the zero effects are proven, else it halts (06 ENT-ImportJob, Fallo de la confirmación; P-11).
 /// </param>
-internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, string Reason, string? FailureCode = null) : ICommand<bool>;
+internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, string Reason, string? FailureCode = null) : ICommand<ImportCommitEnd>;
 
 /// <summary>
 /// Gives up the turn of an attempt of confirmation that failed for a reason that may heal: a compare-and-set on its attempt that clears its
@@ -411,7 +411,16 @@ internal sealed partial class TakeImportCommitTurnHandler(
                 return new ImportCommitTurn(ImportCommitTurnOutcome.NotItsTurn);
             }
 
-            LogRetriesExhausted(logger, settings.RetakeLimit);
+            if (ended == ImportCommitEnd.Failed)
+            {
+                // The alert of a definitive failure (06, Fallo de la confirmación), never "halted": the job is terminal.
+                LogRetriesExhaustedFailed(logger, settings.RetakeLimit);
+            }
+            else
+            {
+                LogRetriesExhausted(logger, settings.RetakeLimit);
+            }
+
             return new ImportCommitTurn(ImportCommitTurnOutcome.Halted);
         }
 
@@ -433,13 +442,16 @@ internal sealed partial class TakeImportCommitTurnHandler(
 
     [LoggerMessage(EventId = 3922, Level = LogLevel.Warning, Message = "A confirmation of an import fell more than {Limit} times without progress: it halted in Committing with the reason RetriesExhausted (06 ENT-ImportJob, Retomas acotadas).")]
     private static partial void LogRetriesExhausted(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 3929, Level = LogLevel.Warning, Message = "A confirmation of an import fell more than {Limit} times without progress and, with zero effects proven, ended in Failed with the reason RetriesExhausted (06 ENT-ImportJob, Fallo de la confirmación).")]
+    private static partial void LogRetriesExhaustedFailed(ILogger logger, int limit);
 }
 
 internal sealed class HaltImportCommitHandler(
     OrganizationDbContext context, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider, IOptions<ImportTurnOptions> options)
-    : ICommandHandler<HaltImportCommitCommand, bool>
+    : ICommandHandler<HaltImportCommitCommand, ImportCommitEnd>
 {
-    public async Task<Result<bool>> Handle(HaltImportCommitCommand command, CancellationToken cancellationToken)
+    public async Task<Result<ImportCommitEnd>> Handle(HaltImportCommitCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -461,7 +473,7 @@ internal sealed class HaltImportCommitHandler(
                     context, outbox, audit, command.ImportId, command.AttemptId, null, command.Reason, ImportClock.Now(timeProvider), options.Value.PhaseTimeout,
                     cancellationToken, failure)
                 .ConfigureAwait(false);
-            return ended == ImportCommitEnd.Lost ? ImportValidationRules.AttemptLost() : true;
+            return ended == ImportCommitEnd.Lost ? ImportValidationRules.AttemptLost() : ended;
         }
 
         var halted = await ImportCommitTurnRules.HaltAsync(
@@ -476,7 +488,7 @@ internal sealed class HaltImportCommitHandler(
                 options.Value.PhaseTimeout,
                 cancellationToken)
             .ConfigureAwait(false);
-        return halted ? true : ImportValidationRules.AttemptLost();
+        return halted ? ImportCommitEnd.Halted : ImportValidationRules.AttemptLost();
     }
 }
 
