@@ -111,7 +111,7 @@ describe('UX-024 in the web: answering one version (RN-188, D14, D29, 07 §1.4)'
     expect(second?.key).toBe(first?.key);
   });
 
-  it('says that an answer whose confirmation was lost is pending verification (409 without Retry-After) and reads the version again', async () => {
+  it('a lost confirmation (409 without Retry-After) reads the version again, and once it says Acknowledged only that is said', async () => {
     const user = userEvent.setup();
     const { sent } = renderWeek(worker, {
       acknowledge: () => problem(409, 'Conflict'),
@@ -132,11 +132,13 @@ describe('UX-024 in the web: answering one version (RN-188, D14, D29, 07 §1.4)'
     });
 
     await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    // The read again settles it: the state of the server, and no "Pendiente de verificar" left (review 5078480317 of #580).
     expect(
       await screen.findByText(
-        'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. La estamos verificando con el servidor al volver a leer el resumen.',
+        'Estuviste de acuerdo con esta versión. El servidor lo registró el 16/12/2026 a las 11:59 (UTC−06:00).',
       ),
     ).toBeVisible();
+    expect(screen.queryByText(/^Pendiente de verificar/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(answers()).toEqual([]);
     expect(posts(sent, 'acknowledge')).toHaveLength(1);
@@ -380,5 +382,73 @@ describe('UX-024 in the web: one attempt while its outcome is in doubt (MINOR 50
     expect(
       within(sheet).getByText(/RH revisará los días que marques; no te pedimos un motivo/),
     ).toBeVisible();
+  });
+});
+
+describe('UX-024 in the web: the read again settles an answer in doubt (MINOR 5078480317 of #580)', () => {
+  const acknowledged = version({
+    status: 'Acknowledged',
+    answer: {
+      response: 'Acknowledged',
+      recordedAt: '2026-12-16T17:59:30.000Z',
+      objectedDates: null,
+    },
+  });
+
+  it.each([
+    ['no usable answer', (): Answered => 'offline'],
+    ['a 5xx', (): Answered => problem(503, 'Unavailable')],
+    [
+      'the same key still running',
+      (): Answered => problem(409, 'Conflict', { 'retry-after': '2' }),
+    ],
+  ])(
+    'after %s, a read again that says Acknowledged leaves no doubt, no alert and no buttons',
+    async (_case, first) => {
+      const user = userEvent.setup();
+      const { queryClient } = renderWeek(worker, {
+        acknowledge: first,
+        details: [
+          { status: 200, body: version() },
+          { status: 200, body: acknowledged },
+        ],
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+      expect(await screen.findByRole('alert')).toBeVisible();
+      // The connection comes back (refetchOnReconnect) or anything else reads the version again.
+      await queryClient.invalidateQueries();
+
+      expect(
+        await screen.findByText(
+          'Estuviste de acuerdo con esta versión. El servidor lo registró el 16/12/2026 a las 11:59 (UTC−06:00).',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(/No sabemos si se registró|todavía se está procesando/)).toBeNull();
+      expect(answers()).toEqual([]);
+    },
+  );
+
+  it('a read again that says the version was replaced leaves no doubt and shows the newer version', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderWeek(worker, {
+      acknowledge: () => 'offline',
+      details: [
+        { status: 200, body: version() },
+        { status: 200, body: version({ status: 'Superseded', supersededById: NEWER }) },
+      ],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    await queryClient.invalidateQueries();
+
+    expect(await screen.findByRole('link', { name: 'Ver la versión más nueva' })).toHaveAttribute(
+      'href',
+      `/mi/semana/${NEWER}`,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(answers()).toEqual([]);
   });
 });

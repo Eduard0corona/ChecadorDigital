@@ -17,7 +17,15 @@ import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
 import { Button, EmptyState, formatLocalDate, localDateOf } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, FileX, Info } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
@@ -223,6 +231,10 @@ function MyTimesheet({
   const open = isOpen(detail, now);
   // An attempt in force on the page: only while the answer is still offered (never after a 200 or a lost confirmation, review 5078354760 of #580).
   const verifying = !answered && doubtful && detail.status === 'Pending' && !superseded;
+  // What the last answer said, as long as the server has not settled it (review 5078480317 of #580): once the version read again is no longer
+  // Pending or was replaced, a message of doubt (no answer, a 5xx, the same key running, the week busy, a lost confirmation) is dropped, and only the
+  // state of the server is said.
+  const shown = settledByServer(outcome, detail.status !== 'Pending' || superseded);
   const answers = !answered && (answerable(detail, now, session.permissions) || verifying);
   const version = String(detail.version);
   const totals = totalsOf(detail.content);
@@ -245,7 +257,9 @@ function MyTimesheet({
             delivered: stamp(t, detail.deliveredAt, zone),
           })}
         </p>
-        <p className="font-medium">{headerStatus(t, { detail, now, open, verifying, outcome })}</p>
+        <p className="font-medium">
+          {headerStatus(t, { detail, now, open, verifying, outcome: shown })}
+        </p>
         <p className="text-note text-muted-foreground">
           {t(($) => $.page.myTimesheet.reference, { id: detail.timesheetId })}
         </p>
@@ -308,8 +322,8 @@ function MyTimesheet({
         className="max-w-prose font-medium"
         role="status"
       >
-        {outcome !== null && outcome.kind !== 'failure' ? outcome.text : ''}
-        {outcome !== null && outcome.kind !== 'failure' && readFailed && (
+        {shown !== null && shown.kind !== 'failure' ? shown.text : ''}
+        {shown !== null && shown.kind !== 'failure' && readFailed && (
           <span className="block">{t(($) => $.page.myTimesheet.readFailed)}</span>
         )}
       </p>
@@ -333,18 +347,30 @@ function MyTimesheet({
           <State detail={detail} now={now} zone={zone} />
         )
       )}
-      {outcome?.kind === 'failure' && outcome.failure !== 'session' && (
+      {shown?.kind === 'failure' && shown.failure !== 'session' && (
         <p className="max-w-prose text-status-danger" role="alert">
-          {outcome.text}
-          {outcome.supportCode !== null && (
+          {shown.text}
+          {shown.supportCode !== null && (
             <span className="block text-note tabular-nums">
-              {t(($) => $.state.error.supportCode, { code: outcome.supportCode })}
+              {t(($) => $.state.error.supportCode, { code: shown.supportCode })}
             </span>
           )}
         </p>
       )}
     </section>
   );
+}
+
+/** The outcome still worth saying once the server state is `resolved`: never one in doubt, which the version read again answered. */
+function settledByServer(outcome: Outcome | null, resolved: boolean): Outcome | null {
+  if (!resolved || outcome === null) {
+    return outcome;
+  }
+
+  const doubtful =
+    outcome.kind === 'unverified' ||
+    (outcome.kind === 'failure' && outcome.failure !== null && inDoubt(outcome.failure));
+  return doubtful ? null : outcome;
 }
 
 /**
@@ -603,7 +629,7 @@ function Answer({
 }: {
   detail: TimesheetDetail;
   onDoubt: (inDoubt: boolean) => void;
-  onOutcome: (outcome: Outcome | null) => void;
+  onOutcome: Dispatch<SetStateAction<Outcome | null>>;
   onAnswered: () => void;
 }) {
   const { t } = useTranslation();
@@ -632,8 +658,12 @@ function Answer({
   useEffect(
     () => () => {
       onDoubt(false);
+      // The attempt leaves with the answer: a message of doubt about it does not outlive it (review 5078480317 of #580).
+      onOutcome((said) =>
+        said?.kind === 'failure' && said.failure !== null && inDoubt(said.failure) ? null : said,
+      );
     },
-    [onDoubt],
+    [onDoubt, onOutcome],
   );
   const readAgain = () => {
     void queryClient.invalidateQueries({
