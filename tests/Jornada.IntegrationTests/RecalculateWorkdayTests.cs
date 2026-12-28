@@ -14,6 +14,7 @@ using Jornada.Modules.Platform.Domain.Exports;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -310,38 +311,85 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         }
 
         var workdays = await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(new LocalDate(2027, 3, 8), new LocalDate(2027, 3, 11)));
-        var seed = File.ReadAllText(Path.Combine(RepoRoot(), "db", "seed", "plat", "020_authority_export_templates.sql"));
-        var start = seed.IndexOf("DECLARE @Definition nvarchar(max) = N'", StringComparison.Ordinal) + "DECLARE @Definition nvarchar(max) = N'".Length;
-        var file = ExportTemplateParser.Parse(seed[start..seed.IndexOf("';\n", start, StringComparison.Ordinal)], out _).ShouldNotBeNull()
-            .Files.Single(static each => each.Name == "jornadas");
-        var party = new ExportRowParty(new EmployerProfile(Employer, "Comercial del Norte SA de CV", "CNO010101AB1", []), Site, null, "001", "Ana Torres");
-        using var output = new MemoryStream();
-        await CsvExportWriter.WriteAsync(
-            output,
-            ExportLayout.For(file, includeSensitive: false),
-            workdays.Select(workday => (IExportRow)new WorkdayExportRow(party, workday, DateTimeZone.Utc, DateTimeZone.Utc)).ToAsyncEnumerable(),
-            Token);
+        var (headers, rows) = await ExportV1Async(workdays);
 
-        var lines = System.Text.Encoding.UTF8.GetString(output.ToArray()).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        var headers = lines[0].Split(',');
-        headers.ShouldBe(file.Columns.Select(static column => column.Header), "the layout of version 1, as published");
-        headers.Length.ShouldBe(27);
-        var signals = Array.IndexOf(headers, "Señales");
-        lines.Skip(1).Select(line => line.Split(',')[signals]).ShouldBe(
+        rows.Select(row => row[Array.IndexOf(headers, "Señales")]).ShouldBe(
             ["Provisional", "Provisional", "Provisional|UnclassifiedBreakPending", "Provisional|UnclassifiedBreakPending"],
             "versions 3 and 4 never say the cause, whatever their columns keep; version 5 says it, with 30 minutes and with 0");
         workdays.Select(static workday => workday.UnclassifiedBreakMinutes).ShouldBe([null, null, 30, 0]);
+    }
 
-        static string RepoRoot()
+    [Fact]
+    public async Task RN_031_a_punch_out_of_sequence_keeps_the_stored_workday_provisional_with_no_minute_of_its_own_until_the_order_is_restored_and_its_signal_stays()
+    {
+        // #572 §6 a, d and e (review of #572, answer 3), from the calculation over SQL Server: the entry at 09:00, the end of a break at 12:00 that never
+        // started and the exit at 18:00, all valid, with the agreement accepted the day before. RN-022 keeps the end of the break and does not pair it, so
+        // the only cause of Provisional is its sequence (RN-031); the meal of 14:00–15:00 of the shift is deducted as without it (RN-026): 480 effective.
+        var stray = Guid.Parse("0199c000-0000-7000-8000-000000000105");
+        var late = Guid.Parse("0199c000-0000-7000-8000-000000000106");
+        var (entry, end, exit) = (Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(stray, PunchTypeCode.BreakEnd, 12), Punch(ClockOut, PunchTypeCode.ClockOut, 18));
+        var world = new WorkdayWorld
         {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Jornada.slnx")))
-            {
-                directory = directory.Parent;
-            }
+            Punches = [entry, end, exit],
+            Now = At(20, 0),
+            Agreement = new AgreementAcceptanceHistory([new(Guid.Parse("0199c000-0000-7000-8000-0000000001a1"), 1, At(9, 0) - Duration.FromDays(1))]),
+        };
+        await using var database = await CreateAsync(world);
+        var signal = new AddRiskSignalV1(stray, SignalCode.OutOfSequence, SignalSeverityCode.Medium);
 
-            return directory?.FullName ?? throw new InvalidOperationException("The repository root (Jornada.slnx) is not above the test output.");
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        Causes(row).ShouldBe((true, false, 0, (int?)0, 480), "Provisional by its sequence alone, with no minute of its own and none discounted");
+        (row.GrossMinutes, row.NonComputableBreakMinutes, row.IsIncomplete, row.HasNoAgreement).ShouldBe((540, 60, false, false));
+        Anomalies(row).ShouldBe([("OutOfSequence", stray)]);
+        (await SignalsAsync(database)).ShouldBe([signal]);
+        (await RecalculatedFlagsAsync(database)).ShouldBe([(int)WorkdayStates.Provisional]);
+
+        // A new export of JORNADA-PROPIA v1 takes the workday as the calculation wrote it: «Señales» says Provisional and never the cause of a break,
+        // with its minutes whole.
+        var (headers, rows) = await ExportV1Async(await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday, Wednesday)));
+        var exported = rows.ShouldHaveSingleItem();
+        (exported[Array.IndexOf(headers, "Señales")], exported[Array.IndexOf(headers, "Minutos efectivos")], exported[Array.IndexOf(headers, "Sin convenio aceptado")])
+            .ShouldBe(("Provisional", "480", "No"));
+
+        // TimeTracking sends the end of the break "en revisión" with the signal (D18), and then a reviewer validates it: in no segment, it adds no minute
+        // either way, and validating it does not restore the order, so the cause stays. Each recalculation sends the punch again (BLK-F1-018 part 18e).
+        foreach (var (status, hour) in new[] { (PunchStatusCode.UnderReview, 21), (PunchStatusCode.Valid, 22) })
+        {
+            world.Punches = [entry, end with { Status = status }, exit];
+            world.Now = At(hour, 0);
+            await RecalculateAsync(database, TestDatabase.TenantA, "PunchStatusChanged");
+            var same = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+            Causes(same).ShouldBe((true, false, 0, (int?)0, 480), $"{status}: the order is still broken");
+            Anomalies(same).ShouldBe([("OutOfSequence", stray)]);
         }
+
+        (await SignalsAsync(database)).ShouldBe([signal, signal, signal]);
+
+        // The start of the break, recorded offline at 11:00 without its type, arrives: the order is restored and the recalculation takes away the cause of
+        // sequence alone. The break without its type keeps its own (RN-026 "Pausa sin clasificar"): its 60 minutes, provisional, and not deducted. No
+        // signal is sent for the end of the break, and none is taken back: the outbox keeps the three and has no other command.
+        world.Punches = [entry, new(late, PunchTypeCode.BreakStart, At(11, 0), At(23, 0), PunchStatusCode.Valid, false, false, null), end, exit];
+        world.Now = At(23, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).Changed.ShouldBeTrue();
+        var restored = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        Causes(restored).ShouldBe((true, true, 60, (int?)60, 480));
+        Anomalies(restored).ShouldBeEmpty();
+        (await SignalsAsync(database)).ShouldBe([signal, signal, signal], "the signal of D35 is history: it is neither sent again nor withdrawn");
+        (await PunchPipelineTests.EventsAsync(database)).Select(static message => message.Type).Distinct().Order()
+            .ShouldBe([nameof(AddRiskSignalV1), nameof(WorkdayRecalculatedV1)]);
+
+        // HR gives the break its type, Meal (a correction, a new fact that recalculates the date: RN-026, RN-223): no cause is left. The break is the meal
+        // of the shift taken early and deducted once (RN-026), so W_d is still 480.
+        world.Punches = [entry, new(late, PunchTypeCode.BreakStart, At(11, 0), At(23, 0), PunchStatusCode.Valid, true, false, PunchBreakTypeCode.Meal), end, exit];
+        world.Now = At(23, 30);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected")).Changed.ShouldBeTrue();
+        var classified = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        Causes(classified).ShouldBe((false, false, 0, (int?)0, 480));
+        (classified.IsCorrected, classified.NonComputableBreakMinutes).ShouldBe((true, 60));
+        (await SignalsAsync(database)).Count.ShouldBe(3);
+        (await RecalculatedFlagsAsync(database)).ShouldBe(
+            [(int)WorkdayStates.Provisional, (int)(WorkdayStates.Provisional | WorkdayStates.UnclassifiedBreakPending), (int)WorkdayStates.Corrected]);
     }
 
     [Theory]
@@ -364,6 +412,64 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         result.Error!.Code.ShouldBe(ErrorCodes.ValidationFailed);
         (await RowsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
         (await EventsAsync(database)).ShouldBeEmpty();
+    }
+
+    /// <summary>The causes of <c>IsProvisional</c> a row keeps (RN-031) and its <c>W_d</c>.</summary>
+    private static (bool Provisional, bool UnclassifiedBreakPending, int ProvisionalMinutes, int? UnclassifiedBreakMinutes, int Effective) Causes(WorkdayRecord row) =>
+        (row.IsProvisional, row.IsUnclassifiedBreakPending, row.ProvisionalMinutes, row.UnclassifiedBreakMinutes, row.EffectiveMinutes);
+
+    /// <summary>The code and the punch of each anomaly of <c>SegmentsJson</c>, in order.</summary>
+    private static List<(string Code, Guid Punch)> Anomalies(WorkdayRecord row)
+    {
+        using var segments = JsonDocument.Parse(row.SegmentsJson);
+        return [.. segments.RootElement.GetProperty("anomalies").EnumerateArray()
+            .Select(static anomaly => (anomaly.GetProperty("code").GetString()!, anomaly.GetProperty("punchId").GetGuid()))];
+    }
+
+    /// <summary>The <see cref="AddRiskSignalV1"/> of the outbox, in the order they were added.</summary>
+    private static async Task<List<AddRiskSignalV1>> SignalsAsync(TestDatabase database) =>
+        [.. (await PunchPipelineTests.EventsAsync(database)).Where(static message => message.Type == nameof(AddRiskSignalV1))
+            .Select(PunchPipelineTests.Read<AddRiskSignalV1>)];
+
+    /// <summary>The flags of each <see cref="WorkdayRecalculatedV1"/> of the outbox, in the order they were added.</summary>
+    private static async Task<List<int>> RecalculatedFlagsAsync(TestDatabase database) =>
+        [.. (await PunchPipelineTests.EventsAsync(database)).Where(static message => message.Type == nameof(WorkdayRecalculatedV1))
+            .Select(static message => (int)PunchPipelineTests.Read<WorkdayRecalculatedV1>(message).Flags)];
+
+    /// <summary>
+    /// A new export of <paramref name="workdays"/> with the file «jornadas» of the published template JORNADA-PROPIA v1, read from its seed: its headers,
+    /// checked to be the layout of version 1 as published, and the cells of each row.
+    /// </summary>
+    private static async Task<(string[] Headers, List<string[]> Rows)> ExportV1Async(IReadOnlyList<WorkdayForExport> workdays)
+    {
+        var seed = File.ReadAllText(Path.Combine(RepoRoot(), "db", "seed", "plat", "020_authority_export_templates.sql"));
+        var start = seed.IndexOf("DECLARE @Definition nvarchar(max) = N'", StringComparison.Ordinal) + "DECLARE @Definition nvarchar(max) = N'".Length;
+        var file = ExportTemplateParser.Parse(seed[start..seed.IndexOf("';\n", start, StringComparison.Ordinal)], out _).ShouldNotBeNull()
+            .Files.Single(static each => each.Name == "jornadas");
+        var party = new ExportRowParty(new EmployerProfile(Employer, "Comercial del Norte SA de CV", "CNO010101AB1", []), Site, null, "001", "Ana Torres");
+        using var output = new MemoryStream();
+        await CsvExportWriter.WriteAsync(
+            output,
+            ExportLayout.For(file, includeSensitive: false),
+            workdays.Select(workday => (IExportRow)new WorkdayExportRow(party, workday, DateTimeZone.Utc, DateTimeZone.Utc)).ToAsyncEnumerable(),
+            Token);
+
+        var lines = System.Text.Encoding.UTF8.GetString(output.ToArray()).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        var headers = lines[0].Split(',');
+        headers.ShouldBe(file.Columns.Select(static column => column.Header), "the layout of version 1, as published");
+        headers.Length.ShouldBe(27);
+        return (headers, [.. lines.Skip(1).Select(static line => line.Split(','))]);
+
+        static string RepoRoot()
+        {
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Jornada.slnx")))
+            {
+                directory = directory.Parent;
+            }
+
+            return directory?.FullName ?? throw new InvalidOperationException("The repository root (Jornada.slnx) is not above the test output.");
+        }
     }
 
     private Task<TestDatabase> CreateAsync(WorkdayWorld world) => TestDatabase.CreateAsync(sql, withAttendance: true, withOutbox: true, configure: services =>

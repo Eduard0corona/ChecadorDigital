@@ -22,6 +22,8 @@ using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using Shouldly;
 using static Jornada.IntegrationTests.Support.WorkdayWorld;
+using MetricSets = Jornada.Modules.Reporting.Domain.Metrics.MetricSets;
+using WorkedTimeMetrics = Jornada.Modules.Reporting.Domain.Metrics.WorkedTimeMetrics;
 
 namespace Jornada.IntegrationTests;
 
@@ -358,6 +360,41 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         (await CountsAsync(database)).ShouldBe((2, 3, 2, 1), "a punch recorded leaves the row as it is");
         await DeliverInputsAsync(database, WorkdayInputsChange.CorrectionApplied);
         (await CountsAsync(database)).ShouldBe((3, 3, 3, 0));
+    }
+
+    [Fact]
+    public async Task RN_031_a_workday_whose_only_cause_is_its_sequence_reaches_the_daily_fact_provisional_counts_in_n_prov_and_keeps_its_minutes()
+    {
+        // #572 §6 e, from the calculation and not from a flag set by hand: the entry at 09:00 and the exit at 18:00, and then the end of a break at 12:00
+        // that never started (RN-022: kept and not paired), the only cause of Provisional (RN-031). The day counts in n_prov (04 §1.3) with no provisional
+        // minute, and nothing is discounted: W_d stays the 480 of the same day without it, the meal of the shift deducted as before (RN-026).
+        var stray = Guid.Parse("0199c000-0000-7000-8000-000000000105");
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(20, 0) };
+        await using var database = await CreateAsync(world);
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+        var plain = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+
+        world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(stray, PunchTypeCode.BreakEnd, 12), Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
+        world.Now = At(21, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+
+        var workday = (await WorkdaysAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (workday.IsProvisional, workday.IsUnclassifiedBreakPending, workday.ProvisionalMinutes).ShouldBe((true, false, 0));
+        var fact = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        fact.ShouldSatisfyAllConditions(
+            () => (plain.IsProvisional, plain.EffectiveMinutes, plain.ProvisionalMinutes).ShouldBe((false, 480, 0)),
+            () => (fact.FactVersion, fact.WorkdayCount, fact.IsProvisional, fact.IsIncomplete, fact.MissingPunchOpenCount).ShouldBe((2, 1, true, false, 0)),
+            () => (fact.GrossMinutes, fact.NonComputableBreakMinutes, fact.EffectiveMinutes, fact.ProvisionalMinutes)
+                .ShouldBe((plain.GrossMinutes, plain.NonComputableBreakMinutes, plain.EffectiveMinutes, 0), "no minute is discounted, and none is provisional"));
+        var (before, after) = (plain.ToFactRow(), fact.ToFactRow());
+        (MetricSets.IsProvisional(before), MetricSets.IsProvisional(after)).ShouldBe((false, true));
+        (MetricSets.CountOf([before]).Provisional, MetricSets.CountOf([after]).Provisional).ShouldBe((0, 1));
+        var hours = WorkedTimeMetrics.Calculate([after]);
+        (hours.WorkedHours.Numerator, hours.WorkedHours.Provisional).ShouldBe(((long?)480, 1), "MET-018 HT keeps its minutes and says one provisional day");
+        (hours.ProvisionalHours.Numerator, hours.ProvisionalHours.Provisional).ShouldBe(((long?)0, 1), "HT_prov: no provisional minute");
+        WorkedTimeMetrics.Calculate([before]).WorkedHours.Numerator.ShouldBe((long?)480);
     }
 
     [Fact]

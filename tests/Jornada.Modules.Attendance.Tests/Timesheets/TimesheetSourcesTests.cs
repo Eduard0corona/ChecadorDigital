@@ -57,6 +57,46 @@ public sealed class TimesheetSourcesTests
     }
 
     [Fact]
+    public void RN_031_form_1_of_a_workday_whose_only_cause_is_its_sequence_says_Provisional_with_its_incident_no_provisional_minute_and_no_new_member()
+    {
+        // #572 §6 e: the row comes from the calculation, not from a flag set by hand. The end of a break that never started is out of sequence (RN-022), the
+        // only cause of Provisional (RN-031); it adds no minute and takes none away: the same workday without it has the same minutes and members.
+        var entry = In($"{Wednesday}T09:00");
+        var stray = BreakEnd($"{Wednesday}T13:00");
+        var exit = Out($"{Wednesday}T18:00");
+        var days = Week(Wednesday, Wednesday, (Wednesday, Shift(($"{Wednesday}T09:00", $"{Wednesday}T18:00"))));
+        var placement = new WorkdayPlacement(Employer, Site, null);
+        var row = WorkdayRecords.New(Worker, Calculate(days, At("2027-03-20T00:00"), entry, stray, exit).ShouldHaveSingleItem(), placement, Sources);
+        var plain = WorkdayRecords.New(Worker, Calculate(days, At("2027-03-20T00:00"), entry, exit).ShouldHaveSingleItem(), placement, Sources);
+        (row.IsProvisional, row.IsUnclassifiedBreakPending, row.ProvisionalMinutes, row.UnclassifiedBreakMinutes).ShouldBe((true, false, 0, (int?)0));
+        WorkdayRecords.StatusOf(row).ShouldBe(WorkdayStates.Provisional);
+        var records = March8.Dates.ToDictionary(static date => date, static _ => new DayRecord([], [], []));
+        var punches = new[] { Of(entry, entry.At, PunchStatusCode.Valid), Of(stray, stray.At, PunchStatusCode.Valid), Of(exit, exit.At, PunchStatusCode.Valid) };
+        records[Date(Wednesday)] = new DayRecord(punches, [], []);
+        var content = TimesheetSources.Content(Worker, March8, [row], records);
+        records[Date(Wednesday)] = new DayRecord([punches[0], punches[2]], [], []);
+        var expected = TimesheetSources.Content(Worker, March8, [plain], records).Days[2].Workdays.ShouldHaveSingleItem();
+
+        var workday = content.Days[2].Workdays.ShouldHaveSingleItem();
+
+        workday.Flags.ShouldBe(["Provisional"], "the value form 1 already had, and never the cause of a break without its type");
+        workday.Incidents.ShouldBe(["OutOfSequence"]);
+        (workday.EffectiveMinutes, workday.ProvisionalMinutes, workday.DisputedMinutes).ShouldBe((expected.EffectiveMinutes, 0, 0), "no minute is discounted");
+        expected.EffectiveMinutes.ShouldBe(540);
+        workday.Punches.Select(static punch => (punch.PunchId, punch.Status)).ShouldBe(
+            [(entry.PunchId, "Valid"), (stray.PunchId, "Valid"), (exit.PunchId, "Valid")], "the punch out of sequence is shown as it is");
+        var week = TimesheetCanonical.Week(content);
+        ((int)week["v"]!).ShouldBe(TimesheetCanonical.FormVersion);
+        TimesheetCanonical.FormVersion.ShouldBe(1);
+        var members = week["days"]![2]!["workdays"]![0]!.AsObject().Select(static member => member.Key);
+        var plainMembers = TimesheetCanonical.Week(TimesheetSources.Content(Worker, March8, [plain], records))["days"]![2]!["workdays"]![0]!.AsObject()
+            .Select(static member => member.Key);
+        members.ShouldBe(plainMembers, "the cause adds no member to form 1");
+        members.ShouldBe(
+            ["ordinal", "dayKind", "isHoliday", "punches", "scheduledMinutes", "effectiveMinutes", "provisionalMinutes", "disputedMinutes", "flags", "incidents"]);
+    }
+
+    [Fact]
     public void RN_169_the_content_shows_each_date_with_its_punches_in_force_its_flags_its_incidents_and_the_corrections_of_its_workdays()
     {
         var entry = In($"{Wednesday}T09:00");

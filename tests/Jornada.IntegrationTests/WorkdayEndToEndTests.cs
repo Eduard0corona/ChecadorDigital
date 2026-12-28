@@ -207,6 +207,8 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
         // The recalculation keeps the anomaly in the workday of Wednesday and sends AddRiskSignalV1 with the rows (RN-022: "p → UnderReview").
         var workday = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
         (workday.WorkdayDate, workday.LastClockOutUtc, workday.IsIncomplete).ShouldBe((wednesday.ToDateOnly(), (DateTime?)null, true), "the late exit is not paired");
+        (workday.IsProvisional, workday.IsUnclassifiedBreakPending, workday.ProvisionalMinutes)
+            .ShouldBe((true, false, 0), "RN-031 (#572 §6 d): the exit is still valid, and its sequence alone makes the workday provisional, with no minute");
         JsonNode.Parse(workday.SegmentsJson)!["anomalies"]!.AsArray()
             .ShouldContain(anomaly => (string?)anomaly!["code"] == "OutOfSequence" && (string?)anomaly["punchId"] == exit.ToString());
         (await SignalsSentAsync(identity.Database)).ShouldBe([new AddRiskSignalV1(exit, SignalCode.OutOfSequence, SignalSeverityCode.Medium)]);
@@ -254,6 +256,13 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
         (await PunchPipelineTests.SignalRowsAsync(identity.Database, exit)).Count.ShouldBe(1);
         ((string?)(await PunchPipelineTests.RowAsync(identity.Database, "SELECT CurrentStatus FROM [time].PunchView WHERE PunchId = @id;", exit))["CurrentStatus"])
             .ShouldBe("Valid");
+        var validated = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        (validated.IsProvisional, validated.IsUnclassifiedBreakPending, validated.ProvisionalMinutes)
+            .ShouldBe((true, false, 0), "RN-031: validating the exit does not restore the order, so the cause of sequence stays");
+        JsonNode.Parse(validated.SegmentsJson)!["anomalies"]!.AsArray()
+            .ShouldContain(anomaly => (string?)anomaly!["code"] == "OutOfSequence" && (string?)anomaly["punchId"] == exit.ToString());
+        var fact = (await FactsAsync(worker, employee)).Single(row => row.WorkdayDate == wednesday.ToDateOnly());
+        (fact.IsProvisional, fact.ProvisionalMinutes).ShouldBe((true, 0), "n_prov counts the day, with no provisional minute");
         chain = await LedgerTests.ReadChainAsync(identity.Database, employee.Value);
         chain.Columns.Count.ShouldBe(5, "the validation is the only new entry");
         ChainVerifier.Verify(Tenant.Value, employee.Value, chain.Entries, chain.Head).IsValid.ShouldBeTrue();

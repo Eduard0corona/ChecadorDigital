@@ -2,7 +2,7 @@
 
 > **Estado (6-dic-2026):** terminado. Las cinco partes están en `main`: 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)), 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)), 16d ([Eduard0corona/ChecadorDigital#229](https://github.com/Eduard0corona/ChecadorDigital/pull/229)) y 16e ([Eduard0corona/ChecadorDigital#230](https://github.com/Eduard0corona/ChecadorDigital/pull/230)). Este PR atiende el MINOR de la 16e: el `S_d` de CP-01 y CP-03 se prueba también con el cálculo de Scheduling (§5).
 >
-> **Alineación con RN-026 «Pausa sin clasificar» (28-dic-2026):** el dueño decidió que un `BreakStart` sin tipo ni se descuenta ni se acredita (PR de documentación #563, sin fusionar). El cálculo de pausas sin tipo de la 16b (§2) se reemplaza en dos partes nuevas: la parte 16a de la alineación, el motor y su persistencia sin migración (§6), y la parte 16b, la columna, los contratos, la API, la exportación y la web (§7).
+> **Alineación con RN-026 «Pausa sin clasificar» (28-dic-2026):** el dueño decidió que un `BreakStart` sin tipo ni se descuenta ni se acredita (PR de documentación #563, sin fusionar). El cálculo de pausas sin tipo de la 16b (§2) se reemplaza en dos partes nuevas: la parte 16a de la alineación, el motor y su persistencia sin migración (§6), y la parte 16b, la columna, los contratos, la API, la exportación y la web (§7). La parte 16c de la alineación solo agrega pruebas de las tres causas de `Provisional` de RN-031 (#572): un marcaje en revisión, una anomalía `OutOfSequence` y una pausa sin clasificar (§8).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
@@ -780,3 +780,90 @@ Revertir el PR (*squash*). El esquema se corrige hacia adelante (06 §9.1): las 
 - **06 ENT-WorkdayRecord:** `UnclassifiedBreakMinutes int NULL` (`null` desconocido) e `IsUnclassifiedBreakPending bit NOT NULL DEFAULT 0`, con `CK_WorkdayRecord_UnclassifiedBreakMinutes`, y `CalculationVersion` 5.
 - **07 §1.5 (jornadas):** `totals.unclassifiedBreakMinutes`, `unclassifiedBreaks`, `pendingBreaks` y la bandera `UnclassifiedBreakPending` de `GET /me/workdays` y `GET /employees/{employeeId}/workdays` (y sus detalles), con el rótulo «pausa sin clasificar, cálculo provisional».
 - **RN-242 / vocabulario de exportación:** los campos `workday.unclassifiedBreakMinutes` y `workday.unclassifiedBreakPending`, y la decisión de la `PREGUNTA ABIERTA` 1.
+
+## 8. Las tres causas de una jornada provisional: pruebas (alineación con RN-031, parte 16c)
+
+> Rama `blk/f1-016-pruebas-provisional`, apilada sobre la 16b (PR [#568](https://github.com/Eduard0corona/ChecadorDigital/pull/568), `ac05d53a`). **Solo pruebas:** no cambia el cálculo, el esquema, los contratos, la API ni la web. Cubre los huecos a–e del §6 del PR documental [#572](https://github.com/Eduard0corona/ChecadorDigital/pull/572) (RN-031: `Provisional` también por una anomalía `OutOfSequence`) con la respuesta 3 de su revisión ([comentario 8146260887](https://github.com/Eduard0corona/ChecadorDigital/pull/572#issuecomment-8146260887)): conservar `Provisional` mientras `OutOfSequence` siga en las anomalías; cuando una corrección o un dato legítimo restablezca el orden, retirar solo esa causa y conservar la de revisión o la de pausa sin clasificar; no retirar la señal histórica; medir el aporte provisional por tramos y no por la duración real de la pausa; la forma 1 y lo ya emitido intactos; la exportación nueva y `n_prov` desde el cálculo real. Es una recomendación técnica del asistente autorizado por Eduardo, no una ratificación del dueño; #572 sigue en borrador y el *gate* de §7 no cambia.
+>
+> **Resultado:** el código se comporta como dice RN-031 en #572 en todos los casos probados. Ninguna prueba encontró una discrepancia, así que no se tocó código de producción.
+
+### Pruebas
+
+Unitarias donde basta el motor y de integración (SQL Server, Testcontainers) donde entran la fila, la exportación, el resumen o el hecho diario. Ninguna fija una bandera a mano: todas parten de marcajes calculados.
+
+| Hueco de #572 | Prueba | Qué afirma | Reglas |
+|---|---|---|---|
+| a | `WorkdayCalculatorTests.RN_031_a_punch_out_of_sequence_alone_makes_the_workday_provisional_with_no_provisional_minute_and_the_same_W_d` (6 casos) | Un `BreakEnd` suelto, una segunda entrada y una segunda salida dentro de `duplicate_window_seconds`, cada uno `Valid` y `UnderReview`: `Flags` es exactamente `Provisional` (nunca `UnclassifiedBreakPending`), la anomalía con su id, el marcaje conservado con su estado, los mismos tramos, `Gross` y `W_d` (480) que sin él, y `ProvisionalMinutes` 0 | RN-022, RN-023, RN-030, RN-031 |
+| a, d | `RecalculateWorkdayTests.RN_031_a_punch_out_of_sequence_keeps_the_stored_workday_provisional_with_no_minute_of_its_own_until_the_order_is_restored_and_its_signal_stays` (integración) | La fila guardada: `IsProvisional` 1, `IsUnclassifiedBreakPending` 0, `ProvisionalMinutes` 0, `UnclassifiedBreakMinutes` 0 y `EffectiveMinutes` 480 (la comida descontada como sin el marcaje), con la anomalía y su `punchId` en `SegmentsJson`. Sigue igual con el marcaje en revisión y después validado, mientras el orden sigue roto. Al llegar el inicio de la pausa, sin tipo, se va la anomalía y queda solo la causa de la pausa (60 provisionales). Al darle tipo, no queda ninguna (`Corrected`). Se envía `AddRiskSignalV1(OutOfSequence, Medium)` en cada recálculo con la anomalía (3) y ninguna después, y el *outbox* no tiene otro comando: la señal no se retira | RN-022, RN-026, RN-031, RN-223, D18, D35 |
+| a, d | `WorkdayEndToEndTests.RN_022_an_exit_17_h_after_its_entry_…` (aserciones nuevas; seguimiento d de #572) | La salida tardía: la fila es `IsProvisional` sin minutos con el marcaje aún `Valid`, y lo sigue siendo después de validarlo, con la anomalía; el hecho diario es `IsProvisional` con 0 minutos provisionales | RN-005, RN-022, RN-031, RN-180 |
+| b, c | `WorkdayCalculatorTests.RN_031_each_cause_of_a_provisional_workday_alone_or_with_the_others_counts_only_what_its_segments_keep_in_W_d_and_never_twice` (8 casos: las combinaciones de las tres causas) | Turno 09–17 con `early_arrival_counts = false` y `W_d` 420 en todos los casos. Revisión sola: 180, lo que su tramo deja en `W_d` (no sus 240 brutos ni toda la jornada). Pausa sola: 30, su parte en `W_d` (no sus 60 reales, que da `UnclassifiedBreakMinutes`). Secuencia sola: 0. Juntas, la unión (180 y no 210). `UnclassifiedBreakPending` solo con la pausa, y los marcajes tal como llegaron | RN-026, RN-027, RN-030, RN-031 |
+| c, d | `WorkdayCalculatorTests.RN_031_correcting_the_sequence_takes_away_only_its_cause_and_the_review_stays_until_its_punch_is_validated` | Dos entradas seguidas y la segunda en revisión: `Provisional` con 0. Validada sin corregir, sigue `Provisional` con la anomalía. Una corrección invalida la primera: sin anomalía, `Provisional | Corrected` con los 480 de su tramo. Validada después, solo `Corrected` | RN-022 (bordes), RN-030, RN-031, RN-162 |
+| d | `WorkdayCalculatorTests.RN_031_a_late_punch_that_restores_the_order_takes_away_the_cause_of_sequence_and_the_other_causes_stay` (2 casos) | Un `BreakEnd` llega antes que su `BreakStart`, que llega tarde y sin tipo. Antes: `Provisional` con 0. Después: sin anomalía, `Provisional | UnclassifiedBreakPending` con 30 (fin válido) o 480 (fin en revisión: su tramo, que incluye la pausa) | RN-022, RN-024, RN-026, RN-031 |
+| e | `RecalculateWorkdayTests.RN_031_…` (la misma) | Una exportación nueva de `JORNADA-PROPIA` v1, con la semilla publicada (27 columnas), desde la fila calculada: «Señales» `Provisional`, «Minutos efectivos» 480 y «Sin convenio aceptado» No. `ExportV1Async` la comparte con la prueba de la 16b, que se reescribió sin cambiar sus aserciones | RF-AUT-002, RN-031 |
+| e | `TimesheetSourcesTests.RN_031_form_1_of_a_workday_whose_only_cause_is_its_sequence_says_Provisional_with_its_incident_no_provisional_minute_and_no_new_member` | La fila sale del motor. Forma 1 (`v` 1): `flags` `["Provisional"]`, `incidents` `["OutOfSequence"]`, los minutos de la misma jornada sin el marcaje (540 efectivos, 0 provisionales), el marcaje con su estado y los mismos diez miembros | RN-169, RN-031 |
+| e | `TimesheetIssuingTests.RN_031_a_punch_out_of_sequence_after_version_1_gives_a_version_2_of_form_1_that_says_Provisional_with_its_incident_and_version_1_stays_as_issued` (integración) | La versión 1, emitida con el miércoles limpio, conserva sus bytes y su hash. La versión 2 (forma 1) dice `Provisional` con su incidencia, con los mismos miembros, 480 efectivos y 0 provisionales | RN-169, RN-188, RN-031 |
+| e | `ReportingDailyFactTests.RN_031_a_workday_whose_only_cause_is_its_sequence_reaches_the_daily_fact_provisional_counts_in_n_prov_and_keeps_its_minutes` (integración) | El hecho diario es `IsProvisional` con los minutos de la misma fecha sin el marcaje y 0 provisionales. `MetricSets.IsProvisional` y `CountOf` lo cuentan en `n_prov`, y MET-018 da `HT` 480 con un día provisional y `HT_prov` 0 | 04 §1.3, RN-030, RN-031 |
+
+Cuentas: Attendance 682 → 700 (17 casos del motor y 1 de la forma 1); integración `RecalculateWorkdayTests` 10 → 11, `ReportingDailyFactTests` 9 → 10 y `TimesheetIssuingTests` 16 → 17; `WorkdayEndToEndTests` sigue en 22.
+
+### Decisiones y `SUPUESTO:`
+
+- **«Lo ya emitido».** Se prueba con la versión 1 del resumen semanal: sus bytes y su hash no cambian cuando la jornada se vuelve provisional, y el cambio sale como versión 2. Un paquete de exportación ya generado no vuelve a leer las jornadas: se guarda en el contenedor con el SHA-256 que dice su fila (BLK-F1-029, BLK-F1-030). Por eso no se agregó una prueba con Azurite; la exportación se prueba nueva, desde el cálculo real.
+- **La señal de D35 no se retira.** Attendance no tiene un comando para quitar una señal, así que la prueba lo fija en el *outbox*: después de restablecerse el orden no hay un `AddRiskSignalV1` nuevo para ese marcaje, los anteriores siguen y no aparece ningún otro tipo de mensaje.
+- **El caso de las tres causas** está en la teoría de las combinaciones (revisión, pausa y secuencia a la vez: 180, la unión).
+
+### Evidencia de mutación
+
+Mismo procedimiento que en §7: cada mutación, sola, sobre una copia de respaldo; compilación con `-warnaserror`; la suite que la cubre; restauración desde el respaldo. Las 16 murieron, todas con al menos una prueba nueva. S11, S14 y S15 solo las detectan las pruebas nuevas. La cifra es de casos que fallan:
+
+| # | Mutación | Suite | Casos que fallan (de ellos, de pruebas nuevas) |
+|---|---|---|---|
+| S01 | La bandera ignora la anomalía de secuencia | Attendance | 9 (7): los tres casos `Valid` de un marcaje solo, la secuencia sola de las combinaciones, la validación sin corregir, el fin válido antes del marcaje tardío y la forma 1; además `RN_022_and_D18_…` y el oráculo de la propiedad |
+| S02 | Validar el marcaje quita la causa de secuencia (solo cuenta mientras está en revisión) | Attendance | 9 (7): los mismos |
+| S03 | La secuencia enciende `UnclassifiedBreakPending` | Attendance | 14 (12): los seis de un marcaje solo, dos combinaciones, la corrección, los dos del marcaje tardío y la forma 1 |
+| S04 | La anomalía vuelve provisional todo `W_d` | Attendance | 15 (14): los de un marcaje solo, las combinaciones con secuencia, la corrección, el marcaje tardío y la forma 1 |
+| S05 | Un marcaje en revisión fuera de secuencia vuelve provisional el tramo que lo rodea | Attendance | 5 (4): dos de un marcaje solo, la corrección y el fin en revisión del marcaje tardío |
+| S06 | Suma en vez de unión | Attendance | 5 (3): las dos combinaciones con revisión y pausa, y el fin en revisión del marcaje tardío (210 y 510 en vez de 180 y 480) |
+| S07 | La revisión vuelve provisional toda la jornada y no su tramo | Attendance | 7 (4): las cuatro combinaciones con revisión (420 en vez de 180) |
+| S08 | Lo provisional se mide por la duración real y no por lo que queda en `W_d` | Attendance | 10 (6): las combinaciones con revisión (240) o con la pausa sola (60) |
+| S09 | La anomalía descuenta una hora de `W_d` | Attendance | 25 (14): entre ellas, las del motor con secuencia y la forma 1 |
+| S10 | El marcaje fuera de secuencia sale de la jornada (P-4) | Attendance | 15 (11): los de un marcaje solo, las combinaciones con secuencia y la forma 1 |
+| S11 | La fila conserva `IsProvisional` aunque se restablezca el orden | Attendance e integración | 1 (1): `RecalculateWorkdayTests.RN_031_…`; en Attendance, ninguno |
+| S12 | La forma 1 quita `Provisional` cuando no hay minutos provisionales | Attendance e integración | 3 (2): la forma 1 y `TimesheetIssuingTests.RN_031_…`; además `RN_169_the_content_shows_…` |
+| S13 | La forma 1 gana un miembro para la causa de secuencia | Attendance | 2 (1): la forma 1; además `TimesheetCanonicalTests.The_form_of_a_day_…` |
+| S14 | El hecho diario infiere la causa por los minutos (`IsProvisional` solo con `ProvisionalMinutes > 0`) | Reporting e integración | 1 (1): `ReportingDailyFactTests.RN_031_…`; en Reporting, ninguno |
+| S15 | `n_prov` exige minutos provisionales | Reporting e integración | 1 (1): la misma; en Reporting, ninguno |
+| S16 | La exportación nueva quita `Provisional` cuando no hay minutos provisionales | Integración | 2 (1): `RecalculateWorkdayTests.RN_031_…`; además la de v1 de la 16b |
+
+### Trazabilidad
+
+| Regla | Código (sin cambio) | Pruebas |
+|---|---|---|
+| RN-031: `Provisional` por `UnderReview`, por `OutOfSequence` o por una pausa sin clasificar, cada una por separado; solo la pausa enciende `UnclassifiedBreakPending` | `WorkdayCalculator.Result` | Las cuatro `RN_031_*` nuevas de `WorkdayCalculatorTests`, `RecalculateWorkdayTests.RN_031_…`, `WorkdayEndToEndTests.RN_022_an_exit_17_h_…` |
+| RN-022, RN-023: el marcaje fuera de secuencia se conserva, no se empareja y no suma; validarlo no restablece el orden | `PunchPairing.Pair`, `WorkdayCalculator.Result` | `RN_031_a_punch_out_of_sequence_alone_…`, `RN_031_correcting_the_sequence_…`, `WorkdayEndToEndTests.RN_022_an_exit_17_h_…` |
+| RN-027, RN-030: `ProvisionalMinutes` es lo que queda en `W_d` de la unión de los tramos en revisión y las pausas sin clasificar | `WorkedTimeCalculator.Compute`, `WorkSegment.Provisional` | `RN_031_each_cause_…`, `RN_031_a_late_punch_…`, `RN_031_correcting_the_sequence_…` |
+| RN-223, D35: el recálculo retira solo la causa que ya no está y no retira la señal | `RecalculateWorkday`, `OutOfSequenceSignals`, `WorkdayRecords.Fill` | `RecalculateWorkdayTests.RN_031_…` |
+| RN-169, RN-188: la forma 1 con `Provisional` y su incidencia, sin miembro nuevo; la versión emitida intacta | `TimesheetSources.Workday`, `TimesheetCanonical` | `TimesheetSourcesTests.RN_031_form_1_…`, `TimesheetIssuingTests.RN_031_…` |
+| RF-AUT-002: «Señales» de una exportación nueva de v1 | `AttendanceQueries`, `WorkdayExportRow.Flags` | `RecalculateWorkdayTests.RN_031_…` |
+| 04 §1.3 (`n_prov`), MET-018 | `DailyFactProjection`, `MetricSets.IsProvisional`, `WorkedTimeMetrics` | `ReportingDailyFactTests.RN_031_…`, `WorkdayEndToEndTests.RN_022_an_exit_17_h_…` |
+
+### Verificación
+
+En local, con .NET SDK 10.0.404, el 28-dic-2026:
+
+| Comando | Resultado |
+|---|---|
+| `dotnet build Jornada.slnx -c Release -warnaserror` | 0 advertencias, 0 errores |
+| `dotnet test` de `Jornada.Modules.Attendance.Tests` / `Reporting.Tests` / `Platform.Tests` / `ArchitectureTests` | 700 / 608 / 483 / 241, todas en verde |
+| `dotnet test tests/Jornada.IntegrationTests -- --filter-class "*.<Clase>"` (Testcontainers, SQL Server 2022) | `RecalculateWorkdayTests` 11, `ReportingDailyFactTests` 10, `TimesheetIssuingTests` 17 y `WorkdayEndToEndTests` 22, todas en verde |
+| `dotnet format Jornada.slnx --verify-no-changes --include <los .cs cambiados>` | Sin hallazgos |
+| `python3 tools/check_banned_packages.py`, `check_rf_tests.py`, `check_sec_tests.py`, `check_expand_contract.py` | OK los cuatro (no hay migración) |
+| `python3 tools/check_conventional_commits.py --base origin/blk/f1-016-pausa-sin-clasificar-api --head HEAD --pr-title "[BLK-F1-016] Pruebas de las causas de una jornada provisional (16c)"` | OK |
+
+### Rollback
+
+Revertir el PR (*squash*). Solo agrega pruebas y esta sección: no hay código, esquema ni datos que corregir.
+
+### Cambios a docs propuestos
+
+Ninguno nuevo. Lo que estas pruebas confirman es lo que #572 ya propone para 03 RN-022, RN-030 y RN-031, 04 §1 y 06 ENT-WorkdayRecord; su tabla del §2.3 («Qué falta») puede apuntar a estas pruebas cuando se consolide.
