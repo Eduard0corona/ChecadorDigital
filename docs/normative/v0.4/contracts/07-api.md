@@ -1587,7 +1587,7 @@ components:
         breakType:
           description: >-
             Solo con BreakStart, y puede faltar: un BreakStart sin breakType se conserva sin clasificar, sin tipo
-            inventado (06 CK_Punch_BreakType). En otro type, el sobre y su hash quedan intactos, el
+            inventado, sin descuento ni pausa acreditada (RN-026, 06 CK_Punch_BreakType). En otro type, el sobre y su hash quedan intactos, el
             breakType efectivo es null y el marcaje va a revisión forzada (RN-144); nunca se rechaza por esto.
           oneOf:
             - $ref: '#/components/schemas/BreakType'
