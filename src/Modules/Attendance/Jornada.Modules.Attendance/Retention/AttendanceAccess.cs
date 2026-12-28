@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using NodaTime;
 
@@ -69,7 +70,11 @@ internal static class AttendanceAccess
             ("effectiveMinutes", PersonalDataValue.WholeNumber(row.EffectiveMinutes)),
             ("provisionalMinutes", PersonalDataValue.WholeNumber(row.ProvisionalMinutes)),
             ("disputedMinutes", PersonalDataValue.WholeNumber(row.DisputedMinutes)),
-            ("unclassifiedBreakMinutes", row.UnclassifiedBreakMinutes is { } unclassified ? PersonalDataValue.WholeNumber(unclassified) : PersonalDataValue.Null),
+            // RN-026 "Pausa sin clasificar" (part 16b): the two columns as stored, which in a row of a calculationVersion below 5 may be what a newer
+            // calculation left (expand, a rollback), named apart from their value in force by that version: unknown (null) below 5, never a break
+            // credited now. The minutes are the real closed time of those breaks, not their provisional part of W_d.
+            ("unclassifiedBreakMinutesAsStored", Minutes(row.UnclassifiedBreakMinutes)),
+            ("unclassifiedBreakMinutesInForce", Minutes(WorkdayRecords.UnclassifiedBreakMinutesOf(row))),
             ("lateMinutes", PersonalDataValue.WholeNumber(row.LateMinutes)),
             ("earlyDepartureMinutes", PersonalDataValue.WholeNumber(row.EarlyDepartureMinutes)),
             ("permissionMinutes", PersonalDataValue.WholeNumber(row.PermissionMinutes)),
@@ -90,7 +95,10 @@ internal static class AttendanceAccess
             ("isPostClose", PersonalDataValue.Boolean(row.IsPostClose)),
             ("hasNoAgreement", PersonalDataValue.Boolean(row.HasNoAgreement)),
             ("isExempt", PersonalDataValue.Boolean(row.IsExempt)),
-            ("isUnclassifiedBreakPending", PersonalDataValue.Boolean(row.IsUnclassifiedBreakPending)),
+            ("isUnclassifiedBreakPendingAsStored", PersonalDataValue.Boolean(row.IsUnclassifiedBreakPending)),
+            ("isUnclassifiedBreakPendingInForce", row.CalculationVersion >= WorkdayRecords.UnclassifiedBreaksSince
+                ? PersonalDataValue.Boolean(row.IsUnclassifiedBreakPending)
+                : PersonalDataValue.Null),
             ("agreementVersionId", PersonalDataValue.Id(row.AgreementVersionId)),
             ("lateArrivalNoticeId", PersonalDataValue.Id(row.LateArrivalNoticeId)),
             ("segments", PersonalDataValue.Text(row.SegmentsJson)),
@@ -291,4 +299,6 @@ internal static class AttendanceAccess
         PersonalDataValue.Instant(utc is { } value ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null);
 
     private static PersonalDataValue Day(DateOnly day) => PersonalDataValue.Date(LocalDate.FromDateOnly(day));
+
+    private static PersonalDataValue Minutes(int? minutes) => minutes is { } value ? PersonalDataValue.WholeNumber(value) : PersonalDataValue.Null;
 }
