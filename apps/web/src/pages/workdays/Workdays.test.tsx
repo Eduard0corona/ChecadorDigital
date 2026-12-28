@@ -293,7 +293,8 @@ describe('"Mi historial" and UX-021 in the web of the worker', () => {
 
     const summary = await screen.findByRole('region', { name: 'Resumen del día' });
     expect(within(summary).getByText('Pausa sin clasificar')).toBeInTheDocument();
-    expect(term('Pausas sin clasificar · cálculo provisional')).toBe('10 min');
+    // The real closed time of the break, never presented as its provisional part of the time worked.
+    expect(term('Duración real de pausas sin clasificar')).toBe('10 min');
     const list = within(summary).getByRole('list', {
       name: 'Pausas sin clasificar · cálculo provisional',
     });

@@ -160,8 +160,9 @@ internal sealed record StoredPendingBreak(
 /// <param name="ProvisionalMinutes">Of them, from segments with a punch "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">Of them, from values resolved by the employer (RN-162).</param>
 /// <param name="UnclassifiedBreakMinutes">
-/// The breaks taken without their type ("pausa sin clasificar, cálculo provisional", RN-026): their real time, which may differ from the part of
-/// <c>W_d</c> they keep; null, unknown, for a workday calculated before they were known.
+/// The real closed time of the breaks taken without their type ("pausa sin clasificar, cálculo provisional", RN-026), not their provisional part of
+/// <c>W_d</c>: that part is inside <paramref name="ProvisionalMinutes"/>, and its breakdown is pending (MET-018); null, unknown, for a workday
+/// calculated before they were known.
 /// </param>
 /// <param name="NightMinutes">Of the time actually worked, at night (INV-07).</param>
 internal sealed record WorkdayTotalsView(

@@ -28,8 +28,9 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
 /// <param name="UnclassifiedBreakMinutes">
-/// The minutes of its breaks without their type ("pausa sin clasificar, cálculo provisional", RN-026): a pending concept, never a definitive payment or
-/// deduction; null, unknown, when an older version calculated it (part 16b of the alignment of BLK-F1-016).
+/// The real closed minutes of its breaks without their type ("pausa sin clasificar, cálculo provisional", RN-026): a pending concept, never a definitive
+/// payment or deduction, and not their provisional part of <c>W_d</c>, which has no field yet (MET-018); null, unknown, when an older version calculated
+/// it (part 16b of the alignment of BLK-F1-016).
 /// </param>
 /// <param name="OrdinaryMinutes">The ordinary minutes (RN-080); 0 until the block that classifies them.</param>
 /// <param name="ExcessOverAgreedMinutes">The minutes beyond the agreed workday (RN-080, RN-082); 0 until that block.</param>

@@ -73,7 +73,8 @@ public sealed record AttendanceDay(
     int? AgreementVersion)
 {
     /// <summary>
-    /// The minutes of the breaks without their type of the workdays of the date (RN-026 "Pausa sin clasificar"; part 16b of the alignment of
+    /// The real closed minutes of the breaks without their type of the workdays of the date, not their provisional part of <c>W_d</c> (RN-026 "Pausa sin
+    /// clasificar"; part 16b of the alignment of
     /// BLK-F1-016): their sum when every workday knows them, null, unknown, when one does not (a double shift with a workday of an older version is not
     /// summed as if it had none); 0 on a date without workdays. <see cref="UnclassifiedBreakCoverage"/> says how many know them.
     /// </summary>
@@ -101,8 +102,9 @@ public sealed record AttendanceDay(
 /// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
 /// <param name="UnclassifiedBreakMinutes">
-/// The minutes of its breaks without their type ("pausa sin clasificar, cálculo provisional", RN-026): neither deducted from <c>W_d</c> nor credited as a
-/// break of a type; null, unknown, when an older version calculated it (part 16b of the alignment of BLK-F1-016).
+/// The real closed minutes of its breaks without their type ("pausa sin clasificar, cálculo provisional", RN-026): neither deducted from <c>W_d</c> nor
+/// credited as a break of a type, and not their provisional part of <c>W_d</c> (inside <paramref name="ProvisionalMinutes"/>; its breakdown is
+/// pending); null, unknown, when an older version calculated it (part 16b of the alignment of BLK-F1-016).
 /// </param>
 /// <param name="Flags">Its flags (RN-031), <c>UnclassifiedBreakPending</c> among them.</param>
 /// <param name="Punches">
