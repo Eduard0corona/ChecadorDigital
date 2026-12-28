@@ -1730,7 +1730,7 @@ export const esMX = {
       stamp: '{{date}} a las {{time}} ({{offset}})',
       reference:
         'Referencia técnica de esta versión (no es un comprobante de tu respuesta): {{id}}',
-      // `PA-028-58` (owner, comment 8161503139): a neutral text, the generation said as such, never the delivery.
+      // `PA-028-58` (technical recommendation of the assistant authorized by Eduardo, comment 8161503139): a neutral text, the generation said as such, never the delivery.
       updated:
         'Se actualizó el contenido de tu resumen de esa semana. Esta versión se generó el {{generated}}; las anteriores se conservan con sus respuestas y sus casos.',
       superseded: {
@@ -1738,7 +1738,7 @@ export const esMX = {
         body: 'Hay una versión más nueva. Esta se conserva como evidencia de lo que se te mostró, con su respuesta y su caso, y ya no se puede responder.',
         link: 'Ver la versión más nueva',
       },
-      // `PA-028-57` (owner, comment 8161503139): only a zone of display, never "the zone of that week", which the version does not keep.
+      // `PA-028-57` (technical recommendation of the assistant authorized by Eduardo, comment 8161503139): only a zone of display, never "the zone of that week", which the version does not keep.
       zone: 'Mostramos las horas en la zona {{zone}}, tomada de tus jornadas registradas. Es solo una zona para mostrarlas: el resumen no guarda la zona con la que se emitió. Cada hora lleva su diferencia con UTC.',
       zoneFallback:
         'Mostramos las horas en la zona {{zone}}, la de referencia, porque no pudimos leer tus jornadas de esa semana: puede no ser la zona original de tu semana. Cada hora lleva su diferencia con UTC.',
@@ -1778,14 +1778,18 @@ export const esMX = {
       objection: {
         heading: 'Objetar tu semana',
         legend: '¿Qué días quieres objetar?',
-        // `PA-028-56` (owner, comment 8161503139): only the dates; no reason is asked while the API does not keep it.
+        // `PA-028-56` (technical recommendation of the assistant authorized by Eduardo, comment 8161503139): only the dates; no reason is asked while the API does not keep it.
         help: 'Marca al menos un día. RH revisará los días que marques; no te pedimos un motivo, porque por ahora solo se registran los días. Se abre un solo caso para RH con todos ellos y, si hace falta, RH te propone correcciones que tú aceptas o no.',
         required: 'Marca al menos un día para objetar.',
         submit: 'Enviar objeción',
         cancel: 'Cancelar',
       },
+      // The term ended while an answer of the page was in doubt (comment 8162261522 of #580): never "Sin respuesta" from the browser.
+      verifying: 'Pendiente de verificar',
+      expiredInDoubt:
+        'El plazo terminó mientras tu respuesta estaba en duda: la estamos verificando con el servidor. Si no aparece, intenta de nuevo con el mismo botón; se enviará lo mismo y no contará dos veces.',
       resultLabel: 'Resultado de tu respuesta',
-      // `PA-028-59` (owner, comment 8161503139): no folio and no hash as a receipt; the version, the status and the time the server recorded.
+      // `PA-028-59` (technical recommendation of the assistant authorized by Eduardo, comment 8161503139): no folio and no hash as a receipt; the version, the status and the time the server recorded.
       acknowledged:
         'Registramos tu respuesta: {{status}} (versión {{version}}). Abajo ves la hora que guardó el servidor.',
       objected:

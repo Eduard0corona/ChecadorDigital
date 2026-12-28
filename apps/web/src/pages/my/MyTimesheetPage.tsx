@@ -17,7 +17,7 @@ import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
 import { Button, EmptyState, formatLocalDate, localDateOf } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, FileX, Info } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
@@ -45,7 +45,6 @@ import {
   displayZoneOf,
   disputedCount,
   hasEstimated,
-  hasNoRecord,
   inDoubt,
   isOpen,
   isSuperseded,
@@ -54,6 +53,7 @@ import {
   offsetText,
   rangeOf,
   showsCode,
+  shownStatus,
   totalsOf,
   underReviewCount,
   weekEndOf,
@@ -166,6 +166,40 @@ function MyTimesheet({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // Answered here: the buttons leave at once, before the version is read again, so a second press answers nothing.
   const [answered, setAnswered] = useState(false);
+  // Whether an answer of this page is in flight or in doubt: then it stays on the page past the term, as "Pendiente de verificar", and the backend is
+  // read again; the state shown is never a local calculation over an answer that may have been recorded (comment 8162261522 of #580).
+  const [doubtful, setDoubtful] = useState(false);
+  const doubt = useRef(false);
+  useEffect(() => {
+    doubt.current = doubtful;
+  }, [doubtful]);
+  const queryClient = useQueryClient();
+  const [, setTick] = useState(0);
+  const due = Date.parse(detail.responseDueAt);
+  const id = detail.timesheetId;
+  // The term ends while the page is open: one render at the first millisecond after it, so the list and the detail never show "Espera tu respuesta"
+  // past it; with an answer in doubt, the version is read again.
+  useEffect(() => {
+    const left = due - serverNow();
+    if (left < 0) {
+      return undefined;
+    }
+
+    const timer = setTimeout(
+      () => {
+        setTick((n) => n + 1);
+        if (doubt.current) {
+          void queryClient.invalidateQueries({
+            queryKey: getTimesheetsGetMineQueryKey(encodeURIComponent(id)),
+          });
+        }
+      },
+      Math.min(left + 1, 2_147_483_647),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [due, id, queryClient]);
   const settled = !canReadDays || !workdays.isLoading;
   if (display === null && settled) {
     setDisplay(displayZoneOf(workdays.isSuccess ? workdays.data.items : undefined, REFERENCE_ZONE));
@@ -185,7 +219,8 @@ function MyTimesheet({
   const superseded = isSuperseded(detail);
   // By the instants of the server only (`now <= responseDueAt`): the term is never rebuilt from dates of a zone.
   const open = isOpen(detail, now);
-  const answers = !answered && answerable(detail, now, session.permissions);
+  const verifying = doubtful && detail.status === 'Pending' && !superseded;
+  const answers = !answered && (answerable(detail, now, session.permissions) || verifying);
   const version = String(detail.version);
   const totals = totalsOf(detail.content);
   const underReview = underReviewCount(detail.content);
@@ -207,7 +242,11 @@ function MyTimesheet({
             delivered: stamp(t, detail.deliveredAt, zone),
           })}
         </p>
-        <p className="font-medium">{timesheetStatusText(t, detail.status)}</p>
+        <p className="font-medium">
+          {verifying && !open
+            ? t(($) => $.page.myTimesheet.verifying)
+            : timesheetStatusText(t, shownStatus(detail, now))}
+        </p>
         <p className="text-note text-muted-foreground">
           {t(($) => $.page.myTimesheet.reference, { id: detail.timesheetId })}
         </p>
@@ -275,9 +314,15 @@ function MyTimesheet({
           <span className="block">{t(($) => $.page.myTimesheet.readFailed)}</span>
         )}
       </p>
+      {verifying && !open && (
+        <p className="max-w-prose font-medium" role="status">
+          {t(($) => $.page.myTimesheet.expiredInDoubt)}
+        </p>
+      )}
       {answers ? (
         <Answer
           detail={detail}
+          onDoubt={setDoubtful}
           onAnswered={() => {
             setAnswered(true);
           }}
@@ -286,7 +331,7 @@ function MyTimesheet({
       ) : (
         // Once answered here, its state waits for the version read again, so it never says "Espera tu respuesta" under the result.
         (!answered || detail.status !== 'Pending') && (
-          <State detail={detail} open={open} zone={zone} />
+          <State detail={detail} now={now} zone={zone} />
         )
       )}
       {outcome?.kind === 'failure' && outcome.failure !== 'session' && (
@@ -404,6 +449,13 @@ function badgesOf(t: Translate, workday: TimesheetWorkdayView, day: TimesheetDay
   return [...new Set(texts)];
 }
 
+/** "Sin registro" (D63), with the kind of the date when its workday says it ("Descanso", "No laborable", "Festivo"). */
+function noRecordText(t: Translate, workday: TimesheetWorkdayView | undefined): string {
+  const text = t(($) => $.page.myTimesheet.days.noRecord);
+  const chip = workday === undefined ? null : dayKindChipOf(t, workday);
+  return chip === null ? text : `${text} · ${chip}`;
+}
+
 /**
  * UX-024 item 3: one line per date of the week, the date of the document (never recomputed in a zone), "Sin registro" on a date without punches
  * (D63), each workday with its hours, total and badges.
@@ -417,43 +469,39 @@ function Days({ days, zone }: { days: TimesheetDayView[]; zone: string }) {
         {t(($) => $.page.myTimesheet.days.heading)}
       </h2>
       <ol className="flex flex-col divide-y divide-border rounded-card border border-border">
-        {days.map((day) => {
-          const chip = day.workdays[0] === undefined ? null : dayKindChipOf(t, day.workdays[0]);
-          return (
-            <li className="flex flex-col gap-1 p-3" key={day.date}>
-              <p className="font-medium">{dayText(t, day.date)}</p>
-              {hasNoRecord(day) ? (
-                <p>
-                  {chip === null
-                    ? t(($) => $.page.myTimesheet.days.noRecord)
-                    : `${t(($) => $.page.myTimesheet.days.noRecord)} · ${chip}`}
-                </p>
-              ) : (
-                day.workdays.map((workday) => (
-                  <div
-                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
-                    key={workday.ordinal}
-                  >
-                    <span className="tabular-nums">{workdayHours(t, workday, day.date, zone)}</span>
-                    <span className="tabular-nums">
-                      {t(($) => $.page.myTimesheet.days.total, {
-                        duration: formatDuration(Number(workday.effectiveMinutes) || 0),
-                      })}
+        {days.map((day) => (
+          <li className="flex flex-col gap-1 p-3" key={day.date}>
+            <p className="font-medium">{dayText(t, day.date)}</p>
+            {day.workdays.length === 0 ? (
+              <p>{noRecordText(t, undefined)}</p>
+            ) : (
+              // One line per workday (RN-005: a double shift), each with the total of the document; one without punches is "Sin registro" with
+              // its kind, never hidden, never an absence and never a punch the document does not hold (review 5078058815 of #580).
+              day.workdays.map((workday) => (
+                <div
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+                  key={workday.ordinal}
+                >
+                  <span className="tabular-nums">
+                    {workday.punches.length === 0
+                      ? noRecordText(t, workday)
+                      : workdayHours(t, workday, day.date, zone)}
+                  </span>
+                  <span className="tabular-nums">
+                    {t(($) => $.page.myTimesheet.days.total, {
+                      duration: formatDuration(Number(workday.effectiveMinutes) || 0),
+                    })}
+                  </span>
+                  {badgesOf(t, workday, day).map((badge) => (
+                    <span className="rounded-full border border-border px-2 text-note" key={badge}>
+                      {badge}
                     </span>
-                    {badgesOf(t, workday, day).map((badge) => (
-                      <span
-                        className="rounded-full border border-border px-2 text-note"
-                        key={badge}
-                      >
-                        {badge}
-                      </span>
-                    ))}
-                  </div>
-                ))
-              )}
-            </li>
-          );
-        })}
+                  ))}
+                </div>
+              ))
+            )}
+          </li>
+        ))}
       </ol>
     </section>
   );
@@ -466,7 +514,7 @@ const CASE_STATUSES = ['Open', 'InProgress', 'Resolved'] as const;
  * Where a version stands once it no longer waits for the worker (09 UX-024 "Estados"), as the server says it: the answer with the time it recorded,
  * the case of the objection, or "Sin respuesta" (never accepted, D14). A replaced version keeps its answer and its case as evidence.
  */
-function State({ detail, open, zone }: { detail: TimesheetDetail; open: boolean; zone: string }) {
+function State({ detail, now, zone }: { detail: TimesheetDetail; now: number; zone: string }) {
   const { t } = useTranslation();
   const answer = detail.answer;
   const text = (() => {
@@ -490,7 +538,7 @@ function State({ detail, open, zone }: { detail: TimesheetDetail; open: boolean;
     }
 
     // A version still Pending past its term is "Sin respuesta" (D14), although TimesheetDeadlineJob has not written it yet.
-    if (detail.status === 'NoResponse' || (detail.status === 'Pending' && !open)) {
+    if (shownStatus(detail, now) === 'NoResponse') {
       return t(($) => $.page.myTimesheet.state.noResponse);
     }
 
@@ -524,10 +572,12 @@ function State({ detail, open, zone }: { detail: TimesheetDetail; open: boolean;
  */
 function Answer({
   detail,
+  onDoubt,
   onOutcome,
   onAnswered,
 }: {
   detail: TimesheetDetail;
+  onDoubt: (inDoubt: boolean) => void;
   onOutcome: (outcome: Outcome | null) => void;
   onAnswered: () => void;
 }) {
@@ -549,6 +599,10 @@ function Answer({
   const [frozen, setFrozen] = useState<AnswerAttempt | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
   const sending = useRef(false);
+  // The page keeps this answer past the term while an attempt is in force.
+  useEffect(() => {
+    onDoubt(frozen !== null);
+  }, [frozen, onDoubt]);
   const readAgain = () => {
     void queryClient.invalidateQueries({
       queryKey: getTimesheetsGetMineQueryKey(encodeURIComponent(id)),

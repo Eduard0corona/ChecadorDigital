@@ -112,6 +112,15 @@ export const isOpen = (detail: Pick<TimesheetDetail, 'responseDueAt'>, now: numb
   now <= Date.parse(detail.responseDueAt);
 
 /**
+ * The status a version is shown with (D14, review `5078058012` of #580): a `Pending` past its last instant is `NoResponse` ("Sin respuesta"), also
+ * before `TimesheetDeadlineJob` writes it, as `State` says; by instants only, never by dates of a zone. Any other status as the API gives it.
+ */
+export const shownStatus = (
+  detail: Pick<TimesheetDetail, 'status' | 'responseDueAt'>,
+  now: number,
+): string => (detail.status === 'Pending' && !isOpen(detail, now) ? 'NoResponse' : detail.status);
+
+/**
  * Whether the worker may answer this version here: still `Pending`, not replaced, within its term, and with the permission the API answers with. The
  * API decides anyway (RN-188: `409 TimesheetContentMismatch`, `422 InvalidStateTransition`); this only keeps the buttons away from what it refuses.
  */

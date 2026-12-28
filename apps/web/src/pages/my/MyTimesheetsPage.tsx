@@ -1,5 +1,6 @@
 import {
   getTimesheetsListMineQueryKey,
+  serverNow,
   timesheetsListMine,
   type ApiProblem,
   type TimesheetListItem,
@@ -13,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
-import { knownStatus, myTimesheetPath, weekEndOf } from './timesheets';
+import { knownStatus, myTimesheetPath, shownStatus, weekEndOf } from './timesheets';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -106,6 +107,8 @@ function TimesheetRow({ item }: { item: TimesheetListItem }) {
     to: formatLocalDate(weekEndOf(item.weekStart)),
   });
   const version = t(($) => $.page.myTimesheets.version, { version: String(item.version) });
+  // A Pending past its last instant is shown "Sin respuesta" (D14), by instants only: the list does not know the zone.
+  const status = shownStatus(item, serverNow());
   return (
     <li className="flex flex-col gap-1 rounded-card border border-border p-4">
       <Link
@@ -114,8 +117,8 @@ function TimesheetRow({ item }: { item: TimesheetListItem }) {
       >
         {`${week} · ${version}`}
       </Link>
-      <p className={item.status === 'Pending' ? 'font-semibold' : 'text-muted-foreground'}>
-        {timesheetStatusText(t, item.status)}
+      <p className={status === 'Pending' ? 'font-semibold' : 'text-muted-foreground'}>
+        {timesheetStatusText(t, status)}
       </p>
     </li>
   );

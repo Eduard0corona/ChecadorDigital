@@ -11,6 +11,7 @@ import {
   myTimesheetPath,
   offsetText,
   rangeOf,
+  shownStatus,
   weekEndOf,
 } from './timesheets';
 
@@ -130,5 +131,14 @@ describe('the weekly summary of the worker (BLK-F1-028 part 28g-1)', () => {
     expect(mayResend(null, 'object')).toBe(true);
     expect(mayResend(frozen, 'acknowledge')).toBe(true);
     expect(mayResend(frozen, 'object')).toBe(false);
+  });
+
+  it('shows a Pending version past its last instant as NoResponse, by the same instant for the list and the detail, and any other as it is', () => {
+    const due = Date.parse('2026-12-20T05:59:59.999Z');
+    const pending = detail({});
+    expect(shownStatus(pending, due)).toBe('Pending');
+    expect(shownStatus(pending, due + 1)).toBe('NoResponse');
+    expect(shownStatus(detail({ status: 'Superseded' }), due + 1)).toBe('Superseded');
+    expect(shownStatus(detail({ status: 'Acknowledged' }), due + 1)).toBe('Acknowledged');
   });
 });
