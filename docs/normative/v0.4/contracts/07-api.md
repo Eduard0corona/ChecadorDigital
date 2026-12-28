@@ -1052,7 +1052,7 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 | `PunchEvidenceStoredV1` | TimeTracking | `punchId`, `status` | Reporting |
 | `CorrectionProposedV1` / `CorrectionRespondedV1` / `CorrectionResolvedV1` | TimeTracking | `correctionId`, `employeeId`, `workdayDate`, `status` | Attendance, Notifications |
 | `OpenApprovalV1` / `CancelApprovalV1` *(cmd, puerto de ADR-020)* | TimeTracking (corrección pedida por el trabajador), Attendance (ratificación de extra, justificación), Scheduling (excepción de modalidad, viaje) | `subjectModule`, `subjectType`, `subjectId`, `subjectEmployeeId`, `subjectKind`, `requesterUserId` | Requests |
-| `AddRiskSignalV1` *(cmd)* | Attendance (`PunchDuringAbsence`) | `punchId`, `signalCode`, `severity` | TimeTracking |
+| `AddRiskSignalV1` *(cmd)* | Attendance (`PunchDuringAbsence`; `OutOfSequence` al recalcular la jornada, RN-022) | `punchId`, `signalCode`, `severity` | TimeTracking |
 | `CreateRequestFromNoticeV1` *(cmd)* | Attendance (clasificación de aviso de inasistencia) | `absenceNoticeId`, `employeeId`, `absenceTypeCode`, `dates` | Requests |
 | `ApprovalStepOpenedV1` / `ApprovalEscalatedV1` | Requests | `stepId`, `subjectType`, `subjectId`, `assigneeUserId`, `level` | Notifications |
 | `ApprovalDecidedV1` | Requests | `stepId`, `subjectType`, `subjectId`, `decision`, `final` | Módulo dueño del sujeto, Notifications |
@@ -1076,6 +1076,11 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 | `LegalHoldPlacedV1` / `LegalHoldReleasedV1` | Compliance | `legalHoldId`, `scopeType`, `scopeId` | Retención (todas las bibliotecas `IRetentionHandler`) |
 | `DailyAnchorCreatedV1` / `IntegrityMismatchDetectedV1` | Integrity | `anchorDate`, `anchorSha256` / `employeeId`, `seq` | Operación (alerta P1), Reporting |
 | `TenantProvisionedV1` / `TenantOffboardingStartedV1` | Platform | `tenantId`, `planCode` / `stage` | Todos (semillas, purga) |
+
+**Contrato de `AddRiskSignalV1`** (BLK-F1-018, partes 18b y 18e; 06 §3.6.1). Solo Attendance lo envía, en dos casos: `PunchDuringAbsence` (`Info` o `High`, ADR-020) y `OutOfSequence` (`Medium`). Este último va en cada recálculo de la fecha, cambien o no sus filas, una vez por cada marcaje que el emparejamiento deja fuera de secuencia (RN-022). TimeTracking lo atiende en el tenant del mensaje, sin agregar códigos al catálogo (D35):
+- **Una señal por marcaje y código** (06 ENT-RiskSignal). Si el marcaje ya la tiene, `Sync` o `Async`, no escribe nada: ni señal, ni entrada de la cadena, ni cambio de estado, ni evento. Por eso repetir el comando no reabre nada: un marcaje validado que ya tenía la señal sigue válido (RN-180).
+- **El marcaje no se toca** (D18). La señal es una fila `Async` de `time.RiskSignal` con su entrada `PunchSignalAdded` (`detector` = `Attendance`, 06 §5.3). Si pasa un marcaje `Valid` a `UnderReview` (siempre con `OutOfSequence`; con la otra, según RN-144), lleva además un `PunchStatusChange` `AsyncSignalEscalation` del sistema con su `PunchStatusChanged`. Publica `PunchSignalAddedV1` y, con el cambio, `PunchStatusChangedV1` y `WorkdayInputsChangedV1`. Un marcaje `UnderReview` o `Invalidated` no cambia de estado.
+- **Se descarta**, con un registro que no nombra al marcaje ni al trabajador y sin reintentos: un código o una severidad que el catálogo no conoce; una señal que 06 §3.6.1 da al camino del marcaje, salvo `OutOfSequence` con `Medium`; una severidad que el catálogo no da a esa señal (p. ej. `OutOfSequence` con `High`); y un marcaje que no es canónico en el tenant del mensaje, incluido el de otro tenant. Si el trabajador está ocupado, la entrega falla y se reintenta.
 
 ---
 
