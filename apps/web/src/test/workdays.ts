@@ -228,6 +228,8 @@ export function workday(date = DAY, overrides: Partial<WorkdayView> = {}): Workd
       },
     ],
     deductedBreaks: [],
+    unclassifiedBreaks: [],
+    pendingBreaks: [],
     totals: {
       scheduledMinutes: 540,
       grossMinutes: 603,
@@ -237,6 +239,7 @@ export function workday(date = DAY, overrides: Partial<WorkdayView> = {}): Workd
       effectiveMinutes: 558,
       provisionalMinutes: 0,
       disputedMinutes: 60,
+      unclassifiedBreakMinutes: 0,
       nightMinutes: 0,
     },
     incidents: [],

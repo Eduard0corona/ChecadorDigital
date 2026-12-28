@@ -272,6 +272,55 @@ describe('"Mi historial" and UX-021 in the web of the worker', () => {
     );
   });
 
+  it('shows a break punched without a type apart, as «Pausa sin clasificar · cálculo provisional», with the break of the schedule it leaves pending', async () => {
+    // RN-026 (BLK-F1-016 16b): from 14:10 to 14:20 without a type, inside the meal of 14:00 to 15:00; not deducted, not credited as the meal.
+    const untyped = workday(DAY, {
+      flags: ['Provisional', 'UnclassifiedBreakPending'],
+      unclassifiedBreaks: [{ start: '2026-12-10T20:10:00.000Z', end: '2026-12-10T20:20:00.000Z' }],
+      pendingBreaks: [
+        {
+          type: 'Meal',
+          windowStart: '2026-12-10T20:00:00.000Z',
+          windowEnd: '2026-12-10T21:00:00.000Z',
+          expectedMinutes: 30,
+        },
+      ],
+      totals: { ...workday().totals, unclassifiedBreakMinutes: 10 },
+    });
+    renderApp(worker, `/mi/historial/${DAY}`, {
+      day: () => ({ status: 200, body: detail({ workdays: [untyped] }) }),
+    });
+
+    const summary = await screen.findByRole('region', { name: 'Resumen del día' });
+    expect(within(summary).getByText('Pausa sin clasificar')).toBeInTheDocument();
+    expect(term('Pausas sin clasificar · cálculo provisional')).toBe('10 min');
+    const list = within(summary).getByRole('list', {
+      name: 'Pausas sin clasificar · cálculo provisional',
+    });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Pausa sin clasificar de 14:10 a 14:20',
+      'Pendiente de clasificar: la pausa de Comida del horario, de 14:00 a 15:00 (30 min).',
+    ]);
+  });
+
+  it('says nothing of breaks without a type for a workday calculated before they were known (null), never «0 min»', async () => {
+    const older = workday(DAY, {
+      unclassifiedBreaks: null,
+      pendingBreaks: null,
+      totals: { ...workday().totals, unclassifiedBreakMinutes: null },
+    });
+    renderApp(worker, `/mi/historial/${DAY}`, {
+      day: () => ({ status: 200, body: detail({ workdays: [older] }) }),
+    });
+
+    const summary = await screen.findByRole('region', { name: 'Resumen del día' });
+    expect(within(summary).queryByText(/sin clasificar/)).toBeNull();
+  });
+
   it('says there is no calculated workday that day (404)', async () => {
     renderApp(worker, '/mi/historial/2026-12-12');
     expect(
