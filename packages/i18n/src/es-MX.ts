@@ -348,6 +348,8 @@ export const esMX = {
     myDay: 'Mi jornada',
     // UX-020/021 in the portal of the worker (`/mi/historial`, 09 §3.2; BLK-F1-022 part 22b): its entry of the menu and its title.
     myHistory: 'Mi historial',
+    // UX-024 in the portal of the worker (`/mi/semana`, 09 §3.2; BLK-F1-028 part 28g-1): its entry of the menu and the title of the list.
+    myTimesheets: 'Mi resumen semanal',
     // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2): its entry of the menu and its title.
     myDocuments: 'Mis documentos',
     // UX-050 (09 §3.4: the start page of the manager; BLK-F1-032 part 32g-2): the people of the team today, for whoever holds Team.View over others.
@@ -1697,6 +1699,132 @@ export const esMX = {
         changed:
           'No se registró: la propuesta cambió desde que la abriste. Mostramos la versión al día: revísala antes de responder.',
         window: 'No se registró: ya pasó el plazo para pedir cambios. Habla con RH.',
+      },
+    },
+    // UX-024 in the web of the worker (09 §3.2 `/mi/semana/{id}`, F-12; BLK-F1-028 part 28g-1): the versions of the weekly summary and one of them,
+    // answered only by the worker (D14): "Estoy de acuerdo" or "Objetar" with at least one day (D29). Never "aceptado" by silence.
+    myTimesheets: {
+      intro:
+        'Cada semana te entregamos un resumen de tu registro para que digas si estás de acuerdo o lo objetes. Si cambia algo de una semana, te damos una versión nueva y la anterior se conserva.',
+      week: 'Semana del {{from}} al {{to}}',
+      version: 'Versión {{version}}',
+      status: {
+        Pending: 'Espera tu respuesta',
+        Acknowledged: 'Estuviste de acuerdo',
+        Objected: 'Objetado',
+        NoResponse: 'Sin respuesta',
+        Superseded: 'Reemplazado por una versión nueva',
+        other: 'En otro estado',
+      },
+      more: 'Ver más resúmenes',
+      empty: {
+        title: 'Todavía no tienes resúmenes semanales',
+        body: 'Te entregamos el resumen de cada semana después de que termina. Cuando haya uno, aparecerá aquí.',
+      },
+    },
+    myTimesheet: {
+      back: 'Volver a mi resumen semanal',
+      title: 'Tu semana del {{from}} al {{to}}',
+      version: 'Versión {{version}}, entregada el {{date}} a las {{time}}',
+      updated:
+        'Actualizamos tu resumen el {{date}} porque cambió tu registro de esa semana. Las versiones anteriores se conservan.',
+      superseded: {
+        title: 'Hay una versión más nueva de este resumen',
+        body: 'Esta versión se conserva como evidencia de lo que se te mostró y ya no se puede responder.',
+        link: 'Ver la versión más nueva',
+      },
+      zone: 'Fechas y horas en la zona {{zone}}.',
+      zoneFallback:
+        'Fechas y horas en la zona {{zone}}: no pudimos leer la zona de tus jornadas de esa semana.',
+      totals: {
+        heading: 'Totales de la semana',
+        worked: 'Trabajado',
+        scheduled: 'Programado',
+        provisional: 'Por confirmar',
+        disputed: 'En disputa',
+        absent:
+          'El resumen todavía no incluye tiempo extra, retardos, faltas ni ausencias: no los mostramos en cero porque aún no se calculan.',
+      },
+      notices: {
+        underReview: 'Incluye {{count}} registro en revisión.',
+        underReview_other: 'Incluye {{count}} registros en revisión.',
+        disputed: 'Incluye {{count}} cambio en disputa.',
+        disputed_other: 'Incluye {{count}} cambios en disputa.',
+        estimated:
+          'Una hora con «(estimada)» se registró sin conexión y el servidor no la observó: no es una hora certificada.',
+      },
+      days: {
+        heading: 'Tus días',
+        noRecord: 'Sin registro',
+        total: 'Total {{duration}}',
+        range: '{{from}} a {{to}}',
+        noEnd: '{{from}} a — (sin salida)',
+        noStart: '— a {{to}} (sin entrada)',
+        underReview: 'Registro en revisión',
+        disputedChange: 'Cambio en disputa',
+      },
+      due: 'Responde antes del {{day}} a las {{time}} ({{left}}). Si no respondes, quedará «sin respuesta»: nunca lo damos por aceptado.',
+      left: 'queda {{count}} día',
+      left_other: 'quedan {{count}} días',
+      leftToday: 'vence hoy',
+      question: '¿Estás de acuerdo con este registro?',
+      actions: 'Tu respuesta',
+      acknowledge: 'Sí, estoy de acuerdo',
+      object: 'No, quiero objetar',
+      objection: {
+        heading: 'Objetar tu semana',
+        legend: '¿Qué días quieres objetar?',
+        help: 'Marca al menos un día. Se abre un solo caso para RH con todos los días que marques; RH lo revisa y, si hace falta, te propone correcciones que tú aceptas o no.',
+        required: 'Marca al menos un día para objetar.',
+        submit: 'Enviar objeción',
+        cancel: 'Cancelar',
+      },
+      resultLabel: 'Resultado de tu respuesta',
+      acknowledged: 'Listo: dijiste que estás de acuerdo con la versión {{version}} de tu semana.',
+      objected: 'Listo: enviaste tu objeción de {{count}} día a RH.',
+      objected_other: 'Listo: enviaste tu objeción de {{count}} días a RH.',
+      state: {
+        acknowledged: 'Estuviste de acuerdo con esta versión el {{date}} a las {{time}}.',
+        objected: 'Objetaste esta versión el {{date}} a las {{time}}. Días objetados: {{days}}.',
+        noResponse:
+          'Sin respuesta: el plazo terminó sin que respondieras. Nunca lo damos por aceptado.',
+        other: 'Esta versión ya no espera tu respuesta.',
+        case: {
+          Open: 'Objeción en revisión por RH.',
+          InProgress: 'Objeción en revisión por RH.',
+          Resolved: 'RH ya resolvió tu objeción.',
+          other: 'Tu objeción está registrada.',
+        },
+      },
+      separator: ', ',
+      notFound: {
+        title: 'No encontramos este resumen',
+        body: 'Puede que no exista o que no sea tuyo. Revisa tu lista de resúmenes.',
+      },
+      session: {
+        title: 'Tu sesión terminó',
+        body: 'No se envió tu respuesta: tu sesión terminó. Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
+      failure: {
+        offline:
+          'No sabemos si se registró tu respuesta: no hubo conexión. Intenta de nuevo con el mismo botón; se enviará lo mismo y no contará dos veces.',
+        serverError:
+          'No sabemos si se registró tu respuesta: el servidor no respondió bien. Intenta de nuevo con el mismo botón; se enviará lo mismo y no contará dos veces.',
+        running:
+          'Tu respuesta todavía se está procesando. Intenta de nuevo en unos segundos con el mismo botón; no contará dos veces.',
+        busy: 'No se registró: tu resumen de esa semana se estaba actualizando. Intenta de nuevo en unos segundos con el mismo botón.',
+        applied:
+          'Tu respuesta ya se había registrado, pero se perdió su confirmación. Mostramos el resumen al día.',
+        changed:
+          'No se registró: tu resumen cambió desde que lo abriste. Mostramos el resumen al día: revisa la versión más nueva antes de responder.',
+        state:
+          'No se registró: este resumen ya no espera tu respuesta (ya respondiste o venció el plazo). Mostramos el resumen al día.',
+        forbidden: 'No se registró: no puedes responder este resumen.',
+        gone: 'No se registró: este resumen ya no existe o no es tuyo.',
+        invalid: 'No se registró: revisa los días que marcaste.',
+        session: 'No se envió tu respuesta: tu sesión terminó.',
+        failed: 'No pudimos registrar tu respuesta. Intenta de nuevo.',
       },
     },
     // UX-111 "Reportes" básicos in the web (09 UX-111, §2.4, §6; BLK-F1-032 part 32g-3): attendance (REP-005) and its matrix (REP-004), worked vs.

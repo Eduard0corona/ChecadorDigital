@@ -45,6 +45,10 @@ del BFF): la página dice "Tu sesión terminó", guarda lo escrito en la pestañ
 entrar. Cada pantalla con contenido, con axe y su captura a 360 y 1280 px. El caso "Sin respuesta" (`NoResponse`) no
 está: el plazo vence, como pronto, al terminar el día siguiente al de la propuesta, y la prueba no mueve el reloj (lo
 cubre `WorkdayEndToEndTests.CP_26_a_proposal_the_worker_does_not_answer_is_NoResponse_…`, con reloj de prueba).
+Desde BLK-F1-028 (parte 28g-1) la primera prueba de `specs/web-jornada.spec.ts` abre además, desde el menú, "Mi resumen
+semanal" (UX-024, `/mi/semana`), que muestra la lista o su estado vacío según lo que haya emitido `IssueTimesheetsJob`,
+y una versión que no existe ("No encontramos este resumen", sin "Sí, estoy de acuerdo" ni "No, quiero objetar"), cada
+una con axe y su captura a 360 y 1280 px.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

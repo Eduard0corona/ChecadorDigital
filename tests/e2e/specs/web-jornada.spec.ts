@@ -11,8 +11,9 @@ import { identityUrl } from '../support/urls';
  * 1280 px, each leaving its capture for the PR (test data, no real person).
  * The first test reads the worker of the seed when it has nothing to show: no calculated workday and no correction (it is new on every run and has
  * not punched yet: web-sign-in.spec.ts runs after this one), so "Mi historial" (UX-020) shows its empty month, the day of yesterday (UX-021) says that
- * it has no calculated workday, and a change that does not exist (UX-023, `/mi/correcciones/{id}`) says that it was not found. It only reads: the
- * three unread notifications of web-notifications.spec.ts stay unread.
+ * it has no calculated workday, and a change that does not exist (UX-023, `/mi/correcciones/{id}`) says that it was not found; since BLK-F1-028 part
+ * 28g-1 it also opens "Mi resumen semanal" (UX-024, `/mi/semana`) and a version that does not exist. It only reads: the three unread notifications of
+ * web-notifications.spec.ts stay unread.
  * The second is TST-026 in the web (11 §3, CP-26; 22e-2), with the second worker of the seed and its HR, each in its own browser: the worker records its
  * entry, Jornada.Worker calculates its workday, HR proposes an earlier time (F-10), the worker does not accept it and says its own time (UX-023, the
  * counterproposal), HR rejects the counterproposal (from the page of its step, UX-052), applies its proposal without agreement (UX-072,
@@ -25,7 +26,7 @@ const password = required('E2E_PASSWORD');
 const sessionPath = '/api/v1/bff/session';
 const loginPath = `/api/v1/bff/login?returnUrl=${encodeURIComponent(sessionPath)}`;
 
-test('pantallas de jornada y correcciones del trabajador sin datos que mostrar: mi historial, el día sin jornada calculada y un cambio que no existe, con axe a 360 y 1280 px @TST-111', async ({
+test('pantallas de jornada, correcciones y resumen semanal del trabajador sin datos que mostrar: mi historial, el día sin jornada calculada, un cambio que no existe, sus resúmenes semanales y uno que no existe, con axe a 360 y 1280 px @TST-111', async ({
   page,
 }) => {
   // 1. The sign-in of the worker of the seed (only a worker: the password alone, SEC-024 by role), back at the API with its session.
@@ -85,6 +86,39 @@ test('pantallas de jornada y correcciones del trabajador sin datos que mostrar: 
     await expect(
       page.getByRole('heading', { level: 2, name: 'No encontramos este cambio' }),
     ).toBeVisible();
+  });
+
+  // 5. "Mi resumen semanal" (UX-024, `/mi/semana`; BLK-F1-028 part 28g-1) from the menu: the versions of the weekly summary, asked for a page at a
+  // time. A new worker of the seed may have none yet, or the one IssueTimesheetsJob issued for a week of its relation: the list or its empty state.
+  const summaries = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/me/timesheets',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Mi resumen semanal', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/mi\/semana$/);
+  const summaryList = page.getByRole('heading', { level: 1, name: 'Mi resumen semanal' });
+  await expect(summaryList).toBeVisible();
+  expect((await summaries).status()).toBe(200);
+  await everyWidth(page, 'mi-resumen-semanal', async () => {
+    await expect(summaryList).toBeVisible();
+    await expect(
+      page
+        .getByRole('heading', { level: 2, name: 'Todavía no tienes resúmenes semanales' })
+        .or(page.getByRole('link', { name: /^Semana del / }).first()),
+    ).toBeVisible();
+  });
+
+  // 6. A version that does not exist (UX-024, `/mi/semana/{id}`, only its id in the address): the 404 of the API, in words, with the way back; nothing
+  // to answer (D14).
+  await page.goto(`/mi/semana/${randomUUID()}`);
+  const noSummary = page.getByRole('heading', { level: 2, name: 'No encontramos este resumen' });
+  await expect(noSummary).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sí, estoy de acuerdo' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'No, quiero objetar' })).toHaveCount(0);
+  await everyWidth(page, 'mi-resumen-semanal-no-encontrado', async () => {
+    await expect(noSummary).toBeVisible();
   });
 });
 
