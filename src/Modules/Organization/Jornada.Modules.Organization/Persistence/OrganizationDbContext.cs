@@ -380,6 +380,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         {
             entity.ToTable("Employee", static table =>
             {
+                // Provenance (db/security/090_import_provenance.sql): SourceImportJobId never changes once the row exists. Declared so that EF saves without
+                // OUTPUT, which SQL Server refuses on a table with triggers.
+                table.HasTrigger("TR_Employee_SourceImportJobId");
                 table.HasCheckConstraint("CK_Employee_DataLifecycleState", "[DataLifecycleState] IN ('Active', 'Blocked', 'Dissociated')");
 
                 // RN-051, D36: the day of 16 only for whom has not turned 16, and then the day of 18 comes after it.
@@ -424,12 +427,18 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.HasIndex(static employee => new { employee.TenantId, employee.FamilyName, employee.GivenNames });
             entity.HasIndex(static employee => new { employee.TenantId, employee.CurpBlindIndex }).IsUnique().HasFilter("[CurpBlindIndex] IS NOT NULL")
                 .HasDatabaseName("UQ_Employee_TenantId_CurpBlindIndex");
+
+            // The rows an import created (06 ENT-ImportJob, Procedencia de los efectos): its zero-effects proof and its reconciliation.
+            entity.HasIndex(static employee => new { employee.TenantId, employee.SourceImportJobId }).HasFilter("[SourceImportJobId] IS NOT NULL");
         });
 
         modelBuilder.Entity<Employment>(entity =>
         {
             entity.ToTable("Employment", static table =>
             {
+                // Provenance (db/security/090_import_provenance.sql): SourceImportJobId never changes once the row exists. Declared so that EF saves without
+                // OUTPUT, which SQL Server refuses on a table with triggers.
+                table.HasTrigger("TR_Employment_SourceImportJobId");
                 table.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
                 table.HasCheckConstraint("CK_Employment_PayPeriodFrequency", "[PayPeriodFrequency] IN ('Weekly', 'Biweekly14', 'Semimonthly', 'Monthly')");
 
@@ -459,12 +468,18 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.HasIndex(static employment => new { employment.TenantId, employment.EmployeeId }).IsUnique()
                 .HasFilter("[TerminationDate] IS NULL").HasDatabaseName("UQ_Employment_TenantId_EmployeeId_Open");
             entity.HasIndex(static employment => new { employment.TenantId, employment.EmployeeId, employment.HireDate });
+            entity.HasIndex(static employment => new { employment.TenantId, employment.SourceImportJobId }).HasFilter("[SourceImportJobId] IS NOT NULL");
         });
 
         modelBuilder.Entity<EmployeeAssignment>(entity =>
         {
             entity.ToTable("EmployeeAssignment", static table =>
-                table.HasCheckConstraint("CK_EmployeeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]"));
+            {
+                // Provenance (db/security/090_import_provenance.sql): SourceImportJobId never changes once the row exists. Declared so that EF saves without
+                // OUTPUT, which SQL Server refuses on a table with triggers.
+                table.HasTrigger("TR_EmployeeAssignment_SourceImportJobId");
+                table.HasCheckConstraint("CK_EmployeeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+            });
             entity.HasKey(static assignment => assignment.Id);
             entity.Property(static assignment => assignment.Position).HasMaxLength(PositionMaxLength);
             entity.Property(static assignment => assignment.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
@@ -487,6 +502,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
             // The export of a work site (RF-AUT-001 CA1).
             entity.HasIndex(static assignment => new { assignment.TenantId, assignment.WorkSiteId, assignment.ValidFrom });
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.SourceImportJobId }).HasFilter("[SourceImportJobId] IS NOT NULL");
         });
     }
 
@@ -952,6 +968,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         {
             entity.ToTable("ImportJob", static table =>
             {
+                // Coverage (db/security/090_import_provenance.sql): ProvenanceVersion is set once, by the admission, and never changed. Declared so that EF
+                // saves without OUTPUT.
+                table.HasTrigger("TR_ImportJob_ProvenanceVersion");
                 table.HasCheckConstraint("CK_ImportJob_Kind", $"[Kind] IN ({Quoted(ImportVocabulary.Kinds)})");
                 table.HasCheckConstraint("CK_ImportJob_Status", $"[Status] IN ({Quoted(ImportVocabulary.Statuses)})");
                 table.HasCheckConstraint("CK_ImportJob_CommitMode", $"[CommitMode] IS NULL OR [CommitMode] IN ({Quoted(ImportVocabulary.CommitModes)})");

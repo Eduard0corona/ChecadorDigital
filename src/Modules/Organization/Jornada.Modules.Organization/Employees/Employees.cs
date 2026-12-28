@@ -179,7 +179,8 @@ internal static class EmployeeRegistration
         TimeProvider timeProvider,
         IClock clock,
         CreateEmployeeCommand command,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? sourceImportJobId = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         var person = command.Draft.Person!;
@@ -228,6 +229,7 @@ internal static class EmployeeRegistration
             DataLifecycleState = "Active",
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,
+            SourceImportJobId = sourceImportJobId,
         };
         EmployeeData.Apply(employee, person);
         await EmployeeData.SealAsync(encryptor, employee, person, cancellationToken).ConfigureAwait(false);
@@ -249,6 +251,7 @@ internal static class EmployeeRegistration
             PayPeriodFrequency = job.PayPeriodFrequency!,
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,
+            SourceImportJobId = sourceImportJobId,
         };
         var assignment = new EmployeeAssignment
         {
@@ -260,6 +263,7 @@ internal static class EmployeeRegistration
             ValidFrom = hireDate,
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,
+            SourceImportJobId = sourceImportJobId,
         };
         context.Employees.Add(employee);
         context.Employments.Add(employment);

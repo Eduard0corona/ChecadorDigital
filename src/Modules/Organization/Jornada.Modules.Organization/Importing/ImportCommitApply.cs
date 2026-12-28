@@ -303,7 +303,7 @@ internal static class ImportApplyRules
             return invalid[0];
         }
 
-        var registered = await EmployeeRegistration.RegisterAsync(context, encryptor, audit, timeProvider, clock, command, cancellationToken)
+        var registered = await EmployeeRegistration.RegisterAsync(context, encryptor, audit, timeProvider, clock, command, cancellationToken, sourceImportJobId: importId)
             .ConfigureAwait(false);
         if (registered.IsFailure)
         {

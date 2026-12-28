@@ -1745,3 +1745,21 @@ Van en un PR de documentación aparte:
 - La alerta recurrente y el escalamiento a las 24 h y a las 72 h de las detenidas.
 - La prueba de 6,500 filas (20 MB) con `punch-online` dentro de sus objetivos; procesar por lotes (`RowsPerBatch`) en `ValidOnly` si la prueba lo pide.
 - Después: 9f-2c-2, la página (9h) y la compuerta de encendido de §15.
+
+## 23. La procedencia de las altas importadas (parte 9g-3b-2a)
+
+**Base:** `main` 3147d9be tras #564 (P-09 aprobada por el dueño el 28-dic-2026, opción A; recomendación técnica 8134292486). **Estado:** escritura de la procedencia y su inmutabilidad en SQL; la reconciliación en ambas direcciones, la cerca de versión y la prueba de cero efectos antes de `Failed` van en 9g-3b-2b. `Imports:Enabled` sigue en `false`; RF-ADM-007 no se acredita.
+
+- **Columnas (migración `ImportProvenance`):** `SourceImportJobId` uid? en `org.Employee`, `org.Employment` y `org.EmployeeAssignment`, sin FK, con IX filtrado `(TenantId, SourceImportJobId) WHERE SourceImportJobId IS NOT NULL`; `ImportJob.ProvenanceVersion` tinyint?. Aditiva y nullable: no rellena filas existentes.
+- **Escritura:** `EmployeeRegistration.RegisterAsync` recibe `sourceImportJobId` y lo pone en las tres filas antes del `INSERT`, en la misma transacción que marca la fila `Applied` y escribe `import-applied/v1` (condición 1). `POST /employees` no lo pasa: sus altas quedan con `NULL`.
+- **Cobertura:** el *compare-and-set* de la admisión (`ImportCommits`) fija `ProvenanceVersion = ImportVocabulary.ProvenanceVersion` (1); la reanudación no la toca (condición 6).
+- **Inmutabilidad en la frontera SQL (condición 2), `db/security/090_import_provenance.sql`:** `TR_<tabla>_SourceImportJobId` (52010) rechaza cualquier `UPDATE` que cambie, anule o asigne la procedencia, también al rol de la aplicación; `TR_ImportJob_ProvenanceVersion` (52011) solo deja fijar la cobertura en `Validated` → `Committing` y nunca cambiarla. Los casos de `NULL` se escriben explícitos: con la lógica de tres valores, `NOT (i = d OR ambos NULL)` no detectaba que se anuló (lo encontró la prueba). EF declara los cuatro triggers (`HasTrigger`).
+- **Auditoría:** `SourceImportJobId` va en `Unaudited` de las tres entidades: no cambia después del alta, es metadato seudonimizado que no se expone y la importación se audita a sí misma (`ImportCommitted`).
+
+**Pruebas:**
+- `ImportValidationTests.Apply.cs`, la de `ValidOnly` ampliada: las dos altas del job llevan `SourceImportJobId` en las tres tablas, la relación de E-203 (no importada) no; la cobertura es 1; y SQL rechaza con 52010 anular, cambiar o asignar la procedencia (también a una fila no importada) y con 52011 reescribir la cobertura.
+- `StructureEndpointsTests.ImportsCommit.cs`: la admisión real fija `ProvenanceVersion = 1`. `AdmitAsync` de las pruebas la fija también, como la admisión.
+
+**Comandos:** `dotnet build Jornada.slnx -c Release -warnaserror` (0 errores); Organization.Tests 789/789; ArchitectureTests 241/241; integración `--filter-method "*Import*"` 55/55, `MigrationsModelTests` 14/14, `OrganizationRetentionTests` 2/2, `ImportSchemaTests` 6/6, `KioskSchemaTests` 8/8 y la prueba de admisión de `ImportsCommit`.
+
+**Pendiente (9g-3b-2b):** la reconciliación en ambas direcciones con cardinalidades (cada evidencia con sus tres filas marcadas y toda fila marcada en exactamente una evidencia); la cerca de versión (el Worker solo aplica filas de un job de su versión; uno nulo o anterior se detiene); la prueba de cero efectos con cobertura válida antes de `Failed` (retoma agotada, `RowsNotValid` de `AllOrNothing`, `NoRowApplied`), sin pasar a `Failed` un bloqueo de política; la revalidación de las guardas en cada transacción (06, Política vigente).
