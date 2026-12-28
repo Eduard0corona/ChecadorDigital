@@ -43,7 +43,8 @@ internal sealed record ImportCommitSubject(
     bool DpaAccepted,
     EmployeeScope? Scope,
     IReadOnlyList<ImportCommitRow> Rows,
-    int AppliedRows)
+    int AppliedRows,
+    bool Enabled = true)
 {
     /// <summary>Whether the job is confirmed in one transaction.</summary>
     public bool IsAllOrNothing => Mode == ImportApplyRules.AllOrNothing;
@@ -119,7 +120,8 @@ internal sealed record ApplyAllImportRowsCommand(
     UserId Author,
     EmployeeScope Scope,
     IReadOnlyList<ImportRowWork> Rows,
-    IReadOnlyList<ImportRowRefusal> Refusals)
+    IReadOnlyList<ImportRowRefusal> Refusals,
+    IReadOnlyList<ImportUnit>? Units = null)
     : ICommand<ImportApplyStep>;
 
 /// <summary>
@@ -129,7 +131,13 @@ internal sealed record ApplyAllImportRowsCommand(
 /// then the halt, if any, is <c>KeyConflict</c> (point 5).
 /// </summary>
 internal sealed record RefuseImportRowsCommand(
-    Guid ImportId, Guid AttemptId, string Kind, long AdmissionSequence, IReadOnlyList<ImportRowRefusal> Refusals, string? HaltReason = null)
+    Guid ImportId,
+    Guid AttemptId,
+    string Kind,
+    long AdmissionSequence,
+    IReadOnlyList<ImportRowRefusal> Refusals,
+    string? HaltReason = null,
+    IReadOnlyList<ImportUnit>? Units = null)
     : ICommand<ImportApplyStep>;
 
 /// <summary>
@@ -138,7 +146,7 @@ internal sealed record RefuseImportRowsCommand(
 /// its <c>ImportReceipt</c>, <c>ImportCommitted</c> and the request of the next import, in one transaction. Otherwise it halts (never <c>Failed</c> in this
 /// cut).
 /// </summary>
-internal sealed record CloseImportCommitCommand(Guid ImportId, Guid AttemptId) : ICommand<ImportApplyStep>;
+internal sealed record CloseImportCommitCommand(Guid ImportId, Guid AttemptId, IReadOnlyList<ImportUnit>? Units = null) : ICommand<ImportApplyStep>;
 
 /// <summary>
 /// Reconciles, before any row more, the effects a confirmation already applied (06, Confirmación y reanudación: "en una reanudación, los efectos ya
@@ -187,6 +195,9 @@ internal static class ImportApplyRules
     /// <summary>The mode that applies every row or none.</summary>
     public const string AllOrNothing = "AllOrNothing";
 
+    /// <summary>The mode that applies each row in its own transaction.</summary>
+    public const string ValidOnly = "ValidOnly";
+
     /// <summary>The code of a row whose key already names a relation in force: an update, which this cut does not apply (<see cref="ImportHaltReasons.ApplyNotAvailable"/>).</summary>
     public const string RowIsUpdateCode = "ImportRowIsUpdate";
 
@@ -217,10 +228,10 @@ internal static class ImportApplyRules
             .ConfigureAwait(false) == 1;
 
     /// <summary>The step of a definitive failure: <see cref="ImportCommitTurnRules.FailOrHaltAsync"/>, or the attempt lost.</summary>
-    public static Result<ImportApplyStep> Ended(ImportCommitEnd end, string reason) => end switch
+    public static Result<ImportApplyStep> Ended(ImportCommitEnded ended) => ended.End switch
     {
-        ImportCommitEnd.Failed => new ImportApplyStep(ImportApplyOutcome.Failed, reason),
-        ImportCommitEnd.Halted => new ImportApplyStep(ImportApplyOutcome.Halted, reason),
+        ImportCommitEnd.Failed => new ImportApplyStep(ImportApplyOutcome.Failed, ended.Reason),
+        ImportCommitEnd.Halted => new ImportApplyStep(ImportApplyOutcome.Halted, ended.Reason),
         _ => ImportValidationRules.AttemptLost(),
     };
 
@@ -559,21 +570,43 @@ internal sealed class ReadImportCommitHandler(OrganizationDbContext context, Imp
         var scope = await authority.ScopeAsync(author, cancellationToken).ConfigureAwait(false);
         var accepted = await dpa.IsAcceptedAsync(cancellationToken).ConfigureAwait(false);
         return new ImportCommitSubject(
-            job.Kind, job.FileSha256, job.BlobPath, job.CommitMode!, job.AdmissionSequence!.Value, author, accepted, scope, rows, job.AppliedRows);
+            job.Kind, job.FileSha256, job.BlobPath, job.CommitMode!, job.AdmissionSequence!.Value, author, accepted, scope, rows, job.AppliedRows, authority.Enabled);
     }
 }
+
+/// <summary>A unit the rows of a job name: the employer, the work site and, if any, the department of each row, resolved against the organization now.</summary>
+internal sealed record ImportUnit(Guid EmployerId, Guid WorkSiteId, Guid? DepartmentId);
 
 /// <summary>
 /// The policy and the authority in force of a confirmation (06, Confirmación y reanudación, Política vigente), read at the take of the turn
 /// (<see cref="ReadImportCommitHandler"/>) and again at the terminal transition to <c>Failed</c> (owner technical review 8148491884 on #574): the kind,
 /// the agreement in force (PRV-001) and the scope of <c>Organization.Manage</c> of who confirms. A block never leads to <c>Failed</c>: it halts with its reason.
 /// </summary>
-internal sealed class ImportCommitAuthority(IPersonAccess people, IManagerReachPolicy reach, IDpaStatus dpa)
+internal sealed class ImportCommitAuthority(
+    OrganizationDbContext context, IPersonAccess people, IManagerReachPolicy reach, IDpaStatus dpa, IOptions<ImportOptions> options)
 {
-    /// <summary>The reason of policy or of authority that blocks the confirmation now, or null when it is in force.</summary>
-    public async Task<string?> BlockAsync(string kind, Guid? requestedBy, Guid? resumedBy, CancellationToken cancellationToken)
+    /// <summary>The operational switch of the environment (<c>Imports:Enabled</c>; 06, Política vigente): not a policy of the tenant, never an authorization.</summary>
+    public bool Enabled => options.Value.Enabled;
+
+    /// <summary>
+    /// The reason of policy or of authority that blocks the terminal transition to <c>Failed</c> now, or null when every guard of 06, Política vigente,
+    /// holds (owner technical reviews 8148491884 and 8149211257 on #574): the switch of the environment, the kind, the mode admitted and the one the failure
+    /// belongs to (<c>RowsNotValid</c> only in <c>AllOrNothing</c>, <c>NoRowApplied</c> only in <c>ValidOnly</c>), the agreement in force (PRV-001), and
+    /// the authority of who confirms over the units the rows of the job name. A scope that is not empty does not prove that authority: unless it is the
+    /// whole tenant, each unit must be in it, and without the units (<paramref name="units"/> null: a file missing or changed, P-11, or no plan) it is not
+    /// demonstrable and the job halts with <c>AuthorNotAllowed</c>. Read in the transaction of the transition, under the lock and before its
+    /// compare-and-set, as the proof of zero effects.
+    /// </summary>
+    public async Task<string?> BlockAsync(
+        string kind,
+        string? mode,
+        string failure,
+        Guid? requestedBy,
+        Guid? resumedBy,
+        IReadOnlyCollection<ImportUnit>? units,
+        CancellationToken cancellationToken)
     {
-        if (!string.Equals(kind, "Employees", StringComparison.Ordinal))
+        if (!options.Value.Enabled || !string.Equals(kind, "Employees", StringComparison.Ordinal) || !ModeFits(mode, failure))
         {
             return ImportHaltReasons.ApplyNotAvailable;
         }
@@ -583,10 +616,38 @@ internal sealed class ImportCommitAuthority(IPersonAccess people, IManagerReachP
             return ImportHaltReasons.DpaNotAccepted;
         }
 
-        return (resumedBy ?? requestedBy) is { } author && await ScopeAsync(UserId.From(author), cancellationToken).ConfigureAwait(false) is not null
-            ? null
-            : ImportHaltReasons.AuthorNotAllowed;
+        if ((resumedBy ?? requestedBy) is not { } author || await ScopeAsync(UserId.From(author), cancellationToken).ConfigureAwait(false) is not { } scope)
+        {
+            return ImportHaltReasons.AuthorNotAllowed;
+        }
+
+        if (scope.IsWholeTenant)
+        {
+            return null;
+        }
+
+        if (units is not { Count: > 0 })
+        {
+            return ImportHaltReasons.AuthorNotAllowed;
+        }
+
+        foreach (var unit in units)
+        {
+            if (!await EmployeeRules.ReachesAsync(context, scope, unit.EmployerId, unit.WorkSiteId, unit.DepartmentId, cancellationToken).ConfigureAwait(false))
+            {
+                return ImportHaltReasons.AuthorNotAllowed;
+            }
+        }
+
+        return null;
     }
+
+    private static bool ModeFits(string? mode, string failure) => failure switch
+    {
+        ImportHaltReasons.RowsNotValid => mode == ImportApplyRules.AllOrNothing,
+        ImportHaltReasons.NoRowApplied => mode == ImportApplyRules.ValidOnly,
+        _ => mode is ImportApplyRules.AllOrNothing or ImportApplyRules.ValidOnly,
+    };
 
     // The scope of Organization.Manage of the author now, from their membership and their valid roles (D54, as ReportExportGenerator). SUPUESTO: their roles
     // count as in a session with a second factor, because every role that holds Organization.Manage asks for one (SEC-024) and the admission came from such
@@ -728,9 +789,8 @@ internal sealed class ApplyAllImportRowsHandler(
                 // proven here it fails, keeping its rows with their errors.
                 return ImportApplyRules.Ended(
                     await ImportCommitTurnRules.FailOrHaltAsync(
-                            context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
-                        .ConfigureAwait(false),
-                    halt);
+                            context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken, units: command.Units)
+                        .ConfigureAwait(false));
             }
 
             return await ImportCommitTurnRules.HaltAsync(
@@ -814,9 +874,8 @@ internal sealed class RefuseImportRowsHandler(
         {
             return ImportApplyRules.Ended(
                 await ImportCommitTurnRules.FailOrHaltAsync(
-                        context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
-                    .ConfigureAwait(false),
-                halt);
+                        context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken, units: command.Units)
+                    .ConfigureAwait(false));
         }
 
         return await ImportCommitTurnRules.HaltAsync(
@@ -877,9 +936,8 @@ internal sealed class CloseImportCommitHandler(
             // 06, Fallo de la confirmación (P-10): nothing applied and nothing isolated; with the zero effects proven here it fails.
             return ImportApplyRules.Ended(
                 await ImportCommitTurnRules.FailOrHaltAsync(
-                        context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
-                    .ConfigureAwait(false),
-                halt);
+                        context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken, units: command.Units)
+                    .ConfigureAwait(false));
         }
 
         if (halt is not null)

@@ -520,6 +520,9 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
         /// <summary>Who confirms (their membership and roles now) and whether the tenant accepted the agreement in force.</summary>
         public Authors Authors { get; } = new();
 
+        /// <summary>The operational switch of the environment (Imports:Enabled) as the commit reads it; on, and turned off only by the tests of the policy.</summary>
+        public ImportOptions Switch { get; } = new() { Enabled = true };
+
         private ServiceProvider? _one;
         private ServiceProvider? _two;
 
@@ -775,6 +778,14 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             return (int)(await command.ExecuteScalarAsync(Token))!;
         }
 
+        public async Task<Guid> GuidAsync(TenantId tenant, string query)
+        {
+            await using var connection = await database.OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = query;
+            return (Guid)(await command.ExecuteScalarAsync(Token))!;
+        }
+
         public async Task<int> ScalarAsync(TenantId tenant, string query)
         {
             await using var connection = await database.OpenAsync(tenant);
@@ -832,6 +843,8 @@ public sealed partial class ImportValidationTests(SqlServerFixture sql)
             services.AddAuditLogOfTheHost();
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddSingleton<IImportBlobStore>(Files);
+            // The switch of the environment as the policy in force reads it (06, Política vigente); on in this world, turned off by the tests that need it.
+            services.AddSingleton<IOptions<ImportOptions>>(Options.Create(Switch));
 
             // The audit of the host, failing on demand.
             var audit = services.Last(static service => service.ServiceType == typeof(IAuditTrail));

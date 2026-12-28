@@ -168,6 +168,37 @@ public sealed partial class ImportValidationTests
     }
 
     [Fact]
+    public async Task RF_ADM_007_retakes_exhausted_with_the_policy_revoked_halt_with_its_reason_and_log_it_and_the_switch_off_halts_the_take()
+    {
+        await using var world = await WorldAsync();
+        var job = await world.CommittingAsync(TestDatabase.TenantA, sequence: 1, queuedAt: T0, "E-101");
+        (await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.Taken);
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET RetakeCount = 3 WHERE Id = '{job}';");
+
+        // Past the limit without effects, but the agreement is no longer in force: a block of policy halts, never Failed, with its own reason in the row,
+        // the audit and the alert (3930), never 3929 nor 3922 (06, Política vigente; MINOR 5073452139 and owner technical review 8149211257 on #574).
+        world.Clock.Now = T0.AddMinutes(40);
+        world.Authors.DpaAccepted = false;
+        (await World.TakeCommitAsync(world.Two, TestDatabase.TenantA, job)).Outcome.ShouldBe(ImportCommitTurnOutcome.Halted);
+        world.Authors.DpaAccepted = true;
+        (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "DpaNotAccepted", false, 3, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, job)).ShouldBeNull();
+        world.Logs.Text().ShouldContain("|3930|");
+        world.Logs.Text().ShouldContain("DpaNotAccepted");
+        world.Logs.Text().ShouldNotContain("|3929|");
+        world.Logs.Text().ShouldNotContain("|3922|");
+
+        // The switch of the environment off: the take of a confirmation halts before any effect (06, Política vigente: also at the take).
+        // A valid file that would otherwise be committed.
+        var other = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(41), Header, "E-777,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, other, 2, "ValidOnly");
+        world.Switch.Enabled = false;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, other)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 0));
+        world.Switch.Enabled = true;
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.Employee WHERE SourceImportJobId = '{other}';")).ShouldBe(0, "no effect");
+    }
+
+    [Fact]
     public async Task RF_ADM_007_the_halt_is_one_transaction_with_its_audit_and_the_next_and_a_failure_gives_the_turn_up_and_schedules_the_take_back()
     {
         await using var world = await WorldAsync();
@@ -219,7 +250,7 @@ public sealed partial class ImportValidationTests
         await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AppliedRows = 1, LastProgressAtUtc = '2026-12-25T18:03:07' WHERE Id = '{job}';");
 
         world.Clock.Now = T0.AddMinutes(5);
-        (await World.HaltAsync(world.One, TestDatabase.TenantA, job, taken.AttemptId!.Value, ImportHaltReasons.ApplyNotAvailable)).Value.ShouldBe(ImportCommitEnd.Halted);
+        (await World.HaltAsync(world.One, TestDatabase.TenantA, job, taken.AttemptId!.Value, ImportHaltReasons.ApplyNotAvailable)).Value.End.ShouldBe(ImportCommitEnd.Halted);
         (await world.StateAsync(TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "ApplyNotAvailable", false, 0, 1));
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND LastProgressAtUtc = '{progress:yyyy-MM-ddTHH:mm:ss}';"))
             .ShouldBe(1, "the halt keeps the last progress");
@@ -349,7 +380,7 @@ public sealed partial class ImportValidationTests
         public static Task<ImportCommitTurn> TakeCommitAsync(ServiceProvider instance, TenantId tenant, Guid job) =>
             SendAsync(instance, tenant, new TakeImportCommitTurnCommand(job)).ContinueWith(static task => task.Result.Value!, TaskScheduler.Default);
 
-        public static Task<Result<ImportCommitEnd>> HaltAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, string reason) =>
+        public static Task<Result<ImportCommitEnded>> HaltAsync(ServiceProvider instance, TenantId tenant, Guid job, Guid attempt, string reason) =>
             SendAsync(instance, tenant, new HaltImportCommitCommand(job, attempt, reason));
 
         public async Task<CommitState> StateAsync(TenantId tenant, Guid job)

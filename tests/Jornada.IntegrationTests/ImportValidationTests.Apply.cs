@@ -679,30 +679,46 @@ public sealed partial class ImportValidationTests
     public async Task RF_ADM_007_the_failure_halts_instead_without_coverage_with_a_count_or_a_mark_out_of_place_or_with_its_policy_revoked()
     {
         await using var world = await WorldAsync();
+        var employer = await world.GuidAsync(TestDatabase.TenantA, "SELECT Id FROM org.Employer WHERE Rfc = 'ALF990101AB1';");
+        var site = await world.GuidAsync(TestDatabase.TenantA, "SELECT TOP (1) Id FROM org.WorkSite WHERE Code = 'CDMX-01';");
+        IReadOnlyList<ImportUnit> units = [new(employer, site, null)];
+        var hrOfTheSite = new PersonAccess(TenantMemberStatus.Active, null, [new AssignedRole(Roles.HrGeneralist, AssignmentScope.WorkSite, site)]);
+        var hrElsewhere = new PersonAccess(TenantMemberStatus.Active, null, [new AssignedRole(Roles.HrGeneralist, AssignmentScope.WorkSite, Guid.NewGuid())]);
 
-        // Each case: an AllOrNothing whose row is refused with the attempt that holds the turn (RefuseImportRowsCommand, past the reconciliation of the take),
-        // so FailOrHaltAsync itself decides. None reaches Failed: a precondition of the proof does not hold, so it halts and keeps everything (06, Fallo de la
-        // confirmación and Política vigente; MINOR 5073246669 and owner technical review 8148491884 on #574).
-        var cases = new (string Name, byte? Coverage, string Sql, Action<World>? Before, string Halt)[]
+        // Each case: a confirmation whose row is refused with the attempt that holds the turn (RefuseImportRowsCommand, past the reconciliation of the take),
+        // so FailOrHaltAsync itself decides. None reaches Failed: a precondition of the proof or a guard of the policy in force does not hold, so it halts
+        // with the reason really written, in the row and in the step that the job logs, and keeps everything (06, Fallo de la confirmación and Política
+        // vigente; MINOR 5073246669, 5073452139 and 5073466334, owner technical reviews 8148491884 and 8149211257 on #574).
+        var cases = new (string Name, string Mode, byte? Coverage, string Sql, int Row, Action<World>? Before, IReadOnlyList<ImportUnit>? Units, string Halt)[]
         {
-            ("no coverage", null, "", null, "RowsNotValid"),
-            ("another version", (byte)(ImportVocabulary.ProvenanceVersion + 1), "", null, "RowsNotValid"),
-            ("AppliedRows without rows Applied", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET AppliedRows = 1 WHERE Id = '{job}';", null, "RowsNotValid"),
-            ("a mark in EmployeeAssignment", ImportVocabulary.ProvenanceVersion, """
+            ("no coverage", "AllOrNothing", null, "", 2, null, units, "RowsNotValid"),
+            ("another version", "AllOrNothing", (byte)(ImportVocabulary.ProvenanceVersion + 1), "", 2, null, units, "RowsNotValid"),
+            ("AppliedRows without rows Applied", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET AppliedRows = 1 WHERE Id = '{job}';", 2, null, units, "RowsNotValid"),
+            ("a mark in Employee", "AllOrNothing", ImportVocabulary.ProvenanceVersion, """
+                INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState, SourceImportJobId)
+                VALUES (NEWID(), CAST(SESSION_CONTEXT(N'TenantId') AS uniqueidentifier), N'Marca', N'Sola', N'Marca', 1, 0, 'Active', '{job}');
+                """, 2, null, units, "RowsNotValid"),
+            ("a mark in EmployeeAssignment", "AllOrNothing", ImportVocabulary.ProvenanceVersion, """
                 INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, DepartmentId, Position, ValidFrom, ValidTo, CreatedAtUtc, SourceImportJobId)
                 SELECT NEWID(), e.TenantId, e.EmployeeId, w.Id, NULL, NULL, '2020-01-01', '2020-06-01', e.CreatedAtUtc, '{job}'
                 FROM org.Employment AS e CROSS JOIN (SELECT TOP (1) Id FROM org.WorkSite WHERE Code = 'CDMX-01') AS w WHERE e.EmployeeNumber = 'J-001';
-                """, null, "RowsNotValid"),
-            ("counts that do not square", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET ValidRows = ValidRows + 1, TotalRows = TotalRows + 1 WHERE Id = '{job}';", null, "EffectsNotReconciled"),
-            ("the agreement revoked", ImportVocabulary.ProvenanceVersion, "", static world => world.Authors.DpaAccepted = false, "DpaNotAccepted"),
-            ("the author suspended", ImportVocabulary.ProvenanceVersion, "", static world => world.Authors.Access = new PersonAccess(TenantMemberStatus.Suspended, null, []), "AuthorNotAllowed"),
+                """, 2, null, units, "RowsNotValid"),
+            ("a row Isolated", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJobRow SET Status = 'Isolated' WHERE ImportJobId = '{job}';", 99, null, units, "RowsNotValid"),
+            ("an evidence outside Applied", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJobRow SET NormalizedJson = N'{}' WHERE ImportJobId = '{job}';", 2, null, units, "RowsNotValid"),
+            ("counts that do not square", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET ValidRows = ValidRows + 1, TotalRows = TotalRows + 1 WHERE Id = '{job}';", 2, null, units, "EffectsNotReconciled"),
+            ("the agreement revoked", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, static world => world.Authors.DpaAccepted = false, units, "DpaNotAccepted"),
+            ("the author suspended", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, static world => world.Authors.Access = new PersonAccess(TenantMemberStatus.Suspended, null, []), units, "AuthorNotAllowed"),
+            ("the switch of the environment off", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, static world => world.Switch.Enabled = false, units, "ApplyNotAvailable"),
+            ("RowsNotValid in ValidOnly", "ValidOnly", ImportVocabulary.ProvenanceVersion, "", 2, null, units, "ApplyNotAvailable"),
+            ("the permission kept in another work site", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, world => world.Authors.Access = hrElsewhere, units, "AuthorNotAllowed"),
+            ("a partial scope without the units", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, world => world.Authors.Access = hrOfTheSite, null, "AuthorNotAllowed"),
         };
         var sequence = 0L;
-        foreach (var (name, coverage, sql, before, halt) in cases)
+        foreach (var (name, mode, coverage, sql, row, before, scoped, halt) in cases)
         {
             sequence++;
             var job = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(sequence), Header, $"E-9{sequence:00},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
-            await world.AdmitAsync(TestDatabase.TenantA, job, sequence, "AllOrNothing", coverage);
+            await world.AdmitAsync(TestDatabase.TenantA, job, sequence, mode, coverage);
             var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
             if (sql.Length > 0)
             {
@@ -710,17 +726,62 @@ public sealed partial class ImportValidationTests
             }
 
             before?.Invoke(world);
-            var step = await World.SendAsync(world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(job, taken.AttemptId!.Value, "Employees", sequence, [new(2, "[]")], ImportHaltReasons.RowsNotValid));
+            var step = await World.SendAsync(
+                world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(job, taken.AttemptId!.Value, "Employees", sequence, [new(row, "[]")], ImportHaltReasons.RowsNotValid, scoped));
             world.Authors.DpaAccepted = true;
             world.Authors.Access = Authors.WholeTenant;
+            world.Switch.Enabled = true;
             step.Value!.Outcome.ShouldBe(ImportApplyOutcome.Halted, name);
+            step.Value.HaltReason.ShouldBe(halt, $"{name}: the step, and so the log, name the reason written");
             (await world.StateAsync(TestDatabase.TenantA, job)).Status.ShouldBe("Committing", name);
             (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND HaltReason = '{halt}' AND FailureCode IS NULL;")).ShouldBe(1, name);
             (await world.CommitAuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem(name).Action.ShouldBe("ImportCommitHalted", name);
         }
 
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(0, "a precondition missing never fails");
+
+        // The positive control: the same failure with an author whose scope is only the work site the rows name, with those units, fails.
+        sequence++;
+        var control = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(sequence), Header, $"E-9{sequence:00},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, control, sequence, "AllOrNothing");
+        var held = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, control);
+        world.Authors.Access = hrOfTheSite;
+        var failed = await World.SendAsync(
+            world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(control, held.AttemptId!.Value, "Employees", sequence, [new(2, "[]")], ImportHaltReasons.RowsNotValid, units));
+        world.Authors.Access = Authors.WholeTenant;
+        failed.Value!.Outcome.ShouldBe(ImportApplyOutcome.Failed);
+        (await world.FailureCodeAsync(TestDatabase.TenantA, control)).ShouldBe("RowsNotValid");
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_failure_with_an_attempt_that_is_not_the_holder_is_lost_without_effects()
+    {
+        await using var world = await WorldAsync();
+        var job = await world.ValidatedAsync(TestDatabase.TenantA, T0, Header, "E-901,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, job, 1, "AllOrNothing");
+        var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+
+        // A stale attempt, an id that does not exist and the job seen from another tenant (RLS): lost, never an exception, and nothing written (owner
+        // technical review 8149211257 on #574).
+        var attempts = new (string Name, TenantId Tenant, Guid Job, Guid Attempt)[]
+        {
+            ("a stale attempt", TestDatabase.TenantA, job, Guid.NewGuid()),
+            ("an id that does not exist", TestDatabase.TenantA, Guid.NewGuid(), taken.AttemptId!.Value),
+            ("another tenant", TestDatabase.TenantB, job, taken.AttemptId!.Value),
+        };
+        foreach (var (name, tenant, id, attempt) in attempts)
+        {
+            var ended = await World.SendAsync(world.One, tenant, new HaltImportCommitCommand(id, attempt, ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileMissing));
+            ended.Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode, name);
+        }
+
+        var state = await world.StateAsync(TestDatabase.TenantA, job);
+        state.Status.ShouldBe("Committing", "the holder keeps the turn");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND AttemptId = '{taken.AttemptId}' AND HaltedAtUtc IS NULL AND FailureCode IS NULL;"))
+            .ShouldBe(1);
+        (await world.CommitAuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.ScalarAsync(TestDatabase.TenantB, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' OR HaltedAtUtc IS NOT NULL;")).ShouldBe(0);
     }
 
     [Fact]

@@ -140,7 +140,7 @@ internal sealed partial class ImportCommitJob(
         }
 
         var subject = read.Value!;
-        var refusal = !string.Equals(subject.Kind, "Employees", StringComparison.Ordinal) ? ImportHaltReasons.ApplyNotAvailable
+        var refusal = !subject.Enabled || !string.Equals(subject.Kind, "Employees", StringComparison.Ordinal) ? ImportHaltReasons.ApplyNotAvailable
             : !subject.DpaAccepted ? ImportHaltReasons.DpaNotAccepted
             : subject.Scope is null ? ImportHaltReasons.AuthorNotAllowed
             : null;
@@ -170,9 +170,11 @@ internal sealed partial class ImportCommitJob(
         }
 
         var pending = subject.Rows.Where(static row => row.Status is ImportVocabulary.ValidRow or ImportVocabulary.IsolatedRow).ToList();
+        IReadOnlyList<ImportUnit>? units = null;
         if (pending.Count > 0)
         {
             var plan = await PlanAsync(tenant, subject, pending, cancellationToken).ConfigureAwait(false);
+            units = plan.Units;
             if (plan.Halt is { } halt)
             {
                 // Before any effect of this attempt: a file that is not the one validated (which fails without effects, P-11), or a row this cut cannot
@@ -190,7 +192,7 @@ internal sealed partial class ImportCommitJob(
             }
         }
 
-        var closed = await dispatcher.Send(new CloseImportCommitCommand(importId, attempt), cancellationToken).ConfigureAwait(false);
+        var closed = await dispatcher.Send(new CloseImportCommitCommand(importId, attempt, units), cancellationToken).ConfigureAwait(false);
         if (Lost(closed.Error))
         {
             return;
@@ -290,7 +292,25 @@ internal sealed partial class ImportCommitJob(
             works.Add(new ImportRowWork(row.RowNumber, validated, draft));
         }
 
-        return unsupported ? ImportCommitPlan.Halted(ImportHaltReasons.ApplyNotAvailable) : new ImportCommitPlan(works, refusals, null);
+        return unsupported ? ImportCommitPlan.Halted(ImportHaltReasons.ApplyNotAvailable) : new ImportCommitPlan(works, refusals, null, Units: Units(file, keys.Value));
+    }
+
+    // The units every row of the file names, resolved now, for the authority at the frontier of the failure (owner technical review 8149211257 on #574):
+    // null when a row does not resolve its employer and work site, so that authority is not demonstrable over it (it halts, never inferred).
+    private static IReadOnlyList<ImportUnit>? Units(EmployeeImportFile file, ImportKeys keys)
+    {
+        var units = new HashSet<ImportUnit>();
+        foreach (var row in file.Rows)
+        {
+            if (ImportRowResolver.Draft(row, keys) is not { Employment.EmployerId: { } employer, Assignment.WorkSiteId: { } site } draft)
+            {
+                return null;
+            }
+
+            units.Add(new ImportUnit(employer, site, draft.Assignment.DepartmentId));
+        }
+
+        return [.. units];
     }
 
     // ValidOnly (06): each row in its own transaction; a row that stops being valid stays as an error and the job goes on.
@@ -339,7 +359,8 @@ internal sealed partial class ImportCommitJob(
         try
         {
             applied = await dispatcher.Send(
-                    new ApplyAllImportRowsCommand(importId, attempt, subject.Kind, subject.AdmissionSequence, subject.Author, subject.Scope!, plan.Works, plan.Refusals),
+                    new ApplyAllImportRowsCommand(
+                        importId, attempt, subject.Kind, subject.AdmissionSequence, subject.Author, subject.Scope!, plan.Works, plan.Refusals, plan.Units),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -359,7 +380,8 @@ internal sealed partial class ImportCommitJob(
                         subject.Kind,
                         subject.AdmissionSequence,
                         [.. plan.Refusals, new ImportRowRefusal(refused.RowNumber, ImportRowResolver.ErrorsJson(refused.Refusal!))],
-                        ImportHaltReasons.RowsNotValid),
+                        ImportHaltReasons.RowsNotValid,
+                        plan.Units),
                     cancellationToken)
                 .ConfigureAwait(false);
             if (!Lost(marked.Error))
@@ -410,14 +432,15 @@ internal sealed partial class ImportCommitJob(
             throw new InvalidOperationException($"The confirmation of the import could not be halted ({halted.Error!.Code}).");
         }
 
-        // A failure of the file proven without effects ended in Failed (P-11): the alert of a failure, with its code, never "halted".
-        if (halted.Value == ImportCommitEnd.Failed)
+        // A failure of the file proven without effects ended in Failed (P-11): the alert of a failure, with its code, never "halted"; a halt names the
+        // reason really written, which a block of policy or of authority at the frontier of the failure may change (MINOR 5073452139 on #574).
+        if (halted.Value.End == ImportCommitEnd.Failed)
         {
-            LogFailed(logger, failure!);
+            LogFailed(logger, halted.Value.Reason);
         }
         else
         {
-            LogHalted(logger, reason);
+            LogHalted(logger, halted.Value.Reason);
         }
     }
 
@@ -511,7 +534,8 @@ internal sealed class ImportCommitNotFinishedException : Exception
 /// <param name="Works">The rows to register, in the order of the file.</param>
 /// <param name="Refusals">The rows that are no longer valid.</param>
 /// <param name="Halt">The halt before any effect, if any.</param>
-internal sealed record ImportCommitPlan(IReadOnlyList<ImportRowWork> Works, IReadOnlyList<ImportRowRefusal> Refusals, string? Halt, string? Failure = null)
+internal sealed record ImportCommitPlan(
+    IReadOnlyList<ImportRowWork> Works, IReadOnlyList<ImportRowRefusal> Refusals, string? Halt, string? Failure = null, IReadOnlyList<ImportUnit>? Units = null)
 {
     /// <summary>
     /// A plan that halts the confirmation before any effect; with <paramref name="failure"/>, a failure of the file (06 ENT-ImportJob, Fallo de la
