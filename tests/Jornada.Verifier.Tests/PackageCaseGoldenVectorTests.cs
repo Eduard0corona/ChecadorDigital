@@ -19,6 +19,12 @@ public sealed class PackageCaseGoldenVectorTests
     private static readonly string Vectors = Path.Combine(AppContext.BaseDirectory, "vectors", "verify-v1");
     private static readonly string[] Changes = ["remove", "add", "replace", "flip"];
 
+    /// <summary>
+    /// The sets of golden packages the verifier accepts: those the writer writes today, and those it wrote before part 16b of BLK-F1-016 grew the
+    /// vocabulary of its test template (frozen in <c>packages-before-16b</c>, never regenerated), so a package already issued with that form still verifies.
+    /// </summary>
+    public static TheoryData<string> Sets => new(PackageCaseVectors.File, "packages-before-16b.json");
+
     [Fact]
     public void TST_045_the_committed_package_cases_are_exactly_what_the_generator_builds_from_the_committed_ZIPs()
     {
@@ -33,10 +39,11 @@ public sealed class PackageCaseGoldenVectorTests
             .ShouldBeTrue($"vectors/verify-v1/{PackageCaseVectors.File} is not what PackageCaseVectors builds: regenerate it with {WriteVariable}=1.");
     }
 
-    [Fact]
-    public void TST_045_the_golden_packages_are_the_ZIPs_the_file_names_signed_with_the_published_key_v1()
+    [Theory]
+    [MemberData(nameof(Sets))]
+    public void TST_045_the_golden_packages_are_the_ZIPs_the_file_names_signed_with_the_published_key_v1(string file)
     {
-        var vectors = Load();
+        var vectors = Load(file);
         vectors["spec"]!.GetValue<string>().ShouldBe(VerifyReportV1.Specification);
         vectors["jwks"]!["published"]!.GetValue<string>().ShouldBe(VerifyLoad()["jwks"]!["published"]!.GetValue<string>());
         var published = JwksV1.Parse(Encoding.UTF8.GetBytes(vectors["jwks"]!["published"]!.GetValue<string>()));
@@ -54,10 +61,11 @@ public sealed class PackageCaseGoldenVectorTests
         }
     }
 
-    [Fact]
-    public void TST_041_TST_045_each_package_case_gives_its_report_byte_for_byte_and_its_exit_code()
+    [Theory]
+    [MemberData(nameof(Sets))]
+    public void TST_041_TST_045_each_package_case_gives_its_report_byte_for_byte_and_its_exit_code(string file)
     {
-        var vectors = Load();
+        var vectors = Load(file);
         var keySets = vectors["jwks"]!.AsObject();
         var zips = vectors["packages"]!.AsArray().ToDictionary(
             static package => package!["name"]!.GetValue<string>(),
@@ -104,7 +112,7 @@ public sealed class PackageCaseGoldenVectorTests
         throw new InvalidOperationException("The repository root (Jornada.slnx) is not above the test output.");
     }
 
-    private static JsonObject Load() => JsonNode.Parse(File.ReadAllText(Path.Combine(Vectors, PackageCaseVectors.File)))!.AsObject();
+    private static JsonObject Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(Vectors, file)))!.AsObject();
 
     private static JsonObject VerifyLoad() => JsonNode.Parse(File.ReadAllText(Path.Combine(Vectors, "verify.json")))!.AsObject();
 }

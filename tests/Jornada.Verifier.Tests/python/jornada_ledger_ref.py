@@ -2677,17 +2677,19 @@ def _check_verify_vectors(directory):
     failures += _check_verify_command(vectors, intact)
     failures += _check_usage()
     failures += _check_zip_source()
-    failures += _check_package_cases(directory, vectors)
+    # packages.json (what the writer writes today) and every frozen set of golden packages beside it (packages-before-16b.json, BLK-F1-016 16b).
+    for name in sorted(path.name for path in directory.glob("packages*.json")):
+        failures += _check_package_cases(directory, vectors, name)
     return failures
 
 
-def _check_package_cases(directory, verify_vectors):
+def _check_package_cases(directory, verify_vectors, name="packages.json"):
     """31b-2: the cases of packages.json over the golden packages that the real writer wrote (packages/*.zip, each with its SHA-256). The entries of a
     package are those zip_source reads from its ZIP, in their order; a case removes, adds or replaces entries as in verify.json, then flips the lowest
     bit of a byte ('flip': path and offset). Each report is the one the case expects, byte for byte; a case that changes nothing is also the report of
     the ZIP itself."""
     failures = []
-    vectors = json.loads((directory / "packages.json").read_text(encoding="utf-8"))
+    vectors = json.loads((directory / name).read_text(encoding="utf-8"))
     if vectors["spec"] != VERIFY_SPEC:
         failures.append(f"packages: spec {vectors['spec']}")
     if vectors["jwks"]["published"] != verify_vectors["jwks"]["published"]:
