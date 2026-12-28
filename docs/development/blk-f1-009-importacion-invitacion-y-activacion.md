@@ -1745,3 +1745,163 @@ Van en un PR de documentación aparte:
 - La alerta recurrente y el escalamiento a las 24 h y a las 72 h de las detenidas.
 - La prueba de 6,500 filas (20 MB) con `punch-online` dentro de sus objetivos; procesar por lotes (`RowsPerBatch`) en `ValidOnly` si la prueba lo pide.
 - Después: 9f-2c-2, la página (9h) y la compuerta de encendido de §15.
+
+## 23. La procedencia de las altas importadas (parte 9g-3b-2a)
+
+**Base:** `main` 3147d9be tras #564 (P-09 aprobada por el dueño el 28-dic-2026, opción A; recomendación técnica 8134292486). **Estado:** columnas, escritura de la procedencia y de la cobertura, y EF sin `OUTPUT` en las cuatro tablas. **Sin triggers todavía:** por la revisión adicional 8139477909, los triggers de inmutabilidad van en un paso posterior, después de la barrera de versiones. La reconciliación en ambas direcciones, la cerca de versión y la prueba de cero efectos antes de `Failed` van en 9g-3b-2b. `Imports:Enabled` sigue en `false`; RF-ADM-007 no se acredita.
+
+- **Columnas (migración `ImportProvenance`):** `SourceImportJobId` uid? en `org.Employee`, `org.Employment` y `org.EmployeeAssignment`, sin FK, con IX filtrado `(TenantId, SourceImportJobId) WHERE SourceImportJobId IS NOT NULL`; `ImportJob.ProvenanceVersion` tinyint?. Es aditiva y nullable, y no rellena filas existentes.
+- **Escritura:** `EmployeeRegistration.RegisterAsync` recibe `sourceImportJobId` y lo pone en las tres filas antes del `INSERT`, en la misma transacción que marca la fila `Applied` y escribe `import-applied/v1` (condición 1). `POST /employees` no lo pasa: sus altas quedan con `NULL`.
+- **Cobertura:** el *compare-and-set* de la admisión (`ImportCommits`) fija `ProvenanceVersion = ImportVocabulary.ProvenanceVersion` (1); la reanudación no la toca (condición 6).
+- **Compatibilidad con escritores anteriores (revisión 8139477909, punto 1):** EF SQL Server usa `OUTPUT` para leer `RowVersion`, y SQL Server lo rechaza en una tabla con triggers. Por eso este paso solo declara `HasTrigger` en `Employee`, `Employment`, `EmployeeAssignment` e `ImportJob`, y un binario de este modelo guarda igual con o sin triggers. Toda la suite de este PR corre así: binario nuevo contra esquema sin triggers. Los triggers (`db/security`) llegan en el paso siguiente, solo después de que todos los escritores (API y Worker) corran este modelo. Esa barrera se verifica con la versión desplegada, no con `Imports:Enabled`.
+- **Rollback (punto 1):** se corrige hacia adelante. `Down` solo es seguro mientras ningún job haya escrito marcas ni cobertura (con `Imports:Enabled` apagado y antes de los triggers), y nunca después, porque borraría procedencia histórica.
+- **Auditoría:** `SourceImportJobId` va en `Unaudited` de las tres entidades: no cambia después del alta, es metadato seudonimizado que no se expone, y la importación ya se audita a sí misma (`ImportCommitted`).
+
+**Pruebas:**
+- `ImportValidationTests.Apply.cs`, la de `ValidOnly` ampliada: las dos altas del job llevan `SourceImportJobId` en las tres tablas y la relación de E-203, que no se importó, no lo lleva. La cobertura que fija `AdmitAsync` es 1 (MINOR 5070300905).
+- `StructureEndpointsTests.ImportsCommit.cs`: la admisión real fija `ProvenanceVersion = 1`.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Organization.Tests 789/789; ArchitectureTests 241/241.
+- Integración: `--filter-method "*Import*"` 55/55; `MigrationsModelTests` 14/14; la prueba de admisión de `ImportsCommit`.
+
+**Pendiente:**
+- **9g-3b-2a-2, triggers tras la barrera de versiones:** `db/security/090_import_provenance.sql`. Ya está probado en el head 183da3fa de #566, con la corrección de la lógica de tres valores. A eso se suman:
+  - la guarda de `INSERT` para `ProvenanceVersion` (punto 2: un `INSERT` con cobertura no nula, 52011);
+  - la guarda de que existan las columnas (`COL_LENGTH`);
+  - el orden de rollback (retirar los triggers antes de cualquier `Down`);
+  - los casos de prueba del MINOR 5070300662;
+  - las pruebas con varias filas por sentencia y con el rol de la aplicación.
+- **9g-3b-2b:**
+  - la reconciliación en ambas direcciones con cardinalidades (52010 no autentica por sí solo un `INSERT` con marca: una marca aislada nunca es prueba);
+  - la cerca de versión;
+  - la prueba de cero efectos con cobertura válida antes de `Failed`;
+  - la revalidación de las guardas en cada transacción.
+
+## 24. Los triggers de la procedencia, tras la barrera de versiones (parte 9g-3b-2a-2)
+
+**Base:** `main` 7ee6ce24 tras #566.
+
+**Compuerta de fusión (8139477909 y respuesta 8141948172 de #567).** Que #566 esté en `main` no prueba que esté desplegado, y un CI verde no sustituye esta compuerta. `Imports:Enabled` sigue en `false`. La barrera se cierra de una de estas dos formas:
+- **Primer despliegue.** El dueño confirma que no hay ningún ambiente con escritores activos, ni antiguos que puedan reiniciarse (incluidos dev y staging, y los procesos locales o manuales que compartan su base). Se documenta como «primer despliegue, cero escritores anteriores». Ese primer despliegue aplica el esquema y `090` antes de abrir tráfico y arranca solo binarios que contienen #566, con Imports apagado.
+- **Ambientes existentes.** Se arma un inventario por ambiente de instancias, slots, jobs y revisiones con su SHA o digest real, no solo una etiqueta de imagen o de rama. Hay que confirmar que todo escritor que pueda llegar a esa base contiene #566 (o algo compatible y probado), incluidas réplicas o slots antiguos reactivables. Tampoco pueden quedar sesiones antiguas, jobs de reintento ni rollback automático hacia un binario con `OUTPUT`. Se comprueba la escritura ordinaria y el `rowversion` con los roles reales, y se registra la evidencia mínima, sin secretos.
+
+Si falta evidencia, no se fusiona ni se instala `090`. Esta compuerta no autoriza ningún despliegue.
+
+**Evidencia registrada (28-dic-2026).** El dueño confirmó en la conversación con el asistente: **primer despliegue, cero escritores anteriores**. Ningún ambiente tiene escritores activos ni antiguos que puedan reiniciarse. La barrera de convivencia queda satisfecha por ausencia. Condiciones del primer despliegue: aplicar el esquema y `090` antes de abrir tráfico, arrancar solo binarios que contienen #566 (7ee6ce24 o posterior) y mantener `Imports:Enabled=false`. Esta evidencia no autoriza desplegar. Si antes del primer despliegue apareciera algún ambiente con escritores, la confirmación deja de valer y hace falta el inventario.
+
+- **`db/security/090_import_provenance.sql`** (condición 2):
+  - `TR_<tabla>_SourceImportJobId` (52010) en `Employee`, `Employment` y `EmployeeAssignment` rechaza cualquier `UPDATE` que cambie, anule o asigne la procedencia (también a una fila previa).
+  - `TR_ImportJob_ProvenanceVersion` (52011) es ahora `AFTER INSERT, UPDATE`. Una fila nueva con cobertura falla; se mira fila por fila: `inserted` sin fila del mismo `Id` en `deleted`. La cobertura solo se fija en `Validated` → `Committing`, y una vez fijada no cambia ni vuelve a `NULL`.
+  - Cada caso de `NULL` se escribe explícito, por la lógica de tres valores.
+  - Cada trigger exige que su tabla y su columna existan (`COL_LENGTH`).
+- **`MERGE`.** SQL Server dispara el trigger una vez por cada acción del `MERGE`, con solo las filas de esa acción, así que la guarda anterior (`deleted` vacía) ya lo rechazaba: la mutación con la guarda anterior sigue dando 52011. La guarda fila por fila no depende de ese detalle. El caso queda como prueba de regresión (MINOR 5070939699).
+- **Rollback (8141948172).** Retirar estos triggers solo se admite en una ventana coordinada, con cero marcas y cero coberturas demostradas y todos los escritores cercados. Si ya hay alguna marca o cobertura, se corrige hacia adelante conservando el esquema y los triggers. Si una emergencia obligara a retirarlos, todo escritor queda cerrado hasta reponerlos y verificarlos, sin `Down` y sin reabrir con un esquema indefenso. Retirar `090` con escritores abiertos dejaría de imponer P-09 en SQL, incluso con Imports apagado.
+
+**Pruebas:**
+- `ImportValidationTests.Apply.cs`, la de `ValidOnly`. Cada caso corre dos veces: con la conexión del dueño y con un login que solo tiene `jornada_app_role`, con el tenant en `SESSION_CONTEXT` (MINOR 5070939773).
+  - Con 52010: anular, cambiar o asignar la procedencia en las tres tablas; asignarla a filas que no eran del job, incluida una adscripción de E-203 sembrada en la misma transacción; y un `UPDATE` de varias filas donde una sola rompe la regla (MINOR 5070300662).
+  - Con 52011: reescribir la cobertura, volverla a `NULL`, fijarla en un job `Validated` sin pasarlo a `Committing`, un `INSERT` con cobertura y un `MERGE` que actualiza un job e inserta otro con cobertura.
+  - Después de cada conexión, la prueba confirma que nada quedó escrito (MINOR 5070941719): 2 filas marcadas por tabla, E-203 sin marca ni adscripción nueva, la cobertura del job en 1, el job `Validated` sin cobertura y el mismo número de jobs.
+- `StructureEndpointsTests.Employees.cs`, CA1: un alta de `POST /employees` deja `SourceImportJobId` en `NULL` en sus tres filas (MINOR 5070479243).
+- Mutación: quitar la guarda de filas nuevas deja la prueba en rojo (el `INSERT` con cobertura).
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración: `*Import*` 55/55; `*RF_ADM_006*` 4/4; `MigrationsModelTests` 14/14; `ImportSchemaTests` 6/6; `OrganizationRetentionTests` 2/2.
+
+**Pendiente (9g-3b-2b):**
+- La reconciliación en ambas direcciones con cardinalidades. Ni una marca aislada ni estos triggers prueban el origen: 52010 no autentica el origen de un `INSERT`.
+- La cerca de versión.
+- La prueba de cero efectos con cobertura válida antes de `Failed`.
+- La revalidación de las guardas en cada transacción.
+
+## 25. Reconciliación en ambas direcciones y cerca de versión (parte 9g-3b-2b-1)
+
+**Base:** `main` ee160ffb tras #567. `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
+
+Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Procedencia de los efectos; 8134292486 de #564) y el punto 4 de la revisión 8139477909 de #566: ni una marca aislada ni los triggers de `090` prueban el origen, y la prueba se arma con la reconciliación cardinal y la cerca.
+
+- **`ImportApplyRules.SquaresAsync`**, la misma reconciliación de cada toma (`ReconcileImportCommitHandler`) y del cierre (`CloseImportCommitHandler`), ahora cuadra solo si se cumplen tres condiciones:
+  - **Cobertura de este escritor:** el job tiene `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Un `NULL` u otra versión es cobertura incierta, nunca prueba (condición 6).
+  - **Ambas direcciones, por job:** las filas de `Employee`, `Employment` y `EmployeeAssignment` con `SourceImportJobId` = el job son exactamente los ids que nombran las evidencias `import-applied/v1`, una de cada tabla por evidencia. Como la evidencia no repite ids, conteos iguales y cada evidencia hallada entre las filas marcadas forman una biyección. Un efecto sin evidencia, una evidencia sin su efecto marcado o una marca repetida no cuadran (condición 3).
+  - **Cada efecto marcado es el de su fila:** la relación de ese trabajador con ese patrón, y la adscripción que creó el alta en ese centro y departamento. Una adscripción cerrada después por un movimiento legítimo sigue probando el efecto, porque se cierra (`ValidTo`) y no se reescribe (condición 4).
+  - **Ninguna evidencia fuera de `Applied`** (condición 5; recomendación técnica 8145501588 de #569): la reconciliación lee todas las filas del job con su estado. Solo la aplicación de una fila escribe `NormalizedJson`, como su evidencia, y la validación no escribe ninguno. Por eso un `NormalizedJson` en una fila `Valid`, `Error` o `Isolated` es una evidencia o algo que este corte no sabe clasificar, nunca una fila sin efectos, aunque `AppliedRows` y las marcas estén en cero. Se detiene y no se reescribe. `SUPUESTO:` el clasificador de este corte acepta como legítimo, fuera de `Applied`, solo el `NormalizedJson` nulo; si la validación llegara a escribir una forma propia, se agrega al clasificador.
+  - Si algo no cuadra, el job se detiene con `EffectsNotReconciled` (condición 5). Las filas `Isolated` siguen deteniendo el cierre con `KeyConflict`.
+- **`MarkAsync`** solo marca una fila pendiente sin `NormalizedJson`: nunca sobrescribe una evidencia fuera de `Applied`.
+- **Cerca de versión en cada escritura que aplica filas (`RenewCoveredAsync`).** El *compare-and-set* del intento en `ApplyImportRowHandler` y en `ApplyAllImportRowsHandler` exige también `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Así la guarda se revalida en cada transacción que aplica, y no solo al tomar el turno. Sin la cobertura de este escritor no se aplica ninguna fila y el intento termina sin efectos (`ImportAttemptLost`); la siguiente toma lo reconcilia y lo detiene.
+- `SUPUESTO:` la cobertura incierta se detiene con `EffectsNotReconciled`, el motivo de «procedencia ajena o ambigua» de la condición 5, sin un motivo nuevo en la lista cerrada. Un job de una versión posterior también se detiene, en vez de esperar a un escritor más nuevo. Es lo más conservador mientras hay una sola versión (primer despliegue, §24).
+
+**Pruebas (`ImportValidationTests`):**
+- Nueva: `RF_ADM_007_the_reconciliation_squares_in_both_directions_and_the_fence_of_version_halts_a_job_without_coverage`.
+  - Una adscripción histórica insertada con la marca del job, que ninguna evidencia nombra: la retoma se detiene con `EffectsNotReconciled` sin aplicar E-902.
+  - Un job admitido sin cobertura: con el intento que tiene el turno, ni `ApplyImportRowCommand` ni `ApplyAllImportRowsCommand` aplican (`ImportAttemptLost`), y el Worker lo detiene antes de cualquier fila, sin rellenar la cobertura.
+- `CommittingAsync` del mundo de pruebas admite ahora en dos pasos (`Validated` → `Committing`) con la cobertura, como la admisión real. `AdmitAsync` acepta `covered: false`.
+- MINOR 5071385906 de #567 (control positivo), en la de `ValidOnly`, con la conexión del dueño y con `jornada_app_role`, en las tres tablas: un `UPDATE` de otra columna de las filas importadas y `SET SourceImportJobId = SourceImportJobId` devuelven 2 filas sin error.
+- Nueva: `RF_ADM_007_an_evidence_outside_applied_halts_the_take_without_touching_the_row_even_with_zero_marks_and_counts`. Una evidencia `import-applied/v1` en una fila `Valid` y en una `Error`, y un JSON de forma desconocida, con `AppliedRows` en 0, sin marcas y con la cobertura v1: la toma se detiene con `EffectsNotReconciled`, sin marcar filas ni reescribir su `NormalizedJson`, sin recibo y sin `Committed`.
+- Mutaciones: quitar la dirección inversa, la cerca o la lectura de la evidencia fuera de `Applied` deja su prueba en rojo.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración `*Import*`: 57/57.
+- `Jornada.Modules.Organization.Tests`: 789/789.
+- `Jornada.ArchitectureTests`: 241/241.
+
+**Pendiente (9g-3b-2b-2):** la prueba de cero efectos con cobertura válida antes de `Failed` (retomas agotadas, `AllOrNothing` sin filas válidas, `NoRowApplied`), atómica bajo el bloqueo y la transición, y nunca `Failed` para un bloqueo de política o de autoridad (Política vigente).
+
+## 26. Fallo de la confirmación con cero efectos probados (parte 9g-3b-2b-2)
+
+**Base:** #569 (9g-3b-2b-1). **Norma:** 06 ENT-ImportJob, Fallo de la confirmación (P-10, aprobada por el dueño el 28-dic-2026, PR de documentación #570). `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
+
+- **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos de P-10 (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`) y el fallo demostrado del archivo de P-11 (`FileNotVerified` con `ImportFileMissing` o `ImportFileChanged`). Cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
+  0. Lee solo la fila que tiene este intento: el tenant por RLS, el intento, sin detención y dentro de su plazo. Si no la encuentra (un intento viejo, un id que no existe o el job de otro tenant), termina como intento perdido, sin escribir nada y sin lanzar una excepción (revisión técnica 8149211257 de #574). Después revalida la Política vigente con `ImportCommitAuthority.BlockAsync`, en la misma transacción y bajo el bloqueo (revisiones técnicas 8148491884 y 8149211257):
+     - el interruptor del ambiente (`Imports:Enabled`), el tipo, y que el modo admitido corresponda al fallo (`RowsNotValid` solo en `AllOrNothing`, `NoRowApplied` solo en `ValidOnly`); si no, `ApplyNotAvailable`;
+     - el contrato de encargo vigente; si no, `DpaNotAccepted`;
+     - la membresía, el permiso y el alcance de quien confirma sobre las **unidades que nombran las filas** (patrón, centro y área de cada fila del archivo, resueltos al planear). Un alcance que no está vacío no basta: salvo que sea todo el tenant, cada unidad debe estar en él. Sin las unidades (archivo ausente o cambiado de P-11, o sin plan) la autoridad no se puede demostrar y se detiene con `AuthorNotAllowed`. Con alcance de todo el tenant, P-11 sigue pasando a `Failed`.
+     Un bloqueo detiene el job con su propio motivo y nunca lo lleva a `Failed`. `FailOrHaltAsync` devuelve el motivo que de verdad escribió (`ImportCommitEnded`), y el paso, la bitácora 3924 y el nuevo 3930 de la toma lo usan (MINOR 5073452139). La toma del turno también revisa ahora `Imports:Enabled` antes de cualquier efecto.
+  1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated`, ninguna con `NormalizedJson` (una evidencia, también fuera de `Applied`, o una forma que este corte no clasifica; condición 5, 8145501588 de #569) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
+  1b. Sin efectos, comprueba que los conteos de diagnóstico cuadren con las filas: `TotalRows` = `ValidRows` + `ErrorRows`, cada uno igual al número de filas en ese estado, y ninguna fila de más. Si no cuadran, se detiene con `EffectsNotReconciled` (8148491884). Con efectos, se detiene con su propio motivo.
+  2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo (o el código del archivo en P-11), limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
+  3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit`. La alerta a operación es el registro 3928 con el `FailureCode` (fallos de las filas y del archivo; `HaltImportCommitCommand` devuelve si el job falló o se detuvo), o el 3929 cuando fallan las retomas agotadas; nunca el 3924 ni el 3922 de una detención (MAJOR 5073244914 de #574).
+  4. Conserva las `ImportJobRow` y no escribe `ImportReceipt`. `CommitMode`, `AdmissionSequence` y `ProvenanceVersion` no cambian, y el archivo se puede volver a subir.
+  5. Si la prueba no pasa o el *compare-and-set* no afecta una fila, se detiene con el mismo motivo (`HaltAsync`).
+- **Dónde se usa:**
+  - las retomas agotadas, en la toma del turno;
+  - un `AllOrNothing` con una fila no válida, en el lote (`ApplyAllImportRowsHandler`) y en el rechazo (`RefuseImportRowsHandler`);
+  - el cierre sin filas aplicadas (`CloseImportCommitHandler`: `RowsNotValid` en `AllOrNothing` y `NoRowApplied` en `ValidOnly`).
+
+  - el fallo **demostrado** del archivo durante la confirmación (P-11, aprobada por el dueño el 28-dic-2026, opción (a), con la precisión técnica 8146996277 de #570):
+    - el plan devuelve `FileNotVerified` con `ImportFileMissing` solo si el almacén responde que el blob esperado no existe (un acceso denegado, un tiempo agotado o un contenedor ausente lanzan, y el intento se reintenta);
+    - lo devuelve con `ImportFileChanged` solo tras una lectura completa con otro SHA-256;
+    - `HaltImportCommitCommand` lleva ese código y pasa por `FailOrHaltAsync`: sin efectos, `Failed` con el código del archivo como `FailureCode` y `reason`; con efectos, detenido con `FileNotVerified`;
+    - sin un fallo demostrado, se detiene con `FileNotVerified` aunque no haya efectos: un archivo más largo de lo admitido (no se leyó completo), uno que el lector no interpreta y una fila de la validación que el lector no produce con el hash correcto.
+
+  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
+- **`GET /imports/{id}` y `/errors`** (07 §3, ajustado en #570; recomendación técnica 8146250372):
+  - La fase de un `Failed` se reconoce por la admisión registrada (`AdmissionSequence`), no por el código ni por tener filas.
+  - El de una confirmación conserva sus conteos de diagnóstico con `AppliedRows` = 0, y `/errors` pagina sus filas `Error` junto con `fileProblem`, con el motivo.
+  - El de una validación, o uno sin admisión, conserva el contrato anterior: conteos en 0 y `/errors` vacío con `fileProblem`.
+  - Se actualizaron las descripciones de los dos endpoints, `openapi/v1.json` y el cliente generado (`packages/api-client`). Ninguna pantalla de la web consume `fileProblem` ni los conteos de un `Failed`.
+- **`ImportFailureCodes`** gana `RowsNotValid` y `NoRowApplied`, con su mensaje genérico. El de `RetriesExhausted` ya no habla solo de la validación. **`OrganizationAudit.Actions.ImportCommitFailed`** es la acción nueva.
+- Un efecto marcado con el job lo detecta primero la reconciliación de la toma (`EffectsNotReconciled`, §25). La comprobación propia del fallo cubre el que aparece después de esa reconciliación.
+
+**Pruebas (`ImportValidationTests`):**
+- Retomas agotadas sin efectos: `Failed` con `FailureCode` `RetriesExhausted`, una sola `ImportCommitFailed`, sin detención, filas conservadas, sin recibo y la admisión intacta.
+- `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` pagina la fila 3 junto con `fileProblem`; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
+- Una fila cuya clave ya no es la validada falla con `RowsNotValid` y un archivo cambiado con `ImportFileChanged`; las detenciones por contrato, autor y alcance siguen siendo detenciones.
+- La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
+- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno; incluye un archivo que ya no está, que falla con `ImportFileMissing`, y una fila que el archivo no produce con el hash correcto, que se detiene con `FileNotVerified` sin `FailureCode`. Una entrega repetida del job fallido no hace nada (una sola `ImportCommitFailed`, sin recibo), y un almacén que no responde no demuestra ausencia: el intento cae y se reintenta, sin `FailureCode` ni bitácora.
+- Nueva: `RF_ADM_007_the_failure_halts_instead_without_coverage_with_a_count_or_a_mark_out_of_place_or_with_its_policy_revoked`. Con el intento vigente y `RefuseImportRowsCommand`, catorce casos se detienen sin `FailureCode` y con el motivo escrito en el paso: sin cobertura, otra versión, `AppliedRows` sin filas `Applied`, una marca en `Employee` y otra en `EmployeeAssignment`, una fila `Isolated`, `NormalizedJson` fuera de `Applied`, conteos que no cuadran, el contrato revocado, el autor suspendido, el interruptor apagado, `RowsNotValid` en `ValidOnly`, el permiso conservado solo en otro centro y un alcance parcial sin las unidades. El control positivo, con un autor cuyo alcance es solo el centro de las filas y esas unidades, pasa a `Failed` (MINOR 5073246669, 5073452139 y 5073466334; 8148491884 y 8149211257).
+- Nueva: `RF_ADM_007_a_failure_with_an_attempt_that_is_not_the_holder_is_lost_without_effects`: un intento viejo, un id que no existe y el job visto desde otro tenant terminan como intento perdido, sin auditoría y sin soltar el turno de quien lo tiene.
+- Nueva: `RF_ADM_007_retakes_exhausted_with_the_policy_revoked_halt_with_its_reason_and_log_it_and_the_switch_off_halts_the_take`: retomas agotadas con el contrato revocado se detienen con `DpaNotAccepted` y registran 3930, nunca 3929 ni 3922. Con el interruptor apagado, la toma se detiene con `ApplyNotAvailable` sin ningún efecto.
+- Mutaciones que dejan alguna prueba en rojo: quitar la marca de `Employee`, `NormalizedJson` o `Isolated` de `ZeroEffectsAsync`; lanzar en vez de devolver «perdido»; registrar el motivo pedido en vez del escrito; aceptar cualquier modo; no revisar el interruptor en la frontera o en la toma; aceptar un alcance no vacío sin revisar las unidades, o sin unidades; enviar la detención por política al 3922.
+- Nueva: `RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails`. El archivo cambia después de aplicar E-997: la retoma se detiene con `FileNotVerified` y conserva la fila aplicada, sin `Failed`.
+- MINOR 5072136539 de #569: la cerca también se prueba con un job admitido con otra versión (`ProvenanceVersion + 1`): no aplica filas, se detiene con `EffectsNotReconciled` y conserva la versión.
+- Mutaciones: quitar la comprobación propia de cero efectos, o debilitar la cerca a «no nula», deja su prueba en rojo.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración `*Import*`: 62/62, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
+- `Jornada.Modules.Organization.Tests`: 789/789.
+- `Jornada.ArchitectureTests`: 241/241.

@@ -48,6 +48,7 @@ public sealed partial class StructureEndpointsTests
         job.Status.ShouldBe("Committing");
         job.CommitMode.ShouldBe("ValidOnly");
         job.AdmissionSequence.ShouldBe(1L);
+        (await ProvenanceVersionAsync(identity.Database, TestDatabase.TenantA, first)).ShouldBe((byte?)1, "the coverage the admission fixes (06 Procedencia de los efectos, condición 6)");
         job.CommitRequestedAtUtc.ShouldBe(now);
         job.QueuedAtUtc.ShouldBe(now);
         job.AttemptId.ShouldBeNull();
@@ -385,6 +386,15 @@ public sealed partial class StructureEndpointsTests
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT LastAdmissionSequence FROM org.ImportAdmissionCounter;";
         return await command.ExecuteScalarAsync(Token) is long value ? value : null;
+    }
+
+    private static async Task<byte?> ProvenanceVersionAsync(TestDatabase database, TenantId tenant, Guid id)
+    {
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ProvenanceVersion FROM org.ImportJob WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", id);
+        return await command.ExecuteScalarAsync(Token) is byte value ? value : null;
     }
 
     private static async Task<CommitRow> JobAsync(TestDatabase database, TenantId tenant, Guid id)
