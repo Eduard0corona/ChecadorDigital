@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 126990,
-      "sha256": "b1095edbcc703d9de50071535ef63a23f5f999a36fe49301b2d03198351c1f1e"
+      "bytes": 127839,
+      "sha256": "b361ebd8791192536536fbb89bfab0eca647b56cfe30a10a8250d494a5d18c83"
     },
     {
       "path": "README.md",
@@ -48,13 +48,13 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 372991,
-      "sha256": "1c958c25a083f2b61a47176780c0266d1f9a34e1fe71cf24aee3e6bd1d7c099b"
+      "bytes": 381147,
+      "sha256": "2c63090940bea5e21f4c3b572dd3c368eb7dee65acf55b547da60ed66d80e55f"
     },
     {
       "path": "decision-log.md",
-      "bytes": 73093,
-      "sha256": "70a9688ad07c9e8e8fb6710f8301161db3fff400fc926ee0dfe11a5741db7913"
+      "bytes": 73913,
+      "sha256": "d05d9b736f0a8cc7dd41b90cf12c9e2c53162f43cb67a76fff1b56e5ad8671a5"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 83363,
-      "sha256": "28475a6b6f478ffd93602b61d4c508be940740f2bb06548800709cdd78e7cc2b"
+      "bytes": 84650,
+      "sha256": "46e9ebf3d2b5d830c0ea82cbe7c968b6ced9dcaf567f0a2af758d547d7dc4416"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 30149,
-      "sha256": "2609c2944d014181e718127e6a06c59211028d60ec4807612a7d5b4415d57b9a"
+      "sha256": "f5b4904df9a84231de53dcd21ff0eceab9b1153d0e011996388ade11e3b8f9a3"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
