@@ -1,6 +1,6 @@
 import type { ImportErrorPage, ImportView } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -85,10 +85,11 @@ const problem = (status: number, code: string, extra: Record<string, unknown> = 
 function renderImport(
   path: string,
   options: {
-    create?: () => Reply;
+    create?: () => Reply | 'network' | Promise<Reply>;
     views?: ImportView[];
     errors?: ImportErrorPage;
-    commit?: (body: unknown) => Reply;
+    commit?: (body: unknown) => Reply | 'network';
+    view?: () => ImportView;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -138,11 +139,14 @@ function renderImport(
     }
 
     if (parsed.pathname === '/api/v1/imports' && method === 'POST') {
-      return reply(options.create?.() ?? { status: 202, body: importView() });
+      const answer = options.create?.() ?? { status: 202, body: importView() };
+      return answer === 'network'
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(answer).then(reply);
     }
 
     if (parsed.pathname === '/api/v1/imports/imp-1' && method === 'GET') {
-      const view = views.length > 1 ? views.shift() : views[0];
+      const view = options.view?.() ?? (views.length > 1 ? views.shift() : views[0]);
       return reply(view === undefined ? problem(404, 'NotFound') : { status: 200, body: view });
     }
 
@@ -151,7 +155,10 @@ function renderImport(
     }
 
     if (parsed.pathname === '/api/v1/imports/imp-1/commit' && method === 'POST') {
-      return reply(options.commit?.(body) ?? problem(404, 'NotFound'));
+      const answer = options.commit?.(body) ?? problem(404, 'NotFound');
+      return answer === 'network'
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : reply(answer);
     }
 
     return reply(problem(404, 'NotFound'));
@@ -443,4 +450,246 @@ describe('UX-079, the import of workers (BLK-F1-009 part 9h-1)', () => {
       '/personas/importar',
     );
   });
+});
+
+/** The uploads sent, with their key and their file. */
+const uploads = (sent: Sent[]) =>
+  sent
+    .filter((request) => request.method === 'POST' && request.path === '/api/v1/imports')
+    .map((request) => ({
+      key: request.headers.get('Idempotency-Key'),
+      file: (request.body as FormData).get('file') as File,
+    }));
+
+const commits = (sent: Sent[]) =>
+  sent
+    .filter((request) => request.path === '/api/v1/imports/imp-1/commit')
+    .map((request) => ({ body: request.body, key: request.headers.get('Idempotency-Key') }));
+
+const reads = (sent: Sent[]) =>
+  sent.filter((request) => request.method === 'GET' && request.path === '/api/v1/imports/imp-1')
+    .length;
+
+/** The zone of dropping, around its text. */
+const dropZone = () => {
+  const zone = screen.getByText('Arrastra aquí el archivo CSV').parentElement;
+  if (zone === null) {
+    throw new Error('The page has no zone of dropping.');
+  }
+
+  return zone;
+};
+
+const fileText = async (file: File) => new TextDecoder().decode(await file.arrayBuffer());
+
+describe('UX-079, uploads and confirmations without races (#577)', () => {
+  it('RF_ADM_007_while_an_upload_is_in_flight_another_file_cannot_be_chosen_nor_dropped_and_its_answer_still_follows_it', async () => {
+    const user = userEvent.setup();
+    let release: (reply: Reply) => void = () => undefined;
+    const { sent, container, router } = renderImport(IMPORT, {
+      create: () =>
+        new Promise<Reply>((resolve) => {
+          release = resolve;
+        }),
+      views: [validated()],
+    });
+    await screen.findByRole('button', { name: 'Elegir archivo' });
+    await user.upload(fileInput(container), csv('a.csv'));
+    await user.click(screen.getByRole('button', { name: 'Subir y revisar' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Elegir archivo' })).toBeDisabled();
+    });
+    expect(fileInput(container)).toBeDisabled();
+    fireEvent.drop(dropZone(), { dataTransfer: { files: [csv('b.csv')] } });
+
+    expect(
+      screen.getByText('Espera a que termine la subida de este archivo antes de elegir otro.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Archivo elegido: a.csv')).toBeInTheDocument();
+    release({ status: 202, body: importView() });
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?importacion=imp-1');
+    });
+    expect(uploads(sent)).toHaveLength(1);
+    expect(uploads(sent)[0]?.file.name).toBe('a.csv');
+  });
+
+  it('RF_ADM_007_after_a_lost_answer_the_upload_stays_frozen_and_its_retry_sends_the_same_file_with_the_same_key', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent, container, router } = renderImport(IMPORT, {
+      create: () => {
+        calls += 1;
+        return calls === 1 ? 'network' : { status: 202, body: importView() };
+      },
+      views: [validated()],
+    });
+    await screen.findByRole('button', { name: 'Elegir archivo' });
+    await user.upload(fileInput(container), csv('a.csv'));
+    await user.click(screen.getByRole('button', { name: 'Subir y revisar' }));
+
+    expect(await screen.findByText(/No sabemos si el archivo llegó/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Elegir archivo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Subir y revisar' })).toBeDisabled();
+    fireEvent.drop(dropZone(), { dataTransfer: { files: [csv('b.csv')] } });
+    expect(screen.getByText('Archivo elegido: a.csv')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reintentar con el mismo archivo' }));
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?importacion=imp-1');
+    });
+    const [first, second] = uploads(sent);
+    expect(first?.key).toMatch(UUID);
+    expect(second?.key).toBe(first?.key);
+    expect(second?.file).toBe(first?.file);
+  });
+
+  it('RF_ADM_007_another_file_with_the_same_name_size_and_date_but_other_bytes_gets_another_key', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent, container } = renderImport(IMPORT, {
+      create: () => {
+        calls += 1;
+        return calls === 1 ? problem(400, 'ValidationFailed') : { status: 202, body: importView() };
+      },
+      views: [validated()],
+    });
+    const lastModified = Date.UTC(2026, 11, 28);
+    const a = new File(['numero_empleado\r\nAAAA\r\n'], 'mismo.csv', { lastModified });
+    const b = new File(['numero_empleado\r\nBBBB\r\n'], 'mismo.csv', { lastModified });
+    await screen.findByRole('button', { name: 'Elegir archivo' });
+    await user.upload(fileInput(container), a);
+    await user.click(screen.getByRole('button', { name: 'Subir y revisar' }));
+    // A definitive 4xx resolves the attempt: another choice is allowed.
+    expect(await screen.findByText(/No pudimos leer el archivo/)).toBeInTheDocument();
+    await user.upload(fileInput(container), b);
+    await user.click(screen.getByRole('button', { name: 'Subir y revisar' }));
+
+    await waitFor(() => {
+      expect(uploads(sent)).toHaveLength(2);
+    });
+    const [first, second] = uploads(sent);
+    if (first === undefined || second === undefined) {
+      throw new Error('Two uploads were expected.');
+    }
+
+    expect(first.file.size).toBe(second.file.size);
+    expect(await fileText(second.file)).toContain('BBBB');
+    expect(second.key).toMatch(UUID);
+    expect(second.key).not.toBe(first.key);
+  });
+
+  it('RF_ADM_007_a_409_still_running_says_the_import_is_being_processed_reads_it_again_and_keeps_mode_and_key_for_the_retry', async () => {
+    const user = userEvent.setup();
+    let committed = false;
+    let calls = 0;
+    const { sent } = renderImport(FOLLOWED, {
+      view: () =>
+        committed
+          ? importView({ status: 'Committed', totalRows: 3, validRows: 3, appliedRows: 3 })
+          : validated({ validRows: 3, errorRows: 0 }),
+      errors: { items: [], nextCursor: null, fileProblem: null },
+      commit: () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ...problem(409, 'Conflict'), headers: { 'retry-after': '1' } };
+        }
+
+        committed = true;
+        return {
+          status: 202,
+          body: validated({ status: 'Committing', validRows: 3, errorRows: 0 }),
+        };
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Importar todo o nada' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Importar' }),
+    );
+
+    expect(await screen.findByText(/La importación se está procesando/)).toBeInTheDocument();
+    expect(screen.queryByText(/ya no se puede confirmar/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Importar solo las válidas' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Corregir y volver a subir' })).toBeDisabled();
+    const before = reads(sent);
+    await waitFor(
+      () => {
+        expect(reads(sent)).toBeGreaterThan(before);
+      },
+      { timeout: 3_000 },
+    );
+    await user.click(screen.getByRole('button', { name: 'Reintentar la confirmación' }));
+
+    await waitFor(async () => {
+      expect(within(await statusRegion()).getByRole('status')).toHaveTextContent(
+        'Listo: se dieron de alta 3 trabajadores.',
+      );
+    });
+    const [first, second] = commits(sent);
+    expect(first?.body).toEqual({ mode: 'AllOrNothing' });
+    expect(second?.body).toEqual({ mode: 'AllOrNothing' });
+    expect(first?.key).toMatch(UUID);
+    expect(second?.key).toBe(first?.key);
+  });
+
+  it.each([
+    [
+      '409 InvalidStateTransition',
+      problem(409, 'InvalidStateTransition'),
+      'La importación ya no se puede confirmar: cambió de estado o pasaron 24 horas desde la subida.',
+      false,
+    ],
+    [
+      '409 Conflict without Retry-After',
+      problem(409, 'Conflict'),
+      'La confirmación ya se había pedido, pero no recibimos su respuesta. Te mostramos el estado actual de la importación.',
+      false,
+    ],
+    [
+      'a lost answer',
+      'network' as const,
+      'No sabemos si la confirmación llegó. Reintenta con el mismo modo: no se aplicará dos veces.',
+      true,
+    ],
+  ])(
+    'RF_ADM_007_after_%s_the_page_reads_the_import_again_and_says_why',
+    async (_label, answer, text, inDoubt) => {
+      const user = userEvent.setup();
+      const { sent } = renderImport(FOLLOWED, {
+        view: () => validated({ validRows: 3, errorRows: 0 }),
+        errors: { items: [], nextCursor: null, fileProblem: null },
+        commit: () => answer,
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Importar solo las válidas' }));
+      const before = reads(sent);
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Importar' }),
+      );
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(reads(sent)).toBeGreaterThan(before);
+      });
+      expect(screen.getByRole('button', { name: 'Importar todo o nada' })).toHaveProperty(
+        'disabled',
+        inDoubt,
+      );
+      if (inDoubt) {
+        await user.click(screen.getByRole('button', { name: 'Reintentar la confirmación' }));
+        await waitFor(() => {
+          expect(commits(sent)).toHaveLength(2);
+        });
+        const [first, second] = commits(sent);
+        expect(second?.body).toEqual({ mode: 'ValidOnly' });
+        expect(second?.key).toBe(first?.key);
+      } else {
+        expect(
+          screen.queryByRole('button', { name: 'Reintentar la confirmación' }),
+        ).not.toBeInTheDocument();
+      }
+    },
+  );
 });

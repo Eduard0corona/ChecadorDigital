@@ -11,16 +11,11 @@ import {
 import { Button, ConfirmDialog, EmptyState, ErrorState, cn } from '@jornada/ui-web';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleAlert, CloudOff, Download, FileUp, FileX } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { browser } from '../../app/browser';
-import {
-  mayHaveArrived,
-  sameKeyConflict,
-  useIdempotencyKey,
-  withIdempotencyKey,
-} from '../../app/idempotency';
+import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
 import { DpaNotAcceptedNotice, isDpaNotAccepted } from '../agreements/DpaNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { PAGE_SIZE } from '../schedules/paging';
@@ -183,43 +178,73 @@ function existingImportOf(problem: ApiProblem): string | null {
   return typeof existing === 'string' && existing.length > 0 ? existing : null;
 }
 
-/** Step 2: one CSV, dropped on the zone or chosen with its button, sent as it is (07 POST /imports, multipart). */
+/**
+ * One upload of one file: the `File` object chosen and its own `Idempotency-Key`, a fresh random UUID per object chosen (never derived from its name,
+ * size or date: another file with the same ones is another upload, and only the server compares the real SHA-256). It never changes while its outcome
+ * is unknown, so a retry sends the same bytes with the same key and the API repeats its first answer instead of uploading twice (07 §1.4).
+ */
+interface UploadAttempt {
+  file: File;
+  key: string;
+}
+
+/**
+ * Whether the outcome of an upload is unknown: no usable answer or a 5xx (the server may have kept it), or a 409 of the same key still running (07 §1.4).
+ * Then the attempt stays frozen until a retry with the same file and key resolves it, or the person explicitly leaves it.
+ */
+const uncertain = (error: ApiProblem) =>
+  mayHaveArrived(error) || sameKeyConflict(error) === 'running';
+
+/**
+ * Step 2: one CSV, dropped on the zone or chosen with its button, sent as it is (07 POST /imports, multipart). While an upload is in flight or its
+ * outcome is unknown, the choice is frozen: the button, the zone and the input refuse another file, and the drop says why. Another file is chosen only
+ * once the upload was answered for good (a 4xx), or through "Elegir otro archivo", which says that the previous upload may already exist on the server:
+ * the page never infers that it does not, never deletes anything and keeps neither the bytes nor a hash of the file.
+ */
 function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) {
   const { t } = useTranslation();
   const headingId = useId();
   const chosenId = useId();
   const errorId = useId();
   const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [attempt, setAttempt] = useState<UploadAttempt | null>(null);
+  // The attempt in force, read by the answer of a request: an answer of another attempt never navigates.
+  const current = useRef<UploadAttempt | null>(null);
   const [refusal, setRefusal] = useState<FileRefusal | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const keys = useIdempotencyKey();
-  const upload = useMutation<ImportView, ApiProblem, File>({
-    mutationFn: (chosen) =>
-      importsCreate(
-        { kind: EMPLOYEES_KIND, file: chosen },
-        // One key per file: the same file sent again after a lost answer repeats the first answer instead of uploading it twice (07 §1.4).
-        withIdempotencyKey(
-          keys({
-            kind: EMPLOYEES_KIND,
-            name: chosen.name,
-            size: chosen.size,
-            lastModified: chosen.lastModified,
-          }),
-        ),
-      ),
-    onSuccess: (view) => {
-      keys.reset();
-      onUploaded(view.id);
+  const upload = useMutation<ImportView, ApiProblem, UploadAttempt>({
+    mutationFn: (sent) =>
+      importsCreate({ kind: EMPLOYEES_KIND, file: sent.file }, withIdempotencyKey(sent.key)),
+    onSuccess: (view, sent) => {
+      if (sent === current.current) {
+        onUploaded(view.id);
+      }
     },
   });
+  const error = upload.error;
+  const locked = upload.isPending || (error !== null && uncertain(error));
   const choose = (files: File[]) => {
+    if (locked) {
+      setBlocked(true);
+      return;
+    }
+
+    setBlocked(false);
     upload.reset();
     const why = refusalOf(files);
     setRefusal(why);
-    setFile(why === null ? (files[0] ?? null) : null);
+    const next =
+      why === null && files[0] !== undefined ? { file: files[0], key: crypto.randomUUID() } : null;
+    current.current = next;
+    setAttempt(next);
   };
-  const error = upload.error;
+  const send = () => {
+    if (attempt !== null && !upload.isPending) {
+      setBlocked(false);
+      upload.mutate(attempt);
+    }
+  };
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -234,15 +259,17 @@ function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) 
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (file !== null && !upload.isPending) {
-            upload.mutate(file);
+          if (!locked) {
+            send();
           }
         }}
       >
         <div
+          aria-disabled={locked}
           className={cn(
             'flex flex-col items-center gap-3 rounded-card border-2 border-dashed p-6 text-center',
-            dragging ? 'border-primary bg-accent' : 'border-input',
+            dragging && !locked ? 'border-primary bg-accent' : 'border-input',
+            locked && 'opacity-60',
           )}
           onDragLeave={() => {
             setDragging(false);
@@ -259,13 +286,14 @@ function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) 
         >
           <FileUp aria-hidden="true" className="size-8 text-muted-foreground" />
           <p>
-            {dragging
+            {dragging && !locked
               ? t(($) => $.page.people.imports.upload.dropping)
               : t(($) => $.page.people.imports.upload.drop)}
           </p>
           <input
             accept=".csv,text/csv"
             aria-label={t(($) => $.page.people.imports.upload.fileLabel)}
+            disabled={locked}
             hidden
             onChange={(event) => {
               choose([...(event.target.files ?? [])]);
@@ -278,6 +306,7 @@ function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) 
           {/* The equivalent of dragging (WCAG 2.5.7): the same choice with one click or the keyboard. */}
           <Button
             aria-describedby={refusal === null ? chosenId : `${chosenId} ${errorId}`}
+            disabled={locked}
             onClick={() => {
               input.current?.click();
             }}
@@ -287,11 +316,18 @@ function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) 
             {t(($) => $.page.people.imports.upload.choose)}
           </Button>
           <p className="text-note break-all" id={chosenId}>
-            {file === null
+            {attempt === null
               ? t(($) => $.page.people.imports.upload.none)
-              : t(($) => $.page.people.imports.upload.chosen, { name: file.name })}
+              : t(($) => $.page.people.imports.upload.chosen, { name: attempt.file.name })}
           </p>
         </div>
+        <p aria-live="polite" className="text-label" role="status">
+          {blocked && locked
+            ? upload.isPending
+              ? t(($) => $.page.people.imports.upload.busy)
+              : t(($) => $.page.people.imports.upload.frozen)
+            : ''}
+        </p>
         {refusal !== null && (
           <p
             className="flex items-center gap-1 text-label text-status-danger"
@@ -305,7 +341,7 @@ function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) 
         <Button
           aria-busy={upload.isPending}
           className="self-start"
-          disabled={file === null || upload.isPending}
+          disabled={attempt === null || locked}
           type="submit"
         >
           {t(($) => $.page.people.imports.upload.submit)}
@@ -314,12 +350,15 @@ function UploadStep({ onUploaded }: { onUploaded: (importId: string) => void }) 
       {error !== null && (
         <UploadProblem
           error={error}
-          onOpen={onUploaded}
-          onRetry={() => {
-            if (file !== null) {
-              upload.mutate(file);
-            }
+          onLeave={() => {
+            // An explicit choice of the person, after reading that the upload may already exist: nothing is inferred nor deleted.
+            setBlocked(false);
+            upload.reset();
+            current.current = null;
+            setAttempt(null);
           }}
+          onOpen={onUploaded}
+          onRetry={send}
         />
       )}
     </section>
@@ -331,35 +370,14 @@ function UploadProblem({
   error,
   onOpen,
   onRetry,
+  onLeave,
 }: {
   error: ApiProblem;
   onOpen: (importId: string) => void;
   onRetry: () => void;
+  onLeave: () => void;
 }) {
   const { t } = useTranslation();
-  // Off in the environment (or without the storage of files): a bare 503 that the host writes as Problem Details `ServiceUnavailable` with
-  // Retry-After (ImportEndpoints: `Imports:Enabled` false, before reading anything). The file was not sent nor kept.
-  if (error.status === 503) {
-    return (
-      <div role="alert">
-        <EmptyState
-          action={
-            <Button asChild variant="outline">
-              <Link to={NEW_PERSON}>{t(($) => $.page.people.add)}</Link>
-            </Button>
-          }
-          body={t(($) => $.page.people.imports.unavailable.body)}
-          icon={CloudOff}
-          title={t(($) => $.page.people.imports.unavailable.title)}
-        />
-      </div>
-    );
-  }
-
-  if (isDpaNotAccepted(error)) {
-    return <DpaNotAcceptedNotice variant="refused" />;
-  }
-
   const notice = (text: string, extra?: ReactNode) => (
     <div className="flex flex-col gap-2 rounded-card border border-border p-4" role="alert">
       <p className="flex items-center gap-2">
@@ -369,6 +387,62 @@ function UploadProblem({
       {extra}
     </div>
   );
+  // The way out of an upload whose outcome is unknown: the same file with the same key, or another file knowing the first may already be there.
+  const frozenActions = (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onRetry} type="button">
+          {t(($) => $.page.people.imports.upload.retry)}
+        </Button>
+        <Button onClick={onLeave} type="button" variant="outline">
+          {t(($) => $.page.people.imports.upload.chooseAnother)}
+        </Button>
+      </div>
+      <p className="max-w-prose text-note text-muted-foreground">
+        {t(($) => $.page.people.imports.upload.chooseAnotherHelp)}
+      </p>
+    </div>
+  );
+
+  // Off in the environment (or without the storage of files): a bare 503 that the host writes as Problem Details `ServiceUnavailable` with
+  // Retry-After (ImportEndpoints: `Imports:Enabled` false, before reading anything). As every 5xx, the page cannot tell it from a cut answer, so the
+  // attempt stays frozen and a retry goes with the same key.
+  if (error.status === 503) {
+    return (
+      <div role="alert">
+        <EmptyState
+          action={
+            <div className="flex flex-col items-center gap-3">
+              <Button asChild variant="outline">
+                <Link to={NEW_PERSON}>{t(($) => $.page.people.add)}</Link>
+              </Button>
+              {frozenActions}
+            </div>
+          }
+          body={t(($) => $.page.people.imports.unavailable.body)}
+          icon={CloudOff}
+          title={t(($) => $.page.people.imports.unavailable.title)}
+        />
+      </div>
+    );
+  }
+
+  if (uncertain(error)) {
+    return notice(
+      sameKeyConflict(error) === 'running'
+        ? t(($) => $.page.people.imports.upload.running)
+        : t(($) => $.page.people.imports.upload.unknown),
+      frozenActions,
+    );
+  }
+
+  if (isDpaNotAccepted(error)) {
+    return <DpaNotAcceptedNotice variant="refused" />;
+  }
+
+  if (sameKeyConflict(error) === 'applied') {
+    return notice(t(($) => $.page.people.imports.upload.applied));
+  }
 
   if (error.status === 409 && error.code === 'ImportAlreadyExists') {
     const existing = existingImportOf(error);
@@ -402,7 +476,7 @@ function UploadProblem({
     return notice(t(($) => $.page.people.imports.upload.invalid));
   }
 
-  return <ErrorState onRetry={onRetry} supportCode={error.supportCode} />;
+  return <ErrorState supportCode={error.supportCode} />;
 }
 
 /** Steps 3 and 4: the import as the API has it, read again while the API works on it. */
@@ -539,7 +613,25 @@ function ImportState({
   );
 }
 
-/** Step 3: how to confirm a validated import, as its counts allow, or correct the file and upload it again. */
+/** One confirmation: its mode and its own `Idempotency-Key`, frozen while its outcome is in doubt. */
+interface CommitAttempt {
+  mode: CommitMode;
+  key: string;
+}
+
+/** How long to wait before reading the import again after a 409 of the same key still running: its `Retry-After`, 1 s without a usable one. */
+function retryAfterMs(error: ApiProblem): number {
+  const seconds = Number(error.retryAfter);
+  return (Number.isInteger(seconds) && seconds > 0 ? seconds : 1) * 1_000;
+}
+
+/**
+ * Step 3: how to confirm a validated import, as its counts allow, or correct the file and upload it again. A confirmation whose outcome is in doubt (in
+ * flight, no usable answer, a 5xx, or a 409 `Conflict` with `Retry-After`: the same key still running, 07 §1.4) keeps its mode and its key: the other
+ * mode cannot be chosen, and a retry sends the same mode with the same key, so the API never admits two. A 409 with `Retry-After` says that the import is
+ * being processed and reads it again after that wait, again and again while it lasts; a 409 `InvalidStateTransition` and a 409 `Conflict` without it
+ * (the request was already done) read the import again and show its real state.
+ */
 function ReviewActions({
   importId,
   view,
@@ -554,30 +646,85 @@ function ReviewActions({
   const counts = countsOf(view);
   const modes = modesFor(view);
   const [asked, setAsked] = useState<CommitMode | null>(null);
-  const keys = useIdempotencyKey();
-  const commit = useMutation<ImportView, ApiProblem, CommitMode>({
-    mutationFn: (mode) =>
-      importsCommit(
-        importId,
-        { mode },
-        // The same mode sent again after a lost answer keeps its key: the API repeats its first answer and never asks for a second confirmation.
-        withIdempotencyKey(keys({ importId, mode })),
-      ),
+  const [attempt, setAttempt] = useState<CommitAttempt | null>(null);
+  const viewKey = getImportsGetQueryKey(encodeURIComponent(importId));
+  const commit = useMutation<ImportView, ApiProblem, CommitAttempt>({
+    mutationFn: (sent) =>
+      importsCommit(importId, { mode: sent.mode }, withIdempotencyKey(sent.key)),
     onSuccess: async (answer) => {
-      const key = getImportsGetQueryKey(encodeURIComponent(importId));
-      queryClient.setQueryData(key, answer);
-      await queryClient.invalidateQueries({ queryKey: key });
+      queryClient.setQueryData(viewKey, answer);
+      await queryClient.invalidateQueries({ queryKey: viewKey });
     },
     onError: async (error) => {
-      // A 409 of a state that changed, or an answer that may have been lost: read the import again instead of guessing what happened.
-      if (error.status === 409 || mayHaveArrived(error) || sameKeyConflict(error) !== null) {
-        await queryClient.invalidateQueries({
-          queryKey: getImportsGetQueryKey(encodeURIComponent(importId)),
-        });
+      // A 409 of a state that changed or of the same key, or an answer that may have been lost: read the import again instead of guessing.
+      if (error.status === 409 || mayHaveArrived(error)) {
+        await queryClient.invalidateQueries({ queryKey: viewKey });
       }
     },
   });
-  const commitError = commit.error;
+  const failure = commit.error;
+  const running = failure !== null && sameKeyConflict(failure) === 'running';
+  const inDoubt = commit.isPending || running || (failure !== null && mayHaveArrived(failure));
+  const frozen = inDoubt ? attempt : null;
+
+  // While the first request of the key is still running, read the import again after each Retry-After.
+  useEffect(() => {
+    if (!running) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: viewKey });
+    }, retryAfterMs(failure));
+    return () => {
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key is of the import, the same while it is followed.
+  }, [running, failure, queryClient, importId]);
+
+  const retry = () => {
+    if (frozen !== null && !commit.isPending) {
+      commit.mutate(frozen);
+    }
+  };
+  const choose = (mode: CommitMode) => {
+    if (frozen === null) {
+      setAsked(mode);
+    } else if (frozen.mode === mode) {
+      // Already confirmed by the person: the same mode with the same key.
+      retry();
+    }
+  };
+  const failureText = (error: ApiProblem): string => {
+    if (sameKeyConflict(error) === 'running') {
+      return t(($) => $.page.people.imports.commitError.running);
+    }
+
+    if (mayHaveArrived(error)) {
+      return t(($) => $.page.people.imports.commitError.unknown);
+    }
+
+    if (sameKeyConflict(error) === 'applied') {
+      return t(($) => $.page.people.imports.commitError.applied);
+    }
+
+    return error.status === 409
+      ? t(($) => $.page.people.imports.commitError.conflict)
+      : t(($) => $.page.people.imports.commitError.generic);
+  };
+  const modeButton = (mode: CommitMode, label: string, variant?: 'outline') => (
+    <Button
+      aria-busy={commit.isPending && frozen?.mode === mode}
+      disabled={commit.isPending || (frozen !== null && frozen.mode !== mode)}
+      onClick={() => {
+        choose(mode);
+      }}
+      type="button"
+      variant={variant}
+    >
+      {label}
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -589,30 +736,18 @@ function ReviewActions({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {modes.includes('ValidOnly') && (
-          <Button
-            onClick={() => {
-              commit.reset();
-              setAsked('ValidOnly');
-            }}
-            type="button"
-          >
-            {t(($) => $.page.people.imports.review.validOnly)}
-          </Button>
-        )}
-        {modes.includes('AllOrNothing') && (
-          <Button
-            onClick={() => {
-              commit.reset();
-              setAsked('AllOrNothing');
-            }}
-            type="button"
-            variant="outline"
-          >
-            {t(($) => $.page.people.imports.review.allOrNothing)}
-          </Button>
-        )}
-        <Button onClick={onRestart} type="button" variant="outline">
+        {modes.includes('ValidOnly') &&
+          modeButton(
+            'ValidOnly',
+            t(($) => $.page.people.imports.review.validOnly),
+          )}
+        {modes.includes('AllOrNothing') &&
+          modeButton(
+            'AllOrNothing',
+            t(($) => $.page.people.imports.review.allOrNothing),
+            'outline',
+          )}
+        <Button disabled={inDoubt} onClick={onRestart} type="button" variant="outline">
           {t(($) => $.page.people.imports.review.reupload)}
         </Button>
       </div>
@@ -624,9 +759,15 @@ function ReviewActions({
             : t(($) => $.page.people.imports.review.confirmBody)
         }
         onConfirm={async () => {
-          if (asked !== null) {
-            await commit.mutateAsync(asked);
+          if (asked === null || inDoubt) {
+            return;
           }
+
+          // A new confirmation, after the one before was answered for good: a new key.
+          const next: CommitAttempt = { mode: asked, key: crypto.randomUUID() };
+          setAttempt(next);
+          // The dialog closes whatever the answer: the page says it below, with the way to retry when it is in doubt.
+          await commit.mutateAsync(next).catch(() => undefined);
         }}
         onOpenChange={(open) => {
           if (!open) {
@@ -639,23 +780,21 @@ function ReviewActions({
             ? t(($) => $.page.people.imports.review.confirmAllOrNothing, { count: counts.total })
             : t(($) => $.page.people.imports.review.confirmValidOnly, { count: counts.valid })
         }
-      >
-        {commitError !== null && (
-          <p className="flex items-center gap-1 text-label text-status-danger" role="alert">
+      />
+      {failure !== null && (
+        <div className="flex flex-col gap-2" role="alert">
+          <p className="flex items-center gap-1 text-label text-status-danger">
             <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-            {commitError.status === 409
-              ? t(($) => $.page.people.imports.commitError.conflict)
-              : t(($) => $.page.people.imports.commitError.generic)}
+            {failureText(failure)}
           </p>
-        )}
-      </ConfirmDialog>
-      {commitError !== null && asked === null && (
-        <p className="flex items-center gap-1 text-label text-status-danger" role="alert">
-          <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-          {commitError.status === 409
-            ? t(($) => $.page.people.imports.commitError.conflict)
-            : t(($) => $.page.people.imports.commitError.generic)}
-        </p>
+          {frozen !== null && (
+            <div>
+              <Button onClick={retry} type="button" variant="outline">
+                {t(($) => $.page.people.imports.commitError.retry)}
+              </Button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

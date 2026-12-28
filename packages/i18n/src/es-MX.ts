@@ -4277,6 +4277,19 @@ export const esMX = {
           alreadyExists:
             'Este mismo archivo ya se subió y su importación sigue abierta o ya se aplicó. Si lo corregiste, súbelo de nuevo con los cambios.',
           openExisting: 'Ver esa importación',
+          busy: 'Espera a que termine la subida de este archivo antes de elegir otro.',
+          frozen:
+            'No sabemos si el archivo anterior llegó. Reintenta con el mismo archivo o elige otro con "Elegir otro archivo".',
+          unknown:
+            'No sabemos si el archivo llegó: la respuesta se perdió o el servidor falló. Reintenta con el mismo archivo; si ya había llegado, no se sube dos veces.',
+          running:
+            'La subida de este archivo todavía se está procesando. Reintenta en unos segundos con el mismo archivo.',
+          applied:
+            'La subida de este archivo ya se había procesado, pero no recibimos su respuesta. Vuelve a elegir el archivo: si ya existe, te diremos cómo verla.',
+          retry: 'Reintentar con el mismo archivo',
+          chooseAnother: 'Elegir otro archivo',
+          chooseAnotherHelp:
+            'La subida anterior pudo haber llegado al servidor y su importación puede existir aunque no la veas aquí. Si eliges otro archivo, no se borra ni se cancela.',
           rateLimited:
             'Se subieron muchos archivos en poco tiempo. Espera unos minutos y vuelve a intentarlo.',
         },
@@ -4340,6 +4353,12 @@ export const esMX = {
           conflict:
             'La importación ya no se puede confirmar: cambió de estado o pasaron 24 horas desde la subida.',
           generic: 'No se pudo confirmar la importación. Intenta de nuevo.',
+          running: 'La importación se está procesando. Volvemos a leer su estado en unos segundos.',
+          unknown:
+            'No sabemos si la confirmación llegó. Reintenta con el mismo modo: no se aplicará dos veces.',
+          applied:
+            'La confirmación ya se había pedido, pero no recibimos su respuesta. Te mostramos el estado actual de la importación.',
+          retry: 'Reintentar la confirmación',
         },
         notFound: 'No encontramos esa importación.',
       },
