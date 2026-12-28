@@ -87,16 +87,59 @@ public sealed partial class ImportValidationTests
         (await world.CurpAsync(world.One, TestDatabase.TenantA, evidence.GetProperty("employeeId").GetGuid())).ShouldBe(("HEGG560427MVZRRL04", true));
 
         // Provenance (06 ENT-ImportJob, Procedencia de los efectos; P-09, opción A): each registration of the job carries it in its three rows, set in the
-        // insert; the relation that held E-203, never imported, has none. The coverage here is the one AdmitAsync writes, as the admission does; the
+        // insert (an employee of POST /employees has none: StructureEndpointsTests.Employees, MINOR 5070479243 of #566). The coverage here is the one AdmitAsync writes, as the admission does; the
         // admission itself fixes it in StructureEndpointsTests.ImportsCommit (MINOR 5070300905 of #566).
         foreach (var table in new[] { "Employee", "Employment", "EmployeeAssignment" })
         {
             (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.{table} WHERE SourceImportJobId = '{job}';")).ShouldBe(2, table);
         }
 
-        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-203' AND SourceImportJobId IS NULL;")).ShouldBe(1);
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND ProvenanceVersion = {ImportVocabulary.ProvenanceVersion};"))
             .ShouldBe(1);
+
+        // The SQL boundary keeps it (db/security/090_import_provenance.sql), for the role of the application too: no row loses, changes or gains it, and
+        // the coverage is never rewritten.
+        foreach (var statement in new[]
+                 {
+                     $"UPDATE org.Employee SET SourceImportJobId = NULL WHERE SourceImportJobId = '{job}';",
+                     $"UPDATE org.Employment SET SourceImportJobId = NEWID() WHERE SourceImportJobId = '{job}';",
+                     $"UPDATE org.EmployeeAssignment SET SourceImportJobId = NULL WHERE SourceImportJobId = '{job}';",
+                     $"UPDATE org.Employee SET SourceImportJobId = '{job}' WHERE Id IN (SELECT EmployeeId FROM org.Employment WHERE EmployeeNumber = 'E-203');",
+                     $"UPDATE org.Employment SET SourceImportJobId = '{job}' WHERE EmployeeNumber = 'E-203';",
+                     $"""
+                     INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc, CreatedByUserId)
+                     SELECT NEWID(), e.TenantId, e.EmployeeId, a.WorkSiteId, '2026-01-01', SYSUTCDATETIME(), e.CreatedByUserId
+                     FROM org.Employment AS e CROSS JOIN (SELECT TOP (1) WorkSiteId FROM org.EmployeeAssignment WHERE SourceImportJobId = '{job}') AS a
+                     WHERE e.EmployeeNumber = 'E-203' AND NOT EXISTS (SELECT 1 FROM org.EmployeeAssignment WHERE EmployeeId = e.EmployeeId);
+                     UPDATE org.EmployeeAssignment SET SourceImportJobId = '{job}'
+                     WHERE EmployeeId IN (SELECT EmployeeId FROM org.Employment WHERE EmployeeNumber = 'E-203');
+                     """,
+
+                     // Multi-row: one row of the statement breaks the rule and the whole statement is undone.
+                     $"UPDATE org.Employee SET SourceImportJobId = CASE WHEN SourceImportJobId IS NULL THEN SourceImportJobId ELSE NEWID() END;",
+                 })
+        {
+            (await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() => world.ScalarAsync(TestDatabase.TenantA, statement + " SELECT 0;"))).Number.ShouldBe(52010, statement);
+        }
+
+        // The coverage (52011): never rewritten nor back to NULL, never set outside the admission, never born with an INSERT (review 8139477909 and MINOR
+        // 5070300662 of #566).
+        var validated = await world.ValidatedAsync(TestDatabase.TenantA, T0, CurpHeader, "E-299,ALF990101AB1,Uma,Vela,2026-01-01,mensual,CDMX-01,,,");
+        foreach (var statement in new[]
+                 {
+                     $"UPDATE org.ImportJob SET ProvenanceVersion = 2 WHERE Id = '{job}';",
+                     $"UPDATE org.ImportJob SET ProvenanceVersion = NULL WHERE Id = '{job}';",
+                     $"UPDATE org.ImportJob SET ProvenanceVersion = 1 WHERE Id = '{validated}';",
+                     $"""
+                     INSERT INTO org.ImportJob (Id, TenantId, Kind, FileSha256, BlobPath, Status, TotalRows, ValidRows, ErrorRows, AppliedRows, RetakeCount, FileCleanupAttempts, QueuedAtUtc, CreatedAtUtc, CreatedByUserId, ProvenanceVersion)
+                     SELECT NEWID(), TenantId, Kind, CRYPT_GEN_RANDOM(32), BlobPath, 'Uploaded', 0, 0, 0, 0, 0, 0, QueuedAtUtc, CreatedAtUtc, CreatedByUserId, 1 FROM org.ImportJob WHERE Id = '{job}';
+                     """,
+                 })
+        {
+            (await Should.ThrowAsync<Microsoft.Data.SqlClient.SqlException>(() => world.ScalarAsync(TestDatabase.TenantA, statement + " SELECT 0;"))).Number.ShouldBe(52011, statement);
+        }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{validated}' AND ProvenanceVersion IS NULL;")).ShouldBe(1);
 
         // The receipt and ImportCommitted: mode and rows applied, nothing of the file; each worker audited as created.
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{job}' AND Kind = 'Employees' AND CommitMode = 'ValidOnly' AND AppliedRows = 2 AND CommittedAtUtc = '{world.Clock.Now.UtcDateTime:yyyy-MM-ddTHH:mm:ss}';"))

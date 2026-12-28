@@ -1778,3 +1778,25 @@ Van en un PR de documentación aparte:
   - la cerca de versión;
   - la prueba de cero efectos con cobertura válida antes de `Failed`;
   - la revalidación de las guardas en cada transacción.
+
+## 24. Los triggers de la procedencia, tras la barrera de versiones (parte 9g-3b-2a-2)
+
+**Base:** `main` 7ee6ce24 tras #566. **Compuerta de fusión:** este PR no se fusiona hasta que el dueño confirme que todos los escritores (API y Worker) de cada ambiente corren un binario con el modelo de #566, que declara `HasTrigger` y guarda sin `OUTPUT` (revisión 8139477909). `Imports:Enabled` sigue en `false`.
+
+- **`db/security/090_import_provenance.sql`** (condición 2):
+  - `TR_<tabla>_SourceImportJobId` (52010) en `Employee`, `Employment` y `EmployeeAssignment` rechaza cualquier `UPDATE` que cambie, anule o asigne la procedencia (también a una fila previa), para todos, el rol de la aplicación incluido.
+  - `TR_ImportJob_ProvenanceVersion` (52011) es ahora `AFTER INSERT, UPDATE`: un `INSERT` con cobertura no nula falla, la cobertura solo se fija en `Validated` → `Committing`, y una vez fijada no cambia ni vuelve a `NULL`.
+  - Cada caso de `NULL` se escribe explícito, por la lógica de tres valores.
+  - Cada trigger exige que su tabla y su columna existan (`COL_LENGTH`): un esquema sin la migración no los crea.
+- **Rollback:** se corrige hacia adelante. Si alguna vez hiciera falta el `Down` de `ImportProvenance` (solo antes de cualquier marca o cobertura), primero se retiran estos cuatro triggers.
+
+**Pruebas:**
+- `ImportValidationTests.Apply.cs`, la de `ValidOnly`. Con 52010: anular, cambiar o asignar la procedencia en las tres tablas, asignarla a filas que no eran del job (`Employment`, `Employee` y una `EmployeeAssignment` sembrada), y un `UPDATE` de varias filas donde una sola rompe la regla y se deshace toda la sentencia (MINOR 5070300662). Con 52011: reescribir la cobertura, volverla a `NULL`, fijarla en un job `Validated` sin pasarlo a `Committing` y un `INSERT` con cobertura (punto 2 de 8139477909).
+- `StructureEndpointsTests.Employees.cs`, CA1: un alta de `POST /employees` deja `SourceImportJobId` en `NULL` en sus tres filas (MINOR 5070479243). Reemplaza la aserción de E-203, que solo veía lo que sembraba la prueba.
+- Mutación: quitar la guarda de `INSERT` deja la prueba de `ValidOnly` en rojo.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración: `*Import*` 55/55; `*RF_ADM_006*` 4/4; `MigrationsModelTests` 14/14; `ImportSchemaTests` 6/6; `OrganizationRetentionTests` 2/2.
+
+**Pendiente (9g-3b-2b):** la reconciliación en ambas direcciones con cardinalidades (una marca aislada nunca es prueba: 52010 no autentica el origen de un `INSERT`), la cerca de versión, la prueba de cero efectos con cobertura válida antes de `Failed` y la revalidación de las guardas en cada transacción.
