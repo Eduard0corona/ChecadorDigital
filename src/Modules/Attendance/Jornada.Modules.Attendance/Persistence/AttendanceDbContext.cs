@@ -89,6 +89,10 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
                 table.HasCheckConstraint("CK_WorkdayRecord_EffectiveMinutes", "[EffectiveMinutes] <= [GrossMinutes]");
                 table.HasCheckConstraint("CK_WorkdayRecord_ProvisionalMinutes", "[ProvisionalMinutes] <= [EffectiveMinutes] AND [DisputedMinutes] <= [EffectiveMinutes]");
 
+                // RN-026 "Pausa sin clasificar" (part 16b of the alignment of BLK-F1-016): unknown (null) or not negative. No CHECK ties it or its flag to
+                // the other columns: the code of the previous version, which does not know them, still rewrites those of a row (expand, 06 §9.2).
+                table.HasCheckConstraint("CK_WorkdayRecord_UnclassifiedBreakMinutes", "[UnclassifiedBreakMinutes] IS NULL OR [UnclassifiedBreakMinutes] >= 0");
+
                 // RN-005: an open workday has an entry and no exit after its last one; a day designated to work is a holiday (art. 75, RN-041).
                 table.HasCheckConstraint("CK_WorkdayRecord_Open", "[IsOpen] = 0 OR [FirstClockInUtc] IS NOT NULL");
                 table.HasCheckConstraint("CK_WorkdayRecord_DesignatedToWork", "[IsDesignatedToWork] = 0 OR [IsHoliday] = 1");
@@ -125,6 +129,9 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             {
                 entity.Property(column).HasDefaultValue(0);
             }
+
+            // Written by the code of the previous version without it (expand): false, the cause it did not know.
+            entity.Property(static record => record.IsUnclassifiedBreakPending).HasDefaultValue(false);
 
             entity.Property(static record => record.RowVersion).IsRowVersion();
         });

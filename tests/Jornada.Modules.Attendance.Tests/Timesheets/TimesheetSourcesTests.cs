@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Domain.Timesheets;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Timesheets;
@@ -31,6 +32,29 @@ public sealed class TimesheetSourcesTests
     private static readonly Guid Employer = Guid.Parse("0193f1a0-0000-7000-8000-0000000000e1");
 
     private static readonly Guid Site = Guid.Parse("0193f1a0-0000-7000-8000-0000000000f1");
+
+    [Fact]
+    public void RN_169_form_1_keeps_its_flags_so_a_break_without_its_type_says_Provisional_and_not_its_new_cause()
+    {
+        // RN-026 "Pausa sin clasificar" (BLK-F1-016 part 16b, SUPUESTO): the workday of version 5 carries UnclassifiedBreakPending, but form 1 of the
+        // summary is not given a new value: its cause, minutes and intervals wait for form 2.
+        var entry = In($"{Wednesday}T09:00");
+        var untyped = BreakStart($"{Wednesday}T13:00") with { BreakType = null };
+        var back = BreakEnd($"{Wednesday}T13:30");
+        var exit = Out($"{Wednesday}T18:00");
+        var row = WorkdayRecords.New(Worker, Calculate(Week(Wednesday, Wednesday, (Wednesday, Shift(($"{Wednesday}T09:00", $"{Wednesday}T18:00")))),
+            At("2027-03-20T00:00"), entry, untyped, back, exit).ShouldHaveSingleItem(), new WorkdayPlacement(Employer, Site, null), Sources);
+        WorkdayRecords.StatusOf(row).ShouldBe(WorkdayStates.Provisional | WorkdayStates.UnclassifiedBreakPending);
+        var records = March8.Dates.ToDictionary(static date => date, static _ => new DayRecord([], [], []));
+        records[Date(Wednesday)] = new DayRecord(
+            [Of(entry, entry.At, PunchStatusCode.Valid), Of(untyped, untyped.At, PunchStatusCode.Valid), Of(back, back.At, PunchStatusCode.Valid), Of(exit, exit.At, PunchStatusCode.Valid)],
+            [],
+            []);
+
+        var workday = TimesheetSources.Content(Worker, March8, [row], records).Days[2].Workdays.ShouldHaveSingleItem();
+
+        workday.Flags.ShouldBe(["Provisional"]);
+    }
 
     [Fact]
     public void RN_169_the_content_shows_each_date_with_its_punches_in_force_its_flags_its_incidents_and_the_corrections_of_its_workdays()

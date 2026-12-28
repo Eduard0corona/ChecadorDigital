@@ -227,6 +227,8 @@ export function flagText(t: Translate, flag: string): string | null {
       return t(($) => $.agreement.status.missing);
     case 'Exempt':
       return t(($) => $.page.workdays.summary.flags.Exempt);
+    case 'UnclassifiedBreakPending':
+      return t(($) => $.page.workdays.summary.flags.UnclassifiedBreakPending);
     default:
       return null;
   }

@@ -23,6 +23,11 @@ export interface WorkdayTotalsView {
   provisionalMinutes: number | string;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   disputedMinutes: number | string;
+  /**
+     * @nullable
+     * @pattern ^-?(?:0|[1-9]\d*)$
+     */
+  unclassifiedBreakMinutes: number | string | null;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   nightMinutes: number | string;
 }

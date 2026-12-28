@@ -2,7 +2,7 @@
 
 > **Estado (6-dic-2026):** terminado. Las cinco partes están en `main`: 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)), 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)), 16d ([Eduard0corona/ChecadorDigital#229](https://github.com/Eduard0corona/ChecadorDigital/pull/229)) y 16e ([Eduard0corona/ChecadorDigital#230](https://github.com/Eduard0corona/ChecadorDigital/pull/230)). Este PR atiende el MINOR de la 16e: el `S_d` de CP-01 y CP-03 se prueba también con el cálculo de Scheduling (§5).
 >
-> **Alineación con RN-026 «Pausa sin clasificar» (28-dic-2026):** el dueño decidió que un `BreakStart` sin tipo ni se descuenta ni se acredita (PR de documentación #563, sin fusionar). El cálculo de pausas sin tipo de la 16b (§2) se reemplaza en dos partes nuevas: la parte 16a de la alineación, el motor y su persistencia sin migración (§6), y la parte 16b, la columna, los contratos, la API y la web (pendiente).
+> **Alineación con RN-026 «Pausa sin clasificar» (28-dic-2026):** el dueño decidió que un `BreakStart` sin tipo ni se descuenta ni se acredita (PR de documentación #563, sin fusionar). El cálculo de pausas sin tipo de la 16b (§2) se reemplaza en dos partes nuevas: la parte 16a de la alineación, el motor y su persistencia sin migración (§6), y la parte 16b, la columna, los contratos, la API, la exportación y la web (§7).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
@@ -596,3 +596,187 @@ Revertir el PR (`git revert` del *squash*). No hay migración. Las filas escrita
 - **03 RN-031:** la bandera `Provisional` también por una pausa sin clasificar pendiente (abierta, de menos de un minuto o excluida por llegada anticipada), con su causa `UnclassifiedBreakPending` (respuesta 1).
 - **06 ENT-WorkdayRecord `SegmentsJson`:** cada entrada de `pendingBreaks` con `ordinal` (su lugar en el plan de la versión de horario) y `reservedBy` (los `BreakStart` que la reservan); sin ellos, desconocidos (respuesta 3).
 - **03 RN-160:** el tipo de corrección `ClassifyBreak` (respuesta 2), antes de implementarlo.
+
+## 7. Pausa sin clasificar: columna, contratos, API, exportación y web (alineación con RN-026, parte 16b)
+
+> Rama `blk/f1-016-pausa-sin-clasificar-api`, apilada sobre la 16a (PR [#565](https://github.com/Eduard0corona/ChecadorDigital/pull/565), `f38e60bf`). Lleva al esquema, a los contratos, a la API, a la exportación y a la web lo que la 16a calcula (§6). Sigue la respuesta 4 del [comentario 8137119295](https://github.com/Eduard0corona/ChecadorDigital/pull/565#issuecomment-8137119295) y, para la causa guardada, la respuesta 1: recomendaciones técnicas del asistente autorizado por Eduardo, no aprobación del contrato. La revisión del PR [#568](https://github.com/Eduard0corona/ChecadorDigital/pull/568) ([comentario 8143322724](https://github.com/Eduard0corona/ChecadorDigital/pull/568#issuecomment-8143322724)) respondió las tres preguntas de esta parte y pidió dos precisiones, ya aplicadas (abajo, «Respuestas de la revisión de #568»).
+>
+> ***Gate*:** los PR apilados #565 (16a) y #568 (16b) no se fusionan por separado, y el cálculo no se activa como definitivo, antes de que se fusione #563, se formalicen RN-026, RN-027 y RN-031 y la entrega de 16a y 16b sea coherente (contrato, documentación y datos).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Causa guardada de `Provisional` | `WorkdayFlags.UnclassifiedBreakPending` (motor), `WorkdayStates.UnclassifiedBreakPending` (contrato y evento `WorkdayRecalculatedV1`), columna `IsUnclassifiedBreakPending` | Un bit nuevo, 256, en los dos enums, con el mismo nombre y valor, como los demás. El motor lo pone junto con `Provisional` cuando la jornada tiene una pausa sin tipo emparejada (§6), y nunca en lugar de las otras causas. Las banderas se guardan como columnas `bit` (una por bandera), así que la causa es una columna más, `bit NOT NULL DEFAULT 0`. El evento lleva las banderas como número (la serialización de los eventos no usa nombres), así que un consumidor N-1 lo lee sin error y no mira el bit. |
+| `UnclassifiedBreakMinutes` | `WorkdayRecord`, `AttendanceDbContext`, migración `20261228035833_UnclassifiedBreaks` | `int NULL`: la duración real, cerrada, dentro de tramos cerrados (`WorkedTime.UnclassifiedBreakMinutes`, con el piso una vez). No es la parte provisional de `W_d`: con llegada anticipada pueden diferir. `null` es desconocido; 0 solo cuando la versión 5 lo dice. |
+| `CalculationVersion` 5 y lectura por versión | `WorkdayRecords.CalculationVersion` (5), `UnclassifiedBreaksSince` (5), `UnclassifiedBreakMinutesOf`, `StatusOf` | La 16b cambia lo que el cálculo guarda (la causa en las banderas y la columna), así que la versión sube a 5. Una fila de versión menor que 5 da minutos desconocidos (`null`) y nunca lleva `UnclassifiedBreakPending`, **lo que sea que guarden las columnas**. Así se cubren las filas anteriores y también la que reescribe el código N-1 durante el despliegue o tras un *rollback*: ese código (la 16a con versión 4, o el de antes con versión 3) no conoce las columnas, las deja como estaban y escribe su propia versión. Como en las subidas anteriores, nada compara la versión para encolar recálculos: no hay recálculo masivo. |
+| Contratos | `CalculatedWorkday` (dentro de `AttendanceDay`), `WorkdayForExport`, `AttendanceQueries` | `int? UnclassifiedBreakMinutes` después de `DisputedMinutes`, leído con `UnclassifiedBreakMinutesOf`. `AttendanceDay.UnclassifiedBreakMinutes` es la suma de la fecha solo si todas sus jornadas la conocen (un doble turno con una jornada anterior a la versión 5 da `null`, no la suma de la otra), y `UnclassifiedBreakCoverage` dice cuántas la conocen. Una fecha sin jornadas da 0. |
+| API (lista y detalle) | `WorkdayView`, `WorkdayTotalsView`, `WorkdayEndpoints` (descripción), `openapi/v1.json`, cliente generado | `totals.unclassifiedBreakMinutes` (`int?`); `unclassifiedBreaks` (inicio y fin, en UTC al milisegundo) y `pendingBreaks` (tipo, ventana y minutos esperados), ambos `null` en una jornada calculada antes de conocerlos (sin los arreglos de §6 en `SegmentsJson`) y `[]` en una que los conoce y no tiene; `flags` agrega `UnclassifiedBreakPending` al final. La descripción los rotula «pausa sin clasificar, cálculo provisional», aparte de las pausas descontadas (imputadas), las computables y las no computables. Sin ids de marcajes ni datos de otra persona: el alcance es el de la lista y el detalle (D63). |
+| Exportación | `ExportVocabulary` (`workday.unclassifiedBreakMinutes`, `workday.unclassifiedBreakPending`), `WorkdayExportRow` | El vocabulario crece (antes de `workday.entryHashes`, que sigue al final). Una jornada anterior a la versión 5 los deja vacíos (desconocido), nunca en 0. `workday.unclassifiedBreakMinutes` es la duración real cerrada; el aporte provisional a `W_d` no tiene campo y queda pendiente (MET-018), nunca sustituido por la duración. La columna `workday.flags` («Señales» de `JORNADA-PROPIA` v1) ya escribe todas las banderas, así que lleva `Provisional` y `UnclassifiedBreakPending`: el concepto pendiente aparece con su marca provisional sin cambiar la plantilla publicada. Los minutos no entran a v1 (ver la `PREGUNTA ABIERTA` 1). |
+| ARCO | `AttendanceAccess.Record` | Cada columna dos veces, con nombre aparte: `unclassifiedBreakMinutesAsStored` e `isUnclassifiedBreakPendingAsStored` (el valor guardado, que en una fila de versión menor que 5 puede ser el residuo de un cálculo más nuevo) y `unclassifiedBreakMinutesInForce` e `isUnclassifiedBreakPendingInForce` (el valor vigente según `calculationVersion`: `null`, desconocido, antes de la versión 5). El valor guardado nunca se presenta como una pausa sin clasificar vigente. |
+| Web | `WorkdayDay.tsx` (`UnclassifiedBreaks`, el *chip* de la bandera, el total), `workdays.ts` (`flagText`), `@jornada/i18n` | En el resumen del día: el total «Duración real de pausas sin clasificar» si tiene minutos (la duración real, nunca su aporte provisional, que va en «De lo trabajado, en revisión»), y una sección titulada «Pausas sin clasificar · cálculo provisional», una explicación y una lista (`aria-labelledby`) de cada pausa sin clasificar con su hora y de cada pausa del horario pendiente. El *chip* «Pausa sin clasificar» lleva ícono y palabras, nunca solo color. Una jornada calculada antes (`null`) no muestra nada, nunca «0 min». |
+
+**Migración (*expand*):** `20261228035833_UnclassifiedBreaks`, generada con `dotnet ef migrations add UnclassifiedBreaks --project src/Modules/Attendance/Jornada.Modules.Attendance --startup-project tests/Jornada.IntegrationTests --context AttendanceDbContext --output-dir Persistence/Migrations --configuration Release` y hecha `internal`. Agrega `IsUnclassifiedBreakPending bit NOT NULL DEFAULT 0`, `UnclassifiedBreakMinutes int NULL` y `CK_WorkdayRecord_UnclassifiedBreakMinutes` (`IS NULL OR >= 0`). No toca `CK_WorkdayRecord_Minutes` ni las demás restricciones. No hay *backfill* ni recálculo: cada fila conserva `null` y `0` hasta su siguiente recálculo normal. `check_expand_contract.py` la acepta; `MigrationsModelTests` confirma que el modelo y las migraciones coinciden. `att.WorkdayRecord` sigue clasificada como `Projection` (`db/security/table-classes.json`), sin cambio.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La causa es un bit más, `UnclassifiedBreakPending`, y una columna `bit`.** Es lo más pequeño y aditivo con la forma actual: cada bandera ya es una columna y un bit del mismo valor en el motor y en el contrato (la prueba `RN_031_the_flags_of_a_row_are_those_of_the_event` lo exige). El nombre es el propuesto por la revisión; 03 RN-031 todavía no lo tiene.
+- `SUPUESTO:` **Ningún `CHECK` liga las columnas nuevas con las demás** (por ejemplo, la causa con `IsProvisional`, o los minutos con `GrossMinutes`). El código N-1 reescribe esas otras columnas sin conocer las nuevas, igual que con `OpenUntilUtc` (BLK-F1-017): un `CHECK` así haría fallar su recálculo. La coherencia la da la lectura por versión.
+- `SUPUESTO:` **La versión decide, no la columna.** Una fila de versión menor que 5 se lee como desconocida aunque sus columnas tengan valor (escrita por la 16b y reescrita por el código N-1). Por lo mismo, nunca lleva la causa. Una fila de versión 4 (la 16a sola) tiene sus pausas sin clasificar en `SegmentsJson`, que sí se muestran, pero sus minutos de la columna quedan desconocidos hasta su siguiente recálculo, porque la columna puede venir de otra versión.
+- `SUPUESTO:` **No se guarda `UnclassifiedProvisionalMinutes`.** Ningún consumidor de 16b lo necesita: la API ya da `provisionalMinutes` y la duración real. Lo pediría el desglose de MET-018 (respuesta 5), que es una parte posterior.
+- `SUPUESTO:` **Las pausas sin clasificar y las pendientes van en `WorkdayView`**, así que salen en la lista y en el detalle, como `deductedBreaks`: el detalle responde sus jornadas «como las listas». Van sin ids: la pausa sin clasificar coincide en hora con su pausa de `segments`, que ya trae su marcaje, y `reservedBy` se queda interno.
+- `SUPUESTO:` **`UnclassifiedBreakPending` va al final del orden de `flags`**, para no mover la posición de las banderas que ya leen los clientes. La web la muestra como *chip*; una web que no la conoce la omite, como a cualquier bandera nueva.
+- `SUPUESTO:` **La exportación no cambia ninguna plantilla publicada.** `JORNADA-PROPIA` v1 es inmutable (la semilla falla si cambia); el concepto pendiente sale en su columna de banderas, y los minutos quedan en el vocabulario para la versión que los nombre. Nada lo escribe como 0 ni como pago o descuento definitivo.
+- `SUPUESTO:` **La forma 1 del resumen semanal no recibe la causa** (revisión de #568, opción conservadora). El contenido del resumen toma las banderas de cada jornada con `WorkdayViews.Flags`, así que la 16b llevaba `UnclassifiedBreakPending` a la forma 1 (`TimesheetCanonical.FormVersion` 1). Eso agregaba un valor nuevo a un miembro de una forma firmada y emitida. `TimesheetSources` lo quita: la forma 1 conserva sus valores, y una jornada con una pausa sin clasificar sigue diciendo `Provisional`, un valor que la forma 1 ya tenía. La causa, los minutos reales, los intervalos y las ventanas van en la forma 2 (respuesta 2, abajo).
+- `SUPUESTO:` **ARCO entrega lo guardado y lo vigente por separado** (precisión (a) de la revisión de #568). El acceso ARCO entrega cada columna como está guardada, pero durante un *downgrade* una fila de versión 4 puede conservar el residuo físico de la versión 5 (*expand/contract*). Por eso cada columna sale con el sufijo `AsStored` (el valor guardado, histórico o residual) y con el sufijo `InForce` (el valor vigente según `calculationVersion`: desconocido, `null`, antes de la 5).
+- `SUPUESTO:` **La duración real nunca sustituye al aporte provisional** (precisión (b)). `UnclassifiedProvisionalMinutes` queda para MET-018, así que la API, la exportación, el resumen y ARCO describen `UnclassifiedBreakMinutes` como la duración real cerrada de las pausas sin clasificar. Donde se esperaría su aporte provisional a `W_d`, ese aporte ya está dentro de `ProvisionalMinutes` (la unión) y su desglose queda explícitamente pendiente: no hay campo, y la descripción lo dice.
+- `SUPUESTO:` **«Señales» de `JORNADA-PROPIA` v1 es la lista extensible de banderas de la jornada** (respuesta 6 de la revisión del PR de documentación #571, comentario 8145515470). No es el catálogo D35 de `RiskSignal`. Una exportación **nueva** de v1 sobre una jornada conocida de versión 5 dice `Provisional` y `UnclassifiedBreakPending` en esa columna, que ya existía, también con 0 minutos (una pausa abierta). Una fila de versión 3 o 4 nunca dice la causa, aunque sus columnas guarden el residuo de una versión 5. La plantilla v1, su forma, su manifiesto y su firma no cambian, y lo ya emitido no se toca.
+- **Consumidores de las banderas de v1 (revisados):** ninguno trata el conjunto de valores como cerrado.
+  - Los verificadores (C# `Jornada.Verifier` y la referencia en Python) revisan los archivos de `datos/` por su hash y su número de filas, nunca los valores de una columna.
+  - La página web de verificación (UX-132) solo lee el ZIP.
+  - La web de jornadas (`flagText`, `WorkdayFlags`, `dayMarkOf`) omite una bandera que no conoce.
+  - Reporting (`DailyFactProjection`) mira bits concretos con `HasFlag`.
+  - `TimesheetContent` acepta cualquier bandera no vacía y sin repetir, y la forma 1 del resumen ya quita la nueva.
+  - La app móvil no lee banderas.
+  - Ningún analizador del repositorio lee «Señales».
+  - Ninguno necesita una versión de contrato.
+- `SUPUESTO:` **Los paquetes dorados de `verify-v1` son paquetes de prueba del escritor, no un formato publicado.** Su plantilla es `STPS-JORNADAS` v1, una plantilla de prueba (`ExportSources.EveryField`, con todo el vocabulario y cada encabezado igual a su llave), no `JORNADA-PROPIA` ni una de la STPS. El formato del paquete (`jornada-manifest/v1`) lleva su propia plantilla en `plantilla/` y el manifiesto la nombra con su código y versión, así que las columnas de `datos/jornadas.csv` las fija la plantilla incluida, no el formato. Por eso los paquetes nuevos sustituyen a los de `packages/` y los anteriores se congelan en `packages-before-16b/` con su `packages-before-16b.json`, sin regenerarse. El verificador en C# (`PackageCaseGoldenVectorTests`, una teoría por conjunto) y el de referencia en Python (`check-vectors`, que lee cada `packages*.json`) verifican los dos.
+- `SUPUESTO:` **El total de una fecha es desconocido si una jornada lo es.** `AttendanceDay.UnclassifiedBreakMinutes` y `UnclassifiedBreakCoverage` se dejan en el contrato. Hoy nadie los proyecta, porque el hecho diario de Reporting y MET-018 son una parte posterior.
+
+### Preguntas abiertas
+
+- `PREGUNTA ABIERTA:` (1) ¿Se publica `JORNADA-PROPIA` v2 con «Minutos de pausa sin clasificar (cálculo provisional)» (`workday.unclassifiedBreakMinutes`) y su marca (`workday.unclassifiedBreakPending`)? Publicar una versión es decisión del dueño (RN-242); hasta entonces v1 lleva el concepto en «Señales» y no los minutos. Lo mismo vale para una plantilla de la STPS.
+- `PREGUNTA ABIERTA:` (2) El resumen semanal (RN-169) no lleva la pausa sin clasificar en su forma 1, salvo `Provisional`. La respuesta 2 de la revisión de #568 la lleva a una forma 2 (abajo).
+- `PREGUNTA ABIERTA:` (3) La exportación de nómina con `close_with_pending = export_as_pending` (RN-225) todavía no existe en el código: hoy la única exportación que lee `WorkdayForExport` es la de la autoridad y del paquete probatorio. Cuando exista, ¿cómo representa el concepto pendiente?
+
+### Respuestas de la revisión de #568 (comentario 8143322724)
+
+Recomendaciones técnicas, no ratificación del dueño. Se registran aquí y no se implementan en 16b:
+
+1. **Plantillas de autoridad (RN-242, RF-AUT-006).** `JORNADA-PROPIA` v1 queda exacta, y no se tocan las exportaciones ya generadas ni su manifiesto o huella. Una v2 va en un PR aparte y se publica por el proceso vigente de catálogo y aprobación. Lleva la duración real anulable, un estado explícito de clasificación («pendiente», «sin pendiente», «desconocido») y el rótulo «pausa sin clasificar, cálculo provisional», nunca 0 ni `false` en un cálculo viejo. No se publica ni se vuelve la plantilla por defecto sin la ratificación correspondiente. No hay plantilla de la STPS mientras no exista un instrumento o formato verificado. Sus pruebas: exportaciones v1 y v2 explícitas, el `templateId` y la versión fijados al inicio, los casos 0, `null` y pendiente, el manifiesto, la firma y los verificadores viejos y nuevos, y reintentos sin reescribir lo emitido.
+2. **Resumen semanal (RN-169, RN-188, D37).** Una forma 2 en `TimesheetCanonical` (`FormVersion` 2, aparte del número de versión de la semana y de `CalculationVersion`). Por jornada y ordinal lleva `unclassifiedBreakMinutes` real, el estado o la causa anulable según la cobertura, y los intervalos cerrados y las ventanas candidatas, sin ids innecesarios. Las ventanas son propuestas pendientes, nunca un tipo acreditado ni minutos imputados. Si se desglosa el aporte, `UnclassifiedProvisionalMinutes` va aparte de `ProvisionalMinutes`, nunca sumado.
+   - La forma 1 queda congelada: no se reserializa ni se le piden campos nuevos.
+   - Se emite una versión nueva solo por un cambio real de contenido o de forma en las semanas que se generan o recalculan normalmente, sin reemisión masiva; el mismo contenido de forma 2 es idempotente.
+   - El consentimiento o la objeción de una versión de forma 1 no migra a la forma 2: conserva su respuesta y sus vínculos, con plazo completo desde la entrega y sin aceptación tácita.
+   - 03, 06 y 07 se alinean antes de emitir la forma 2 como definitiva.
+3. **Nómina futura (RN-225 `export_as_pending`, RN-169).** Un concepto de dominio versionado, nombre propuesto `UNCLASSIFIED_BREAK_PENDING` (no un código del SAT ni un tipo de pausa). Lleva trabajador, razón social, fecha efectiva, ordinal y una identidad idempotente con su revisión y su cálculo de origen. Su estado es `PendingClassification`/`Provisional`, con los minutos observados como dato informativo, el aporte provisional aparte (`null` si no se conoce), la cobertura y `amount = null`, sin instrucción de descuento, pago, falta ni penalización. Si el receptor solo acepta líneas liquidables, se envía aparte un conjunto explícito de pendientes, nunca se omite ni se convierte `null` en 0. El cierre congela su *snapshot*; después de `ClassifyBreak` sale un ajuste trazable e idempotente en el periodo siguiente (RN-224, RN-225), sin modificar la exportación cerrada. H-001 sigue siendo el *gate* jurídico para la operación real.
+
+### Partes posteriores (fuera de 16b)
+
+- MET-018 y Reporting: `HT_prov` como unión y el desglose por causa (respuesta 5), con `UnclassifiedProvisionalMinutes` si hace falta y la proyección de `AttendanceDay.UnclassifiedBreakMinutes` al hecho diario.
+- La corrección `ClassifyBreak` en RN-160 por el flujo de D14 (respuesta 2 de #565), antes con su PR normativo.
+- `JORNADA-PROPIA` v2, la forma 2 del resumen semanal y el concepto de nómina `UNCLASSIFIED_BREAK_PENDING` (respuestas 1 a 3 de #568).
+- El PR de documentación: 03 RN-026, RN-027 y RN-031 (la causa), 06 ENT-WorkdayRecord (las dos columnas, `SegmentsJson` y `CalculationVersion` 4), 07 (los campos de `WorkdayView`) y 04 §2.2 si el hecho diario los toma.
+- La web con E2E de Playwright y axe sobre una jornada con pausa sin clasificar, que necesita la siembra de una jornada así.
+
+### Pruebas
+
+**Nuevas con la revisión de #571 (respuesta 6):** `OwnFormatSeedTests.Version_1_stays_exact_and_its_flags_column_is_the_extensible_list_of_the_flags_of_a_workday` (Platform, 482 → 483: el SHA-256 del texto de la definición, sus 27 columnas de jornadas con «Señales» y sin los dos campos nuevos) y `RecalculateWorkdayTests.RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_says_UnclassifiedBreakPending_in_its_flags_only_for_a_workday_of_version_5`. Esta última lee filas reales de las versiones 3, 4 y 5 por `AttendanceQueries`, la v3 y la v4 con el residuo de una v5, y escribe el CSV con la plantilla v1 tal como está sembrada: la misma cabecera de 27 columnas, y «Señales» `Provisional`, `Provisional`, `Provisional|UnclassifiedBreakPending` (30 minutos) y `Provisional|UnclassifiedBreakPending` (0 minutos).
+
+**Nuevas con la revisión de #568:** `AttendanceAccessTests.PRV_018_a_row_written_by_version_5_and_then_by_version_4_delivers_what_is_stored_apart_from_what_is_in_force` y `TimesheetSourcesTests.RN_169_form_1_keeps_its_flags_so_a_break_without_its_type_says_Provisional_and_not_its_new_cause` (Attendance, 680 → 682); las dos teorías de `PackageCaseGoldenVectorTests` corren sobre los dos conjuntos de paquetes dorados (Verifier, 122 → 124); `ArcoAccessExportTests` pasa a 60 campos; el total de la web se rotula «Duración real de pausas sin clasificar».
+
+**Nuevas:** `AuthorityExportRowsTests.RN_026_a_break_without_its_type_is_exported_as_a_pending_concept_…` y `DailyFactProjectionTests.RN_026_the_minutes_without_a_type_of_a_date_…` (Reporting, 606 → 608); `ExportVocabularyTests.A_break_without_its_type_has_its_minutes_…` (Platform, 481 → 482); dos de `Workdays.test.tsx` (web). En Attendance (680, sin cambio de cuenta) las pruebas de la 16a crecieron con las aserciones de las columnas, la causa, la puerta de la versión y la vista de la API; en integración, `AttendanceSchemaTests`, `RecalculateWorkdayTests` y `ArcoAccessExportTests` (58 campos). Los paquetes dorados de `vectors/verify-v1/packages` y su `packages.json` se regeneraron con `JORNADA_WRITE_VECTORS=1` (como en BLK-F1-030 30f): su plantilla de prueba nombra todo el vocabulario, así que `datos/jornadas.csv` gana las dos columnas (y cambia el `manifest` que las firma); el verificador en C# y el de referencia en Python los aceptan.
+
+**Pruebas que cambiaron:**
+
+| Prueba | Por qué |
+|---|---|
+| `WorkdayCalculatorTests.RN_031_*` de la 16a (4 pruebas, 5 casos) | Ahora esperan `Provisional | UnclassifiedBreakPending` |
+| El oráculo de banderas de `WorkdayCalculatorPropertyTests` | También exige `UnclassifiedBreakPending` exactamente cuando hay una pausa sin tipo |
+| `WorkdayViewsTests`: los totales de `RN_031_a_closed_workday_…`, la lectura de la 16a y el orden de `RN_031_the_flags_are_named_…` | Los campos nuevos de la vista, la bandera al final del orden y los tipos internos renombrados (`StoredUnclassifiedBreaks`, `StoredUnclassifiedBreak`, `StoredPendingBreak`) |
+| `AttendanceAccessTests.PRV_018_a_calculated_workday_…` | Las dos columnas en el acceso ARCO |
+| `ReportingDailyFactTests`, `DailyFactProjectionTests`, `ExportSources` (Reporting) | El parámetro nuevo de `CalculatedWorkday` y `WorkdayForExport` |
+| `WorkdayRecordsTests.RN_168_…` y `RN_162_the_segments_keep_the_marks_…` | `CalculationVersion` 4 → 5 |
+| `RecalculateWorkdayTests.RF_AUT_002_…` y `AttendanceSchemaTests.RN_031_…` (integración) | El mapeo a `WorkdayForExport` (0 en versión 5; `null` y sin causa en una fila de versión 1 aunque sus columnas tengan valor) y el `CHECK` nuevo |
+| `Workdays.test.tsx` y el *fixture* `test/workdays.ts` (web) | Los campos nuevos de la vista |
+
+### Evidencia de mutación
+
+Cada mutación se aplicó sola sobre una copia de respaldo del archivo, se compiló con `-warnaserror` y se corrió la suite que la cubre (Attendance, Reporting, Platform, la clase de integración `RecalculateWorkdayTests` o las pruebas de `src/pages/workdays` de la web); después se restauró el archivo desde el respaldo, nunca con `git checkout`. Las 20 murieron; la cifra es de casos que fallan:
+
+| # | Mutación | Suite | Casos que fallan |
+|---|---|---|---|
+| B01 | El motor nunca pone `UnclassifiedBreakPending` | Attendance | 8: las cuatro `RN_031_*` de la pausa sin tipo (5 casos), el oráculo de la propiedad, `RN_026_the_segments_keep_…` y la lectura de `WorkdayViewsTests` |
+| B02 | La causa se pone con cualquier `Provisional` (un marcaje en revisión, `OutOfSequence`) | Attendance | 5, entre ellas `RN_030_a_punch_under_review_…`, `RN_022_and_D18_…`, `RN_031_a_workday_whose_breaks_have_their_type_…` y `TimesheetSourcesTests.RN_169_the_content_shows_…` |
+| B03 | La fila no guarda los minutos sin clasificar | Attendance | 4, entre ellas `RN_031_a_row_keeps_the_values_…` y `RN_031_a_closed_workday_shows_…` |
+| B04 | La fila no guarda la causa | Attendance | 2: `RN_026_the_segments_keep_…` y la lectura de `WorkdayViewsTests` |
+| B05 | `StatusOf` sin la puerta de la versión | Attendance | 2: `RN_031_the_flags_of_a_row_are_those_of_the_event` y la lectura de `WorkdayViewsTests` |
+| B06 | `UnclassifiedBreakMinutesOf` sin la puerta de la versión | Attendance | 2: las mismas |
+| B07 | La puerta en la versión 4 (la de la 16a) | Attendance | 2: las mismas |
+| B08 | La exportación lee la columna sin la puerta | Integración | 1: `RecalculateWorkdayTests.RF_AUT_002_…` (la fila de versión 1 con la columna en 9) |
+| B09 | El total de la fecha suma solo los conocidos | Reporting | 1: `DailyFactProjectionTests.RN_026_the_minutes_without_a_type_of_a_date_…` |
+| B10 | La cobertura cuenta todas las jornadas | Reporting | 1: la misma |
+| B11 | La vista lee la columna sin la puerta | Attendance | 1: la lectura de `WorkdayViewsTests` |
+| B12 | La vista da una lista vacía, y no `null`, para lo desconocido | Attendance | 1: la misma |
+| B13 | La vista omite la bandera nueva | Attendance | 2: la lectura de `WorkdayViewsTests` y `RN_031_the_flags_are_named_in_their_order_…` |
+| B14 | La exportación escribe 0 por lo desconocido | Reporting | 1: `AuthorityExportRowsTests.RN_026_a_break_without_its_type_is_exported_as_a_pending_concept_…` |
+| B15 | La marca pendiente se escribe aunque se desconozca | Reporting | 1: la misma |
+| B16 | El vocabulario sin la marca pendiente | Platform | 1: `ExportVocabularyTests.A_break_without_its_type_has_its_minutes_…` |
+| B17 | El acceso ARCO sin la causa | Attendance | 1: `AttendanceAccessTests.PRV_018_a_calculated_workday_…` |
+| W01 | La web muestra el total aunque sea desconocido («0 min») | Web | 1: «says nothing of breaks without a type for a workday calculated before …» |
+| W02 | La web no lista las pausas del horario pendientes | Web | 1: «shows a break punched without a type apart …» |
+| W03 | La web sin el *chip* de la causa | Web | 1: la misma |
+
+Con la revisión de #568, siete más, por el mismo procedimiento (la P01 cambia un bit del ZIP congelado y lo restaura desde su copia de respaldo). Murieron las siete:
+
+| # | Mutación | Suite | Casos que fallan |
+|---|---|---|---|
+| C01 | ARCO: el valor vigente de los minutos sin la puerta de la versión | Attendance | 1: `PRV_018_a_row_written_by_version_5_and_then_by_version_4_…` |
+| C02 | ARCO: el valor vigente de la causa sin la puerta de la versión | Attendance | 2: la misma y `PRV_018_a_calculated_workday_…` |
+| C03 | ARCO: el valor guardado de los minutos es el vigente | Attendance | 1: `PRV_018_a_row_written_by_version_5_and_then_by_version_4_…` |
+| C04 | La forma 1 del resumen recibe la causa | Attendance | 1: `TimesheetSourcesTests.RN_169_form_1_keeps_its_flags_…` |
+| C05 | La forma 1 del resumen pierde también `Provisional` | Attendance | 2: la misma y `RN_169_the_content_shows_each_date_…` |
+| C06 | La web rotula la duración real como el cálculo provisional | Web | 1: «shows a break punched without a type apart …» |
+| P01 | Un bit de `packages-before-16b/tramos.zip` cambiado | Verifier (C#) y `check-vectors` (Python) | C#: las dos teorías con `packages-before-16b.json`; Python: 12 vectores que no coinciden |
+
+Con la revisión de #571 (respuesta 6), cuatro más sobre la exportación v1. Murieron las cuatro:
+
+| # | Mutación | Suite | Casos que fallan |
+|---|---|---|---|
+| E1 | La exportación deja fuera de «Señales» la causa nueva | Integración (`RecalculateWorkdayTests`) | 1: `RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…` |
+| E2 | `JORNADA-PROPIA` v1 gana una columna en su semilla | Platform | 1: `OwnFormatSeedTests.Version_1_stays_exact_…` |
+| E3 | La puerta en la versión 4: el residuo de una fila v4 sale en «Señales» | Integración (`RecalculateWorkdayTests`) | 1: `RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…` (la fila v4) |
+| E4 | La causa sale en «Señales» solo con minutos (no con 0) | Integración (`RecalculateWorkdayTests`) | 1: `RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…` (la jornada v5 con 0 minutos) |
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-031 (`SUPUESTO`): la causa `UnclassifiedBreakPending`, junto con `Provisional` y nunca en lugar de las otras causas | `WorkdayCalculator`, `WorkdayFlags`, `WorkdayStates`, `WorkdayRecords.StatusOf` | Las cuatro `RN_031_*` de la pausa sin tipo en `WorkdayCalculatorTests`, el oráculo de `WorkdayCalculatorPropertyTests`, `RN_031_the_flags_of_a_row_are_those_of_the_event`, `RN_026_the_segments_keep_the_breaks_without_their_type_…` |
+| RN-026, RN-222: `UnclassifiedBreakMinutes` desconocido antes de la versión 5 y 0 solo en ella | `WorkdayRecords.UnclassifiedBreakMinutesOf`, `AttendanceQueries` | `RN_031_the_flags_of_a_row_are_those_of_the_event`, `RN_031_a_row_keeps_the_values_…`, `RecalculateWorkdayTests.RF_AUT_002_…` |
+| 06 ENT-WorkdayRecord (*expand*): columnas aditivas y su `CHECK` | migración `UnclassifiedBreaks`, `AttendanceDbContext` | `AttendanceSchemaTests.RN_031_…`, `MigrationsModelTests`, `check_expand_contract.py` |
+| Doble turno: el total de la fecha y su cobertura | `AttendanceDay.UnclassifiedBreakMinutes`, `UnclassifiedBreakCoverage` | `DailyFactProjectionTests.RN_026_the_minutes_without_a_type_of_a_date_are_known_only_when_every_workday_knows_them_…` |
+| 07: la lista y el detalle de jornadas (RF-MAR-013, UX-021, UX-055) | `WorkdayViews.Of`, `WorkdayEndpoints` | `WorkdayViewsTests` (la lectura de la 16a y la jornada cerrada), `OpenApiDocumentTests`, `WorkdayReadEndpointsTests` |
+| RF-AUT-002, RN-225 (`export_as_pending`): el concepto pendiente con su marca, nunca 0 | `ExportVocabulary`, `WorkdayExportRow` | `AuthorityExportRowsTests.RN_026_a_break_without_its_type_is_exported_as_a_pending_concept_…`, `ExportVocabularyTests.A_break_without_its_type_has_its_minutes_…`, `ExportGenerationTests`, `EvidencePackageTests` |
+| PRV-018 (acceso ARCO): lo guardado y lo vigente por separado | `AttendanceAccess.Record` | `AttendanceAccessTests.PRV_018_a_calculated_workday_…`, `AttendanceAccessTests.PRV_018_a_row_written_by_version_5_and_then_by_version_4_…`, `ArcoAccessExportTests` |
+| RN-169: la forma 1 del resumen no recibe la causa | `TimesheetSources.Workday` | `TimesheetSourcesTests.RN_169_form_1_keeps_its_flags_…`, `TimesheetIssuingTests`, `TimesheetReadTests`, `TimesheetHrReadTests` |
+| RF-AUT-002, RN-242: una exportación nueva de `JORNADA-PROPIA` v1 con la causa en «Señales» solo para la versión 5, y v1 exacta | `WorkdayExportRow.Flags`, `WorkdayRecords.StatusOf`, `AttendanceQueries`, `db/seed/plat/020_authority_export_templates.sql` | `RecalculateWorkdayTests.RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_…`, `OwnFormatSeedTests.Version_1_stays_exact_…` |
+| TST-045: los paquetes dorados de antes y de ahora | `vectors/verify-v1/packages`, `packages-before-16b`, `PackageCaseGoldenVectorTests`, `check-vectors` | Las dos teorías de `PackageCaseGoldenVectorTests` (2 conjuntos), `check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1`, `EvidencePackageTests` |
+| UX-021 (la web del día) | `WorkdayDay.tsx`, `workdays.ts`, `@jornada/i18n` | `Workdays.test.tsx`: «shows a break punched without a type apart …» y «says nothing of breaks without a type for a workday calculated before …» |
+
+### Verificación
+
+En local, con .NET SDK 10.0.404 y Node 22.23 (el CI usa Node 24, `.nvmrc`), el 28-dic-2026:
+
+| Comando | Resultado |
+|---|---|
+| `dotnet build Jornada.slnx -c Release -warnaserror` | 0 advertencias, 0 errores; regenera `openapi/v1.json` |
+| `dotnet test` de `Jornada.Modules.Attendance.Tests` / `Reporting.Tests` / `Platform.Tests` / `ArchitectureTests` / `Api.Tests` / `Verifier.Tests` | 682 / 608 / 483 / 241 / 320 / 124, todas en verde; `OpenApiDocumentTests` 11 de 11 con el `openapi/v1.json` regenerado |
+| `dotnet test tests/Jornada.IntegrationTests -- --filter-class "*.<Clase>"` (Testcontainers, SQL Server 2022) | `AttendanceSchemaTests` 5, `MigrationsModelTests` 14, `RecalculateWorkdayTests` 9, `WorkdayReadEndpointsTests` 10, `ReportingDailyFactTests` 9 y `WorkdayEndToEndTests` 22; con la revisión de #568, otra vez `ArcoAccessExportTests` 38, `EvidencePackageTests` 29 y `ExportGenerationTests` 20, y `TimesheetIssuingTests` 16, `TimesheetReadTests` 5 y `TimesheetHrReadTests` 6; con la respuesta 6 de #571, `RecalculateWorkdayTests` 10, `ExportGenerationTests` 20 y `EvidencePackageTests` 29: todas en verde |
+| `pnpm --filter @jornada/api-client generate` | Regenerado; una segunda corrida no deja diferencias |
+| `pnpm --filter @jornada/web typecheck` y `lint`; `pnpm --filter @jornada/i18n test`; `pnpm --filter @jornada/api-client typecheck` y `test`; `pnpm run format:check` | En verde |
+| `pnpm --filter @jornada/web test` | 2,041 de 2,042: falla `src/pages/verify/zip.test.ts` («Deflate with bytes after its end»), que no toca esta parte y falla igual en la rama base con Node 22; las pruebas de `src/pages/workdays` pasan (76) |
+| `python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1` | `OK` con los dos conjuntos: los paquetes de ahora (`packages.json`) y los congelados (`packages-before-16b.json`), 21 casos cada uno |
+| `dotnet format Jornada.slnx --verify-no-changes --include <los .cs cambiados>` | Sin hallazgos en lo cambiado; solo marca las líneas 66 a 68 de `DailyFactProjectionTests`, que esta parte no toca (el CI no corre `dotnet format`) |
+| `python3 tools/check_banned_packages.py`, `check_rf_tests.py`, `check_sec_tests.py` | OK los tres |
+| `python3 tools/check_expand_contract.py --base origin/blk/f1-016-pausa-sin-clasificar --head HEAD` | OK: la migración es aditiva |
+| `python3 tools/check_conventional_commits.py --base origin/blk/f1-016-pausa-sin-clasificar --head HEAD --pr-title "[BLK-F1-016] Pausa sin clasificar: columna, contratos, API y exportación (16b)"` | OK |
+
+### Rollback
+
+Revertir el PR (*squash*). El esquema se corrige hacia adelante (06 §9.1): las dos columnas y el `CHECK` se quedan, y el código anterior no las mapea. Ese código (la 16a) escribe la versión 4 y deja las columnas como estaban, así que la regla «la versión decide» las lee como desconocidas, también si después vuelve la 16b: no hace falta ningún recálculo especial, y cada fecha se corrige en su siguiente recálculo normal. No se pierde ni se reescribe ningún marcaje.
+
+### Cambios a docs propuestos
+
+- **03 RN-031:** la causa `UnclassifiedBreakPending` de `Provisional`, con la regla de que una jornada de una versión anterior no la lleva.
+- **06 ENT-WorkdayRecord:** `UnclassifiedBreakMinutes int NULL` (`null` desconocido) e `IsUnclassifiedBreakPending bit NOT NULL DEFAULT 0`, con `CK_WorkdayRecord_UnclassifiedBreakMinutes`, y `CalculationVersion` 5.
+- **07 §1.5 (jornadas):** `totals.unclassifiedBreakMinutes`, `unclassifiedBreaks`, `pendingBreaks` y la bandera `UnclassifiedBreakPending` de `GET /me/workdays` y `GET /employees/{employeeId}/workdays` (y sus detalles), con el rótulo «pausa sin clasificar, cálculo provisional».
+- **RN-242 / vocabulario de exportación:** los campos `workday.unclassifiedBreakMinutes` y `workday.unclassifiedBreakPending`, y la decisión de la `PREGUNTA ABIERTA` 1.

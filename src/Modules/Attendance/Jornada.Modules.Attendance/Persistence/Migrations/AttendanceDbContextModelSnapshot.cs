@@ -752,6 +752,11 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     b.Property<bool>("IsSundayWork")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsUnclassifiedBreakPending")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime?>("LastClockOutUtc")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)");
@@ -836,6 +841,9 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("UnclassifiedBreakMinutes")
+                        .HasColumnType("int");
+
                     b.Property<string>("WorkMode")
                         .IsRequired()
                         .HasMaxLength(8)
@@ -892,6 +900,8 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                             t.HasCheckConstraint("CK_WorkdayRecord_Revision", "[Revision] >= 1");
 
                             t.HasCheckConstraint("CK_WorkdayRecord_SegmentsJson", "ISJSON([SegmentsJson]) = 1");
+
+                            t.HasCheckConstraint("CK_WorkdayRecord_UnclassifiedBreakMinutes", "[UnclassifiedBreakMinutes] IS NULL OR [UnclassifiedBreakMinutes] >= 0");
 
                             t.HasCheckConstraint("CK_WorkdayRecord_WorkMode", "[WorkMode] IN ('OnSite', 'Remote', 'Field')");
 

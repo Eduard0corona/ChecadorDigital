@@ -48,6 +48,11 @@ public sealed class AttendanceSchemaTests(SqlServerFixture sql)
             .ShouldBe(1, "a workday wholly provisional and disputed");
         (await ScalarAsync(connection, $"SELECT COUNT(*) FROM att.WorkdayRecord WHERE LateMinutes = 0 AND OrdinaryMinutes = 0 AND HolidayWorkMinutes = 0;"))
             .ShouldBe(ordinal - 1, "the minutes that later blocks calculate are zero by default");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.WorkdayRecord WHERE UnclassifiedBreakMinutes IS NULL AND IsUnclassifiedBreakPending = 0;"))
+            .ShouldBe(ordinal - 1, "a row written without them, as the code of the previous version writes it: unknown minutes and no cause (expand)");
+        (await AppendOnlyTests.ExecuteAsync(connection, Workday(ordinal++, ("UnclassifiedBreakMinutes", "0")))).ShouldBe(1, "none, known");
+        (await AppendOnlyTests.ExecuteAsync(connection, Workday(ordinal++, ("UnclassifiedBreakMinutes", "30"), ("IsUnclassifiedBreakPending", "1"), ("IsProvisional", "1"))))
+            .ShouldBe(1, "a break without its type pending classification (RN-026)");
 
         foreach (var (statement, constraint) in (IEnumerable<(string, string)>)[
             (Workday(100, ("Ordinal", "0")), "CK_WorkdayRecord_Ordinal"),
@@ -68,6 +73,7 @@ public sealed class AttendanceSchemaTests(SqlServerFixture sql)
             (Workday(115, ("PolicyVersionsJson", "N''")), "CK_WorkdayRecord_PolicyVersionsJson"),
             (Workday(116, ("CalculationVersion", "0")), "CK_WorkdayRecord_CalculationVersion"),
             (Workday(117, ("Revision", "0")), "CK_WorkdayRecord_Revision"),
+            (Workday(118, ("UnclassifiedBreakMinutes", "-1")), "CK_WorkdayRecord_UnclassifiedBreakMinutes"),
         ])
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(547, constraint);

@@ -70,11 +70,15 @@ public sealed class WorkdayViewsTests
             record.EffectiveMinutes,
             record.ProvisionalMinutes,
             record.DisputedMinutes,
+            0,
             0));
         (view.Totals.ScheduledMinutes, view.Totals.GrossMinutes).ShouldBe((540, 550));
         view.Incidents.ShouldBeEmpty();
         view.DeductedBreaks.ShouldBeEmpty();
         view.Flags.ShouldBeEmpty();
+        view.UnclassifiedBreaks.ShouldNotBeNull().ShouldBeEmpty("known and empty: version 4 says there is none");
+        view.PendingBreaks.ShouldNotBeNull().ShouldBeEmpty();
+        view.Totals.UnclassifiedBreakMinutes.ShouldBe(0);
         view.CalculatedAt.ShouldBe("2027-03-09T01:02:03.456Z");
         WorkdayViews.PunchesOf(record).ShouldBe([entry.PunchId, exit.PunchId, meal.PunchId, back.PunchId], ignoreOrder: true);
     }
@@ -259,7 +263,7 @@ public sealed class WorkdayViewsTests
 
         var unclassified = WorkdayViews.UnclassifiedOf(record).ShouldNotBeNull();
 
-        unclassified.Breaks.ShouldBe([new WorkdayUnclassifiedBreakView(untyped.PunchId, "2027-03-08T20:20:00.000Z", "2027-03-08T20:40:30.000Z")]);
+        unclassified.Breaks.ShouldBe([new StoredUnclassifiedBreak(untyped.PunchId, "2027-03-08T20:20:00.000Z", "2027-03-08T20:40:30.000Z")]);
         unclassified.Minutes.ShouldBe(20, "the floor of 20:30, once");
         unclassified.PendingBreaks.Select(static pending => (pending.Type, pending.WindowStart, pending.WindowEnd, pending.ExpectedMinutes, pending.Ordinal))
             .ShouldBe([
@@ -268,12 +272,19 @@ public sealed class WorkdayViewsTests
             ]);
         unclassified.PendingBreaks.ShouldAllBe(pending => pending.ReservedBy!.SequenceEqual(new[] { untyped.PunchId }));
 
-        // The view of the API does not carry them until part 16b: no deduction, no alert, and the totals of the row. Its flag says it is provisional.
+        // The view of the API (part 16b) shows them apart from the breaks deducted, without the ids of the punches, with their minutes and the cause of
+        // Provisional; no deduction and no alert.
         var view = WorkdayViews.Of(record, Observed(entry, untyped, back, exit));
         view.DeductedBreaks.ShouldBeEmpty();
         view.Incidents.ShouldBeEmpty();
-        view.Flags.ShouldBe(["Provisional"]);
-        (view.Totals.EffectiveMinutes, view.Totals.NonComputableBreakMinutes, view.Totals.ProvisionalMinutes).ShouldBe((540, 0, 20));
+        view.Flags.ShouldBe(["Provisional", "UnclassifiedBreakPending"]);
+        view.UnclassifiedBreaks.ShouldBe([new WorkdayUnclassifiedBreakView("2027-03-08T20:20:00.000Z", "2027-03-08T20:40:30.000Z")]);
+        view.PendingBreaks.ShouldBe([
+            new WorkdayPendingBreakView("Meal", "2027-03-08T20:00:00.000Z", "2027-03-08T21:00:00.000Z", 30),
+            new WorkdayPendingBreakView("Rest", "2027-03-08T20:30:00.000Z", "2027-03-08T20:45:00.000Z", 15),
+        ]);
+        (view.Totals.EffectiveMinutes, view.Totals.NonComputableBreakMinutes, view.Totals.ProvisionalMinutes, view.Totals.UnclassifiedBreakMinutes)
+            .ShouldBe((540, 0, 20, (int?)20));
 
         // A row stored before the links: its pending breaks have neither ordinal nor punches that reserve them, unknown and not rebuilt from the instants.
         var unlinked = System.Text.Json.Nodes.JsonNode.Parse(record.SegmentsJson)!.AsObject();
@@ -293,7 +304,16 @@ public sealed class WorkdayViewsTests
         root.Remove("pendingBreaks").ShouldBeTrue();
         record.SegmentsJson = root.ToJsonString();
         WorkdayViews.UnclassifiedOf(record).ShouldBeNull();
-        WorkdayViews.Of(record, Observed(entry, untyped, back, exit)).Segments.ShouldHaveSingleItem().Breaks.ShouldHaveSingleItem();
+        var written = WorkdayViews.Of(record, Observed(entry, untyped, back, exit));
+        written.Segments.ShouldHaveSingleItem().Breaks.ShouldHaveSingleItem();
+        (written.UnclassifiedBreaks, written.PendingBreaks).ShouldBe((null, null), "unknown, never an empty list");
+
+        // The code of the previous version (part 16a, version 4) rewrites the row without the new columns (expand, or after a rollback): whatever they
+        // keep, unknown and no cause.
+        record.CalculationVersion = 4;
+        var older = WorkdayViews.Of(record, Observed(entry, untyped, back, exit));
+        older.Totals.UnclassifiedBreakMinutes.ShouldBeNull();
+        older.Flags.ShouldBe(["Provisional"]);
     }
 
     [Fact]
@@ -301,7 +321,7 @@ public sealed class WorkdayViewsTests
     {
         var all = Enum.GetValues<WorkdayStates>().Aggregate(WorkdayStates.None, static (flags, flag) => flags | flag);
 
-        WorkdayViews.Flags(all).ShouldBe(["Open", "Incomplete", "Provisional", "Corrected", "Disputed", "PostClose", "NoAgreement", "Exempt"]);
+        WorkdayViews.Flags(all).ShouldBe(["Open", "Incomplete", "Provisional", "Corrected", "Disputed", "PostClose", "NoAgreement", "Exempt", "UnclassifiedBreakPending"]);
         WorkdayViews.Flags(all).ShouldBe(Enum.GetNames<WorkdayStates>().Where(static name => name != nameof(WorkdayStates.None)), ignoreOrder: true,
             "a flag added to the states and not to the order of RN-031 would not be shown");
         WorkdayViews.Flags(WorkdayStates.None).ShouldBeEmpty();

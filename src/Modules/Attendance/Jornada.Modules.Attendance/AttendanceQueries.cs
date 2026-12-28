@@ -151,6 +151,7 @@ internal sealed class AttendanceQueries(
             record.NonComputableBreakMinutes,
             record.ProvisionalMinutes,
             record.DisputedMinutes,
+            WorkdayRecords.UnclassifiedBreakMinutesOf(record),
             record.OrdinaryMinutes,
             record.ExcessOverAgreedMinutes,
             record.ExcessOverLegalMinutes,
@@ -208,6 +209,7 @@ internal sealed class AttendanceQueries(
         record.EffectiveMinutes,
         record.ProvisionalMinutes,
         record.DisputedMinutes,
+        WorkdayRecords.UnclassifiedBreakMinutesOf(record),
         WorkdayRecords.StatusOf(record),
         PunchIds(record.SegmentsJson));
 }

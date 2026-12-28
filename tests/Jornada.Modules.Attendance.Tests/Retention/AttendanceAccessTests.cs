@@ -35,10 +35,11 @@ public sealed class AttendanceAccessTests
         "dayKind", "departmentId", "disputedMinutes", "earlyArrivalExcludedMinutes", "earlyDepartureMinutes", "effectiveMinutes", "emergencyMinutes",
         "employerId", "excessOverAgreedMinutes", "excessOverLegalMinutes", "expectedEndOrdinary", "expectedStart", "firstClockIn", "grossMinutes",
         "hasNoAgreement", "holidayWorkMinutes", "isCorrected", "isDesignatedToWork", "isDisputed", "isExempt", "isHoliday", "isIncomplete", "isOpen",
-        "isPostClose", "isProvisional", "isSundayWork", "lastClockOut", "lastRecalcReason", "lateArrivalNoticeId", "lateMinutes", "nonComputableBreakMinutes",
-        "openUntil", "ordinal", "ordinaryMinutes", "payPeriodId", "permissionMinutes", "policyVersions", "provisionalMinutes", "referenceTimeZone",
-        "restDayWorkMinutes", "revision", "ruleSetVersion", "scheduleVersionId", "scheduledMinutes", "segments", "workMode", "workSiteId", "workdayDate",
-        "workdayType",
+        "isPostClose", "isProvisional", "isSundayWork", "isUnclassifiedBreakPendingAsStored", "isUnclassifiedBreakPendingInForce", "lastClockOut",
+        "lastRecalcReason", "lateArrivalNoticeId", "lateMinutes", "nonComputableBreakMinutes", "openUntil", "ordinal", "ordinaryMinutes", "payPeriodId",
+        "permissionMinutes", "policyVersions", "provisionalMinutes", "referenceTimeZone", "restDayWorkMinutes", "revision", "ruleSetVersion",
+        "scheduleVersionId", "scheduledMinutes", "segments", "unclassifiedBreakMinutesAsStored", "unclassifiedBreakMinutesInForce", "workMode", "workSiteId",
+        "workdayDate", "workdayType",
     ];
 
     [Fact]
@@ -81,7 +82,9 @@ public sealed class AttendanceAccessTests
 
         record.Id.ShouldBe("2026-09-16/2", "the key of the row (a second workday of the date, DoubleShift), the one that enters ItemsSha256");
         Names(record).ShouldBe(WorkdayFields);
-        record.Fields.Count.ShouldBe(typeof(WorkdayRecord).GetProperties().Length - 3, "every column but the tenant, the titular and the version of the row");
+        record.Fields.Count.ShouldBe(
+            typeof(WorkdayRecord).GetProperties().Length - 3 + 2,
+            "every column but the tenant, the titular and the version of the row, and the value in force of the two of the breaks without their type");
         (Text(record, "workdayDate"), Number(record, "ordinal"), Text(record, "employerId"), Text(record, "workSiteId"), Text(record, "departmentId"))
             .ShouldBe(("2026-09-16", 2L, employer.ToString("D"), site.ToString("D"), null), "the structure by id only");
         (Text(record, "expectedStart"), Text(record, "firstClockIn"), Text(record, "lastClockOut"), Text(record, "calculatedAt"))
@@ -89,10 +92,58 @@ public sealed class AttendanceAccessTests
         (Number(record, "scheduledMinutes"), Number(record, "grossMinutes"), Number(record, "effectiveMinutes"), Number(record, "lateMinutes"))
             .ShouldBe((480L, 510L, 480L, 0L));
         (record.Fields["isCorrected"].Written, record.Fields["isOpen"].Written).ShouldBe(((object)true, (object)false));
+        (record.Fields["unclassifiedBreakMinutesAsStored"].Written, record.Fields["isUnclassifiedBreakPendingAsStored"].Written)
+            .ShouldBe(((object?)null, (object)false), "a row of version 3 keeps the columns as they were written: null and false");
+        (record.Fields["unclassifiedBreakMinutesInForce"].Written, record.Fields["isUnclassifiedBreakPendingInForce"].Written)
+            .ShouldBe(((object?)null, (object?)null), "in force, unknown: version 3 knew nothing of them");
         (Text(record, "segments"), Text(record, "calendarSplit"), Text(record, "policyVersions")).ShouldBe((segments, split, policies), "the JSON text as stored");
         (Number(record, "calculationVersion"), Text(record, "ruleSetVersion"), Number(record, "revision"), Text(record, "lastRecalcReason"))
             .ShouldBe((3L, "0123456789abcdef0123456789abcdef", 4L, "PunchCorrected"), "what calculated it (RN-222)");
         NeverTheTitularNorTheTenant(record);
+    }
+
+    [Fact]
+    public void PRV_018_a_row_written_by_version_5_and_then_by_version_4_delivers_what_is_stored_apart_from_what_is_in_force()
+    {
+        // RN-026 "Pausa sin clasificar" (part 16b): version 5 wrote 30 minutes and the cause; the code of version 4 (part 16a, after a rollback or while
+        // both run) then rewrote the row without those columns. ARCO delivers the stored value as stored, never as a break credited now.
+        var row = new WorkdayRecord
+        {
+            WorkdayDate = new DateOnly(2026, 9, 16),
+            Ordinal = 1,
+            EmployerId = Guid.Parse("0199c000-0000-7000-8000-0000000000e1"),
+            WorkSiteId = Guid.Parse("0199c000-0000-7000-8000-0000000000e2"),
+            ReferenceTimeZone = "America/Mexico_City",
+            WorkMode = "OnSite",
+            DayKind = "Workday",
+            WorkdayType = "Day",
+            ActualWorkdayType = "Day",
+            SegmentsJson = "{}",
+            CalendarSplitJson = "[]",
+            PolicyVersionsJson = "{}",
+            RuleSetVersion = "rules",
+            LastRecalcReason = "PunchRecorded",
+            CalculatedAtUtc = Calculated,
+            Revision = 1,
+            IsProvisional = true,
+            UnclassifiedBreakMinutes = 30,
+            IsUnclassifiedBreakPending = true,
+            CalculationVersion = 5,
+        };
+
+        var written = AttendanceAccess.Record(row);
+        (Number(written, "unclassifiedBreakMinutesAsStored"), Number(written, "unclassifiedBreakMinutesInForce")).ShouldBe(((long?)30, (long?)30));
+        (written.Fields["isUnclassifiedBreakPendingAsStored"].Written, written.Fields["isUnclassifiedBreakPendingInForce"].Written)
+            .ShouldBe(((object)true, (object?)true));
+
+        row.CalculationVersion = 4;
+        row.Revision = 2;
+        var rewritten = AttendanceAccess.Record(row);
+        Number(rewritten, "calculationVersion").ShouldBe(4L);
+        (Number(rewritten, "unclassifiedBreakMinutesAsStored"), Number(rewritten, "unclassifiedBreakMinutesInForce"))
+            .ShouldBe(((long?)30, (long?)null), "the residue of version 5 as stored; in force, unknown");
+        (rewritten.Fields["isUnclassifiedBreakPendingAsStored"].Written, rewritten.Fields["isUnclassifiedBreakPendingInForce"].Written)
+            .ShouldBe(((object)true, (object?)null));
     }
 
     [Fact]

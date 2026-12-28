@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Domain.Timesheets;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
@@ -161,6 +162,11 @@ internal static class TimesheetSources
         return output.ToArray();
     }
 
+    /// <remarks>
+    /// <c>SUPUESTO</c> (part 16b of the alignment of BLK-F1-016; review of PR #568): form 1 of the summary (<see cref="TimesheetCanonical.FormVersion"/>)
+    /// keeps the flags it was issued with; the cause <c>UnclassifiedBreakPending</c>, with the real minutes, the closed intervals and the candidate windows,
+    /// goes to a form 2 that is not built yet. A workday with a break without its type still says <c>Provisional</c>, a value form 1 already had.
+    /// </remarks>
     private static TimesheetWorkday Workday(WorkdayRecord row, Dictionary<Guid, PunchOfDay> punches)
     {
         using var segments = JsonDocument.Parse(row.SegmentsJson);
@@ -190,7 +196,7 @@ internal static class TimesheetSources
             row.EffectiveMinutes,
             row.ProvisionalMinutes,
             row.DisputedMinutes,
-            WorkdayViews.Flags(WorkdayRecords.StatusOf(row)),
+            WorkdayViews.Flags(WorkdayRecords.StatusOf(row) & ~WorkdayStates.UnclassifiedBreakPending),
             incidents);
     }
 }

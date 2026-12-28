@@ -7,8 +7,10 @@
  */
 import type { WorkdayDeductedBreakView } from './workdayDeductedBreakView';
 import type { WorkdayIncidentView } from './workdayIncidentView';
+import type { WorkdayPendingBreakView } from './workdayPendingBreakView';
 import type { WorkdaySegmentView } from './workdaySegmentView';
 import type { WorkdayTotalsView } from './workdayTotalsView';
+import type { WorkdayUnclassifiedBreakView } from './workdayUnclassifiedBreakView';
 
 export interface WorkdayView {
   workdayDate: string;
@@ -22,6 +24,10 @@ export interface WorkdayView {
   actualWorkdayType: string;
   segments: WorkdaySegmentView[];
   deductedBreaks: WorkdayDeductedBreakView[];
+  /** @nullable */
+  unclassifiedBreaks: WorkdayUnclassifiedBreakView[] | null;
+  /** @nullable */
+  pendingBreaks: WorkdayPendingBreakView[] | null;
   totals: WorkdayTotalsView;
   incidents: WorkdayIncidentView[];
   flags: string[];

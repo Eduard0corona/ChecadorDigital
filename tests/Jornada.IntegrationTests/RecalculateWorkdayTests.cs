@@ -9,6 +9,10 @@ using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Domain.Exports;
+using Jornada.Modules.Reporting.Domain.Exports;
+using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
@@ -235,7 +239,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
                     ("ExcessOverAgreedMinutes", "45"), ("ExcessOverLegalMinutes", "15"), ("HasNoAgreement", "0"), ("IsExempt", "1"),
                     ("IsHoliday", "1"), ("IsDesignatedToWork", "0"), ("ScheduledMinutes", "470"), ("GrossMinutes", "530"), ("EffectiveMinutes", "500"),
                     ("ComputableBreakMinutes", "13"), ("NonComputableBreakMinutes", "17"), ("ProvisionalMinutes", "7"), ("DisputedMinutes", "11"),
-                    ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"),
+                    ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"), ("UnclassifiedBreakMinutes", "9"), ("IsUnclassifiedBreakPending", "1"),
                     ("SegmentsJson", $$"""N'{"punches":["{{entry}}"],"invalidated":["{{invalidated}}"]}'""")),
                 AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'"), ("SegmentsJson", "N'{}'")),
                 AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'"), ("SegmentsJson", "N'{}'")),
@@ -258,6 +262,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             () => (calculated.ScheduledMinutes, calculated.GrossMinutes, calculated.EffectiveMinutes).ShouldBe((row.ScheduledMinutes, 540, 480)),
             () => (calculated.ComputableBreakMinutes, calculated.NonComputableBreakMinutes).ShouldBe((0, 60)),
             () => (calculated.ProvisionalMinutes, calculated.DisputedMinutes).ShouldBe((0, 0)),
+            () => calculated.UnclassifiedBreakMinutes.ShouldBe(0, "version 5 knows there is no break without its type"),
             () => calculated.Flags.ShouldBe(WorkdayStates.NoAgreement),
             () => (calculated.CalculationVersion, calculated.RuleSetVersion).ShouldBe((WorkdayRecords.CalculationVersion, row.RuleSetVersion)),
             () => calculated.PunchIds.ShouldBe([ClockIn, ClockOut], "the punches the calculation put in the workday, for punch.workdayDate"));
@@ -272,7 +277,8 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             () => (open.ProvisionalMinutes, open.DisputedMinutes).ShouldBe((7, 11)),
             () => (open.OrdinaryMinutes, open.ExcessOverAgreedMinutes, open.ExcessOverLegalMinutes).ShouldBe((420, 45, 15)),
             () => (open.RestDayWorkMinutes, open.HolidayWorkMinutes).ShouldBe((3, 5)),
-            () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt),
+            () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt, "a row of an older version never carries UnclassifiedBreakPending"),
+            () => open.UnclassifiedBreakMinutes.ShouldBeNull("unknown in a row of an older version, whatever the column keeps"),
             () => open.PunchIds.ShouldBe([entry, invalidated], "the invalidated punches keep their workday too"));
 
         // Both ends of the dates asked are included: a single day is its first and its last, and a range that starts the day after the date ends on the
@@ -283,6 +289,59 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             .Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday.PlusDays(2), 1)], "the last day of the range");
         (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(3), Wednesday.PlusDays(9)))).ShouldBeEmpty();
         (await WorkdaysForExportAsync(database, TestDatabase.TenantB, new DateInterval(Wednesday, Wednesday.PlusDays(2)))).ShouldBeEmpty("another tenant");
+    }
+
+    [Fact]
+    public async Task RF_AUT_002_a_new_export_of_JORNADA_PROPIA_v1_says_UnclassifiedBreakPending_in_its_flags_only_for_a_workday_of_version_5()
+    {
+        // RN-026 "Pausa sin clasificar" (BLK-F1-016 16b; review of PR #571, answer 6): «Señales» of the published template v1 is the extensible list of the
+        // flags of a workday. Rows of versions 3 and 4 keep what a version 5 left in the columns (expand, a downgrade) and never say the new cause; a known
+        // workday of version 5 says it with its minutes, and also with 0 (an open break). The template and its layout do not change.
+        await using var database = await CreateAsync(new WorkdayWorld { Punches = [], Now = At(20, 0) });
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            foreach (var (date, version, minutes) in new[] { ("2027-03-08", 3, 30), ("2027-03-09", 4, 30), ("2027-03-10", 5, 30), ("2027-03-11", 5, 0) })
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, AttendanceSchemaTests.Workday(
+                    1, ("EmployeeId", $"'{Ana.Value}'"), ("WorkdayDate", $"'{date}'"), ("HasNoAgreement", "0"), ("IsProvisional", "1"),
+                    ("IsUnclassifiedBreakPending", "1"), ("UnclassifiedBreakMinutes", $"{minutes}"), ("CalculationVersion", $"{version}"),
+                    ("SegmentsJson", "N'{}'")))).ShouldBe(1);
+            }
+        }
+
+        var workdays = await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(new LocalDate(2027, 3, 8), new LocalDate(2027, 3, 11)));
+        var seed = File.ReadAllText(Path.Combine(RepoRoot(), "db", "seed", "plat", "020_authority_export_templates.sql"));
+        var start = seed.IndexOf("DECLARE @Definition nvarchar(max) = N'", StringComparison.Ordinal) + "DECLARE @Definition nvarchar(max) = N'".Length;
+        var file = ExportTemplateParser.Parse(seed[start..seed.IndexOf("';\n", start, StringComparison.Ordinal)], out _).ShouldNotBeNull()
+            .Files.Single(static each => each.Name == "jornadas");
+        var party = new ExportRowParty(new EmployerProfile(Employer, "Comercial del Norte SA de CV", "CNO010101AB1", []), Site, null, "001", "Ana Torres");
+        using var output = new MemoryStream();
+        await CsvExportWriter.WriteAsync(
+            output,
+            ExportLayout.For(file, includeSensitive: false),
+            workdays.Select(workday => (IExportRow)new WorkdayExportRow(party, workday, DateTimeZone.Utc, DateTimeZone.Utc)).ToAsyncEnumerable(),
+            Token);
+
+        var lines = System.Text.Encoding.UTF8.GetString(output.ToArray()).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        var headers = lines[0].Split(',');
+        headers.ShouldBe(file.Columns.Select(static column => column.Header), "the layout of version 1, as published");
+        headers.Length.ShouldBe(27);
+        var signals = Array.IndexOf(headers, "Señales");
+        lines.Skip(1).Select(line => line.Split(',')[signals]).ShouldBe(
+            ["Provisional", "Provisional", "Provisional|UnclassifiedBreakPending", "Provisional|UnclassifiedBreakPending"],
+            "versions 3 and 4 never say the cause, whatever their columns keep; version 5 says it, with 30 minutes and with 0");
+        workdays.Select(static workday => workday.UnclassifiedBreakMinutes).ShouldBe([null, null, 30, 0]);
+
+        static string RepoRoot()
+        {
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Jornada.slnx")))
+            {
+                directory = directory.Parent;
+            }
+
+            return directory?.FullName ?? throw new InvalidOperationException("The repository root (Jornada.slnx) is not above the test output.");
+        }
     }
 
     [Theory]

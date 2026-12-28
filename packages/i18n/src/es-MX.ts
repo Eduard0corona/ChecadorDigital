@@ -5872,12 +5872,23 @@ export const esMX = {
         provisional: 'De lo trabajado, en revisión',
         disputed: 'De lo trabajado, en disputa',
         night: 'Tiempo nocturno',
+        // RN-026 «Pausa sin clasificar» (BLK-F1-016 16b): apart from the breaks that count, those that do not and the imputed ones.
+        // The real closed time of those breaks, never their provisional part of the time worked (that is in «De lo trabajado, en revisión»).
+        unclassified: 'Duración real de pausas sin clasificar',
+        unclassifiedBreaks: {
+          heading: 'Pausas sin clasificar · cálculo provisional',
+          help: 'Se registraron sin tipo de pausa: no se descuentan del tiempo trabajado ni cuentan como una pausa de un tipo hasta que Recursos Humanos las clasifique.',
+          item: 'Pausa sin clasificar de {{from}} a {{to}}',
+          pending:
+            'Pendiente de clasificar: la pausa de {{kind}} del horario, de {{from}} a {{to}} ({{minutes}}).',
+        },
         calculatedAt: 'Calculada el {{date}} a las {{time}}.',
         // The flags of RN-031 that have no state of 09 §2.2 (the others are StatusBadge: Incompleta, En revisión, Corregido, En disputa).
         flags: {
           Open: 'En curso',
           PostClose: 'Ajustada después del cierre',
           Exempt: 'Sin control de horario',
+          UnclassifiedBreakPending: 'Pausa sin clasificar',
         },
         notices: {
           heading: 'Avisos del día',

@@ -2,7 +2,15 @@ import type { WorkdayIncidentView, WorkdayView } from '@jornada/api-client';
 import { formatDuration } from '@jornada/i18n';
 import { StatusBadge } from '@jornada/ui-web';
 import { keyFromSelector } from 'i18next';
-import { CalendarOff, Clock, FileSignature, Lock, ShieldOff, type LucideIcon } from 'lucide-react';
+import {
+  CalendarOff,
+  CircleHelp,
+  Clock,
+  FileSignature,
+  Lock,
+  ShieldOff,
+  type LucideIcon,
+} from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -73,6 +81,11 @@ function WorkdaySummary({ workday, count }: { workday: WorkdayView; count: numbe
       t(($) => $.page.workdays.summary.night),
       totals.nightMinutes,
     ),
+    // Unknown (null) for a workday calculated before they were known: not shown, never as 0.
+    ...optional(
+      t(($) => $.page.workdays.summary.unclassified),
+      totals.unclassifiedBreakMinutes ?? 0,
+    ),
   ];
   const notices = noticesOf(t, workday);
   return (
@@ -95,6 +108,7 @@ function WorkdaySummary({ workday, count }: { workday: WorkdayView; count: numbe
           </div>
         ))}
       </dl>
+      <UnclassifiedBreaks workday={workday} />
       {notices.length > 0 && <Notices notices={notices} />}
       <p className="text-note text-muted-foreground">
         {t(($) => $.page.workdays.summary.calculatedAt, {
@@ -189,12 +203,63 @@ function Notices({ notices }: { notices: readonly string[] }) {
   );
 }
 
+/**
+ * The breaks punched without a type (RN-026 «Pausa sin clasificar»): neither deducted nor credited as a break of a type until HR classifies them, so
+ * they go apart from the other breaks, with the breaks of the schedule they leave pending. Nothing for a workday without them or calculated before.
+ */
+function UnclassifiedBreaks({ workday }: { workday: WorkdayView }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const taken = workday.unclassifiedBreaks ?? [];
+  const pending = workday.pendingBreaks ?? [];
+  if (taken.length === 0 && pending.length === 0) {
+    return null;
+  }
+
+  const zone = workday.referenceTimeZone;
+  const items = [
+    ...taken.map((item) =>
+      t(($) => $.page.workdays.summary.unclassifiedBreaks.item, {
+        from: whenOf(item.start, zone).time,
+        to: whenOf(item.end, zone).time,
+      }),
+    ),
+    ...pending.map((item) =>
+      t(($) => $.page.workdays.summary.unclassifiedBreaks.pending, {
+        kind: breakText(t, item.type),
+        from: whenOf(item.windowStart, zone).time,
+        to: whenOf(item.windowEnd, zone).time,
+        minutes: duration(item.expectedMinutes),
+      }),
+    ),
+  ];
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="text-body font-semibold" id={headingId}>
+        {t(($) => $.page.workdays.summary.unclassifiedBreaks.heading)}
+      </h3>
+      <p className="text-note text-muted-foreground">
+        {t(($) => $.page.workdays.summary.unclassifiedBreaks.help)}
+      </p>
+      <ul aria-labelledby={headingId} className="list-disc pl-5 tabular-nums">
+        {items.map((item, index) => (
+          <li key={`${String(index)}-${item}`}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** The chips of the flags of RN-031 that have no state of 09 §2.2: icon + words, never color alone. */
 const flagChips: Record<string, { icon: LucideIcon; text: (t: Translate) => string }> = {
   Open: { icon: Clock, text: (t) => t(($) => $.page.workdays.summary.flags.Open) },
   PostClose: { icon: Lock, text: (t) => t(($) => $.page.workdays.summary.flags.PostClose) },
   NoAgreement: { icon: FileSignature, text: (t) => t(($) => $.agreement.status.missing) },
   Exempt: { icon: ShieldOff, text: (t) => t(($) => $.page.workdays.summary.flags.Exempt) },
+  UnclassifiedBreakPending: {
+    icon: CircleHelp,
+    text: (t) => t(($) => $.page.workdays.summary.flags.UnclassifiedBreakPending),
+  },
 };
 
 /**

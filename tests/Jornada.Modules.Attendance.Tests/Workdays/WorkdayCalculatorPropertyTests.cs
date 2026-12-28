@@ -108,10 +108,11 @@ public sealed class WorkdayCalculatorPropertyTests
                 flags.HasFlag(WorkdayFlags.Corrected).ShouldBe(result.Punches.Concat(result.Invalidated).Any(static punch => punch.Corrected), $"case {i}");
                 flags.HasFlag(WorkdayFlags.Disputed).ShouldBe(result.Punches.Concat(result.Invalidated).Any(static punch => punch.Disputed), $"case {i}");
                 result.Punches.ShouldAllBe(static punch => punch.Status != PunchStatusCode.Invalidated, $"case {i}");
+                var unclassified = result.Segments.Any(static segment => segment.Breaks.Any(static taken => taken.Start.BreakType is null));
                 flags.HasFlag(WorkdayFlags.Provisional).ShouldBe(
-                    result.Punches.Any(static punch => punch.Provisional) || result.Anomalies.Any(static anomaly => anomaly is OutOfSequence)
-                    || result.Segments.Any(static segment => segment.Breaks.Any(static taken => taken.Start.BreakType is null)),
+                    result.Punches.Any(static punch => punch.Provisional) || result.Anomalies.Any(static anomaly => anomaly is OutOfSequence) || unclassified,
                     $"case {i}");
+                flags.HasFlag(WorkdayFlags.UnclassifiedBreakPending).ShouldBe(unclassified, $"case {i}");
 
                 if (day.Exempt)
                 {

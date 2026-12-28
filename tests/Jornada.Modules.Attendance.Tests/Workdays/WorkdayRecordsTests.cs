@@ -58,9 +58,9 @@ public sealed class WorkdayRecordsTests
         (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((true, (Guid?)null));
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.NoAgreement);
         record.CalculationVersion.ShouldBe(
-            4,
-            "version 1 wrote NoAgreement whatever the worker accepted, version 2 no flag of RN-049, and version 3 took a break without its type as a break of "
-            + "the schedule");
+            5,
+            "version 1 wrote NoAgreement whatever the worker accepted, version 2 no flag of RN-049, version 3 took a break without its type as a break of "
+            + "the schedule, and version 4 did not store its minutes nor its cause");
     }
 
     [Fact]
@@ -90,6 +90,8 @@ public sealed class WorkdayRecordsTests
         (record.GrossMinutes, record.ComputableBreakMinutes, record.NonComputableBreakMinutes, record.EarlyArrivalExcludedMinutes)
             .ShouldBe((time.GrossMinutes, time.ComputableBreakMinutes, time.NonComputableBreakMinutes, time.EarlyArrivalExcludedMinutes));
         (record.EffectiveMinutes, record.ProvisionalMinutes, record.DisputedMinutes).ShouldBe((time.EffectiveMinutes, time.ProvisionalMinutes, time.DisputedMinutes));
+        (record.UnclassifiedBreakMinutes, record.IsUnclassifiedBreakPending)
+            .ShouldBe(((int?)0, false), "version 5 knows there is no break without its type: 0, not unknown");
         record.GrossMinutes.ShouldBe(549, "08:55:00.123 to 18:05 is 549 whole minutes");
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.None);
         (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((false, (Guid?)AgreementVersionId), "tied to the version accepted before its entry (RN-168)");
@@ -131,7 +133,7 @@ public sealed class WorkdayRecordsTests
         (segment.GetProperty("end").GetProperty("corrected").GetBoolean(), segment.GetProperty("end").GetProperty("disputed").GetBoolean())
             .ShouldBe((true, false));
         record.CalculationVersion.ShouldBe(
-            4, "the marks are written, not calculated, so they did not change the version: 4 is that of the breaks without their type (BLK-F1-016)");
+            5, "the marks are written, not calculated, so they did not change the version: 4 and 5 are those of the breaks without their type (BLK-F1-016)");
     }
 
     [Fact]
@@ -198,6 +200,9 @@ public sealed class WorkdayRecordsTests
 
         (record.EffectiveMinutes, record.NonComputableBreakMinutes, record.ComputableBreakMinutes, record.ProvisionalMinutes).ShouldBe((540, 0, 0, 10));
         record.IsProvisional.ShouldBeTrue("a break without its type pending classification makes the workday provisional (RN-031, SUPUESTO)");
+        (record.UnclassifiedBreakMinutes, record.IsUnclassifiedBreakPending).ShouldBe(((int?)10, true));
+        WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.Provisional | WorkdayStates.UnclassifiedBreakPending);
+        WorkdayRecords.UnclassifiedBreakMinutesOf(record).ShouldBe(10);
         using var segments = JsonDocument.Parse(record.SegmentsJson);
         segments.RootElement.GetProperty("deductedBreaks").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("alerts").GetArrayLength().ShouldBe(0);
@@ -366,6 +371,21 @@ public sealed class WorkdayRecordsTests
             .ShouldBe(WorkdayStates.Open | WorkdayStates.Corrected | WorkdayStates.PostClose);
         WorkdayRecords.StatusOf(new WorkdayRecord { IsIncomplete = true, IsProvisional = true, IsDisputed = true, HasNoAgreement = true, IsExempt = true })
             .ShouldBe(WorkdayStates.Incomplete | WorkdayStates.Provisional | WorkdayStates.Disputed | WorkdayStates.NoAgreement | WorkdayStates.Exempt);
+
+        // The cause of a break without its type goes with Provisional, never instead of the other causes; a row of an older version never carries it
+        // nor knows its minutes, whatever its columns keep (written before, or rewritten by the code of the previous version, expand).
+        WorkdayRecords.StatusOf(new WorkdayRecord { IsProvisional = true, IsUnclassifiedBreakPending = true, CalculationVersion = 5 })
+            .ShouldBe(WorkdayStates.Provisional | WorkdayStates.UnclassifiedBreakPending);
+        foreach (var version in new[] { 3, 4 })
+        {
+            // Version 4 is part 16a, which calculates the breaks without their type but does not know these columns: it leaves them as they were.
+            var older = new WorkdayRecord { IsProvisional = true, IsUnclassifiedBreakPending = true, UnclassifiedBreakMinutes = 30, CalculationVersion = version };
+            WorkdayRecords.StatusOf(older).ShouldBe(WorkdayStates.Provisional, $"version {version}");
+            WorkdayRecords.UnclassifiedBreakMinutesOf(older).ShouldBeNull($"version {version}: unknown, never the value a newer calculation left in the column");
+        }
+
+        WorkdayRecords.UnclassifiedBreakMinutesOf(new WorkdayRecord { UnclassifiedBreakMinutes = 0, CalculationVersion = 5 }).ShouldBe(0);
+        WorkdayRecords.UnclassifiedBreakMinutesOf(new WorkdayRecord { CalculationVersion = 5 }).ShouldBeNull();
 
         // The bits of the event are those of the engine (RN-031), one by one.
         Enum.GetValues<WorkdayStates>().Select(static state => (int)state)

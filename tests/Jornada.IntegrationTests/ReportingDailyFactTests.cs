@@ -302,8 +302,8 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         var day = new AttendanceDay(
             Ana, Wednesday, Employer, Site, null, "Holiday", true, false, "Field", "America/Tijuana", 420,
             [
-                new CalculatedWorkday(1, 2, "rules-a", "Day", "Mixed", 300, 10, 20, 5, 270, 30, 0, WorkdayStates.Provisional | WorkdayStates.NoAgreement, [ClockIn]),
-                new CalculatedWorkday(2, 3, "rules-b", "Night", "Night", 240, 0, 0, 0, 240, 0, 60, WorkdayStates.Disputed | WorkdayStates.PostClose, [ClockOut]),
+                new CalculatedWorkday(1, 2, "rules-a", "Day", "Mixed", 300, 10, 20, 5, 270, 30, 0, null, WorkdayStates.Provisional | WorkdayStates.NoAgreement, [ClockIn]),
+                new CalculatedWorkday(2, 3, "rules-b", "Night", "Night", 240, 0, 0, 0, 240, 0, 60, null, WorkdayStates.Disputed | WorkdayStates.PostClose, [ClockOut]),
             ],
             2,
             EmployeeId.From(Guid.CreateVersion7()), "Fixed", ScheduleVersion, 1320, At(22, 0), 10, "PendingReacceptance", 2);

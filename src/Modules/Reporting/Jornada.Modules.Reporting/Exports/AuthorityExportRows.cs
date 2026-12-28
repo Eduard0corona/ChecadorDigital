@@ -131,6 +131,11 @@ internal sealed class WorkdayExportRow(
             "workday.flags" => Flags(workday.Flags),
             "workday.exempt" => workday.Flags.HasFlag(WorkdayStates.Exempt),
             "workday.noAgreement" => workday.Flags.HasFlag(WorkdayStates.NoAgreement),
+
+            // RN-026 "Pausa sin clasificar, cálculo provisional", RN-225 export_as_pending: the pending concept as it is, never as zero; unknown (empty)
+            // for a workday of an older calculation, which said nothing of it.
+            "workday.unclassifiedBreakMinutes" => workday.UnclassifiedBreakMinutes,
+            "workday.unclassifiedBreakPending" => workday.UnclassifiedBreakMinutes is null ? null : workday.Flags.HasFlag(WorkdayStates.UnclassifiedBreakPending),
             ExportVocabulary.WorkdayEntryHashes => entryHashes ?? throw ExportRowParty.WithoutReferences(key),
             _ => throw ExportRowParty.Unknown(ExportVocabulary.Workdays, key),
         };
