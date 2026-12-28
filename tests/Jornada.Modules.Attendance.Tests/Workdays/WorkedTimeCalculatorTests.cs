@@ -351,7 +351,7 @@ public sealed class WorkedTimeCalculatorTests
         var time = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:45"), Out($"{Monday}T18:00")], [meal]);
 
         time.DeductedBreaks.ShouldBeEmpty();
-        time.PendingBreaks.ShouldBe([meal]);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe([meal]);
         (time.NonComputableBreakMinutes, time.ComputableBreakMinutes, time.UnclassifiedBreakMinutes).ShouldBe((0, 0, 45));
         time.EffectiveMinutes.ShouldBe(540);
         time.ProvisionalMinutes.ShouldBe(45);
@@ -369,7 +369,7 @@ public sealed class WorkedTimeCalculatorTests
         // It overlaps the meal, not the rest: the rest was not punched and is deducted as before; the meal is pending, and 70 minutes against its 60 are
         // not an overrun of a break whose type nobody gave.
         time.DeductedBreaks.ShouldHaveSingleItem().Break.ShouldBe(rest);
-        time.PendingBreaks.ShouldBe([Meal]);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe([Meal]);
         time.Alerts.ShouldBeEmpty();
         (time.NonComputableBreakMinutes, time.UnclassifiedBreakMinutes, time.EffectiveMinutes).ShouldBe((15, 70, 525));
     }
@@ -481,7 +481,7 @@ public sealed class WorkedTimeCalculatorTests
         var time = Compute([In($"{Monday}T09:00"), Out($"{Monday}T14:30"), In($"{Monday}T14:40"), untyped], [Meal]);
 
         time.EffectiveMinutes.ShouldBe(effective);
-        time.PendingBreaks.ShouldBe(pending ? [Meal] : []);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe(pending ? [Meal] : []);
         time.Unclassified.ShouldBeEmpty();
         (time.UnclassifiedBreaks, time.Provisional).ShouldBe((Duration.Zero, Duration.Zero));
         time.Alerts.ShouldBeEmpty();
@@ -501,7 +501,7 @@ public sealed class WorkedTimeCalculatorTests
         var untyped = BreakStart($"{Monday}T11:00") with { BreakType = null };
         var taken = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T11:30"), Out($"{Monday}T18:00")], [nursing]);
         (taken.ComputableBreakMinutes, taken.UnclassifiedBreakMinutes).ShouldBe((0, 30));
-        taken.PendingBreaks.ShouldBe([nursing]);
+        taken.PendingBreaks.Select(static pending => pending.Break).ShouldBe([nursing]);
         taken.EffectiveMinutes.ShouldBe(540);
     }
 
@@ -534,7 +534,7 @@ public sealed class WorkedTimeCalculatorTests
         var time = Compute([In($"{Monday}T08:00"), Untyped("12:10"), BreakEnd($"{Monday}T12:20"), Out($"{Monday}T16:00")], [meal]);
 
         (time.EffectiveMinutes, time.NonComputableBreakMinutes, time.UnclassifiedBreakMinutes, time.ProvisionalMinutes).ShouldBe((480, 0, 10, 10));
-        time.PendingBreaks.ShouldBe([meal]);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe([meal]);
         time.DeductedBreaks.ShouldBeEmpty();
         time.Alerts.ShouldBeEmpty();
     }
@@ -549,7 +549,7 @@ public sealed class WorkedTimeCalculatorTests
         var time = Compute([In($"{Monday}T08:00"), Untyped("12:00"), BreakEnd($"{Monday}T12:30"), Out($"{Monday}T16:00")], [meal]);
 
         (time.ComputableBreakMinutes, time.NonComputableBreakMinutes, time.UnclassifiedBreakMinutes, time.EffectiveMinutes).ShouldBe((0, 0, 30, 480));
-        time.PendingBreaks.ShouldBe([meal]);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe([meal]);
     }
 
     [Fact]
@@ -561,10 +561,43 @@ public sealed class WorkedTimeCalculatorTests
 
         var time = Compute([In($"{Monday}T08:00"), Untyped("12:10"), BreakEnd($"{Monday}T12:20"), Out($"{Monday}T16:00")], [rest, meal]);
 
-        time.PendingBreaks.ShouldBe([meal, rest]);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe([meal, rest]);
         time.DeductedBreaks.ShouldBeEmpty();
         (time.EffectiveMinutes, time.NonComputableBreakMinutes, time.UnclassifiedBreakMinutes).ShouldBe((480, 0, 10));
         time.Alerts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void RN_026_one_break_without_its_type_that_reserves_two_windows_is_listed_by_both_with_their_ordinals_in_the_plan()
+    {
+        // The plan has the rest first (ordinal 0) and the meal second (ordinal 1); the meal opens earlier, so it is listed first.
+        var rest = Planned(BreakKind.Rest, "12:15", "12:45", 15);
+        var meal = Planned(BreakKind.Meal, "12:00", "13:00", 30);
+        var untyped = Untyped("12:10");
+
+        var time = Compute([In($"{Monday}T08:00"), untyped, BreakEnd($"{Monday}T12:20"), Out($"{Monday}T16:00")], [rest, meal]);
+
+        time.PendingBreaks.Select(static pending => (pending.Break, pending.Ordinal)).ShouldBe([(meal, 1), (rest, 0)]);
+        time.PendingBreaks.ShouldAllBe(pending => pending.ReservedBy.SequenceEqual(new[] { untyped.PunchId }));
+    }
+
+    [Fact]
+    public void RN_026_two_breaks_without_their_type_that_reserve_the_same_window_are_both_kept_by_their_instant_and_not_by_their_id()
+    {
+        // The later break is created first, so its id is the smaller one: the order of the instants decides, then the id.
+        var meal = Planned(BreakKind.Meal, "12:00", "13:00", 30);
+        var later = Untyped("12:40");
+        var earlier = Untyped("12:05");
+
+        var time = Compute(
+            [In($"{Monday}T08:00"), earlier, BreakEnd($"{Monday}T12:10"), later, BreakEnd($"{Monday}T12:50"), Out($"{Monday}T16:00")], [meal]);
+
+        var pending = time.PendingBreaks.ShouldHaveSingleItem();
+        (pending.Break, pending.Ordinal).ShouldBe((meal, 0));
+        pending.ReservedBy.ShouldBe([earlier.PunchId, later.PunchId]);
+        later.PunchId.CompareTo(earlier.PunchId).ShouldBeLessThan(0);
+        time.DeductedBreaks.ShouldBeEmpty();
+        (time.UnclassifiedBreakMinutes, time.EffectiveMinutes).ShouldBe((15, 480));
     }
 
     [Fact]
@@ -656,7 +689,7 @@ public sealed class WorkedTimeCalculatorTests
         var time = Compute([In($"{Monday}T08:00"), Untyped("11:50"), BreakEnd($"{Monday}T12:50"), Out($"{Monday}T16:00")], [meal]);
 
         time.Alerts.ShouldBeEmpty();
-        time.PendingBreaks.ShouldBe([meal]);
+        time.PendingBreaks.Select(static pending => pending.Break).ShouldBe([meal]);
         (time.EffectiveMinutes, time.UnclassifiedBreakMinutes).ShouldBe((480, 60));
     }
 

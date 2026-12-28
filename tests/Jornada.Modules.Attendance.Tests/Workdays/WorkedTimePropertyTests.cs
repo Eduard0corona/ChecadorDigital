@@ -124,7 +124,8 @@ public sealed class WorkedTimePropertyTests
             again.Alerts.Count.ShouldBe(expected.Alerts.Count, $"case {i}");
             again.Provisional.ShouldBe(expected.Provisional, $"case {i}");
             again.Unclassified.ShouldBe(expected.Unclassified, $"case {i}");
-            again.PendingBreaks.ShouldBe(expected.PendingBreaks, $"case {i}");
+            again.PendingBreaks.Select(static pending => (pending.Ordinal, string.Join(',', pending.ReservedBy)))
+                .ShouldBe(expected.PendingBreaks.Select(static pending => (pending.Ordinal, string.Join(',', pending.ReservedBy))), $"case {i}");
         }
     }
 
@@ -157,26 +158,33 @@ public sealed class WorkedTimePropertyTests
             var untyped = taken.Where(static breakTaken => breakTaken.Start.BreakType is null).ToArray();
 
             // A break of the schedule is pending exactly when a break without its type touches its window and no break with its type took it: when the day has
-            // no break taken of its type, nothing could take it.
-            foreach (var planned in plan.Breaks)
+            // no break taken of its type, nothing could take it. A pending one keeps its ordinal in the plan and exactly the breaks that touch it, by their
+            // instant and then by their id (many to many).
+            for (var ordinal = 0; ordinal < plan.Breaks.Count; ordinal++)
             {
-                var touched = untyped.Any(breakTaken => Touches(breakTaken, planned.Window));
-                if (time.PendingBreaks.Contains(planned, ReferenceEqualityComparer.Instance))
+                var planned = plan.Breaks[ordinal];
+                var touching = untyped.Where(breakTaken => Touches(breakTaken, planned.Window)).ToArray();
+                var pending = time.PendingBreaks.SingleOrDefault(candidate => candidate.Ordinal == ordinal);
+                if (pending is not null)
                 {
-                    touched.ShouldBeTrue($"case {i}");
+                    pending.Break.ShouldBeSameAs(planned, $"case {i}");
+                    pending.ReservedBy.ShouldBe(
+                        touching.OrderBy(static breakTaken => breakTaken.Start.At).ThenBy(static breakTaken => breakTaken.Start.PunchId).Select(static breakTaken => breakTaken.Start.PunchId),
+                        $"case {i}");
+                    pending.ReservedBy.ShouldNotBeEmpty($"case {i}");
                 }
-                else if (touched)
+                else if (touching.Length > 0)
                 {
                     taken.ShouldContain(breakTaken => breakTaken.Start.BreakType == planned.Type, $"case {i}");
                 }
             }
 
             // Pending is neither deducted nor alerted; a break without its type never overruns.
-            Func<PlannedBreak, bool> pending = planned => time.PendingBreaks.Contains(planned, ReferenceEqualityComparer.Instance);
-            time.DeductedBreaks.ShouldAllBe(deducted => !pending(deducted.Break), $"case {i}");
-            time.Alerts.OfType<BreakNotRecorded>().ShouldAllBe(alert => !pending(alert.Break), $"case {i}");
+            Func<PlannedBreak, bool> reserved = planned => time.PendingBreaks.Any(candidate => ReferenceEquals(candidate.Break, planned));
+            time.DeductedBreaks.ShouldAllBe(deducted => !reserved(deducted.Break), $"case {i}");
+            time.Alerts.OfType<BreakNotRecorded>().ShouldAllBe(alert => !reserved(alert.Break), $"case {i}");
             time.Alerts.OfType<BreakOverrun>().ShouldAllBe(alert => untyped.All(breakTaken => breakTaken.Start.PunchId != alert.BreakStartPunchId), $"case {i}");
-            time.PendingBreaks.Select(static planned => planned.Window.Start).ShouldBeInOrder(SortDirection.Ascending, $"case {i}");
+            time.PendingBreaks.Select(static pending => pending.Break.Window.Start).ShouldBeInOrder(SortDirection.Ascending, $"case {i}");
             if (untyped.Length == 0)
             {
                 time.PendingBreaks.ShouldBeEmpty($"case {i}");

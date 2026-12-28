@@ -74,7 +74,7 @@ internal static class WorkedTimeCalculator
         var free = worked.Except(IntervalSet.Of(taken));
         var deducted = new List<DeductedBreak>();
         var deductedSet = IntervalSet.Empty;
-        var unmatched = plan.Breaks.Where(planned => !matched.Contains(planned) && !pending.Contains(planned));
+        var unmatched = plan.Breaks.Where((planned, ordinal) => !matched.Contains(planned) && !pending.ContainsKey(ordinal));
         foreach (var planned in unmatched.OrderBy(static planned => planned.Window.Start))
         {
             var window = IntervalSet.Between(planned.Window.Start, planned.Window.End);
@@ -118,6 +118,11 @@ internal static class WorkedTimeCalculator
         var provisional = effective.Intersect(Instants(closed.Where(static segment => segment.Provisional)).Union(unclassifiedSet)).Total;
         var disputed = effective.Intersect(Instants(closed.Where(static segment => segment.Disputed))).Total;
 
+        var pendingBreaks = pending.Select(reserved => Pending(plan.Breaks, reserved.Key, reserved.Value))
+            .OrderBy(static candidate => candidate.Break.Window.Start)
+            .ThenBy(static candidate => candidate.Ordinal)
+            .ToList();
+
         return new WorkedTime(
             worked.Total,
             computable,
@@ -130,7 +135,7 @@ internal static class WorkedTimeCalculator
             effective.Intervals,
             unclassified,
             deducted,
-            [.. plan.Breaks.Where(pending.Contains).OrderBy(static planned => planned.Window.Start)],
+            pendingBreaks,
             alerts);
     }
 
@@ -186,35 +191,48 @@ internal static class WorkedTimeCalculator
     }
 
     /// <summary>
-    /// The breaks of the schedule pending classification (RN-026 "Pausa sin clasificar"): those no break with its type matched (<see cref="Match"/>) whose
-    /// window a break without its type overlaps or, while that break has no end, contains its start. Every candidate is pending, without choosing a type by
-    /// a tie-break: reserving one is neither approving a type nor proof that it was taken, so it is not deducted and raises neither
-    /// <see cref="BreakOverrun"/> nor <see cref="BreakNotRecorded"/>. One a break with its type already matched is never reserved.
+    /// The breaks of the schedule pending classification (RN-026 "Pausa sin clasificar"), by their ordinal in the plan, each with the breaks without their
+    /// type that reserve it: those no break with its type matched (<see cref="Match"/>) whose window a break without its type overlaps or, while that break
+    /// has no end, contains its start. Every candidate is pending, without choosing a type by a tie-break, and keeps every break that reserves it (many to
+    /// many): reserving one is neither approving a type nor proof that it was taken, so it is not deducted and raises neither <see cref="BreakOverrun"/>
+    /// nor <see cref="BreakNotRecorded"/>. One a break with its type already matched is never reserved.
     /// </summary>
     /// <remarks>
     /// <c>SUPUESTO</c> (owner decision of 28-Dec-2026, docs PR #563, 03 RN-026 "Pausa sin clasificar", not merged yet; BLK-F1-016 part 16a of the
     /// alignment): until HR classifies a <c>BreakStart</c> without its type, no minute of the windows it touches is deducted automatically. Classifying it
     /// later is a new fact that recalculates its date (RN-223), never the history in bulk.
     /// </remarks>
-    private static HashSet<PlannedBreak> Reserve(Pairing pairing, IReadOnlyList<PlannedBreak> planned, HashSet<PlannedBreak> matched)
+    private static Dictionary<int, List<TakenBreak>> Reserve(Pairing pairing, IReadOnlyList<PlannedBreak> planned, HashSet<PlannedBreak> matched)
     {
-        var pending = new HashSet<PlannedBreak>(ReferenceEqualityComparer.Instance);
+        var pending = new Dictionary<int, List<TakenBreak>>();
         foreach (var breakTaken in pairing.Segments.SelectMany(static segment => segment.Breaks).Where(static breakTaken => breakTaken.Start.BreakType is null))
         {
             var start = breakTaken.Start.At;
             var end = breakTaken.End?.At ?? start;
-            foreach (var candidate in planned)
+            for (var ordinal = 0; ordinal < planned.Count; ordinal++)
             {
+                var candidate = planned[ordinal];
                 if (!matched.Contains(candidate)
                     && (Overlap(start, end, candidate.Window) > Duration.Zero || (breakTaken.End is null && candidate.Window.Contains(start))))
                 {
-                    pending.Add(candidate);
+                    if (!pending.TryGetValue(ordinal, out var reservedBy))
+                    {
+                        reservedBy = [];
+                        pending.Add(ordinal, reservedBy);
+                    }
+
+                    reservedBy.Add(breakTaken);
                 }
             }
         }
 
         return pending;
     }
+
+    /// <summary>A break of the schedule pending classification, with the <c>BreakStart</c> that reserve it by their instant and then by their id.</summary>
+    private static PendingBreak Pending(IReadOnlyList<PlannedBreak> planned, int ordinal, List<TakenBreak> reservedBy) =>
+        new(planned[ordinal], ordinal, [.. reservedBy.OrderBy(static breakTaken => breakTaken.Start.At).ThenBy(static breakTaken => breakTaken.Start.PunchId)
+            .Select(static breakTaken => breakTaken.Start.PunchId)]);
 
     /// <summary>The instants of some closed segments.</summary>
     private static IntervalSet Instants(IEnumerable<WorkSegment> segments) =>

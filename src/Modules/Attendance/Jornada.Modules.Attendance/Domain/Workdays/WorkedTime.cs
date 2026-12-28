@@ -51,6 +51,18 @@ internal sealed record DeductedBreak(PlannedBreak Break, IReadOnlyList<Interval>
 /// <param name="Taken">Its interval, from its <c>BreakStart</c> to what closed it; only a closed break of a closed segment is one (P-2).</param>
 internal sealed record UnclassifiedBreak(Guid BreakStartPunchId, Interval Taken);
 
+/// <summary>
+/// A break of the schedule pending the classification of the breaks without their type that touch its window (RN-026 "Pausa sin clasificar"): neither
+/// deducted nor alerted. Reserving it is no confirmed association: it neither approves a type nor proves the break was taken.
+/// </summary>
+/// <param name="Break">The break of the schedule.</param>
+/// <param name="Ordinal">
+/// Its place in the breaks of the plan of the day, from 0: the order of the template of its schedule version (<c>ScheduleVersionId</c>), which
+/// Scheduling keeps for the date (<c>ScheduledHours.Breaks</c>), so the same version and date give it the same ordinal in every recalculation.
+/// </param>
+/// <param name="ReservedBy">The <c>BreakStart</c> without its type that reserve it, by their instant and then by their id: never empty.</param>
+internal sealed record PendingBreak(PlannedBreak Break, int Ordinal, IReadOnlyList<Guid> ReservedBy);
+
 /// <summary>An alert about the breaks of the day (RN-026). Neither changes <c>W_d</c> by itself: they are incidences, not lateness.</summary>
 internal abstract record BreakAlert;
 
@@ -85,8 +97,8 @@ internal sealed record BreakOverrun(Guid BreakStartPunchId, PlannedBreak Break, 
 /// <param name="Unclassified">The breaks taken without their type, in order.</param>
 /// <param name="DeductedBreaks">The breaks of the schedule not punched and deducted, in order.</param>
 /// <param name="PendingBreaks">
-/// The breaks of the schedule pending classification because a break without its type touches their window (RN-026 "Pausa sin clasificar"): neither
-/// deducted nor alerted, in the order of their windows and then of the schedule.
+/// The breaks of the schedule pending classification because a break without its type touches their window (RN-026 "Pausa sin clasificar"), each with
+/// its ordinal in the plan and the breaks that reserve it: neither deducted nor alerted, in the order of their windows and then of their ordinals.
 /// </param>
 /// <param name="Alerts">The alerts about the breaks, in order.</param>
 internal sealed record WorkedTime(
@@ -101,7 +113,7 @@ internal sealed record WorkedTime(
     IReadOnlyList<Interval> EffectiveIntervals,
     IReadOnlyList<UnclassifiedBreak> Unclassified,
     IReadOnlyList<DeductedBreak> DeductedBreaks,
-    IReadOnlyList<PlannedBreak> PendingBreaks,
+    IReadOnlyList<PendingBreak> PendingBreaks,
     IReadOnlyList<BreakAlert> Alerts)
 {
     /// <summary><c>GrossMinutes</c>.</summary>

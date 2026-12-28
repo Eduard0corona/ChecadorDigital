@@ -203,8 +203,10 @@ internal static class WorkdayRecords
 
         writer.WriteEndArray();
 
-        // RN-026 "Pausa sin clasificar": kept apart from the breaks deducted, with the floor of their total once (03 §0.1, INV-06). SUPUESTO: no column
-        // until part 16b (UnclassifiedBreakMinutes in 06), so the API does not show them yet; a row written before has neither array (WorkdayViews).
+        // RN-026 "Pausa sin clasificar": kept apart from the breaks deducted, with the floor of their total once (03 §0.1, INV-06), and each break of the
+        // schedule pending with its ordinal in the plan of the schedule version and the BreakStart that reserve it (many to many), so the link is never
+        // rebuilt from instants or from another schedule. SUPUESTO: no column until part 16b (UnclassifiedBreakMinutes in 06), so the API does not show
+        // them yet; a row written before has neither array, or no link (WorkdayViews).
         writer.WriteStartArray("unclassifiedBreaks");
         foreach (var unclassified in workday.Time.Unclassified)
         {
@@ -221,7 +223,15 @@ internal static class WorkdayRecords
         foreach (var pending in workday.Time.PendingBreaks)
         {
             writer.WriteStartObject();
-            WritePlannedBreak(writer, pending);
+            WritePlannedBreak(writer, pending.Break);
+            writer.WriteNumber("ordinal", pending.Ordinal);
+            writer.WriteStartArray("reservedBy");
+            foreach (var breakStart in pending.ReservedBy)
+            {
+                writer.WriteStringValue(breakStart);
+            }
+
+            writer.WriteEndArray();
             writer.WriteEndObject();
         }
 
