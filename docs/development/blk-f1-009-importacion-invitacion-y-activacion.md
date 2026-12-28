@@ -1849,3 +1849,59 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 - `Jornada.ArchitectureTests`: 241/241.
 
 **Pendiente (9g-3b-2b-2):** la prueba de cero efectos con cobertura válida antes de `Failed` (retomas agotadas, `AllOrNothing` sin filas válidas, `NoRowApplied`), atómica bajo el bloqueo y la transición, y nunca `Failed` para un bloqueo de política o de autoridad (Política vigente).
+
+## 26. Fallo de la confirmación con cero efectos probados (parte 9g-3b-2b-2)
+
+**Base:** #569 (9g-3b-2b-1). **Norma:** 06 ENT-ImportJob, Fallo de la confirmación (P-10, aprobada por el dueño el 28-dic-2026, PR de documentación #570). `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
+
+- **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos de P-10 (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`) y el fallo demostrado del archivo de P-11 (`FileNotVerified` con `ImportFileMissing` o `ImportFileChanged`). Cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
+  0. Lee solo la fila que tiene este intento: el tenant por RLS, el intento, sin detención y dentro de su plazo. Si no la encuentra (un intento viejo, un id que no existe o el job de otro tenant), termina como intento perdido, sin escribir nada y sin lanzar una excepción (revisión técnica 8149211257 de #574). Después revalida la Política vigente con `ImportCommitAuthority.BlockAsync`, en la misma transacción y bajo el bloqueo (revisiones técnicas 8148491884 y 8149211257):
+     - el interruptor del ambiente (`Imports:Enabled`), el tipo, y que el modo admitido corresponda al fallo (`RowsNotValid` solo en `AllOrNothing`, `NoRowApplied` solo en `ValidOnly`); si no, `ApplyNotAvailable`;
+     - el contrato de encargo vigente; si no, `DpaNotAccepted`;
+     - la membresía, el permiso y el alcance de quien confirma sobre las **unidades que nombran las filas** (patrón, centro y área de cada fila del archivo, resueltos al planear). Un alcance que no está vacío no basta: salvo que sea todo el tenant, cada unidad debe estar en él. Sin las unidades (archivo ausente o cambiado de P-11, o sin plan) la autoridad no se puede demostrar y se detiene con `AuthorNotAllowed`. Con alcance de todo el tenant, P-11 sigue pasando a `Failed`.
+     Un bloqueo detiene el job con su propio motivo y nunca lo lleva a `Failed`. `FailOrHaltAsync` devuelve el motivo que de verdad escribió (`ImportCommitEnded`), y el paso, la bitácora 3924 y el nuevo 3930 de la toma lo usan (MINOR 5073452139). La toma del turno también revisa ahora `Imports:Enabled` antes de cualquier efecto.
+  1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated`, ninguna con `NormalizedJson` (una evidencia, también fuera de `Applied`, o una forma que este corte no clasifica; condición 5, 8145501588 de #569) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
+  1b. Sin efectos, comprueba que los conteos de diagnóstico cuadren con las filas: `TotalRows` = `ValidRows` + `ErrorRows`, cada uno igual al número de filas en ese estado, y ninguna fila de más. Si no cuadran, se detiene con `EffectsNotReconciled` (8148491884). Con efectos, se detiene con su propio motivo.
+  2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo (o el código del archivo en P-11), limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
+  3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit`. La alerta a operación es el registro 3928 con el `FailureCode` (fallos de las filas y del archivo; `HaltImportCommitCommand` devuelve si el job falló o se detuvo), o el 3929 cuando fallan las retomas agotadas; nunca el 3924 ni el 3922 de una detención (MAJOR 5073244914 de #574).
+  4. Conserva las `ImportJobRow` y no escribe `ImportReceipt`. `CommitMode`, `AdmissionSequence` y `ProvenanceVersion` no cambian, y el archivo se puede volver a subir.
+  5. Si la prueba no pasa o el *compare-and-set* no afecta una fila, se detiene con el mismo motivo (`HaltAsync`).
+- **Dónde se usa:**
+  - las retomas agotadas, en la toma del turno;
+  - un `AllOrNothing` con una fila no válida, en el lote (`ApplyAllImportRowsHandler`) y en el rechazo (`RefuseImportRowsHandler`);
+  - el cierre sin filas aplicadas (`CloseImportCommitHandler`: `RowsNotValid` en `AllOrNothing` y `NoRowApplied` en `ValidOnly`).
+
+  - el fallo **demostrado** del archivo durante la confirmación (P-11, aprobada por el dueño el 28-dic-2026, opción (a), con la precisión técnica 8146996277 de #570):
+    - el plan devuelve `FileNotVerified` con `ImportFileMissing` solo si el almacén responde que el blob esperado no existe (un acceso denegado, un tiempo agotado o un contenedor ausente lanzan, y el intento se reintenta);
+    - lo devuelve con `ImportFileChanged` solo tras una lectura completa con otro SHA-256;
+    - `HaltImportCommitCommand` lleva ese código y pasa por `FailOrHaltAsync`: sin efectos, `Failed` con el código del archivo como `FailureCode` y `reason`; con efectos, detenido con `FileNotVerified`;
+    - sin un fallo demostrado, se detiene con `FileNotVerified` aunque no haya efectos: un archivo más largo de lo admitido (no se leyó completo), uno que el lector no interpreta y una fila de la validación que el lector no produce con el hash correcto.
+
+  Los demás motivos siguen siendo una detención: `KeyConflict`, `ApplyNotAvailable`, `AuthorNotAllowed`, `DpaNotAccepted` y `EffectsNotReconciled`.
+- **`GET /imports/{id}` y `/errors`** (07 §3, ajustado en #570; recomendación técnica 8146250372):
+  - La fase de un `Failed` se reconoce por la admisión registrada (`AdmissionSequence`), no por el código ni por tener filas.
+  - El de una confirmación conserva sus conteos de diagnóstico con `AppliedRows` = 0, y `/errors` pagina sus filas `Error` junto con `fileProblem`, con el motivo.
+  - El de una validación, o uno sin admisión, conserva el contrato anterior: conteos en 0 y `/errors` vacío con `fileProblem`.
+  - Se actualizaron las descripciones de los dos endpoints, `openapi/v1.json` y el cliente generado (`packages/api-client`). Ninguna pantalla de la web consume `fileProblem` ni los conteos de un `Failed`.
+- **`ImportFailureCodes`** gana `RowsNotValid` y `NoRowApplied`, con su mensaje genérico. El de `RetriesExhausted` ya no habla solo de la validación. **`OrganizationAudit.Actions.ImportCommitFailed`** es la acción nueva.
+- Un efecto marcado con el job lo detecta primero la reconciliación de la toma (`EffectsNotReconciled`, §25). La comprobación propia del fallo cubre el que aparece después de esa reconciliación.
+
+**Pruebas (`ImportValidationTests`):**
+- Retomas agotadas sin efectos: `Failed` con `FailureCode` `RetriesExhausted`, una sola `ImportCommitFailed`, sin detención, filas conservadas, sin recibo y la admisión intacta.
+- `AllOrNothing`: c1 falla con `RowsNotValid`, y su vista muestra 2/1/1 con 0 aplicadas y `/errors` pagina la fila 3 junto con `fileProblem`; c2, con un efecto marcado, se detiene; el mismo archivo de c1 se vuelve a subir y validar.
+- Una fila cuya clave ya no es la validada falla con `RowsNotValid` y un archivo cambiado con `ImportFileChanged`; las detenciones por contrato, autor y alcance siguen siendo detenciones.
+- La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
+- Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno; incluye un archivo que ya no está, que falla con `ImportFileMissing`, y una fila que el archivo no produce con el hash correcto, que se detiene con `FileNotVerified` sin `FailureCode`. Una entrega repetida del job fallido no hace nada (una sola `ImportCommitFailed`, sin recibo), y un almacén que no responde no demuestra ausencia: el intento cae y se reintenta, sin `FailureCode` ni bitácora.
+- Nueva: `RF_ADM_007_the_failure_halts_instead_without_coverage_with_a_count_or_a_mark_out_of_place_or_with_its_policy_revoked`. Con el intento vigente y `RefuseImportRowsCommand`, catorce casos se detienen sin `FailureCode` y con el motivo escrito en el paso: sin cobertura, otra versión, `AppliedRows` sin filas `Applied`, una marca en `Employee` y otra en `EmployeeAssignment`, una fila `Isolated`, `NormalizedJson` fuera de `Applied`, conteos que no cuadran, el contrato revocado, el autor suspendido, el interruptor apagado, `RowsNotValid` en `ValidOnly`, el permiso conservado solo en otro centro y un alcance parcial sin las unidades. El control positivo, con un autor cuyo alcance es solo el centro de las filas y esas unidades, pasa a `Failed` (MINOR 5073246669, 5073452139 y 5073466334; 8148491884 y 8149211257).
+- Nueva: `RF_ADM_007_a_failure_with_an_attempt_that_is_not_the_holder_is_lost_without_effects`: un intento viejo, un id que no existe y el job visto desde otro tenant terminan como intento perdido, sin auditoría y sin soltar el turno de quien lo tiene.
+- Nueva: `RF_ADM_007_retakes_exhausted_with_the_policy_revoked_halt_with_its_reason_and_log_it_and_the_switch_off_halts_the_take`: retomas agotadas con el contrato revocado se detienen con `DpaNotAccepted` y registran 3930, nunca 3929 ni 3922. Con el interruptor apagado, la toma se detiene con `ApplyNotAvailable` sin ningún efecto.
+- Mutaciones que dejan alguna prueba en rojo: quitar la marca de `Employee`, `NormalizedJson` o `Isolated` de `ZeroEffectsAsync`; lanzar en vez de devolver «perdido»; registrar el motivo pedido en vez del escrito; aceptar cualquier modo; no revisar el interruptor en la frontera o en la toma; aceptar un alcance no vacío sin revisar las unidades, o sin unidades; enviar la detención por política al 3922.
+- Nueva: `RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails`. El archivo cambia después de aplicar E-997: la retoma se detiene con `FileNotVerified` y conserva la fila aplicada, sin `Failed`.
+- MINOR 5072136539 de #569: la cerca también se prueba con un job admitido con otra versión (`ProvenanceVersion + 1`): no aplica filas, se detiene con `EffectsNotReconciled` y conserva la versión.
+- Mutaciones: quitar la comprobación propia de cero efectos, o debilitar la cerca a «no nula», deja su prueba en rojo.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Integración `*Import*`: 62/62, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
+- `Jornada.Modules.Organization.Tests`: 789/789.
+- `Jornada.ArchitectureTests`: 241/241.

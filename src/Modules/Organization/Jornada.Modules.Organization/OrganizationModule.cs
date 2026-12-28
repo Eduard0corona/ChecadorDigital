@@ -57,6 +57,7 @@ public static class OrganizationModule
         services.AddScoped<IPersonAccess, PersonAccessReader>();
         services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
+        services.AddScoped<Importing.ImportCommitAuthority>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IReportStructure, ReportStructureQueries>();
         services.AddScoped<IMinorWorkers, MinorWorkerQueries>();

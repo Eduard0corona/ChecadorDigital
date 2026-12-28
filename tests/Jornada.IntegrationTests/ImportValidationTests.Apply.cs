@@ -202,7 +202,7 @@ public sealed partial class ImportValidationTests
     }
 
     [Fact]
-    public async Task RF_ADM_007_all_or_nothing_registers_every_row_or_none_and_halts_without_effects_when_a_row_is_not_valid()
+    public async Task RF_ADM_007_all_or_nothing_registers_every_row_or_none_and_fails_without_effects_when_a_row_is_not_valid_or_halts_with_them()
     {
         await using var world = await WorldAsync();
 
@@ -214,7 +214,7 @@ public sealed partial class ImportValidationTests
             "E-301,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,,HEGG560427MVZRRL04",
             "E-302,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,,");
 
-        // c2: a row with an error since the validation: none applies (06 sends it to Failed with the proof of zero effects, part 9g-3b-2; here it halts).
+        // c2: a row with an error since the validation: none applies; with an effect marked with the job, the proof of zero effects does not pass.
         var c2 = await world.ValidatedAsync(
             TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-311,ALF990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,", "E-312,ZZZ990101AB1,Iván,Mar,2026-01-01,mensual,CDMX-01,,");
 
@@ -226,15 +226,40 @@ public sealed partial class ImportValidationTests
         await world.AdmitAsync(TestDatabase.TenantA, c2, sequence: 2, "AllOrNothing");
         await world.AdmitAsync(TestDatabase.TenantA, c3, sequence: 3, "AllOrNothing");
 
-        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Committing", "RowsNotValid", false, 0, 0));
+        // c1 fails (06, Fallo de la confirmación; P-10): nothing applied, nothing isolated and nothing marked with the job, proven in the transaction.
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, c1)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, c1)).ShouldBe("RowsNotValid");
+
+        // GET /imports/{id} keeps the counts of diagnosis with none applied, and /errors pages the row with errors next to the reason (07 §3; P-10).
+        var view = await world.ViewAsync(TestDatabase.TenantA, c1);
+        (view.Status, view.TotalRows, view.ValidRows, view.ErrorRows, view.AppliedRows, view.FailureCode, view.HaltReason)
+            .ShouldBe(("Failed", 2, 1, 1, 0, "RowsNotValid", (string?)null));
+        view.FailureMessage.ShouldNotBeNull().ShouldContain("todo o nada");
+        var errors = await world.ErrorsAsync(TestDatabase.TenantA, c1);
+        errors.FileProblem.ShouldNotBeNull().Code.ShouldBe("RowsNotValid", "the reason next to the rows (8146250372 on #570)");
+        errors.Items.Select(static item => item.RowNumber).ShouldBe([3]);
+        errors.NextCursor.ShouldBeNull();
         (await world.RowsAsync(TestDatabase.TenantA, c1)).Select(static row => (row.Number, row.Status)).ShouldBe([(2, "Valid"), (3, "Error")], "the refused row, the other kept");
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employee WHERE FamilyName IN (N'Zamora', N'Ríos');")).ShouldBe(0, "every row or none");
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employee WHERE CurpBlindIndex IS NOT NULL;")).ShouldBe(0);
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'EmployeeCreated';")).ShouldBe(0, "rolled back with its worker");
         var (action, scope) = (await world.CommitAuditAsync(TestDatabase.TenantA, c1)).ShouldHaveSingleItem();
-        (action, JsonDocument.Parse(scope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitHalted", "RowsNotValid"));
+        (action, JsonDocument.Parse(scope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitFailed", "RowsNotValid"));
 
-        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c2)).ShouldBe(new CommitState("Committing", "RowsNotValid", false, 0, 0));
+        // c2 has an effect marked with the job (a closed historical relation inserted with its provenance): never Failed. The reconciliation of the take
+        // already sees an effect without evidence and halts before any row (06, Procedencia de los efectos, condition 5); the proof of zero effects of the
+        // failure (FailOrHaltAsync) would refuse it too (06, Transiciones: "si la comprobación no pasa ... queda detenida").
+        await world.ExecuteAsync(
+            TestDatabase.TenantA,
+            $"""
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, TerminationDate, TerminationReasonCode, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc, SourceImportJobId)
+            SELECT NEWID(), TenantId, EmployeeId, EmployerId, 'X-001', '2020-01-01', '2020-01-01', '2020-12-31', 'EmployerTransfer', 0, PayPeriodFrequency, CreatedAtUtc, '{c2}'
+            FROM org.Employment WHERE EmployeeNumber = 'J-001';
+            """);
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.Employment WHERE SourceImportJobId = '{c2}';")).ShouldBe(1);
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, c2)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, c2)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, c2)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
         (await world.RowsAsync(TestDatabase.TenantA, c2)).Select(static row => row.Status).ShouldBe(["Valid", "Error"]);
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-311';")).ShouldBe(0);
 
@@ -242,7 +267,18 @@ public sealed partial class ImportValidationTests
         (await world.RowsAsync(TestDatabase.TenantA, c3)).Select(static row => row.Status).ShouldBe(["Applied", "Applied"]);
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{c3}' AND CommitMode = 'AllOrNothing' AND AppliedRows = 2;")).ShouldBe(1);
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(1);
-        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' OR FailureCode IS NOT NULL;")).ShouldBe(0, "never Failed in this cut");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' AND FailureCode = 'RowsNotValid' AND HaltReason IS NULL AND Id = '{c1}';"))
+            .ShouldBe(1);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(1, "only c1");
+
+        // Failed leaves the deduplication (CA2): the same file is uploaded and validated again as a new import.
+        var again = await world.ValidatedAsync(
+            TestDatabase.TenantA,
+            T0.AddMinutes(3),
+            CurpHeader,
+            "E-301,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,,HEGG560427MVZRRL04",
+            "E-302,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,,");
+        again.ShouldNotBe(c1);
     }
 
     [Fact]
@@ -380,22 +416,32 @@ public sealed partial class ImportValidationTests
         (await world.RowsAsync(TestDatabase.TenantA, elsewhere)).ShouldHaveSingleItem().Status.ShouldBe("Valid", "kept for a resumption");
         world.Authors.Access = Authors.WholeTenant;
 
-        // The file is no longer the version validated.
+        // The file is no longer the version validated: without effects it fails with ImportFileChanged (06 ENT-ImportJob, Fallo de la confirmación; P-11),
+        // with ImportCommitFailed and its rows kept.
         world.Files.Replace(changed, File("E-604,ALF990101AB1,Otra,Persona,2026-01-01,mensual,CDMX-01,,"));
-        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, changed)).HaltReason.ShouldBe("FileNotVerified");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, changed)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, changed)).ShouldBe("ImportFileChanged");
+        var (fileAction, fileScope) = (await world.CommitAuditAsync(TestDatabase.TenantA, changed)).ShouldHaveSingleItem();
+        (fileAction, JsonDocument.Parse(fileScope).RootElement.GetProperty("reason").GetString()).ShouldBe(("ImportCommitFailed", "ImportFileChanged"));
+        (await world.RowsAsync(TestDatabase.TenantA, changed)).ShouldNotBeEmpty("the rows stay (P-10)");
 
         // The key the validation wrote is not the one recomputed now: the row is refused, never its hash rewritten (resolution 8073872451).
         await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJobRow SET BusinessKeySha256 = 0x{new string('0', 64)} WHERE ImportJobId = '{rekeyed}';");
-        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, rekeyed)).HaltReason.ShouldBe("RowsNotValid");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, rekeyed)).Status.ShouldBe("Failed", "an AllOrNothing without effects (P-10)");
+        (await world.FailureCodeAsync(TestDatabase.TenantA, rekeyed)).ShouldBe("RowsNotValid");
         var refused = (await world.RowsAsync(TestDatabase.TenantA, rekeyed)).ShouldHaveSingleItem();
         refused.Status.ShouldBe("Error");
         JsonDocument.Parse(refused.Errors.ShouldNotBeNull()).RootElement[0].GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("ya no es la que se validó");
         (await world.KeyAsync(TestDatabase.TenantA, rekeyed, 2)).ShouldBe(new byte[32], "the hash kept as it was");
 
-        // None of them registered anybody nor wrote a receipt; never Failed.
+        // None of them registered anybody nor wrote a receipt. Only the definitive failures failed without effects: the AllOrNothing whose row stopped being
+        // valid (P-10) and the file that changed (P-11); a block of policy or of authority (the agreement, the author, their scope) halts, never Failed
+        // (06, Política vigente).
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber LIKE 'E-60%';")).ShouldBe(0);
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
-        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(0);
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' AND Id = '{rekeyed}';")).ShouldBe(1);
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' AND Id = '{changed}';")).ShouldBe(1);
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(2, "only rekeyed and changed");
         world.Logs.ShouldNotLeak(world.Files, "E-601", "E-605", "Zamora");
     }
 
@@ -528,29 +574,235 @@ public sealed partial class ImportValidationTests
         (await world.RunCommitAsync(world.One, TestDatabase.TenantA, orphan)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 1, 1));
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-902';")).ShouldBe(0, "no row more");
 
-        // Condition 6: a job admitted without the coverage of this writer (a NULL, as an earlier writer leaves it) is uncertain coverage. The take of the
-        // Worker reconciles it and halts before any row; and a write that applies rows never passes the fence, with the attempt that holds the turn.
-        await world.AdmitAsync(TestDatabase.TenantA, uncovered, sequence: 2, "ValidOnly", covered: false);
-        var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, uncovered);
+        // Condition 6: a job admitted without the coverage of this writer (a NULL, as an earlier writer leaves it, or another version, as a later one would)
+        // is uncertain coverage. A write that applies rows never passes the fence, with the attempt that holds the turn; the take of the Worker reconciles
+        // it and halts before any row; the coverage is never filled in nor rewritten (MINOR 5072136539 of #569: a fence weakened to "not null" fails here).
         var site = Guid.Parse(await world.TextOfAsync(TestDatabase.TenantA, "SELECT CONVERT(nvarchar(36), Id) FROM org.WorkSite WHERE Code = 'CDMX-01';"));
-        var work = new ImportRowWork(
-            2,
-            ImportBusinessKey.Employees(TestDatabase.TenantA, Alfa, "E-921"),
-            new NewEmployeeDraft(
-                new PersonDraft("Eva", "Luna", null, "Eva", null, null, true, null, null, null, null, null, false),
-                new EmploymentDraft(Alfa, "E-921", "2026-01-01", null, false, "Monthly"),
-                new AssignmentDraft(site, null, null)));
         var author = UserId.From(Guid.NewGuid());
-        (await World.SendAsync(world.One, TestDatabase.TenantA, new ApplyImportRowCommand(uncovered, taken.AttemptId!.Value, "Employees", 2, author, EmployeeScope.WholeTenant, work)))
-            .Error!.Code.ShouldBe("ImportAttemptLost");
-        (await World.SendAsync(world.One, TestDatabase.TenantA, new ApplyAllImportRowsCommand(uncovered, taken.AttemptId!.Value, "Employees", 2, author, EmployeeScope.WholeTenant, [work], [])))
-            .Error!.Code.ShouldBe("ImportAttemptLost");
-        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AttemptId = NULL, LastProgressAtUtc = NULL WHERE Id = '{uncovered}' AND AttemptId = '{taken.AttemptId}';");
-        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, uncovered)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 0, 0));
-        (await world.RowsAsync(TestDatabase.TenantA, uncovered)).Select(static row => row.Status).ShouldBe(["Valid", "Valid"]);
-        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber LIKE 'E-92%';")).ShouldBe(0);
-        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{uncovered}' AND ProvenanceVersion IS NULL;")).ShouldBe(1, "never filled in");
+        var later = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0.AddMinutes(2), Header, "E-931,ALF990101AB1,Olga,Sol,2026-01-01,mensual,CDMX-01,,", "E-932,ALF990101AB1,Raúl,Mar,2026-01-01,mensual,CDMX-01,,");
+        foreach (var (job, sequence, coverage, number, given) in new (Guid, long, byte?, string, string)[]
+                 {
+                     (uncovered, 2, null, "E-921", "Eva"),
+                     (later, 3, ImportVocabulary.ProvenanceVersion + 1, "E-931", "Olga"),
+                 })
+        {
+            await world.AdmitAsync(TestDatabase.TenantA, job, sequence, "ValidOnly", coverage);
+            var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+            var work = new ImportRowWork(
+                2,
+                ImportBusinessKey.Employees(TestDatabase.TenantA, Alfa, number),
+                new NewEmployeeDraft(
+                    new PersonDraft(given, "Luna", null, given, null, null, true, null, null, null, null, null, false),
+                    new EmploymentDraft(Alfa, number, "2026-01-01", null, false, "Monthly"),
+                    new AssignmentDraft(site, null, null)));
+            (await World.SendAsync(world.One, TestDatabase.TenantA, new ApplyImportRowCommand(job, taken.AttemptId!.Value, "Employees", sequence, author, EmployeeScope.WholeTenant, work)))
+                .Error!.Code.ShouldBe("ImportAttemptLost", number);
+            (await World.SendAsync(world.One, TestDatabase.TenantA, new ApplyAllImportRowsCommand(job, taken.AttemptId!.Value, "Employees", sequence, author, EmployeeScope.WholeTenant, [work], [])))
+                .Error!.Code.ShouldBe("ImportAttemptLost", number);
+            await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJob SET AttemptId = NULL, LastProgressAtUtc = NULL WHERE Id = '{job}' AND AttemptId = '{taken.AttemptId}';");
+            (await world.RunCommitAsync(world.One, TestDatabase.TenantA, job)).ShouldBe(new CommitState("Committing", "EffectsNotReconciled", false, 0, 0), number);
+            (await world.RowsAsync(TestDatabase.TenantA, job)).Select(static row => row.Status).ShouldBe(["Valid", "Valid"], number);
+            var kept = coverage is { } value ? $"= {value}" : "IS NULL";
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND ProvenanceVersion {kept};")).ShouldBe(1, $"{number}: never filled in nor rewritten");
+        }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber LIKE 'E-92%' OR EmployeeNumber LIKE 'E-93%';")).ShouldBe(0);
         (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take()
+    {
+        await using var world = await WorldAsync();
+        var clean = await world.ValidatedAsync(TestDatabase.TenantA, T0, Header, "E-941,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        var marked = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(1), Header, "E-951,ALF990101AB1,Eva,Luna,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, clean, sequence: 1, "AllOrNothing");
+        await world.AdmitAsync(TestDatabase.TenantA, marked, sequence: 2, "AllOrNothing");
+
+        // An AllOrNothing whose row is refused, with the attempt that holds the turn: nothing applied, isolated nor marked, so it fails (P-10).
+        var first = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, clean);
+        (await World.SendAsync(world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(clean, first.AttemptId!.Value, "Employees", 1, [new(2, "[]")], ImportHaltReasons.RowsNotValid)))
+            .Value!.Outcome.ShouldBe(ImportApplyOutcome.Failed);
+        (await world.StateAsync(TestDatabase.TenantA, clean)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+
+        // The same failure after an effect marked with the job appeared past the reconciliation of the take: the proof of its own transaction sees it, so
+        // it halts with the reason instead of failing (06, Transiciones: "si la comprobación no pasa ... queda detenida").
+        var second = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, marked);
+        await world.ExecuteAsync(
+            TestDatabase.TenantA,
+            $"""
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, TerminationDate, TerminationReasonCode, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc, SourceImportJobId)
+            SELECT NEWID(), TenantId, EmployeeId, EmployerId, 'X-002', '2020-01-01', '2020-01-01', '2020-12-31', 'EmployerTransfer', 0, PayPeriodFrequency, CreatedAtUtc, '{marked}'
+            FROM org.Employment WHERE EmployeeNumber = 'J-001';
+            """);
+        (await World.SendAsync(world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(marked, second.AttemptId!.Value, "Employees", 2, [new(2, "[]")], ImportHaltReasons.RowsNotValid)))
+            .Value!.Outcome.ShouldBe(ImportApplyOutcome.Halted);
+        (await world.StateAsync(TestDatabase.TenantA, marked)).ShouldBe(new CommitState("Committing", "RowsNotValid", false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, marked)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, marked)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+
+        // The file is gone before any effect: it fails with ImportFileMissing (P-11), never with a reason of the rows.
+        var gone = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(2), Header, "E-991,ALF990101AB1,Olga,Sol,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, gone, sequence: 3, "ValidOnly");
+        world.Files.Remove(gone);
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, gone)).ShouldBe(new CommitState("Failed", null, false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, gone)).ShouldBe("ImportFileMissing");
+        world.Logs.Text().ShouldContain("|3928|", customMessage: "the alert of a failure, never 3924 halted (MAJOR 5073244914 of #574)");
+        (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitFailed");
+        (await world.RunCommitAsync(world.Two, TestDatabase.TenantA, gone)).Status.ShouldBe("Failed", "a repeated delivery does nothing");
+        (await world.CommitAuditAsync(TestDatabase.TenantA, gone)).Count.ShouldBe(1, "ImportCommitFailed once, never repeated");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{gone}';")).ShouldBe(0);
+
+        // The right hash, but a row the validation wrote that the file does not produce: no demonstrated failure of the file (an inconsistency of the
+        // evidence or of the reader), so it halts with FileNotVerified even without effects, never Failed with ImportFileChanged (P-11, precision
+        // 8146996277 on #570).
+        var skewed = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(3), Header, "E-995,ALF990101AB1,Raúl,Mar,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, skewed, sequence: 4, "ValidOnly");
+        await world.ExecuteAsync(TestDatabase.TenantA, $"UPDATE org.ImportJobRow SET RowNumber = 99 WHERE ImportJobId = '{skewed}' AND RowNumber = 2;");
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, skewed)).ShouldBe(new CommitState("Committing", "FileNotVerified", false, 0, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, skewed)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, skewed)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+
+        // Storage that does not answer (a denied access, a timeout) demonstrates no absence: the attempt falls and is retried, never ImportFileMissing.
+        var unreachable = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(4), Header, "E-996,ALF990101AB1,Sara,Paz,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, unreachable, sequence: 5, "ValidOnly");
+        world.Files.FailReads = true;
+        var fallen = await world.RunCommitAsync(world.One, TestDatabase.TenantA, unreachable);
+        world.Files.FailReads = false;
+        (fallen.Status, fallen.HaltReason, fallen.AppliedRows).ShouldBe(("Committing", (string?)null, 0));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, unreachable)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, unreachable)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_the_failure_halts_instead_without_coverage_with_a_count_or_a_mark_out_of_place_or_with_its_policy_revoked()
+    {
+        await using var world = await WorldAsync();
+        var employer = await world.GuidAsync(TestDatabase.TenantA, "SELECT Id FROM org.Employer WHERE Rfc = 'ALF990101AB1';");
+        var site = await world.GuidAsync(TestDatabase.TenantA, "SELECT TOP (1) Id FROM org.WorkSite WHERE Code = 'CDMX-01';");
+        IReadOnlyList<ImportUnit> units = [new(employer, site, null)];
+        var hrOfTheSite = new PersonAccess(TenantMemberStatus.Active, null, [new AssignedRole(Roles.HrGeneralist, AssignmentScope.WorkSite, site)]);
+        var hrElsewhere = new PersonAccess(TenantMemberStatus.Active, null, [new AssignedRole(Roles.HrGeneralist, AssignmentScope.WorkSite, Guid.NewGuid())]);
+
+        // Each case: a confirmation whose row is refused with the attempt that holds the turn (RefuseImportRowsCommand, past the reconciliation of the take),
+        // so FailOrHaltAsync itself decides. None reaches Failed: a precondition of the proof or a guard of the policy in force does not hold, so it halts
+        // with the reason really written, in the row and in the step that the job logs, and keeps everything (06, Fallo de la confirmación and Política
+        // vigente; MINOR 5073246669, 5073452139 and 5073466334, owner technical reviews 8148491884 and 8149211257 on #574).
+        var cases = new (string Name, string Mode, byte? Coverage, string Sql, int Row, Action<World>? Before, IReadOnlyList<ImportUnit>? Units, string Halt)[]
+        {
+            ("no coverage", "AllOrNothing", null, "", 2, null, units, "RowsNotValid"),
+            ("another version", "AllOrNothing", (byte)(ImportVocabulary.ProvenanceVersion + 1), "", 2, null, units, "RowsNotValid"),
+            ("AppliedRows without rows Applied", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET AppliedRows = 1 WHERE Id = '{job}';", 2, null, units, "RowsNotValid"),
+            ("a mark in Employee", "AllOrNothing", ImportVocabulary.ProvenanceVersion, """
+                INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState, SourceImportJobId)
+                VALUES (NEWID(), CAST(SESSION_CONTEXT(N'TenantId') AS uniqueidentifier), N'Marca', N'Sola', N'Marca', 1, 0, 'Active', '{job}');
+                """, 2, null, units, "RowsNotValid"),
+            ("a mark in EmployeeAssignment", "AllOrNothing", ImportVocabulary.ProvenanceVersion, """
+                INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, DepartmentId, Position, ValidFrom, ValidTo, CreatedAtUtc, SourceImportJobId)
+                SELECT NEWID(), e.TenantId, e.EmployeeId, w.Id, NULL, NULL, '2020-01-01', '2020-06-01', e.CreatedAtUtc, '{job}'
+                FROM org.Employment AS e CROSS JOIN (SELECT TOP (1) Id FROM org.WorkSite WHERE Code = 'CDMX-01') AS w WHERE e.EmployeeNumber = 'J-001';
+                """, 2, null, units, "RowsNotValid"),
+            ("a row Isolated", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJobRow SET Status = 'Isolated' WHERE ImportJobId = '{job}';", 99, null, units, "RowsNotValid"),
+            ("an evidence outside Applied", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJobRow SET NormalizedJson = N'{}' WHERE ImportJobId = '{job}';", 2, null, units, "RowsNotValid"),
+            ("counts that do not square", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET ValidRows = ValidRows + 1, TotalRows = TotalRows + 1 WHERE Id = '{job}';", 2, null, units, "EffectsNotReconciled"),
+            ("the agreement revoked", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, static world => world.Authors.DpaAccepted = false, units, "DpaNotAccepted"),
+            ("the author suspended", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, static world => world.Authors.Access = new PersonAccess(TenantMemberStatus.Suspended, null, []), units, "AuthorNotAllowed"),
+            ("the switch of the environment off", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, static world => world.Switch.Enabled = false, units, "ApplyNotAvailable"),
+            ("RowsNotValid in ValidOnly", "ValidOnly", ImportVocabulary.ProvenanceVersion, "", 2, null, units, "ApplyNotAvailable"),
+            ("the permission kept in another work site", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, world => world.Authors.Access = hrElsewhere, units, "AuthorNotAllowed"),
+            ("a partial scope without the units", "AllOrNothing", ImportVocabulary.ProvenanceVersion, "", 2, world => world.Authors.Access = hrOfTheSite, null, "AuthorNotAllowed"),
+        };
+        var sequence = 0L;
+        foreach (var (name, mode, coverage, sql, row, before, scoped, halt) in cases)
+        {
+            sequence++;
+            var job = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(sequence), Header, $"E-9{sequence:00},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+            await world.AdmitAsync(TestDatabase.TenantA, job, sequence, mode, coverage);
+            var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+            if (sql.Length > 0)
+            {
+                await world.ExecuteAsync(TestDatabase.TenantA, sql.Replace("{job}", job.ToString(), StringComparison.Ordinal));
+            }
+
+            before?.Invoke(world);
+            var step = await World.SendAsync(
+                world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(job, taken.AttemptId!.Value, "Employees", sequence, [new(row, "[]")], ImportHaltReasons.RowsNotValid, scoped));
+            world.Authors.DpaAccepted = true;
+            world.Authors.Access = Authors.WholeTenant;
+            world.Switch.Enabled = true;
+            step.Value!.Outcome.ShouldBe(ImportApplyOutcome.Halted, name);
+            step.Value.HaltReason.ShouldBe(halt, $"{name}: the step, and so the log, name the reason written");
+            (await world.StateAsync(TestDatabase.TenantA, job)).Status.ShouldBe("Committing", name);
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND HaltReason = '{halt}' AND FailureCode IS NULL;")).ShouldBe(1, name);
+            (await world.CommitAuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem(name).Action.ShouldBe("ImportCommitHalted", name);
+        }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(0, "a precondition missing never fails");
+
+        // The positive control: the same failure with an author whose scope is only the work site the rows name, with those units, fails.
+        sequence++;
+        var control = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(sequence), Header, $"E-9{sequence:00},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, control, sequence, "AllOrNothing");
+        var held = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, control);
+        world.Authors.Access = hrOfTheSite;
+        var failed = await World.SendAsync(
+            world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(control, held.AttemptId!.Value, "Employees", sequence, [new(2, "[]")], ImportHaltReasons.RowsNotValid, units));
+        world.Authors.Access = Authors.WholeTenant;
+        failed.Value!.Outcome.ShouldBe(ImportApplyOutcome.Failed);
+        (await world.FailureCodeAsync(TestDatabase.TenantA, control)).ShouldBe("RowsNotValid");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_failure_with_an_attempt_that_is_not_the_holder_is_lost_without_effects()
+    {
+        await using var world = await WorldAsync();
+        var job = await world.ValidatedAsync(TestDatabase.TenantA, T0, Header, "E-901,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, job, 1, "AllOrNothing");
+        var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+
+        // A stale attempt, an id that does not exist and the job seen from another tenant (RLS): lost, never an exception, and nothing written (owner
+        // technical review 8149211257 on #574).
+        var attempts = new (string Name, TenantId Tenant, Guid Job, Guid Attempt)[]
+        {
+            ("a stale attempt", TestDatabase.TenantA, job, Guid.NewGuid()),
+            ("an id that does not exist", TestDatabase.TenantA, Guid.NewGuid(), taken.AttemptId!.Value),
+            ("another tenant", TestDatabase.TenantB, job, taken.AttemptId!.Value),
+        };
+        foreach (var (name, tenant, id, attempt) in attempts)
+        {
+            var ended = await World.SendAsync(world.One, tenant, new HaltImportCommitCommand(id, attempt, ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileMissing));
+            ended.Error!.Code.ShouldBe(ImportValidationRules.AttemptLostCode, name);
+        }
+
+        var state = await world.StateAsync(TestDatabase.TenantA, job);
+        state.Status.ShouldBe("Committing", "the holder keeps the turn");
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND AttemptId = '{taken.AttemptId}' AND HaltedAtUtc IS NULL AND FailureCode IS NULL;"))
+            .ShouldBe(1);
+        (await world.CommitAuditAsync(TestDatabase.TenantA, job)).ShouldBeEmpty();
+        (await world.ScalarAsync(TestDatabase.TenantB, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed' OR HaltedAtUtc IS NOT NULL;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails()
+    {
+        await using var world = await WorldAsync();
+        var half = await world.ValidatedAsync(
+            TestDatabase.TenantA, T0, Header, "E-997,ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,", "E-998,ALF990101AB1,Bruno,Ríos,2026-01-01,mensual,CDMX-01,,");
+        await world.AdmitAsync(TestDatabase.TenantA, half, sequence: 1, "ValidOnly");
+
+        // The worker falls after E-997; then the file changes. The take back reconciles E-997 and reads a file with another SHA-256: a demonstrated failure
+        // of the file, but with an effect, so it halts with FileNotVerified and keeps everything (06, Fallo de la confirmación; P-11).
+        world.FailApplyAt = 2;
+        (await world.RunCommitAsync(world.One, TestDatabase.TenantA, half)).AppliedRows.ShouldBe(1);
+        world.Files.Replace(half, File("E-999,ALF990101AB1,Otra,Persona,2026-01-01,mensual,CDMX-01,,"));
+        world.Clock.Now = world.CommitJobs.Scheduled[^1].At;
+        var state = await world.RunCommitAsync(world.One, TestDatabase.TenantA, half);
+        (state.Status, state.HaltReason, state.AppliedRows).ShouldBe(("Committing", "FileNotVerified", 1));
+        (await world.FailureCodeAsync(TestDatabase.TenantA, half)).ShouldBeNull();
+        (await world.CommitAuditAsync(TestDatabase.TenantA, half)).ShouldHaveSingleItem().Action.ShouldBe("ImportCommitHalted");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-998';")).ShouldBe(0);
     }
 
     [Fact]
