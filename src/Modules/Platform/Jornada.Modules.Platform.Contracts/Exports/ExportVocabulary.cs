@@ -124,6 +124,11 @@ public static class ExportVocabulary
         new("workday.flags", ExportFieldType.Flags),
         new("workday.exempt", ExportFieldType.Boolean),
         new("workday.noAgreement", ExportFieldType.Boolean),
+
+        // RN-026 "Pausa sin clasificar, cálculo provisional" (part 16b of the alignment of BLK-F1-016): a pending concept, never a definitive payment
+        // or deduction; empty, unknown, for a workday of an older calculation. A published template does not change: a new version names them.
+        new("workday.unclassifiedBreakMinutes", ExportFieldType.Minutes),
+        new("workday.unclassifiedBreakPending", ExportFieldType.Boolean),
         new(WorkdayEntryHashes, ExportFieldType.EntryHashes),
     ];
 

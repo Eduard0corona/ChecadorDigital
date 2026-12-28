@@ -93,6 +93,26 @@ public sealed class AuthorityExportRowsTests
     }
 
     [Fact]
+    public void RN_026_a_break_without_its_type_is_exported_as_a_pending_concept_and_a_workday_of_an_older_calculation_as_unknown()
+    {
+        // RN-225 export_as_pending: the minutes as they are and the provisional mark; never zero for what an older calculation did not know.
+        var date = new LocalDate(2027, 3, 3);
+        WorkdayExportRow Row(WorkdayStates flags, int? minutes) => new(
+            Party, ExportFacts.Workday(date, Employer.EmployerId, Site, "America/Monterrey", null, null, flags: flags, unclassifiedBreakMinutes: minutes),
+            DateTimeZone.Utc, DateTimeZone.Utc);
+
+        var pending = Row(WorkdayStates.Provisional | WorkdayStates.UnclassifiedBreakPending, 30);
+        (pending.Value("workday.unclassifiedBreakMinutes"), pending.Value("workday.unclassifiedBreakPending")).ShouldBe(((object?)30, (object?)true));
+        ((IReadOnlyList<string>)pending.Value("workday.flags")!).ShouldBe(["Provisional", "UnclassifiedBreakPending"], "the column of the flags of every template says it");
+
+        var none = Row(WorkdayStates.None, 0);
+        (none.Value("workday.unclassifiedBreakMinutes"), none.Value("workday.unclassifiedBreakPending")).ShouldBe(((object?)0, (object?)false));
+
+        var older = Row(WorkdayStates.Provisional, null);
+        (older.Value("workday.unclassifiedBreakMinutes"), older.Value("workday.unclassifiedBreakPending")).ShouldBe(((object?)null, (object?)null));
+    }
+
+    [Fact]
     public void The_clock_a_device_declared_is_written_as_it_declared_it_with_its_offset()
     {
         var punch = ExportFacts.Punch(Employer.EmployerId, Site, Instant.FromUtc(2027, 3, 3, 15, 0), "America/Tijuana", "America/Monterrey") with

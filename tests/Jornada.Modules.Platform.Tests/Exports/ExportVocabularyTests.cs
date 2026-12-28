@@ -38,6 +38,14 @@ public sealed class ExportVocabularyTests
     }
 
     [Fact]
+    public void A_break_without_its_type_has_its_minutes_and_its_pending_mark_for_a_template_that_names_them()
+    {
+        // RN-026 "Pausa sin clasificar, cálculo provisional" (part 16b of the alignment of BLK-F1-016): the vocabulary grows; no published template changes.
+        ExportVocabulary.Field(ExportVocabulary.Workdays, "workday.unclassifiedBreakMinutes")!.Type.ShouldBe(ExportFieldType.Minutes);
+        ExportVocabulary.Field(ExportVocabulary.Workdays, "workday.unclassifiedBreakPending")!.Type.ShouldBe(ExportFieldType.Boolean);
+    }
+
+    [Fact]
     public void The_references_to_the_chain_are_the_last_field_of_the_workdays_and_of_the_punches_and_no_other_data_set_has_them()
     {
         // 04 REP-028; BLK-F1-031 part 31c-1. Last, so the vocabulary only grows: the fields before them keep their order.
