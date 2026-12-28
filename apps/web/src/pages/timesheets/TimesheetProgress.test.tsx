@@ -422,6 +422,48 @@ describe('The conformity view for HR and managers (no UX id yet, PA-028-60): the
     expect(screen.queryByRole('button', { name: 'Ver más trabajadores' })).toBeNull();
   });
 
+  it('keeps the counters, the rows and the focus when the next page fails, and reads only that page again', async () => {
+    const user = userEvent.setup();
+    let failNext = true;
+    const { sent } = renderProgress(hr, {
+      progress: (search) => {
+        if (search.get('cursor') !== null && failNext) {
+          failNext = false;
+          // A 429 is not retried by the query client (a 5xx is, twice), so the failure reaches the page at once.
+          return { status: 429, body: { status: 429, code: 'RateLimited', traceId: TRACE } };
+        }
+        return {
+          status: 200,
+          body: {
+            weekStart: '2026-12-07',
+            counts: counts(),
+            items: search.get('cursor') === null ? WEEK.slice(0, 3) : WEEK.slice(3),
+            nextCursor: search.get('cursor') === null ? 'c2' : null,
+          },
+        };
+      },
+    });
+
+    const more = await screen.findByRole('button', { name: 'Ver más trabajadores' });
+    await user.click(more);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No pudimos cargar más trabajadores. Lo que ya ves sigue aquí; intenta de nuevo.',
+    );
+    // The rows already read and the counters stay, and the focus is still on the button.
+    expect(screen.getAllByRole('row')).toHaveLength(4);
+    expect(tile('Entregados')).toHaveTextContent(/^Entregados\s*5/);
+    expect(screen.getByRole('button', { name: 'Ver más trabajadores' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Ver más trabajadores' }));
+    expect(await screen.findAllByRole('row')).toHaveLength(6);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(reads(sent)).toEqual([
+      'weekStart=2026-12-07&limit=50',
+      'weekStart=2026-12-07&limit=50&cursor=c2',
+      'weekStart=2026-12-07&limit=50&cursor=c2',
+    ]);
+  });
+
   it('says that the week has no summaries in the scope', async () => {
     renderProgress(hr, {
       progress: () => ({

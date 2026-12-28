@@ -1287,6 +1287,7 @@ De la recomendación técnica del comentario `8166089565`:
 | Fallo y reintento | `WorkdaysFailure` | `says when the progress cannot be read, and reads it again` |
 | D63, 05 §8.5 (la API decide el alcance; la UI solo oculta), `PA-028-60` (comentario `8166089565`) | `menu.ts` (`Timesheet.View` sobre otros), `RequirePermission`, enlace de `TeamTodayPage` | `shows what the API refuses as such (403) …`, `offers the same page to a manager, from the menu and from "Mi equipo hoy" …`, `never shows people to an executive viewer …`, `shows nothing of the week once the session no longer holds Timesheet.View` |
 | WCAG 2.2 AA 2.4.3 y 3.2.2 (revisión `5079426106`): el foco no se pierde al filtrar | `useProgress` (`placeholderData` solo en la misma semana), `Workers` (`updating`, foco al título con «Mostrar todos») | `keeps the focus on the counter while the filter loads, and on the list title after showing everybody` |
+| WCAG 2.2 AA 2.4.3 (revisión `5079585258`): una página siguiente o una relectura que falla no borran lo leído | `Progress` (el error completo solo sin `data`), `Workers` (`moreFailed` junto al botón, `stale`) | `keeps the counters, the rows and the focus when the next page fails, and reads only that page again` |
 | TST-111 (axe a 360 y 1280 px) | — | `tests/e2e/specs/web-admin.spec.ts`, paso 20 |
 
 ### Pruebas
@@ -1307,7 +1308,7 @@ De la recomendación técnica del comentario `8166089565`:
 Con Node 22 (el repositorio pide Node 24):
 
 - `pnpm install --frozen-lockfile`; `pnpm --filter @jornada/web typecheck` y `lint`: correctos.
-- `vitest run src/pages/timesheets/`: 22 pruebas correctas (18 de la página y 4 del módulo). `vitest run src/pages/team/`: 31 correctas. `pnpm --filter @jornada/i18n test`: correcto.
+- `vitest run src/pages/timesheets/`: 23 pruebas correctas (19 de la página y 4 del módulo). `vitest run src/pages/team/`: 31 correctas. `pnpm --filter @jornada/i18n test`: correcto.
 - `pnpm --filter @jornada/e2e typecheck` y `lint`, `pnpm run format:check`: correctos.
 - `python3 tools/check_rf_tests.py`, `check_sec_tests.py` y `check_conventional_commits.py --base origin/main --head HEAD`: OK.
 

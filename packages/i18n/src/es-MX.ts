@@ -1886,6 +1886,10 @@ export const esMX = {
         more: 'Ver más trabajadores',
         loaded: 'Se muestra {{count}} trabajador.',
         loaded_other: 'Se muestran {{count}} trabajadores.',
+        moreFailed:
+          'No pudimos cargar más trabajadores. Lo que ya ves sigue aquí; intenta de nuevo.',
+        stale:
+          'No pudimos volver a leer esta semana. Las cifras y la lista son de la última lectura que sí llegó.',
       },
       status: {
         Pending: 'Esperando al trabajador',

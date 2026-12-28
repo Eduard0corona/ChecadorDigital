@@ -242,7 +242,9 @@ function Progress({
     return <LoadingRows />;
   }
 
-  if (progress.isError) {
+  // Only a read with nothing on screen replaces the page: a next page or a read again that failed keeps the counters, the rows
+  // and the focus, and says so next to them (WCAG 2.4.3).
+  if (progress.isError && progress.data === undefined) {
     return <WorkdaysFailure error={progress.error} onRetry={() => void progress.refetch()} />;
   }
 
@@ -366,6 +368,8 @@ function Progress({
         onShowAll={() => {
           onFilter(null);
         }}
+        moreFailed={progress.isFetchNextPageError}
+        stale={progress.isRefetchError}
         updating={progress.isPlaceholderData}
         week={week}
       />
@@ -382,6 +386,8 @@ function Workers({
   loadingMore,
   onMore,
   onShowAll,
+  moreFailed,
+  stale,
   updating,
 }: {
   week: string;
@@ -391,6 +397,10 @@ function Workers({
   loadingMore: boolean;
   onMore: () => void;
   onShowAll: () => void;
+  /** The next page failed: the rows already read stay, with a notice next to the button. */
+  moreFailed: boolean;
+  /** A read again failed: what is on screen is the last read that arrived. */
+  stale: boolean;
   /** The rows on screen are of the previous filter: they are not shown under the new one. */
   updating: boolean;
 }) {
@@ -495,7 +505,13 @@ function Workers({
           >
             {t(($) => $.page.timesheetProgress.list.more)}
           </Button>
+          {moreFailed && <p role="alert">{t(($) => $.page.timesheetProgress.list.moreFailed)}</p>}
         </div>
+      )}
+      {stale && !moreFailed && (
+        <p className="text-note text-muted-foreground" role="status">
+          {t(($) => $.page.timesheetProgress.list.stale)}
+        </p>
       )}
     </section>
   );
