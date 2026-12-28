@@ -126,6 +126,21 @@ public sealed class DailyFactProjectionTests
     }
 
     [Fact]
+    public void RN_026_the_minutes_without_a_type_of_a_date_are_known_only_when_every_workday_knows_them_and_the_coverage_says_how_many_do()
+    {
+        // A double shift (RN-005): a workday of an older calculation is unknown, so the total of the date is unknown and never the sum of the others.
+        var known = Workday(1, WorkdayStates.None) with { UnclassifiedBreakMinutes = 30 };
+        var none = Workday(2, WorkdayStates.None) with { UnclassifiedBreakMinutes = 0 };
+        var older = Workday(2, WorkdayStates.None);
+        AttendanceDay Of(params CalculatedWorkday[] workdays) => Day(workdays, null, "Fixed", null, null, null, null, "Accepted", 1);
+
+        (Of(known, none).UnclassifiedBreakMinutes, Of(known, none).UnclassifiedBreakCoverage).ShouldBe(((int?)30, 2));
+        (Of(known, older).UnclassifiedBreakMinutes, Of(known, older).UnclassifiedBreakCoverage).ShouldBe(((int?)null, 1));
+        (Of(older).UnclassifiedBreakMinutes, Of(older).UnclassifiedBreakCoverage).ShouldBe(((int?)null, 0));
+        (Of().UnclassifiedBreakMinutes, Of().UnclassifiedBreakCoverage).ShouldBe(((int?)0, 0), "a date without workdays has none to classify");
+    }
+
+    [Fact]
     public void The_values_the_columns_of_text_admit_are_the_ones_the_metrics_read()
     {
         ReportingVocabulary.ScheduleKinds.ShouldBe(Enum.GetNames<Met.ScheduleKind>());
@@ -167,7 +182,7 @@ public sealed class DailyFactProjectionTests
             agreementVersion);
 
     private static CalculatedWorkday Workday(int ordinal, WorkdayStates flags, params Guid[] punches) =>
-        new(ordinal, 1, "rules", "Night", "Night", 480, 0, 0, 0, 480, 0, 0, flags, punches);
+        new(ordinal, 1, "rules", "Night", "Night", 480, 0, 0, 0, 480, 0, 0, null, flags, punches);
 
     /// <summary>TimeTracking as the writer asks it for the punches of the dates: what it was asked, and a fixed answer.</summary>
     private sealed class CountingTimeTracking(IReadOnlyDictionary<LocalDate, PunchCounts> answer) : ITimeTrackingQueries

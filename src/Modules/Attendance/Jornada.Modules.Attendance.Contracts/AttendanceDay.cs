@@ -70,7 +70,19 @@ public sealed record AttendanceDay(
     Instant? ExpectedStart,
     int? RegistrationGraceMinutes,
     string AgreementStatus,
-    int? AgreementVersion);
+    int? AgreementVersion)
+{
+    /// <summary>
+    /// The minutes of the breaks without their type of the workdays of the date (RN-026 "Pausa sin clasificar"; part 16b of the alignment of
+    /// BLK-F1-016): their sum when every workday knows them, null, unknown, when one does not (a double shift with a workday of an older version is not
+    /// summed as if it had none); 0 on a date without workdays. <see cref="UnclassifiedBreakCoverage"/> says how many know them.
+    /// </summary>
+    public int? UnclassifiedBreakMinutes =>
+        Workdays.All(static workday => workday.UnclassifiedBreakMinutes is not null) ? Workdays.Sum(static workday => workday.UnclassifiedBreakMinutes!.Value) : null;
+
+    /// <summary>How many workdays of the date know their minutes of breaks without their type (the coverage of <see cref="UnclassifiedBreakMinutes"/>).</summary>
+    public int UnclassifiedBreakCoverage => Workdays.Count(static workday => workday.UnclassifiedBreakMinutes is not null);
+}
 
 /// <summary>
 /// A calculated workday of a date (06 ENT-WorkdayRecord): what calculated it, how it classifies, its minutes, its flags and the ids of the punches the
@@ -88,7 +100,11 @@ public sealed record AttendanceDay(
 /// <param name="EffectiveMinutes"><c>W_d</c> (RN-026).</param>
 /// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
-/// <param name="Flags">Its flags (RN-031).</param>
+/// <param name="UnclassifiedBreakMinutes">
+/// The minutes of its breaks without their type ("pausa sin clasificar, cálculo provisional", RN-026): neither deducted from <c>W_d</c> nor credited as a
+/// break of a type; null, unknown, when an older version calculated it (part 16b of the alignment of BLK-F1-016).
+/// </param>
+/// <param name="Flags">Its flags (RN-031), <c>UnclassifiedBreakPending</c> among them.</param>
 /// <param name="Punches">
 /// The ids of its punches, the ones out of sequence included (P-4), and then of the invalidated ones that fall in it (RN-020, RN-021), as
 /// <c>att.WorkdayRecord.SegmentsJson</c> keeps them: the punches of its date that <c>ITimeTrackingQueries.CountPunchesByDateAsync</c> counts (04 §2.2,
@@ -107,5 +123,6 @@ public sealed record CalculatedWorkday(
     int EffectiveMinutes,
     int ProvisionalMinutes,
     int DisputedMinutes,
+    int? UnclassifiedBreakMinutes,
     WorkdayStates Flags,
     IReadOnlyList<Guid> Punches);

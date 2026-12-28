@@ -28,9 +28,18 @@ internal static class WorkdayRecords
     /// the schedule it overlapped (credited, deducted, with its <c>BreakOverrun</c>), deducted it when it overlapped none, and has neither
     /// <c>unclassifiedBreaks</c> nor <c>pendingBreaks</c> in <c>SegmentsJson</c>. <c>SUPUESTO:</c> no sweep recalculates the rows of an older version
     /// (there are no productive data yet, and the owner forbids recalculating the history in bulk without authorization): each one is fixed by the next
-    /// recalculation of its date (<c>SUPUESTO</c> 104 of BLK-F2-003); nothing compares this version to queue one.
+    /// recalculation of its date (<c>SUPUESTO</c> 104 of BLK-F2-003); nothing compares this version to queue one. 5 since part 16b of that alignment:
+    /// a row of an older version has no <c>UnclassifiedBreakMinutes</c> and no <c>UnclassifiedBreakPending</c> (<see cref="UnclassifiedBreaksSince"/>).
     /// </summary>
-    public const int CalculationVersion = 4;
+    public const int CalculationVersion = 5;
+
+    /// <summary>
+    /// The first <see cref="CalculationVersion"/> that writes <c>UnclassifiedBreakMinutes</c> and <c>IsUnclassifiedBreakPending</c> (RN-026 "Pausa sin
+    /// clasificar"; part 16b of the alignment of BLK-F1-016): in a row of an older one those minutes are unknown and it never carries
+    /// <c>UnclassifiedBreakPending</c>, whatever the columns keep. The code of a previous version (part 16a included, version 4) rewrites a row without
+    /// touching them (expand, or after a rollback), and writes its own version: that is how a stale value is told apart.
+    /// </summary>
+    public const int UnclassifiedBreaksSince = 5;
 
     /// <summary>The length of <c>RuleSetVersion</c> (06: <c>vc(32)</c>): the first 128 bits of the SHA-256 of <c>PolicyVersionsJson</c>, in hexadecimal.</summary>
     public const int RuleSetVersionLength = 32;
@@ -85,6 +94,7 @@ internal static class WorkdayRecords
         record.EffectiveMinutes = time.EffectiveMinutes;
         record.ProvisionalMinutes = time.ProvisionalMinutes;
         record.DisputedMinutes = time.DisputedMinutes;
+        record.UnclassifiedBreakMinutes = time.UnclassifiedBreakMinutes;
         record.RestDayWorkMinutes = workday.RestDayWorkMinutes;
         record.HolidayWorkMinutes = workday.HolidayWorkMinutes;
         record.IsSundayWork = workday.IsSundayWork;
@@ -97,6 +107,7 @@ internal static class WorkdayRecords
         record.HasNoAgreement = workday.Flags.HasFlag(WorkdayFlags.NoAgreement);
         record.AgreementVersionId = workday.AgreementVersionId;
         record.IsExempt = workday.Flags.HasFlag(WorkdayFlags.Exempt);
+        record.IsUnclassifiedBreakPending = workday.Flags.HasFlag(WorkdayFlags.UnclassifiedBreakPending);
         record.SegmentsJson = SegmentsJson(workday);
         record.CalendarSplitJson = CalendarSplitJson(workday);
         record.PolicyVersionsJson = PolicyVersionsJson(sources);
@@ -117,7 +128,21 @@ internal static class WorkdayRecords
         flags |= record.IsPostClose ? WorkdayStates.PostClose : WorkdayStates.None;
         flags |= record.HasNoAgreement ? WorkdayStates.NoAgreement : WorkdayStates.None;
         flags |= record.IsExempt ? WorkdayStates.Exempt : WorkdayStates.None;
+        flags |= record.IsUnclassifiedBreakPending && record.CalculationVersion >= UnclassifiedBreaksSince
+            ? WorkdayStates.UnclassifiedBreakPending
+            : WorkdayStates.None;
         return flags;
+    }
+
+    /// <summary>
+    /// The minutes of the breaks without their type of a row (RN-026 "Pausa sin clasificar"): null, unknown, for a row of a version before
+    /// <see cref="UnclassifiedBreaksSince"/> whatever the column keeps; never zero for lack of evidence. <c>SUPUESTO:</c> a row of version 4 (part 16a
+    /// alone) keeps them in <c>SegmentsJson</c>, but its column may be stale, so the column says unknown until its next recalculation.
+    /// </summary>
+    public static int? UnclassifiedBreakMinutesOf(WorkdayRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return record.CalculationVersion >= UnclassifiedBreaksSince ? record.UnclassifiedBreakMinutes : null;
     }
 
     /// <summary>An instant as the columns keep it: UTC, to the millisecond (06 §1, <c>datetime2(3)</c>), so that reading it back compares equal.</summary>

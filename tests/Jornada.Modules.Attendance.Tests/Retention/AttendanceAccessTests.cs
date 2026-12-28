@@ -35,10 +35,10 @@ public sealed class AttendanceAccessTests
         "dayKind", "departmentId", "disputedMinutes", "earlyArrivalExcludedMinutes", "earlyDepartureMinutes", "effectiveMinutes", "emergencyMinutes",
         "employerId", "excessOverAgreedMinutes", "excessOverLegalMinutes", "expectedEndOrdinary", "expectedStart", "firstClockIn", "grossMinutes",
         "hasNoAgreement", "holidayWorkMinutes", "isCorrected", "isDesignatedToWork", "isDisputed", "isExempt", "isHoliday", "isIncomplete", "isOpen",
-        "isPostClose", "isProvisional", "isSundayWork", "lastClockOut", "lastRecalcReason", "lateArrivalNoticeId", "lateMinutes", "nonComputableBreakMinutes",
-        "openUntil", "ordinal", "ordinaryMinutes", "payPeriodId", "permissionMinutes", "policyVersions", "provisionalMinutes", "referenceTimeZone",
-        "restDayWorkMinutes", "revision", "ruleSetVersion", "scheduleVersionId", "scheduledMinutes", "segments", "workMode", "workSiteId", "workdayDate",
-        "workdayType",
+        "isPostClose", "isProvisional", "isSundayWork", "isUnclassifiedBreakPending", "lastClockOut", "lastRecalcReason", "lateArrivalNoticeId", "lateMinutes",
+        "nonComputableBreakMinutes", "openUntil", "ordinal", "ordinaryMinutes", "payPeriodId", "permissionMinutes", "policyVersions", "provisionalMinutes",
+        "referenceTimeZone", "restDayWorkMinutes", "revision", "ruleSetVersion", "scheduleVersionId", "scheduledMinutes", "segments", "unclassifiedBreakMinutes",
+        "workMode", "workSiteId", "workdayDate", "workdayType",
     ];
 
     [Fact]
@@ -89,6 +89,8 @@ public sealed class AttendanceAccessTests
         (Number(record, "scheduledMinutes"), Number(record, "grossMinutes"), Number(record, "effectiveMinutes"), Number(record, "lateMinutes"))
             .ShouldBe((480L, 510L, 480L, 0L));
         (record.Fields["isCorrected"].Written, record.Fields["isOpen"].Written).ShouldBe(((object)true, (object)false));
+        (record.Fields["unclassifiedBreakMinutes"].Written, record.Fields["isUnclassifiedBreakPending"].Written)
+            .ShouldBe(((object?)null, (object)false), "a row of version 3 keeps the column null: unknown, as stored");
         (Text(record, "segments"), Text(record, "calendarSplit"), Text(record, "policyVersions")).ShouldBe((segments, split, policies), "the JSON text as stored");
         (Number(record, "calculationVersion"), Text(record, "ruleSetVersion"), Number(record, "revision"), Text(record, "lastRecalcReason"))
             .ShouldBe((3L, "0123456789abcdef0123456789abcdef", 4L, "PunchCorrected"), "what calculated it (RN-222)");

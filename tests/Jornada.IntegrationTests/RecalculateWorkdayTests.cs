@@ -235,7 +235,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
                     ("ExcessOverAgreedMinutes", "45"), ("ExcessOverLegalMinutes", "15"), ("HasNoAgreement", "0"), ("IsExempt", "1"),
                     ("IsHoliday", "1"), ("IsDesignatedToWork", "0"), ("ScheduledMinutes", "470"), ("GrossMinutes", "530"), ("EffectiveMinutes", "500"),
                     ("ComputableBreakMinutes", "13"), ("NonComputableBreakMinutes", "17"), ("ProvisionalMinutes", "7"), ("DisputedMinutes", "11"),
-                    ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"),
+                    ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"), ("UnclassifiedBreakMinutes", "9"), ("IsUnclassifiedBreakPending", "1"),
                     ("SegmentsJson", $$"""N'{"punches":["{{entry}}"],"invalidated":["{{invalidated}}"]}'""")),
                 AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'"), ("SegmentsJson", "N'{}'")),
                 AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'"), ("SegmentsJson", "N'{}'")),
@@ -258,6 +258,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             () => (calculated.ScheduledMinutes, calculated.GrossMinutes, calculated.EffectiveMinutes).ShouldBe((row.ScheduledMinutes, 540, 480)),
             () => (calculated.ComputableBreakMinutes, calculated.NonComputableBreakMinutes).ShouldBe((0, 60)),
             () => (calculated.ProvisionalMinutes, calculated.DisputedMinutes).ShouldBe((0, 0)),
+            () => calculated.UnclassifiedBreakMinutes.ShouldBe(0, "version 5 knows there is no break without its type"),
             () => calculated.Flags.ShouldBe(WorkdayStates.NoAgreement),
             () => (calculated.CalculationVersion, calculated.RuleSetVersion).ShouldBe((WorkdayRecords.CalculationVersion, row.RuleSetVersion)),
             () => calculated.PunchIds.ShouldBe([ClockIn, ClockOut], "the punches the calculation put in the workday, for punch.workdayDate"));
@@ -272,7 +273,8 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             () => (open.ProvisionalMinutes, open.DisputedMinutes).ShouldBe((7, 11)),
             () => (open.OrdinaryMinutes, open.ExcessOverAgreedMinutes, open.ExcessOverLegalMinutes).ShouldBe((420, 45, 15)),
             () => (open.RestDayWorkMinutes, open.HolidayWorkMinutes).ShouldBe((3, 5)),
-            () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt),
+            () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt, "a row of an older version never carries UnclassifiedBreakPending"),
+            () => open.UnclassifiedBreakMinutes.ShouldBeNull("unknown in a row of an older version, whatever the column keeps"),
             () => open.PunchIds.ShouldBe([entry, invalidated], "the invalidated punches keep their workday too"));
 
         // Both ends of the dates asked are included: a single day is its first and its last, and a range that starts the day after the date ends on the

@@ -58,9 +58,14 @@ internal static class WorkdayEndpoints
         + "con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su "
         + "estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e "
         + "isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, "
-        + "pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas "
-        + "del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, "
-        + "Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. "
+        + "pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa, pausas sin clasificar y nocturnos); "
+        + "deductedBreaks, las pausas del horario descontadas sin marcarse; unclassifiedBreaks, las pausas marcadas sin tipo («pausa sin clasificar, "
+        + "cálculo provisional»: ni se descuentan de los efectivos ni se acreditan como pausa de un tipo hasta que RH las clasifique), con su inicio y su "
+        + "fin; pendingBreaks, las pausas del horario que esas pausas tocan, pendientes de clasificación (tipo, ventana y minutos esperados), que no se "
+        + "descuentan ni dan alerta. unclassifiedBreaks, pendingBreaks y totals.unclassifiedBreakMinutes van en null en una jornada calculada antes de "
+        + "conocerlas: desconocido, nunca cero. incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, "
+        + "Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement, Exempt y UnclassifiedBreakPending (la causa de Provisional por una pausa "
+        + "sin clasificar) que tenga. Solo se listan las fechas con jornada calculada. "
         + "nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por "
         + "minuto; más allá, 429 RateLimited con Retry-After.";
 

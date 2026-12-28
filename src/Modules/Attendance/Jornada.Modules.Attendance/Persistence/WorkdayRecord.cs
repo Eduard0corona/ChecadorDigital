@@ -80,6 +80,14 @@ internal sealed class WorkdayRecord : ITenantOwned
     public int DisputedMinutes { get; set; }
 
     /// <summary>
+    /// The minutes of the breaks taken without their type (RN-026 "Pausa sin clasificar"): their real closed time inside closed segments, the floor of the
+    /// total once (since <c>CalculationVersion</c> 5, part 16b of the alignment of BLK-F1-016). Null is unknown: a row of an older version, or one written
+    /// by the code of the previous version while both run (expand); 0 only when version 5 says there is none. Read it with
+    /// <c>WorkdayRecords.UnclassifiedBreakMinutesOf</c>, which answers null for an older version whatever the column keeps.
+    /// </summary>
+    public int? UnclassifiedBreakMinutes { get; set; }
+
+    /// <summary>
     /// Zero until the block that calculates it, like the minutes of early departure and of permissions (BLK-F2-005), of absence (BLK-F2-010) and the
     /// ordinary, excess and emergency minutes (BLK-F2-011).
     /// </summary>
@@ -130,6 +138,12 @@ internal sealed class WorkdayRecord : ITenantOwned
     public bool HasNoAgreement { get; set; }
 
     public bool IsExempt { get; set; }
+
+    /// <summary>
+    /// The cause <c>UnclassifiedBreakPending</c> of <see cref="IsProvisional"/> (RN-026, RN-031; since <c>CalculationVersion</c> 5, part 16b): false in a row
+    /// of an older version, and <c>WorkdayRecords.StatusOf</c> never reads it there.
+    /// </summary>
+    public bool IsUnclassifiedBreakPending { get; set; }
 
     public Guid? AgreementVersionId { get; set; }
 

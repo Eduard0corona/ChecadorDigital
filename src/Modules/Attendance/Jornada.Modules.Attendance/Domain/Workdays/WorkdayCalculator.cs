@@ -90,7 +90,7 @@ internal enum WorkdayFlags
     /// Some punch is "en revisión", or out of sequence and so on its way to it (RN-022, RN-030), or some <c>BreakStart</c> without its type is pending
     /// classification (RN-026 "Pausa sin clasificar"): open, shorter than a minute or excluded as early arrival too, so not <c>ProvisionalMinutes &gt; 0</c>.
     /// <c>SUPUESTO</c> (RN-031, part 16a of the alignment of BLK-F1-016, until 03 formalizes it): the break changes neither the status of its punch nor a
-    /// signal; its cause can be told from <c>unclassifiedBreaks</c> and <c>pendingBreaks</c> of <c>SegmentsJson</c> until part 16b stores it.
+    /// signal; <see cref="UnclassifiedBreakPending"/> says that cause apart.
     /// </summary>
     Provisional = 4,
 
@@ -108,6 +108,13 @@ internal enum WorkdayFlags
 
     /// <summary>A total exemption applies (RN-241).</summary>
     Exempt = 128,
+
+    /// <summary>
+    /// The cause of <see cref="Provisional"/> of a <c>BreakStart</c> without its type pending classification (RN-026 "Pausa sin clasificar"; the name of
+    /// the review of PR #565, part 16b of the alignment of BLK-F1-016): set with it, never instead of its other causes. <c>SUPUESTO</c> until 03 RN-031
+    /// names it.
+    /// </summary>
+    UnclassifiedBreakPending = 256,
 }
 
 /// <summary>
@@ -319,6 +326,7 @@ internal static class WorkdayCalculator
         flags |= group.Punches.Any(static punch => punch.Provisional) || anomalies.Any(static anomaly => anomaly is OutOfSequence) || unclassified
             ? WorkdayFlags.Provisional
             : WorkdayFlags.None;
+        flags |= unclassified ? WorkdayFlags.UnclassifiedBreakPending : WorkdayFlags.None;
         // RN-162: a correction marks the workday also when it invalidated the punch (the table of states of 03).
         flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Corrected) ? WorkdayFlags.Corrected : WorkdayFlags.None;
         flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Disputed) ? WorkdayFlags.Disputed : WorkdayFlags.None;

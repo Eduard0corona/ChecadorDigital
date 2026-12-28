@@ -57,7 +57,9 @@ public sealed partial class ArcoAccessExportTests
         var workdays = Store(timeRecord, "Sql:att.WorkdayRecord");
         Ids(workdays).ShouldBe(["2026-09-16/1", "2026-09-16/2", "2026-09-17/1"]);
         var second = Fields(workdays, "2026-09-16/2");
-        second.Count.ShouldBe(56);
+        second.Count.ShouldBe(58);
+        (second["unclassifiedBreakMinutes"], (bool?)second["isUnclassifiedBreakPending"])
+            .ShouldBe(((JsonNode?)null, false), "a row written without them (RN-026, BLK-F1-016 part 16b): unknown and no cause, as stored");
         ((string?)second["workdayDate"], (long?)second["ordinal"], (string?)second["employerId"], (string?)second["workSiteId"], (string?)second["departmentId"])
             .ShouldBe(("2026-09-16", 2L, att.Employer.ToString(), att.Site.ToString(), null));
         ((string?)second["firstClockIn"], (string?)second["lastClockOut"], (long?)second["grossMinutes"], (long?)second["effectiveMinutes"])

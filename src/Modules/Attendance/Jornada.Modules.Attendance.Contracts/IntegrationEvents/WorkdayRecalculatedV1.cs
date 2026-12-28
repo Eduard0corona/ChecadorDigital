@@ -39,6 +39,12 @@ public enum WorkdayStates
 
     /// <summary>A total exemption applies (RN-241).</summary>
     Exempt = 128,
+
+    /// <summary>
+    /// The cause of <see cref="Provisional"/> of a break without its type pending classification (RN-026 "Pausa sin clasificar"; <c>SUPUESTO</c> of
+    /// RN-031): set with it, never instead of its other causes, and never on a workday of a <c>CalculationVersion</c> below 5, which did not store it.
+    /// </summary>
+    UnclassifiedBreakPending = 256,
 }
 
 /// <summary>

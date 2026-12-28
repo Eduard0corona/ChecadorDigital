@@ -634,7 +634,8 @@ internal static class ExportFacts
         Instant? end,
         IReadOnlyList<Guid>? punches = null,
         WorkdayStates flags = WorkdayStates.None,
-        int ordinal = 1) =>
+        int ordinal = 1,
+        int? unclassifiedBreakMinutes = 0) =>
         new(
             date,
             ordinal,
@@ -655,6 +656,7 @@ internal static class ExportFacts
             NonComputableBreakMinutes: 60,
             ProvisionalMinutes: 0,
             DisputedMinutes: 0,
+            unclassifiedBreakMinutes,
             OrdinaryMinutes: 450,
             ExcessOverAgreedMinutes: 30,
             ExcessOverLegalMinutes: 0,

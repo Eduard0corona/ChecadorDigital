@@ -305,7 +305,7 @@ public sealed class WorkdayCalculatorTests
         var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T08:00"), untyped, BreakEnd($"{Monday}T12:30"), Out($"{Monday}T16:00"))
             .ShouldHaveSingleItem();
 
-        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        result.Flags.ShouldBe(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending);
         (result.Time.EffectiveMinutes, result.Time.ProvisionalMinutes).ShouldBe((480, 30));
         result.Punches.ShouldAllBe(static punch => punch.Status == PunchStatusCode.Valid);
         result.Anomalies.ShouldBeEmpty();
@@ -316,7 +316,7 @@ public sealed class WorkdayCalculatorTests
     [InlineData("2027-02-01T00:00", false)]
     public void RN_031_an_open_break_without_its_type_makes_the_workday_provisional_and_keeps_open_or_incomplete(string asOf, bool open)
     {
-        var flags = (open ? WorkdayFlags.Open : WorkdayFlags.Incomplete) | WorkdayFlags.Provisional;
+        var flags = (open ? WorkdayFlags.Open : WorkdayFlags.Incomplete) | WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending;
         var untyped = BreakStart($"{Monday}T12:00") with { BreakType = null };
 
         var result = Calculate(Week(Monday, Monday), Punches.At(asOf), In($"{Monday}T08:00"), untyped).ShouldHaveSingleItem();
@@ -336,7 +336,7 @@ public sealed class WorkdayCalculatorTests
             Week(Monday, Monday, (Monday, Shift(($"{Monday}T09:00", $"{Monday}T17:00")))), Later, ruleSet,
             In($"{Monday}T07:00"), untyped, BreakEnd($"{Monday}T08:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
 
-        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        result.Flags.ShouldBe(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending);
         (result.Time.EarlyArrivalExcludedMinutes, result.Time.EffectiveMinutes, result.Time.UnclassifiedBreakMinutes).ShouldBe((120, 480, 30));
         result.Time.Provisional.ShouldBe(Duration.Zero, "no effective contribution");
     }
@@ -349,7 +349,7 @@ public sealed class WorkdayCalculatorTests
         var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T08:00"), untyped, BreakEnd($"{Monday}T12:00:30"), Out($"{Monday}T16:00"))
             .ShouldHaveSingleItem();
 
-        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        result.Flags.ShouldBe(WorkdayFlags.Provisional | WorkdayFlags.UnclassifiedBreakPending);
         result.Time.UnclassifiedBreaks.ShouldBe(Duration.FromSeconds(30));
         (result.Time.UnclassifiedBreakMinutes, result.Time.ProvisionalMinutes, result.Time.EffectiveMinutes).ShouldBe((0, 0, 480));
     }

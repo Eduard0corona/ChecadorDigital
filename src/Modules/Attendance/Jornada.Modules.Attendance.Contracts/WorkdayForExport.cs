@@ -27,6 +27,10 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// <param name="NonComputableBreakMinutes">The minutes of the breaks that do not.</param>
 /// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
+/// <param name="UnclassifiedBreakMinutes">
+/// The minutes of its breaks without their type ("pausa sin clasificar, cálculo provisional", RN-026): a pending concept, never a definitive payment or
+/// deduction; null, unknown, when an older version calculated it (part 16b of the alignment of BLK-F1-016).
+/// </param>
 /// <param name="OrdinaryMinutes">The ordinary minutes (RN-080); 0 until the block that classifies them.</param>
 /// <param name="ExcessOverAgreedMinutes">The minutes beyond the agreed workday (RN-080, RN-082); 0 until that block.</param>
 /// <param name="ExcessOverLegalMinutes">The minutes beyond the legal maximum (RN-082); 0 until that block.</param>
@@ -38,7 +42,7 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// The minutes worked on a mandatory rest day (art. 75): <c>min(W_d, L_d)</c> on a <c>Holiday</c> (RN-049), 0 on any other kind and in a row calculated
 /// before BLK-F2-003 part 3j until its date is recalculated.
 /// </param>
-/// <param name="Flags">Its flags (RN-031), <c>NoAgreement</c> and <c>Exempt</c> among them; always exported.</param>
+/// <param name="Flags">Its flags (RN-031), <c>NoAgreement</c>, <c>Exempt</c> and <c>UnclassifiedBreakPending</c> among them; always exported.</param>
 /// <param name="CalculationVersion">The version of the calculation that wrote it (RN-222).</param>
 /// <param name="RuleSetVersion">The set of rules in force it was calculated with (RN-222).</param>
 /// <param name="PunchIds">
@@ -65,6 +69,7 @@ public sealed record WorkdayForExport(
     int NonComputableBreakMinutes,
     int ProvisionalMinutes,
     int DisputedMinutes,
+    int? UnclassifiedBreakMinutes,
     int OrdinaryMinutes,
     int ExcessOverAgreedMinutes,
     int ExcessOverLegalMinutes,
