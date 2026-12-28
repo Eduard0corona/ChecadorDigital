@@ -54,8 +54,9 @@ export function WorkdayDay(props: WorkdayTimelineProps) {
 
 /**
  * The state of a calculated workday and its totals (UX-021 item 2; RN-027, RN-031): its span, its flags in words (with the causes of a provisional
- * calculation that the punches of the day prove), the kind of day and its mode, and the minutes (scheduled, gross, breaks, worked, of them under
- * review and in dispute, at night). The time beyond the ordinary is not given yet (22a: a 0 would read as "sin tiempo extra"), so it is not shown.
+ * calculation that the punches of the day prove), the kind of day and its mode, and the minutes (scheduled, gross, breaks, worked, of them
+ * provisional and in dispute, at night). The time beyond the ordinary is not given yet (22a: a 0 would read as "sin tiempo extra"), so it is not
+ * shown.
  */
 function WorkdaySummary({
   workday,

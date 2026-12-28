@@ -466,16 +466,27 @@ describe('RN-031 «Cálculo provisional» by cause in the web (BLK-F1-016 16d)',
   }
 
   it.each([
-    [{ underReview: true }, ['Marcaje en revisión'], 'Cálculo provisional: marcaje en revisión'],
+    [
+      { underReview: true },
+      ['Marcaje en revisión'],
+      'Cálculo provisional: marcaje en revisión',
+      '9 h 18 min',
+    ],
     [
       { outOfSequence: 'UnderReview' as const },
       ['Marcaje en revisión', 'Secuencia por corregir'],
       'Cálculo provisional: marcaje en revisión y secuencia por corregir',
+      null,
     ],
-    [{ untyped: true }, ['Pausa sin clasificar'], 'Cálculo provisional: pausa sin clasificar'],
+    [
+      { untyped: true },
+      ['Pausa sin clasificar'],
+      'Cálculo provisional: pausa sin clasificar',
+      '10 min',
+    ],
   ])(
     'says «Cálculo provisional» with each cause its day proves, never «En revisión» for the workday (%o)',
-    async (causes, expected, name) => {
+    async (causes, expected, name, minutes) => {
       const { summary, causes: shown, group } = await summaryOf(provisionalDay(causes));
 
       expect(group).not.toBeNull();
@@ -484,6 +495,15 @@ describe('RN-031 «Cálculo provisional» by cause in the web (BLK-F1-016 16d)',
       expect(shown).toEqual(expected);
       // The badge of the workday never takes the word of the status of a punch, which is in the timeline only.
       expect(within(summary).queryByText('En revisión')).toBeNull();
+      // Its minutes are «Tiempo trabajado provisional» whatever the cause, shown only when there are some (a punch out of sequence adds none),
+      // never «en revisión» (review of #579, answer 1).
+      if (minutes === null) {
+        expect(within(summary).queryByText('Tiempo trabajado provisional')).toBeNull();
+      } else {
+        expect(term('Tiempo trabajado provisional')).toBe(minutes);
+      }
+
+      expect(within(summary).queryByText('De lo trabajado, en revisión')).toBeNull();
     },
   );
 
