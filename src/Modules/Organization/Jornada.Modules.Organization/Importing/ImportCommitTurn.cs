@@ -146,7 +146,11 @@ internal sealed record TakeImportCommitTurnCommand(Guid ImportId) : ICommand<Imp
 /// <param name="ImportId">The import.</param>
 /// <param name="AttemptId">The attempt that holds the turn.</param>
 /// <param name="Reason">A reason of <see cref="ImportHaltReasons"/>.</param>
-internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, string Reason) : ICommand<bool>;
+/// <param name="FailureCode">
+/// With <c>FileNotVerified</c>, the failure of the file (<c>ImportFileMissing</c> or <c>ImportFileChanged</c>): the confirmation ends in <c>Failed</c> with
+/// that code once the zero effects are proven, else it halts (06 ENT-ImportJob, Fallo de la confirmación; P-11).
+/// </param>
+internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, string Reason, string? FailureCode = null) : ICommand<ImportCommitEnded>;
 
 /// <summary>
 /// Gives up the turn of an attempt of confirmation that failed for a reason that may heal: a compare-and-set on its attempt that clears its
@@ -157,17 +161,193 @@ internal sealed record HaltImportCommitCommand(Guid ImportId, Guid AttemptId, st
 /// <param name="AttemptId">The attempt.</param>
 internal sealed record AbandonImportCommitCommand(Guid ImportId, Guid AttemptId) : ICommand<bool>;
 
+/// <summary>How a definitive failure of the confirmation ended (<see cref="ImportCommitTurnRules.FailOrHaltAsync"/>).</summary>
+/// <summary>How a terminal transition ended, with the reason really written: the <c>FailureCode</c> of a <c>Failed</c>, the <c>HaltReason</c> of a halt.</summary>
+internal readonly record struct ImportCommitEnded(ImportCommitEnd End, string Reason);
+
+internal enum ImportCommitEnd
+{
+    /// <summary>The zero effects proven: <c>Failed</c>, with <c>ImportCommitFailed</c>.</summary>
+    Failed,
+
+    /// <summary>The proof did not pass or could not be made: halted, with <c>ImportCommitHalted</c>.</summary>
+    Halted,
+
+    /// <summary>The attempt no longer held the turn: nothing written.</summary>
+    Lost,
+}
+
 /// <summary>The metric of the confirmations.</summary>
 internal static class ImportCommitTurnRules
 {
     /// <summary>The outcomes of the confirmations by status; <c>halted</c> is the immediate alert to operations of 06 (Detención en <c>Committing</c>).</summary>
     internal static readonly Counter<long> Outcomes = JornadaTelemetry.Meter.CreateCounter<long>(
         "imports.commit",
-        description: "Confirmations of imports by outcome (taken, retaken, not_its_turn, nothing_to_do, in_progress, retries_exhausted, halted, attempt_lost, "
-            + "abandoned); halted is an alert to operations.");
+        description: "Confirmations of imports by outcome (taken, retaken, not_its_turn, nothing_to_do, in_progress, retries_exhausted, halted, failed, attempt_lost, "
+            + "abandoned); halted and failed are alerts to operations.");
 
     /// <summary>Counts an outcome.</summary>
     public static void Count(string status) => Outcomes.Add(1, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Status, status));
+
+    /// <summary>
+    /// A definitive failure of the confirmation (<paramref name="reason"/>: <c>RetriesExhausted</c>, <c>RowsNotValid</c> or <c>NoRowApplied</c>, or
+    /// <c>FileNotVerified</c> with <paramref name="failureCode"/> <c>ImportFileMissing</c> or <c>ImportFileChanged</c>, P-11), in the
+    /// transaction of the caller and under its lock <c>imports:{TenantId}</c> (06 ENT-ImportJob, Transiciones and Fallo de la confirmación; P-10). It goes
+    /// to <c>Failed</c> only with the zero effects proven in this same transaction, with valid coverage (Procedencia de los efectos, condition 7): no
+    /// <c>ImportJobRow</c> in <c>Applied</c> or <c>Isolated</c>, no row of the three tables with <c>SourceImportJobId</c> = the job, and, in the
+    /// compare-and-set on the attempt, <c>AppliedRows = 0</c>, the kind <c>Employees</c> and the coverage of this writer. Then <c>FailureCode</c> takes the
+    /// reason, <c>HaltReason</c> stays null, the rows stay, no <c>ImportReceipt</c>, <c>ImportCommitFailed</c> once, an alert to operations and the next
+    /// import is asked for. Otherwise it halts with the same reason (<see cref="HaltAsync"/>). Never for a block of policy or authority: the callers only
+    /// pass these three reasons.
+    /// </summary>
+    public static async Task<ImportCommitEnded> FailOrHaltAsync(
+        OrganizationDbContext context,
+        IOutbox outbox,
+        IAuditTrail audit,
+        ImportCommitAuthority authority,
+        Guid importId,
+        Guid attempt,
+        DateTime? deadline,
+        string reason,
+        DateTime now,
+        TimeSpan phaseTimeout,
+        CancellationToken cancellationToken,
+        string? failureCode = null,
+        IReadOnlyCollection<ImportUnit>? units = null)
+    {
+        // The three failures of P-10 fail with their own name; the failure of the file (P-11) halts as FileNotVerified and fails with the code of the file.
+        var code = (reason, failureCode) switch
+        {
+            (ImportHaltReasons.RetriesExhausted or ImportHaltReasons.RowsNotValid or ImportHaltReasons.NoRowApplied, null) => reason,
+            (ImportHaltReasons.FileNotVerified, ImportFailureCodes.FileMissing or ImportFailureCodes.FileChanged) => failureCode,
+            _ => throw new ArgumentOutOfRangeException(nameof(reason), "Only a definitive failure of the confirmation may end in Failed (06, Política vigente)."),
+        };
+
+        // The policy and the authority in force at the terminal frontier too (owner technical review 8148491884 on #574; 06, Política vigente): a block halts
+        // with its own reason, never Failed, whatever the failure was.
+        // Only the row this attempt holds (the tenant by RLS, the attempt, not halted, within its deadline): any other, a stale attempt, an id that does not
+        // exist or one of another tenant, is lost without effects, as the compare-and-set below (owner technical review 8149211257 on #574).
+        var job = await context.ImportJobs.AsNoTracking()
+            .Where(row => row.Id == importId && row.Status == ImportVocabulary.Committing && row.HaltedAtUtc == null && row.AttemptId == attempt
+                && (deadline == null || row.LastProgressAtUtc == null || row.LastProgressAtUtc <= deadline))
+            .Select(static row => new
+            {
+                row.Kind,
+                row.CommitMode,
+                row.CommitRequestedByUserId,
+                row.CommitResumedByUserId,
+                row.TotalRows,
+                row.ValidRows,
+                row.ErrorRows,
+            })
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (job is null)
+        {
+            return new ImportCommitEnded(ImportCommitEnd.Lost, reason);
+        }
+
+        if (await authority.BlockAsync(job.Kind, job.CommitMode, reason, job.CommitRequestedByUserId, job.CommitResumedByUserId, units, cancellationToken)
+                .ConfigureAwait(false) is { } block)
+        {
+            return await HaltedAsync(context, outbox, audit, importId, attempt, deadline, block, now, phaseTimeout, cancellationToken).ConfigureAwait(false);
+        }
+
+        // With an effect the confirmation halts with its own reason (below). Without effects, the counts of diagnosis must square with the rows (06, Fallo de
+        // la confirmación (c): "si la clasificación no cuadra, no pasa a Failed"): else a reason of reconciliation, never a false diagnosis for human
+        // resources (owner technical review 8148491884 on #574).
+        var zero = await ZeroEffectsAsync(context, importId, cancellationToken).ConfigureAwait(false);
+        if (zero && !await CountsSquareAsync(context, importId, job.TotalRows, job.ValidRows, job.ErrorRows, cancellationToken).ConfigureAwait(false))
+        {
+            return await HaltedAsync(
+                    context, outbox, audit, importId, attempt, deadline, ImportHaltReasons.EffectsNotReconciled, now, phaseTimeout, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (zero)
+        {
+            var failed = await context.ImportJobs
+                .Where(row => row.Id == importId && row.Status == ImportVocabulary.Committing && row.HaltedAtUtc == null && row.AttemptId == attempt
+                    && (deadline == null || row.LastProgressAtUtc == null || row.LastProgressAtUtc <= deadline)
+                    && row.AppliedRows == 0 && row.Kind == "Employees" && row.ProvenanceVersion == ImportVocabulary.ProvenanceVersion)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(row => row.Status, ImportVocabulary.Failed)
+                        .SetProperty(row => row.FailureCode, code)
+                        .SetProperty(row => row.AttemptId, (Guid?)null)
+                        .SetProperty(row => row.LastProgressAtUtc, now)
+                        .SetProperty(row => row.UpdatedAtUtc, now),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (failed == 1)
+            {
+                await audit.RecordAsync(
+                        new AuditRecord(OrganizationAudit.Actions.ImportCommitFailed, OrganizationAudit.Entities.ImportJob, importId.ToString("D"))
+                        {
+                            Scope = new JsonObject { ["reason"] = code },
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                await ImportValidationRules.ReleaseAsync(context, outbox, now, phaseTimeout, cancellationToken).ConfigureAwait(false);
+                Count("failed");
+                return new ImportCommitEnded(ImportCommitEnd.Failed, code!);
+            }
+        }
+
+        return await HaltedAsync(context, outbox, audit, importId, attempt, deadline, reason, now, phaseTimeout, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The halt with the reason really written, so the step and the logs name it (MINOR 5073452139 on #574).
+    private static async Task<ImportCommitEnded> HaltedAsync(
+        OrganizationDbContext context,
+        IOutbox outbox,
+        IAuditTrail audit,
+        Guid importId,
+        Guid attempt,
+        DateTime? deadline,
+        string reason,
+        DateTime now,
+        TimeSpan phaseTimeout,
+        CancellationToken cancellationToken) =>
+        new(
+            await HaltAsync(context, outbox, audit, importId, attempt, deadline, reason, now, phaseTimeout, cancellationToken).ConfigureAwait(false)
+                ? ImportCommitEnd.Halted
+                : ImportCommitEnd.Lost,
+            reason);
+
+    /// <summary>
+    /// The part of the proof of zero effects read outside the compare-and-set (06, Procedencia de los efectos (a) and condition 5): no row of the job
+    /// <c>Applied</c> or <c>Isolated</c>, and no row with a <c>NormalizedJson</c> (an evidence, also outside <c>Applied</c>, or a shape this cut cannot
+    /// classify; owner technical recommendation 8145501588 on #569), and no row of <c>Employee</c>, <c>Employment</c> or <c>EmployeeAssignment</c> marked with
+    /// the job. Read under the lock and after the compare-and-set of the attempt that holds the turn, so no writer of the job runs meanwhile.
+    /// </summary>
+    /// <summary>
+    /// <c>TotalRows</c> = <c>ValidRows</c> + <c>ErrorRows</c>, each the count of the rows of the job in that status, and no row in another one counted as
+    /// pending (owner technical review 8148491884 on #574). Read under the lock and the compare-and-set of the attempt.
+    /// </summary>
+    private static async Task<bool> CountsSquareAsync(
+        OrganizationDbContext context, Guid importId, int totalRows, int validRows, int errorRows, CancellationToken cancellationToken)
+    {
+        var counts = await context.ImportJobRows.AsNoTracking().Where(row => row.ImportJobId == importId)
+            .GroupBy(static row => row.Status).Select(static group => new { Status = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var valid = counts.Where(static item => item.Status == ImportVocabulary.ValidRow).Sum(static item => item.Count);
+        var error = counts.Where(static item => item.Status == ImportVocabulary.ErrorRow).Sum(static item => item.Count);
+        var all = counts.Sum(static item => item.Count);
+        return validRows >= 0 && errorRows >= 0 && validRows == valid && errorRows == error && totalRows == validRows + errorRows && all == totalRows;
+    }
+
+    private static async Task<bool> ZeroEffectsAsync(OrganizationDbContext context, Guid importId, CancellationToken cancellationToken)
+    {
+        Guid? job = importId;
+        return !await context.ImportJobRows.AnyAsync(
+                    row => row.ImportJobId == importId
+                        && (row.Status == ImportVocabulary.AppliedRow || row.Status == ImportVocabulary.IsolatedRow || row.NormalizedJson != null),
+                    cancellationToken)
+                .ConfigureAwait(false)
+            && !await context.Employees.AnyAsync(row => row.SourceImportJobId == job, cancellationToken).ConfigureAwait(false)
+            && !await context.Employments.AnyAsync(row => row.SourceImportJobId == job, cancellationToken).ConfigureAwait(false)
+            && !await context.EmployeeAssignments.AnyAsync(row => row.SourceImportJobId == job, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Halts, in the transaction of the caller and under its lock: the compare-and-set on <paramref name="attempt"/>, <c>ImportCommitHalted</c> and the
@@ -225,6 +405,7 @@ internal sealed partial class TakeImportCommitTurnHandler(
     ITenantContext tenantContext,
     IOutbox outbox,
     IAuditTrail audit,
+    ImportCommitAuthority authority,
     TimeProvider timeProvider,
     IOptions<ImportTurnOptions> options,
     ILogger<TakeImportCommitTurnHandler> logger)
@@ -298,18 +479,31 @@ internal sealed partial class TakeImportCommitTurnHandler(
             .SingleAsync(cancellationToken).ConfigureAwait(false);
         if (retakes + 1 > settings.RetakeLimit)
         {
-            // Past the limit it does not take the turn. 06 sends a confirmation without effects to Failed, but only with the zero effects proven in this same
-            // transaction (AppliedRows, no row Applied or Isolated, no effect by SourceId; resolution of the owner 8093441960, condition 2). That proof is
-            // part 9g-3b-2, so here it "no se puede hacer": the confirmation halts with RetriesExhausted, keeping everything, and lets the turn go.
-            var halted = await ImportCommitTurnRules.HaltAsync(
-                    context, outbox, audit, mine.Id, found.Value, deadline, ImportHaltReasons.RetriesExhausted, now, settings.PhaseTimeout, cancellationToken)
+            // Past the limit it does not take the turn. 06 sends a confirmation without effects to Failed, with the zero effects proven in this same
+            // transaction (P-10); with effects, or if the proof cannot be made, it halts with RetriesExhausted. Either way it lets the turn go.
+            var ended = await ImportCommitTurnRules.FailOrHaltAsync(
+                    context, outbox, audit, authority, mine.Id, found.Value, deadline, ImportHaltReasons.RetriesExhausted, now, settings.PhaseTimeout, cancellationToken)
                 .ConfigureAwait(false);
-            if (!halted)
+            if (ended.End == ImportCommitEnd.Lost)
             {
                 return new ImportCommitTurn(ImportCommitTurnOutcome.NotItsTurn);
             }
 
-            LogRetriesExhausted(logger, settings.RetakeLimit);
+            if (ended.End == ImportCommitEnd.Failed)
+            {
+                // The alert of a definitive failure (06, Fallo de la confirmación), never "halted": the job is terminal.
+                LogRetriesExhaustedFailed(logger, settings.RetakeLimit);
+            }
+            else if (ended.Reason == ImportHaltReasons.RetriesExhausted)
+            {
+                LogRetriesExhausted(logger, settings.RetakeLimit);
+            }
+            else
+            {
+                // A block of policy or of authority, or counts that do not square, at the frontier of the failure: the alert names the reason written.
+                LogRetriesExhaustedHaltedAs(logger, settings.RetakeLimit, ended.Reason);
+            }
+
             return new ImportCommitTurn(ImportCommitTurnOutcome.Halted);
         }
 
@@ -331,13 +525,25 @@ internal sealed partial class TakeImportCommitTurnHandler(
 
     [LoggerMessage(EventId = 3922, Level = LogLevel.Warning, Message = "A confirmation of an import fell more than {Limit} times without progress: it halted in Committing with the reason RetriesExhausted (06 ENT-ImportJob, Retomas acotadas).")]
     private static partial void LogRetriesExhausted(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 3929, Level = LogLevel.Warning, Message = "A confirmation of an import fell more than {Limit} times without progress and, with zero effects proven, ended in Failed with the reason RetriesExhausted (06 ENT-ImportJob, Fallo de la confirmación).")]
+    private static partial void LogRetriesExhaustedFailed(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 3930, Level = LogLevel.Warning, Message = "A confirmation of an import fell more than {Limit} times without progress and, at the frontier of the failure, halted in Committing with {Reason} (06 ENT-ImportJob, Política vigente). It waits for a resumption.")]
+    private static partial void LogRetriesExhaustedHaltedAs(ILogger logger, int limit, string reason);
 }
 
 internal sealed class HaltImportCommitHandler(
-    OrganizationDbContext context, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider, IOptions<ImportTurnOptions> options)
-    : ICommandHandler<HaltImportCommitCommand, bool>
+    OrganizationDbContext context,
+    ITenantContext tenantContext,
+    IOutbox outbox,
+    IAuditTrail audit,
+    ImportCommitAuthority authority,
+    TimeProvider timeProvider,
+    IOptions<ImportTurnOptions> options)
+    : ICommandHandler<HaltImportCommitCommand, ImportCommitEnded>
 {
-    public async Task<Result<bool>> Handle(HaltImportCommitCommand command, CancellationToken cancellationToken)
+    public async Task<Result<ImportCommitEnded>> Handle(HaltImportCommitCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -353,6 +559,15 @@ internal sealed class HaltImportCommitHandler(
             return ImportValidationRules.LockNotGranted();
         }
 
+        if (command.FailureCode is { } failure)
+        {
+            var ended = await ImportCommitTurnRules.FailOrHaltAsync(
+                    context, outbox, audit, authority, command.ImportId, command.AttemptId, null, command.Reason, ImportClock.Now(timeProvider), options.Value.PhaseTimeout,
+                    cancellationToken, failure)
+                .ConfigureAwait(false);
+            return ended.End == ImportCommitEnd.Lost ? ImportValidationRules.AttemptLost() : ended;
+        }
+
         var halted = await ImportCommitTurnRules.HaltAsync(
                 context,
                 outbox,
@@ -365,7 +580,7 @@ internal sealed class HaltImportCommitHandler(
                 options.Value.PhaseTimeout,
                 cancellationToken)
             .ConfigureAwait(false);
-        return halted ? true : ImportValidationRules.AttemptLost();
+        return halted ? new ImportCommitEnded(ImportCommitEnd.Halted, command.Reason) : ImportValidationRules.AttemptLost();
     }
 }
 

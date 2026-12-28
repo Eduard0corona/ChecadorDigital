@@ -175,21 +175,24 @@ internal sealed class ListImportErrorsHandler(OrganizationDbContext context) : I
     {
         ArgumentNullException.ThrowIfNull(query);
         var job = await context.ImportJobs.AsNoTracking().Where(row => row.Id == query.ImportId)
-            .Select(static row => new { row.Status, row.FailureCode, row.CreatedByUserId })
+            .Select(static row => new { row.Status, row.FailureCode, row.CreatedByUserId, row.AdmissionSequence })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (job is null || !ImportUploadRules.MayRead(query.Scope, job.CreatedByUserId, query.Viewer))
         {
             return Error.NotFound(ErrorCodes.NotFound, "No existe esa importación.");
         }
 
-        // A failed file has no rows (its partial rows were deleted with the transition): its problem goes apart, never as an invented row 1. A legacy failure
-        // of 9f-2b-1 may still keep that artificial row; it is not shown.
-        if (job.Status == ImportVocabulary.Failed)
+        // The phase of a Failed is the durable fact of the admission (AdmissionSequence), never the code nor having rows (07 §3; owner technical
+        // recommendation 8146250372 on #570). A failed validation, or one without a provable admission, keeps the earlier contract: no rows (its partial
+        // rows were deleted with the transition; a legacy artificial row 1 is not shown), only its problem. A failed confirmation keeps its rows and pages
+        // those with errors next to the same problem, so human resources sees why none applied (06 ENT-ImportJob, Fallo de la confirmación; P-10).
+        var problem = job.Status == ImportVocabulary.Failed ? new ImportFileProblemView(job.FailureCode, ImportFailureCodes.Message(job.FailureCode)) : null;
+        if (problem is not null && job.AdmissionSequence is null)
         {
-            return new ImportErrorPage([], null, new ImportFileProblemView(job.FailureCode, ImportFailureCodes.Message(job.FailureCode)));
+            return new ImportErrorPage([], null, problem);
         }
 
-        if (!Finished.Contains(job.Status, StringComparer.Ordinal))
+        if (!Finished.Contains(job.Status, StringComparer.Ordinal) && job.Status != ImportVocabulary.Failed)
         {
             return new ImportErrorPage([], null, null);
         }
@@ -206,7 +209,7 @@ internal sealed class ListImportErrorsHandler(OrganizationDbContext context) : I
         var next = page.Count > limit
             ? new NameCursor(items[^1].RowNumber.ToString(CultureInfo.InvariantCulture), query.ImportId).Encode(Filters(query.ImportId))
             : null;
-        return new ImportErrorPage(items, next, null);
+        return new ImportErrorPage(items, next, problem);
     }
 
     // ErrorsJson as the validation writes it (ImportRowResolver.ErrorsJson): [{"column": … | null, "message": …}]. Only the column and the message.
