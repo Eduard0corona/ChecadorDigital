@@ -57,7 +57,10 @@ public sealed class WorkdayRecordsTests
 
         (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((true, (Guid?)null));
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.NoAgreement);
-        record.CalculationVersion.ShouldBe(3, "version 1 wrote NoAgreement whatever the worker accepted, and version 2 no flag of RN-049");
+        record.CalculationVersion.ShouldBe(
+            4,
+            "version 1 wrote NoAgreement whatever the worker accepted, version 2 no flag of RN-049, and version 3 took a break without its type as a break of "
+            + "the schedule");
     }
 
     [Fact]
@@ -127,7 +130,8 @@ public sealed class WorkdayRecordsTests
             .ShouldBe((true, true));
         (segment.GetProperty("end").GetProperty("corrected").GetBoolean(), segment.GetProperty("end").GetProperty("disputed").GetBoolean())
             .ShouldBe((true, false));
-        record.CalculationVersion.ShouldBe(3, "the engine calculates the same from the same inputs: the marks are written, not calculated");
+        record.CalculationVersion.ShouldBe(
+            4, "the marks are written, not calculated, so they did not change the version: 4 is that of the breaks without their type (BLK-F1-016)");
     }
 
     [Fact]
@@ -176,6 +180,36 @@ public sealed class WorkdayRecordsTests
         (anomaly.GetProperty("code").GetString(), anomaly.GetProperty("missing").GetString()).ShouldBe(("MissingPunch", "ClockOut"));
         anomaly.GetProperty("relatedPunchId").GetGuid().ShouldBe(open.Punches[0].PunchId);
         openSegments.RootElement.GetProperty("segments")[0].GetProperty("end").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void RN_026_the_segments_keep_the_breaks_without_their_type_their_minutes_and_the_breaks_of_the_schedule_pending_them()
+    {
+        // A meal of the schedule of 14:00–15:00 that does not count, and 10 minutes without a type inside it: neither deducted nor credited (RN-026 "Pausa
+        // sin clasificar"), shown apart from the breaks deducted, with the meal pending.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var meal = new PlannedBreak(BreakKind.Meal, new Interval(At($"{Monday}T14:00"), At($"{Monday}T15:00")), Duration.FromMinutes(30), false, false);
+        var days = Week(Monday, Monday);
+        days[1] = Plain(Day(Monday), MexicoCity, shift) with { PlannedBreaks = [meal] };
+        var untyped = BreakStart($"{Monday}T14:10") with { BreakType = null };
+        var workday = Calculate(days, Later, In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:20"), Out($"{Monday}T18:00")).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        (record.EffectiveMinutes, record.NonComputableBreakMinutes, record.ComputableBreakMinutes, record.ProvisionalMinutes).ShouldBe((540, 0, 0, 10));
+        record.IsProvisional.ShouldBeFalse("a break without its type changes no status of a punch");
+        using var segments = JsonDocument.Parse(record.SegmentsJson);
+        segments.RootElement.GetProperty("deductedBreaks").GetArrayLength().ShouldBe(0);
+        segments.RootElement.GetProperty("alerts").GetArrayLength().ShouldBe(0);
+        var unclassified = segments.RootElement.GetProperty("unclassifiedBreaks").EnumerateArray().ShouldHaveSingleItem();
+        unclassified.GetProperty("breakStartPunchId").GetGuid().ShouldBe(untyped.PunchId);
+        (unclassified.GetProperty("start").GetString(), unclassified.GetProperty("end").GetString()).ShouldBe(("2027-03-08T20:10:00Z", "2027-03-08T20:20:00Z"));
+        segments.RootElement.GetProperty("unclassifiedBreakMinutes").GetInt32().ShouldBe(10);
+        var pending = segments.RootElement.GetProperty("pendingBreaks").EnumerateArray().ShouldHaveSingleItem();
+        (pending.GetProperty("type").GetString(), pending.GetProperty("expectedMinutes").GetInt32()).ShouldBe(("Meal", 30));
+        (pending.GetProperty("windowStart").GetString(), pending.GetProperty("windowEnd").GetString())
+            .ShouldBe(("2027-03-08T20:00:00Z", "2027-03-08T21:00:00Z"));
+        segments.RootElement.GetProperty("segments")[0].GetProperty("breaks")[0].GetProperty("start").TryGetProperty("breakType", out _).ShouldBeFalse();
     }
 
     [Fact]
