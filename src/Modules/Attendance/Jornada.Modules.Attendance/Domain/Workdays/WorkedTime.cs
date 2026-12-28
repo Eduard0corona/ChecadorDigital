@@ -38,6 +38,19 @@ internal sealed record DeductedBreak(PlannedBreak Break, IReadOnlyList<Interval>
     public Duration Duration => Taken.Aggregate(Duration.Zero, static (total, interval) => total + interval.Duration);
 }
 
+/// <summary>
+/// A break taken without its type (RN-026 "Pausa sin clasificar"): a <c>BreakStart</c> with <c>BreakType</c> null, which is never refused nor given a
+/// type. Until HR classifies it, it is neither deducted from <c>W_d</c> nor credited as a break of any type: its time stays in <c>W_d</c> as provisional,
+/// shown apart. It is a calculation pending, not a risk signal nor a change of the status of the punch.
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c>: the rule is the owner decision of 28-Dec-2026 (docs PR #563, 03 RN-026 "Pausa sin clasificar"), not merged yet; until then the
+/// version of 03 in force has no rule for a break without its type (part 16a of the alignment of BLK-F1-016).
+/// </remarks>
+/// <param name="BreakStartPunchId">The <c>BreakStart</c> without its type.</param>
+/// <param name="Taken">Its interval, from its <c>BreakStart</c> to what closed it; only a closed break of a closed segment is one (P-2).</param>
+internal sealed record UnclassifiedBreak(Guid BreakStartPunchId, Interval Taken);
+
 /// <summary>An alert about the breaks of the day (RN-026). Neither changes <c>W_d</c> by itself: they are incidences, not lateness.</summary>
 internal abstract record BreakAlert;
 
@@ -53,18 +66,28 @@ internal sealed record BreakOverrun(Guid BreakStartPunchId, PlannedBreak Break, 
 
 /// <summary>
 /// The hours worked of a workday (RN-027), exact. The identity <c>Gross = Effective + NonComputableBreaks + EarlyArrivalExcluded</c> holds on the
-/// durations; each count of minutes takes the floor of its own total once (03 §0.1, INV-06), so the minutes may differ by one from that sum.
+/// durations; each count of minutes takes the floor of its own total once (03 §0.1, INV-06), so the minutes may differ by one from that sum. A break
+/// without its type is in none of those terms but <c>Effective</c> (or <c>EarlyArrivalExcluded</c>, for its part before the expected start).
 /// </summary>
 /// <param name="Gross"><c>Gross_d</c>: the closed segments.</param>
-/// <param name="ComputableBreaks">The breaks taken that count as time worked.</param>
-/// <param name="NonComputableBreaks"><c>NonComp_d</c>: the breaks taken that do not count plus the breaks of the schedule deducted.</param>
+/// <param name="ComputableBreaks">The breaks taken with their type that count as time worked.</param>
+/// <param name="NonComputableBreaks"><c>NonComp_d</c>: the breaks taken with their type that do not count plus the breaks of the schedule deducted.</param>
 /// <param name="EarlyArrivalExcluded"><c>EarlyExcl_d</c>: the time worked before the expected start that does not count (only with
 /// <c>early_arrival_counts = false</c>).</param>
 /// <param name="Effective"><c>W_d</c> = <c>Gross_d − NonComp_d − EarlyExcl_d</c>.</param>
-/// <param name="Provisional">The part of <c>W_d</c> that segments with a punch "en revisión" add (<c>ProvisionalMinutes</c>, RN-030).</param>
+/// <param name="Provisional">
+/// The part of <c>W_d</c> that segments with a punch "en revisión" add (<c>ProvisionalMinutes</c>, RN-030) and that breaks without their type keep
+/// (RN-026 "Pausa sin clasificar"), as the union of their instants: never counted twice.
+/// </param>
 /// <param name="Disputed">The part of <c>W_d</c> that segments with a value resolved by the employer add (<c>DisputedMinutes</c>, RN-162).</param>
+/// <param name="UnclassifiedBreaks">The real time of the breaks taken without their type (RN-026 "Pausa sin clasificar"), not deducted nor credited.</param>
 /// <param name="EffectiveIntervals">The instants worked that count: the segments minus what does not count. RN-045 classifies them.</param>
+/// <param name="Unclassified">The breaks taken without their type, in order.</param>
 /// <param name="DeductedBreaks">The breaks of the schedule not punched and deducted, in order.</param>
+/// <param name="PendingBreaks">
+/// The breaks of the schedule pending classification because a break without its type touches their window (RN-026 "Pausa sin clasificar"): neither
+/// deducted nor alerted, in the order of their windows and then of the schedule.
+/// </param>
 /// <param name="Alerts">The alerts about the breaks, in order.</param>
 internal sealed record WorkedTime(
     Duration Gross,
@@ -74,8 +97,11 @@ internal sealed record WorkedTime(
     Duration Effective,
     Duration Provisional,
     Duration Disputed,
+    Duration UnclassifiedBreaks,
     IReadOnlyList<Interval> EffectiveIntervals,
+    IReadOnlyList<UnclassifiedBreak> Unclassified,
     IReadOnlyList<DeductedBreak> DeductedBreaks,
+    IReadOnlyList<PlannedBreak> PendingBreaks,
     IReadOnlyList<BreakAlert> Alerts)
 {
     /// <summary><c>GrossMinutes</c>.</summary>
@@ -98,4 +124,7 @@ internal sealed record WorkedTime(
 
     /// <summary><c>DisputedMinutes</c>.</summary>
     public int DisputedMinutes => WorkdayMinutes.Of(Disputed);
+
+    /// <summary>The minutes of the breaks without their type (<c>UnclassifiedBreakMinutes</c>, the name proposed for 06 in BLK-F1-016 part 16b).</summary>
+    public int UnclassifiedBreakMinutes => WorkdayMinutes.Of(UnclassifiedBreaks);
 }
