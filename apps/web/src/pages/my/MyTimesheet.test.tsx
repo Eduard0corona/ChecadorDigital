@@ -174,10 +174,22 @@ interface Api {
   /** The detail at each read; the last one is repeated. */
   details?: Reply[];
   list?: Reply[];
-  /** `GET /me/workdays` of the week: the zone; without workdays, none. */
-  workdays?: Reply;
-  acknowledge?: (attempt: number) => Reply | 'offline' | undefined;
-  object?: (attempt: number) => Reply | 'offline' | undefined;
+  /** `GET /me/workdays` of the week at each read (the zone; without workdays, none); the last one is repeated. */
+  workdays?: Reply[];
+  /** The answer to each attempt: a reply, no usable answer, one that comes when the test says (`Promise`), or the default 200. */
+  acknowledge?: (attempt: number) => Answered;
+  object?: (attempt: number) => Answered;
+}
+
+type Answered = Reply | 'offline' | Promise<Reply> | undefined;
+
+/** A reply the test gives when it wants: while it waits, the request is in flight. */
+function later(): { promise: Promise<Reply>; give: (reply: Reply) => void } {
+  let give: (reply: Reply) => void = () => undefined;
+  const promise = new Promise<Reply>((resolve) => {
+    give = resolve;
+  });
+  return { promise, give };
 }
 
 const problem = (status: number, code: string, headers?: Record<string, string>): Reply => ({
@@ -228,21 +240,18 @@ function renderWeek(session: ReturnType<typeof sessionOf>, api: Api = {}, path =
           },
         }),
       );
-    const answered = (
-      result: Reply | 'offline' | undefined,
-      fallback: Reply,
-      after: () => void,
-    ) => {
+    const answered = (result: Answered, fallback: Reply, after: () => void) => {
       if (result === 'offline') {
         return Promise.reject(new TypeError('Failed to fetch'));
       }
 
-      const chosen = result ?? fallback;
-      if (chosen.status === 200) {
-        after();
-      }
+      return Promise.resolve(result ?? fallback).then((chosen) => {
+        if (chosen.status === 200) {
+          after();
+        }
 
-      return reply(chosen);
+        return reply(chosen);
+      });
     };
     switch (`${method} ${parsed.pathname}`) {
       case 'GET /api/v1/bff/session':
@@ -259,7 +268,7 @@ function renderWeek(session: ReturnType<typeof sessionOf>, api: Api = {}, path =
           },
         );
       case 'GET /api/v1/me/workdays':
-        return reply(api.workdays ?? zoneOfWeek);
+        return reply(api.workdays?.[Math.min(attempt, api.workdays.length) - 1] ?? zoneOfWeek);
       case `POST /api/v1/me/timesheets/${ID}/acknowledge`:
         return answered(
           api.acknowledge?.(attempt),
@@ -295,8 +304,9 @@ function renderWeek(session: ReturnType<typeof sessionOf>, api: Api = {}, path =
     }
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient };
 }
 
 const posts = (sent: Sent[], action: 'acknowledge' | 'object') =>
@@ -405,9 +415,23 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
         name: 'Tu semana del 07/12/2026 al 13/12/2026',
       }),
     ).toBeVisible();
-    expect(screen.getByText('Versión 1, entregada el 14/12/2026 a las 00:00')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Versión 1 · generada el 14/12/2026 a las 00:00 (UTC−06:00) · entregada el 14/12/2026 a las 00:00 (UTC−06:00)',
+      ),
+    ).toBeVisible();
+    // The id of the version only as a technical reference, never as a receipt (`PA-028-59`).
+    expect(
+      screen.getByText(
+        `Referencia técnica de esta versión (no es un comprobante de tu respuesta): ${ID}`,
+      ),
+    ).toBeVisible();
     expect(screen.getByText('Espera tu respuesta')).toBeVisible();
-    expect(screen.getByText(`Fechas y horas en la zona ${ZONE}.`)).toBeVisible();
+    expect(
+      screen.getByText(
+        `Mostramos las horas en la zona ${ZONE}, tomada de tus jornadas registradas. Es solo una zona para mostrarlas: el resumen no guarda la zona con la que se emitió. Cada hora lleva su diferencia con UTC.`,
+      ),
+    ).toBeVisible();
     const totals = screen.getByRole('region', { name: 'Totales de la semana' });
     expect(totals).toHaveTextContent('Trabajado27 h 11 min');
     expect(totals).toHaveTextContent('Programado36 h');
@@ -421,17 +445,17 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
 
     const week = within(screen.getByRole('region', { name: 'Tus días' })).getAllByRole('listitem');
     expect(week.map((each) => each.textContent)).toEqual([
-      'Lunes 07/12/202608:58 a 18:02Total 9 h 04 min',
-      'Martes 08/12/202609:11 (estimada) a 18:05Total 8 h 54 minEn revisiónRegistro en revisión',
+      'Lunes 07/12/202608:58 a 18:02 (UTC−06:00)Total 9 h 04 min',
+      'Martes 08/12/202609:11 (estimada) a 18:05 (UTC−06:00)Total 8 h 54 minEn revisiónRegistro en revisión',
       'Miércoles 09/12/2026Sin registro',
-      'Jueves 10/12/202608:57 a 18:10Total 9 h 13 minCorregidoEn disputaCambio en disputa',
+      'Jueves 10/12/202608:57 a 18:10 (UTC−06:00)Total 9 h 13 minCorregidoEn disputaCambio en disputa',
       'Viernes 11/12/2026Sin registro',
       'Sábado 12/12/2026Sin registro · Descanso',
       'Domingo 13/12/2026Sin registro',
     ]);
     expect(
       screen.getByText(
-        'Responde antes del Sábado 19/12/2026 a las 23:59 (quedan 3 días). Si no respondes, quedará «sin respuesta»: nunca lo damos por aceptado.',
+        'Responde a más tardar el Sábado 19/12/2026 a las 23:59 (UTC−06:00, mostrada en la zona America/Mexico_City). Si no respondes, quedará «sin respuesta»: nunca lo damos por aceptado.',
       ),
     ).toBeVisible();
     expect(
@@ -450,16 +474,21 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     fireEvent.click(agree);
 
     expect(
-      await screen.findByText('Listo: dijiste que estás de acuerdo con la versión 1 de tu semana.'),
+      await screen.findByText(
+        'Registramos tu respuesta: Estuviste de acuerdo (versión 1). Abajo ves la hora que guardó el servidor.',
+      ),
     ).toBeVisible();
     const [post, ...more] = posts(sent, 'acknowledge');
     expect(more).toHaveLength(0);
     expect(post?.key).toMatch(UUID);
     expect(post?.body).toEqual({ contentSha256: HASH });
     expect(answers()).toEqual([]);
-    await waitFor(() => {
-      expect(screen.getByText('Estuviste de acuerdo')).toBeVisible();
-    });
+    // The time is the one the server recorded, read again (`PA-028-59`).
+    expect(
+      await screen.findByText(
+        'Estuviste de acuerdo con esta versión. El servidor lo registró el 16/12/2026 a las 12:00 (UTC−06:00).',
+      ),
+    ).toBeVisible();
   });
 
   it('objects only with at least one day, and sends the days chosen in the order of the week', async () => {
@@ -482,7 +511,11 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     await user.click(within(sheet).getByRole('checkbox', { name: 'Lunes 07/12/2026' }));
     await user.click(within(sheet).getByRole('button', { name: 'Enviar objeción' }));
 
-    expect(await screen.findByText('Listo: enviaste tu objeción de 2 días a RH.')).toBeVisible();
+    expect(
+      await screen.findByText(
+        'Registramos tu objeción de 2 días para RH: Objetado (versión 1). Abajo ves la hora que guardó el servidor.',
+      ),
+    ).toBeVisible();
     const [post, ...more] = posts(sent, 'object');
     expect(more).toHaveLength(0);
     expect(post?.key).toMatch(UUID);
@@ -492,7 +525,7 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     });
     expect(
       await screen.findByText(
-        'Objetaste esta versión el 16/12/2026 a las 12:00. Días objetados: Martes 08/12/2026, Jueves 10/12/2026.',
+        'Objetaste esta versión. El servidor lo registró el 16/12/2026 a las 12:00 (UTC−06:00). Días objetados: Martes 08/12/2026, Jueves 10/12/2026.',
       ),
     ).toBeVisible();
     expect(screen.getByText('Objeción en revisión por RH.')).toBeVisible();
@@ -520,7 +553,7 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     expect(
       await screen.findByRole('heading', {
         level: 2,
-        name: 'Hay una versión más nueva de este resumen',
+        name: 'Se actualizó el contenido de tu resumen de esa semana',
       }),
     ).toBeVisible();
     expect(screen.getByRole('link', { name: 'Ver la versión más nueva' })).toHaveAttribute(
@@ -529,10 +562,12 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     );
     // The answer of the replaced version stays as its evidence (RN-169).
     expect(
-      screen.getByText('Estuviste de acuerdo con esta versión el 15/12/2026 a las 10:00.'),
+      screen.getByText(
+        'Estuviste de acuerdo con esta versión. El servidor lo registró el 15/12/2026 a las 10:00 (UTC−06:00).',
+      ),
     ).toBeVisible();
     expect(answers()).toEqual([]);
-    expect(screen.queryByText(/Responde antes del/)).toBeNull();
+    expect(screen.queryByText(/Responde a más tardar/)).toBeNull();
   });
 
   it('says when a version 2 updated the summary', async () => {
@@ -544,7 +579,7 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
 
     expect(
       await screen.findByText(
-        'Actualizamos tu resumen el 15/12/2026 porque cambió tu registro de esa semana. Las versiones anteriores se conservan.',
+        'Se actualizó el contenido de tu resumen de esa semana. Esta versión se generó el 15/12/2026 a las 12:30 (UTC−06:00); las anteriores se conservan con sus respuestas y sus casos.',
       ),
     ).toBeVisible();
     expect(answers()).toEqual(ANSWERS);
@@ -561,7 +596,7 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
       ),
     ).toBeVisible();
     expect(answers()).toEqual([]);
-    expect(screen.queryByText(/Responde antes del/)).toBeNull();
+    expect(screen.queryByText(/Responde a más tardar/)).toBeNull();
   });
 
   it('shows an answered version as it stands: NoResponse, and an objection whose case HR resolved', async () => {
@@ -596,13 +631,14 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
   });
 
   it('says so when the zone of the week is not known, and reads times in the zone of reference', async () => {
-    renderWeek(worker, { workdays: { status: 200, body: { items: [], nextCursor: null } } });
+    renderWeek(worker, { workdays: [{ status: 200, body: { items: [], nextCursor: null } }] });
 
     expect(
       await screen.findByText(
-        'Fechas y horas en la zona America/Mexico_City: no pudimos leer la zona de tus jornadas de esa semana.',
+        'Mostramos las horas en la zona America/Mexico_City, la de referencia, porque no pudimos leer tus jornadas de esa semana: puede no ser la zona original de tu semana. Cada hora lleva su diferencia con UTC.',
       ),
     ).toBeVisible();
+    expect(answers()).toEqual(ANSWERS);
   });
 
   it('says that a version that is not theirs or does not exist was not found', async () => {
@@ -629,13 +665,15 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
 
     await user.click(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' }));
     expect(
-      await screen.findByText('Listo: dijiste que estás de acuerdo con la versión 1 de tu semana.'),
+      await screen.findByText(
+        'Registramos tu respuesta: Estuviste de acuerdo (versión 1). Abajo ves la hora que guardó el servidor.',
+      ),
     ).toBeVisible();
     const [first, second] = posts(sent, 'acknowledge');
     expect(second?.key).toBe(first?.key);
   });
 
-  it('says that an answer whose confirmation was lost was recorded (409 without Retry-After) and reads the version again', async () => {
+  it('says that an answer whose confirmation was lost is pending verification (409 without Retry-After) and reads the version again', async () => {
     const user = userEvent.setup();
     const { sent } = renderWeek(worker, {
       acknowledge: () => problem(409, 'Conflict'),
@@ -658,7 +696,7 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
     expect(
       await screen.findByText(
-        'Tu respuesta ya se había registrado, pero se perdió su confirmación. Mostramos el resumen al día.',
+        'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. Abajo ves lo que dice el servidor al volver a leer el resumen.',
       ),
     ).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -692,7 +730,11 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     await user.click(within(sheet).getByRole('button', { name: 'Enviar objeción' }));
     expect(await screen.findByText(/se estaba actualizando/)).toBeVisible();
     await user.click(within(sheet).getByRole('button', { name: 'Enviar objeción' }));
-    expect(await screen.findByText('Listo: enviaste tu objeción de 2 días a RH.')).toBeVisible();
+    expect(
+      await screen.findByText(
+        'Registramos tu objeción de 2 días para RH: Objetado (versión 1). Abajo ves la hora que guardó el servidor.',
+      ),
+    ).toBeVisible();
 
     const sentObjections = posts(sent, 'object');
     expect(sentObjections).toHaveLength(3);
@@ -783,5 +825,293 @@ describe('UX-024 in the web: one version of the weekly summary (09 F-12, RN-188,
     const written = [...log.mock.calls, ...warn.mock.calls, ...error.mock.calls].flat().join(' ');
     expect(written).not.toContain(EMPLOYEE);
     expect(written).not.toContain(HASH);
+  });
+});
+
+/** The week of 26-oct to 1-nov-2026 in Tijuana, where the clock goes back an hour on Sunday 1-nov at 02:00 (UTC−07:00 → UTC−08:00). */
+const dstWeek = (): TimesheetDetail => {
+  const dates = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30'];
+  return version({
+    weekStart: '2026-10-26',
+    generatedAt: '2026-11-02T08:00:00.000Z',
+    deliveredAt: '2026-11-02T08:00:00.000Z',
+    responseDueAt: '2026-11-08T07:59:59.999Z',
+    status: 'NoResponse',
+    content: {
+      v: 1,
+      employeeId: EMPLOYEE,
+      weekStart: '2026-10-26',
+      days: [
+        ...dates.map((date) => day(date, [])),
+        // A night shift of Saturday that ends after the change of the clock, on Sunday.
+        day('2026-10-31', [
+          workday(
+            [
+              punch('ClockIn', '2026-11-01T04:00:00.000Z'),
+              punch('ClockOut', '2026-11-01T12:00:00.000Z'),
+            ],
+            { effectiveMinutes: 480 },
+          ),
+        ]),
+        day('2026-11-01', []),
+      ],
+      version: 1,
+      chainHead: null,
+    },
+  });
+};
+
+const tijuana = (dates: string[]): Reply => ({
+  status: 200,
+  body: {
+    items: dates.map((workdayDate) => ({ workdayDate, referenceTimeZone: 'America/Tijuana' })),
+    nextCursor: null,
+  },
+});
+
+describe('UX-024 in the web: the zone of display and the instants (PA-028-57, owner comment 8161503139)', () => {
+  it('takes the zone of the last workday read only as a zone of display after a transfer, keeps the dates of the document and says each offset', async () => {
+    renderWeek(worker, {
+      workdays: [
+        {
+          status: 200,
+          body: {
+            items: [
+              { workdayDate: '2026-12-07', referenceTimeZone: 'America/Tijuana' },
+              { workdayDate: '2026-12-10', referenceTimeZone: ZONE },
+            ],
+            nextCursor: null,
+          },
+        },
+      ],
+    });
+
+    expect(
+      await screen.findByText(
+        /^Mostramos las horas en la zona America\/Mexico_City, tomada de tus jornadas/,
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/Es solo una zona para mostrarlas/)).toBeVisible();
+    expect(screen.queryByText(/zona de esa semana/)).toBeNull();
+    const week = within(screen.getByRole('region', { name: 'Tus días' })).getAllByRole('listitem');
+    expect(week[0]).toHaveTextContent('Lunes 07/12/202608:58 a 18:02 (UTC−06:00)');
+  });
+
+  it('shows the page, its instants and both answers when the workdays cannot be read (403), and agrees without them', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderWeek(worker, { workdays: [problem(403, 'Forbidden')] });
+
+    expect(
+      await screen.findByText(/la de referencia, porque no pudimos leer tus jornadas/),
+    ).toBeVisible();
+    expect(answers()).toEqual(ANSWERS);
+    await user.click(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    expect(await screen.findByText(/^Registramos tu respuesta/)).toBeVisible();
+    expect(posts(sent, 'acknowledge')).toHaveLength(1);
+  });
+
+  it('never asks for the workdays without Punch.ViewOwn, and still lets the worker answer', async () => {
+    const { sent } = renderWeek(sessionOf(['Timesheet.View', 'Timesheet.RespondOwn']));
+
+    expect(
+      await screen.findByText(/la de referencia, porque no pudimos leer tus jornadas/),
+    ).toBeVisible();
+    expect(answers()).toEqual(ANSWERS);
+    expect(sent.some((each) => each.path === '/api/v1/me/workdays')).toBe(false);
+  });
+
+  it('says the offset of each time across a change of the clock, and the date of a time on another date than its workday', async () => {
+    renderWeek(worker, {
+      details: [{ status: 200, body: dstWeek() }],
+      workdays: [tijuana(['2026-10-31'])],
+    });
+
+    const week = within(await screen.findByRole('region', { name: 'Tus días' })).getAllByRole(
+      'listitem',
+    );
+    expect(week[5]?.textContent).toBe(
+      'Sábado 31/10/202621:00 UTC−07:00 a 04:00 del 01/11/2026 UTC−08:00Total 8 h 00 min',
+    );
+    expect(week[6]?.textContent).toBe('Domingo 01/11/2026Sin registro');
+    expect(
+      screen.getByText(
+        'Versión 1 · generada el 02/11/2026 a las 00:00 (UTC−08:00) · entregada el 02/11/2026 a las 00:00 (UTC−08:00)',
+      ),
+    ).toBeVisible();
+  });
+
+  it('answers until the last instant of the term, which it says exactly with its offset', async () => {
+    vi.setSystemTime(new Date('2026-12-20T05:59:59.999Z'));
+    renderWeek(worker);
+
+    expect(
+      await screen.findByText(
+        /^Responde a más tardar el Sábado 19\/12\/2026 a las 23:59 \(UTC−06:00, mostrada en la zona America\/Mexico_City\)/,
+      ),
+    ).toBeVisible();
+    expect(answers()).toEqual(ANSWERS);
+  });
+
+  it('is "Sin respuesta" one millisecond after the term, never accepted', async () => {
+    vi.setSystemTime(new Date('2026-12-20T06:00:00.000Z'));
+    renderWeek(worker);
+
+    expect(await screen.findByText(/^Sin respuesta: el plazo terminó/)).toBeVisible();
+    expect(answers()).toEqual([]);
+    expect(screen.queryByText(/de acuerdo con esta versión/)).toBeNull();
+  });
+
+  it('keeps the zone of display it presented while an answer is in flight, although the workdays are read again with another zone', async () => {
+    const user = userEvent.setup();
+    const pending = later();
+    const { sent, queryClient } = renderWeek(worker, {
+      acknowledge: () => pending.promise,
+      workdays: [zoneOfWeek, tijuana(['2026-12-10'])],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    await queryClient.invalidateQueries();
+    await waitFor(() => {
+      expect(sent.filter((each) => each.path === '/api/v1/me/workdays')).toHaveLength(2);
+    });
+    expect(screen.getByText(/^Mostramos las horas en la zona America\/Mexico_City/)).toBeVisible();
+    expect(screen.queryByText(/America\/Tijuana/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' })).toBeDisabled();
+
+    pending.give({ status: 200, body: { timesheetId: ID, status: 'Acknowledged' } });
+    expect(await screen.findByText(/^Registramos tu respuesta/)).toBeVisible();
+    expect(screen.getByText(/^Mostramos las horas en la zona America\/Mexico_City/)).toBeVisible();
+    expect(posts(sent, 'acknowledge')).toHaveLength(1);
+  });
+
+  it('leaving the page while an answer is in flight sends nothing more, and coming back shows what the server recorded', async () => {
+    const pending = later();
+    const { sent, router } = renderWeek(worker, { acknowledge: () => pending.promise });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    await router.navigate('/mi/semana');
+    pending.give({ status: 200, body: { timesheetId: ID, status: 'Acknowledged' } });
+    await router.navigate(PATH);
+
+    expect(await screen.findByText(/^Estuviste de acuerdo con esta versión/)).toBeVisible();
+    expect(answers()).toEqual([]);
+    expect(posts(sent, 'acknowledge')).toHaveLength(1);
+  });
+});
+
+describe('UX-024 in the web: one attempt while its outcome is in doubt (MINOR 5077623827 of #580)', () => {
+  it.each([
+    ['no usable answer', (): Answered => 'offline'],
+    ['a 5xx', (): Answered => problem(503, 'Unavailable')],
+    ['the week busy', (): Answered => problem(409, 'TimesheetBusy')],
+    [
+      'the same key still running',
+      (): Answered => problem(409, 'Conflict', { 'retry-after': '2' }),
+    ],
+  ])(
+    'agreeing with the objection sheet open closes it; after %s the objection cannot go, and agreeing again sends the same key and body',
+    async (_case, first) => {
+      const user = userEvent.setup();
+      const { sent } = renderWeek(worker, {
+        acknowledge: (attempt) => (attempt === 1 ? first() : undefined),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'No, quiero objetar' }));
+      const sheet = screen.getByRole('region', { name: 'Objetar tu semana' });
+      await user.click(within(sheet).getByRole('checkbox', { name: 'Jueves 10/12/2026' }));
+      await user.click(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' }));
+
+      expect(await screen.findByRole('alert')).toBeVisible();
+      // The sheet closed: its days were not sent and cannot be sent while the agreement is in doubt.
+      expect(screen.queryByRole('region', { name: 'Objetar tu semana' })).toBeNull();
+      const toggle = screen.getByRole('button', { name: 'No, quiero objetar' });
+      expect(toggle).toBeDisabled();
+      fireEvent.click(toggle);
+      expect(screen.queryByRole('region', { name: 'Objetar tu semana' })).toBeNull();
+      expect(posts(sent, 'object')).toHaveLength(0);
+      // Never "aceptado" from an inconclusive answer.
+      expect(screen.queryByText(/^Registramos tu respuesta/)).toBeNull();
+      expect(screen.queryByText(/de acuerdo con esta versión/)).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' }));
+      expect(await screen.findByText(/^Registramos tu respuesta/)).toBeVisible();
+      const [one, two, ...more] = posts(sent, 'acknowledge');
+      expect(more).toHaveLength(0);
+      expect(two?.key).toBe(one?.key);
+      expect(two?.body).toEqual(one?.body);
+      expect(posts(sent, 'object')).toHaveLength(0);
+    },
+  );
+
+  it('sends the objection with Enter on its button and with a submit of the form; while in doubt only the same one goes, never an agreement', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderWeek(worker, {
+      object: (attempt) => (attempt === 1 ? 'offline' : undefined),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'No, quiero objetar' }));
+    const sheet = screen.getByRole('region', { name: 'Objetar tu semana' });
+    await user.click(within(sheet).getByRole('checkbox', { name: 'Martes 08/12/2026' }));
+    within(sheet).getByRole('button', { name: 'Enviar objeción' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No sabemos si se registró');
+
+    // The contrary answer waits; the days cannot change, not even by a click that reaches the input.
+    expect(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' })).toBeDisabled();
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Jueves 10/12/2026' }));
+    const form = within(sheet).getByRole('button', { name: 'Enviar objeción' }).closest('form');
+    expect(form).not.toBeNull();
+    if (form !== null) {
+      fireEvent.submit(form);
+    }
+
+    expect(await screen.findByText(/^Registramos tu objeción de 2 días/)).toBeVisible();
+    const [one, two, ...more] = posts(sent, 'object');
+    expect(more).toHaveLength(0);
+    expect(two?.key).toBe(one?.key);
+    expect(two?.body).toEqual({ contentSha256: HASH, days: [{ date: '2026-12-08' }] });
+    expect(posts(sent, 'acknowledge')).toHaveLength(0);
+  });
+
+  it('a lost confirmation whose version still reads Pending is pending verification, never accepted', async () => {
+    const user = userEvent.setup();
+    renderWeek(worker, {
+      acknowledge: () => problem(409, 'Conflict'),
+      details: [{ status: 200, body: version() }],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    expect(
+      await screen.findByText(/^Pendiente de verificar: esta petición ya se había procesado/),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Registramos tu respuesta/)).toBeNull();
+    expect(screen.queryByText(/de acuerdo con esta versión/)).toBeNull();
+    expect(answers()).toEqual([]);
+  });
+
+  it('says that the time recorded is pending verification when the version cannot be read again, and keeps showing it', async () => {
+    const user = userEvent.setup();
+    renderWeek(worker, {
+      details: [{ status: 200, body: version() }, problem(403, 'Forbidden')],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    expect(
+      await screen.findByText(/^Pendiente de verificar: no pudimos volver a leer el resumen/),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: /^Tu semana del/ })).toBeVisible();
+    expect(screen.queryByText(/de acuerdo con esta versión/)).toBeNull();
+  });
+
+  it('asks for no reason in the objection: only the days, and says that HR reviews them (PA-028-56)', async () => {
+    const user = userEvent.setup();
+    renderWeek(worker);
+
+    await user.click(await screen.findByRole('button', { name: 'No, quiero objetar' }));
+    const sheet = screen.getByRole('region', { name: 'Objetar tu semana' });
+    expect(within(sheet).queryAllByRole('textbox')).toHaveLength(0);
+    expect(
+      within(sheet).getByText(/RH revisará los días que marques; no te pedimos un motivo/),
+    ).toBeVisible();
   });
 });

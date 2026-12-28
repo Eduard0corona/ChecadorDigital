@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   answerFailure,
   answerable,
+  displayZoneOf,
   hasNoRecord,
   inDoubt,
   isOpen,
+  mayResend,
   myTimesheetPath,
+  offsetText,
   rangeOf,
   weekEndOf,
 } from './timesheets';
@@ -94,5 +97,38 @@ describe('the weekly summary of the worker (BLK-F1-028 part 28g-1)', () => {
   it('names the week by its dates and the version by its id only', () => {
     expect(weekEndOf('2026-12-28')).toBe('2027-01-03');
     expect(myTimesheetPath('a/b')).toBe('/mi/semana/a%2Fb');
+  });
+
+  it('says the offset of an instant in a zone, also across a change of the clock', () => {
+    expect(offsetText('2026-12-14T06:00:00.000Z', 'America/Mexico_City')).toBe('UTC−06:00');
+    expect(offsetText('2026-11-01T08:30:00.000Z', 'America/Tijuana')).toBe('UTC−07:00');
+    expect(offsetText('2026-11-01T10:30:00.000Z', 'America/Tijuana')).toBe('UTC−08:00');
+    expect(offsetText('2026-12-14T06:00:00.000Z', 'Asia/Kolkata')).toBe('UTC+05:30');
+  });
+
+  it('takes the display zone from the last workday read, or the reference one said as such', () => {
+    expect(
+      displayZoneOf(
+        [{ referenceTimeZone: 'America/Tijuana' }, { referenceTimeZone: 'America/Mexico_City' }],
+        'America/Mexico_City',
+      ),
+    ).toEqual({ zone: 'America/Mexico_City', source: 'workdays' });
+    expect(displayZoneOf([], 'America/Mexico_City')).toEqual({
+      zone: 'America/Mexico_City',
+      source: 'reference',
+    });
+    expect(displayZoneOf(undefined, 'America/Mexico_City').source).toBe('reference');
+  });
+
+  it('lets only the same kind go again while an attempt is in doubt', () => {
+    const frozen = {
+      version: '1',
+      kind: 'acknowledge' as const,
+      key: 'k',
+      body: { contentSha256: 'h' },
+    };
+    expect(mayResend(null, 'object')).toBe(true);
+    expect(mayResend(frozen, 'acknowledge')).toBe(true);
+    expect(mayResend(frozen, 'object')).toBe(false);
   });
 });

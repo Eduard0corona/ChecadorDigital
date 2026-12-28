@@ -8,6 +8,7 @@ import type {
 } from '@jornada/api-client';
 import { addDays } from '@jornada/ui-web';
 import { mayHaveArrived, sameKeyConflict } from '../../app/idempotency';
+import { offsetAt } from '../audit/auditLog';
 import { countOf } from '../home/dashboard';
 
 /** The list of the weekly summaries of the worker (09 §3.2 `[WT]`; BLK-F1-028 part 28g-1). */
@@ -186,3 +187,53 @@ export const inDoubt = (failure: AnswerFailure) =>
 /** Whether a failure shows its support code: one the page cannot explain. */
 export const showsCode = (failure: AnswerFailure) =>
   failure === 'failed' || failure === 'serverError';
+
+/**
+ * The UTC offset of an instant in a zone, "UTC−06:00" (with the minus sign of 09 §2.5), so a time shown in the display zone is an unambiguous instant
+ * also across a change of the clock or of zone (`PA-028-57`).
+ */
+export function offsetText(instant: string, zone: string): string {
+  const minutes = Math.round(offsetAt(Date.parse(instant), zone) / 60_000);
+  const sign = minutes < 0 ? '−' : '+';
+  const hours = String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0');
+  const rest = String(Math.abs(minutes) % 60).padStart(2, '0');
+  return `UTC${sign}${hours}:${rest}`;
+}
+
+/**
+ * The zone the page shows the instants of a version in (`PA-028-57`): only a zone of display, never "the zone of that week", which the version does
+ * not keep. Taken from the last workday `GET /me/workdays` gives for the week (`workdays`), or the zone of reference (`reference`) when there is none,
+ * the read failed or the session cannot read its workdays. Chosen once when the version is presented and kept while the page shows it.
+ */
+export interface DisplayZone {
+  zone: string;
+  source: 'workdays' | 'reference';
+}
+
+/** The display zone from the workdays read for the week (their zone, RN-003), or the zone of reference without one. */
+export function displayZoneOf(
+  items: readonly { referenceTimeZone: string }[] | undefined,
+  reference: string,
+): DisplayZone {
+  const last = items?.at(-1)?.referenceTimeZone;
+  return last === undefined
+    ? { zone: reference, source: 'reference' }
+    : { zone: last, source: 'workdays' };
+}
+
+/** One answer as it goes to the API, with everything that makes it one operation: the version, its kind, its body and its key (07 §1.4). */
+export type AnswerAttempt =
+  | { version: string; kind: 'acknowledge'; key: string; body: { contentSha256: string } }
+  | {
+      version: string;
+      kind: 'object';
+      key: string;
+      body: { contentSha256: string; days: { date: string }[] };
+    };
+
+/**
+ * Whether a press may send `next` while `frozen` is in doubt: only the very same answer again (its version, its kind, its body and its key), never
+ * the contrary one nor another body (MINOR `5077623827` of #580).
+ */
+export const mayResend = (frozen: AnswerAttempt | null, kind: AnswerAttempt['kind']) =>
+  frozen === null || frozen.kind === kind;

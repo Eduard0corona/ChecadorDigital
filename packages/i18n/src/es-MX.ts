@@ -1725,17 +1725,23 @@ export const esMX = {
     myTimesheet: {
       back: 'Volver a mi resumen semanal',
       title: 'Tu semana del {{from}} al {{to}}',
-      version: 'Versión {{version}}, entregada el {{date}} a las {{time}}',
+      version: 'Versión {{version}} · generada el {{generated}} · entregada el {{delivered}}',
+      // An instant in the display zone with its offset (`PA-028-57`).
+      stamp: '{{date}} a las {{time}} ({{offset}})',
+      reference:
+        'Referencia técnica de esta versión (no es un comprobante de tu respuesta): {{id}}',
+      // `PA-028-58` (owner, comment 8161503139): a neutral text, the generation said as such, never the delivery.
       updated:
-        'Actualizamos tu resumen el {{date}} porque cambió tu registro de esa semana. Las versiones anteriores se conservan.',
+        'Se actualizó el contenido de tu resumen de esa semana. Esta versión se generó el {{generated}}; las anteriores se conservan con sus respuestas y sus casos.',
       superseded: {
-        title: 'Hay una versión más nueva de este resumen',
-        body: 'Esta versión se conserva como evidencia de lo que se te mostró y ya no se puede responder.',
+        title: 'Se actualizó el contenido de tu resumen de esa semana',
+        body: 'Hay una versión más nueva. Esta se conserva como evidencia de lo que se te mostró, con su respuesta y su caso, y ya no se puede responder.',
         link: 'Ver la versión más nueva',
       },
-      zone: 'Fechas y horas en la zona {{zone}}.',
+      // `PA-028-57` (owner, comment 8161503139): only a zone of display, never "the zone of that week", which the version does not keep.
+      zone: 'Mostramos las horas en la zona {{zone}}, tomada de tus jornadas registradas. Es solo una zona para mostrarlas: el resumen no guarda la zona con la que se emitió. Cada hora lleva su diferencia con UTC.',
       zoneFallback:
-        'Fechas y horas en la zona {{zone}}: no pudimos leer la zona de tus jornadas de esa semana.',
+        'Mostramos las horas en la zona {{zone}}, la de referencia, porque no pudimos leer tus jornadas de esa semana: puede no ser la zona original de tu semana. Cada hora lleva su diferencia con UTC.',
       totals: {
         heading: 'Totales de la semana',
         worked: 'Trabajado',
@@ -1760,13 +1766,11 @@ export const esMX = {
         range: '{{from}} a {{to}}',
         noEnd: '{{from}} a — (sin salida)',
         noStart: '— a {{to}} (sin entrada)',
+        otherDate: '{{time}} del {{date}}',
         underReview: 'Registro en revisión',
         disputedChange: 'Cambio en disputa',
       },
-      due: 'Responde antes del {{day}} a las {{time}} ({{left}}). Si no respondes, quedará «sin respuesta»: nunca lo damos por aceptado.',
-      left: 'queda {{count}} día',
-      left_other: 'quedan {{count}} días',
-      leftToday: 'vence hoy',
+      due: 'Responde a más tardar el {{day}} a las {{time}} ({{offset}}, mostrada en la zona {{zone}}). Si no respondes, quedará «sin respuesta»: nunca lo damos por aceptado.',
       question: '¿Estás de acuerdo con este registro?',
       actions: 'Tu respuesta',
       acknowledge: 'Sí, estoy de acuerdo',
@@ -1774,18 +1778,26 @@ export const esMX = {
       objection: {
         heading: 'Objetar tu semana',
         legend: '¿Qué días quieres objetar?',
-        help: 'Marca al menos un día. Se abre un solo caso para RH con todos los días que marques; RH lo revisa y, si hace falta, te propone correcciones que tú aceptas o no.',
+        // `PA-028-56` (owner, comment 8161503139): only the dates; no reason is asked while the API does not keep it.
+        help: 'Marca al menos un día. RH revisará los días que marques; no te pedimos un motivo, porque por ahora solo se registran los días. Se abre un solo caso para RH con todos ellos y, si hace falta, RH te propone correcciones que tú aceptas o no.',
         required: 'Marca al menos un día para objetar.',
         submit: 'Enviar objeción',
         cancel: 'Cancelar',
       },
       resultLabel: 'Resultado de tu respuesta',
-      acknowledged: 'Listo: dijiste que estás de acuerdo con la versión {{version}} de tu semana.',
-      objected: 'Listo: enviaste tu objeción de {{count}} día a RH.',
-      objected_other: 'Listo: enviaste tu objeción de {{count}} días a RH.',
+      // `PA-028-59` (owner, comment 8161503139): no folio and no hash as a receipt; the version, the status and the time the server recorded.
+      acknowledged:
+        'Registramos tu respuesta: {{status}} (versión {{version}}). Abajo ves la hora que guardó el servidor.',
+      objected:
+        'Registramos tu objeción de {{count}} día para RH: {{status}} (versión {{version}}). Abajo ves la hora que guardó el servidor.',
+      objected_other:
+        'Registramos tu objeción de {{count}} días para RH: {{status}} (versión {{version}}). Abajo ves la hora que guardó el servidor.',
+      readFailed:
+        'Pendiente de verificar: no pudimos volver a leer el resumen, así que todavía no ves la hora que guardó el servidor. Recarga la página para verla.',
       state: {
-        acknowledged: 'Estuviste de acuerdo con esta versión el {{date}} a las {{time}}.',
-        objected: 'Objetaste esta versión el {{date}} a las {{time}}. Días objetados: {{days}}.',
+        acknowledged: 'Estuviste de acuerdo con esta versión. El servidor lo registró el {{when}}.',
+        objected:
+          'Objetaste esta versión. El servidor lo registró el {{when}}. Días objetados: {{days}}.',
         noResponse:
           'Sin respuesta: el plazo terminó sin que respondieras. Nunca lo damos por aceptado.',
         other: 'Esta versión ya no espera tu respuesta.',
@@ -1815,7 +1827,7 @@ export const esMX = {
           'Tu respuesta todavía se está procesando. Intenta de nuevo en unos segundos con el mismo botón; no contará dos veces.',
         busy: 'No se registró: tu resumen de esa semana se estaba actualizando. Intenta de nuevo en unos segundos con el mismo botón.',
         applied:
-          'Tu respuesta ya se había registrado, pero se perdió su confirmación. Mostramos el resumen al día.',
+          'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. Abajo ves lo que dice el servidor al volver a leer el resumen.',
         changed:
           'No se registró: tu resumen cambió desde que lo abriste. Mostramos el resumen al día: revisa la versión más nueva antes de responder.',
         state:

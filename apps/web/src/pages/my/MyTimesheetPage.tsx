@@ -7,15 +7,14 @@ import {
   useTimesheetsGetMine,
   type ApiProblem,
   type TimesheetAcknowledgement,
-  type TimesheetAcknowledgementRequest,
   type TimesheetDayView,
   type TimesheetDetail,
   type TimesheetObjection,
-  type TimesheetObjectionRequest,
+  type TimesheetPunchView,
   type TimesheetWorkdayView,
 } from '@jornada/api-client';
 import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
-import { Button, EmptyState, formatLocalDate } from '@jornada/ui-web';
+import { Button, EmptyState, formatLocalDate, localDateOf } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, FileX, Info } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
@@ -24,7 +23,6 @@ import { Link, useParams } from 'react-router';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useSession } from '../../app/session';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
-import { daysLeft, wallOf } from '../corrections/proposal';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
@@ -44,41 +42,54 @@ import {
   answerFailure,
   answerable,
   datesOf,
+  displayZoneOf,
   disputedCount,
   hasEstimated,
   hasNoRecord,
   inDoubt,
   isOpen,
   isSuperseded,
+  mayResend,
   myTimesheetPath,
+  offsetText,
   rangeOf,
   showsCode,
   totalsOf,
   underReviewCount,
   weekEndOf,
+  type AnswerAttempt,
   type AnswerFailure,
+  type DisplayZone,
 } from './timesheets';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
-/** What the last answer said: a result (`failure` null) or why it was not recorded. */
+/**
+ * What the last answer said: `recorded` when the API answered it (proven: its time is the one the version read again shows), `unverified` when the
+ * request of its key was already done and its answer lost (pending verification, never said as accepted), or why it was not recorded.
+ */
 interface Outcome {
+  kind: 'recorded' | 'unverified' | 'failure';
   text: string;
   failure: AnswerFailure | null;
   supportCode: string | null;
 }
 
-/** One answer as it goes to the API: its kind and its body. While its outcome is in doubt it is frozen, with its key (07 §1.4). */
-type Attempt =
-  | { kind: 'acknowledge'; body: TimesheetAcknowledgementRequest }
-  | { kind: 'object'; body: TimesheetObjectionRequest };
+/** An instant in the display zone with its offset, "14/12/2026 a las 00:00 (UTC−06:00)" (`PA-028-57`): never ambiguous. */
+function stamp(t: Translate, instant: string, zone: string): string {
+  return t(($) => $.page.myTimesheet.stamp, {
+    date: formatDate(instant, zone),
+    time: formatTime(instant, zone),
+    offset: offsetText(instant, zone),
+  });
+}
 
 /**
  * UX-024 in the web of the worker (09 §3.2 `/mi/semana/{id}`, F-12; RF-COR-009, D14, D21, D29, D37; BLK-F1-028 part 28g-1): one version of the weekly
- * summary as the API gives it (07 `GET /me/timesheets/{id}`, 28e-2), the document that was hashed, read day by day; the version and when it was
- * delivered; the notice of a newer version; the totals the document holds; "Sin registro" on a date without punches; the term and "Sí, estoy de
+ * summary as the API gives it (07 `GET /me/timesheets/{id}`, 28e-2), the document that was hashed, read day by day; the version with its generation and
+ * its delivery; the notice of a newer version; the totals the document holds; "Sin registro" on a date without punches; the term and "Sí, estoy de
  * acuerdo" / "No, quiero objetar", which answer with the `contentSha256` of what is shown (RN-188). A version that is not theirs is the 404 of one that
- * does not exist.
+ * does not exist. Once shown, a failed read again keeps it on the page and says that what was recorded is pending verification.
  */
 export function MyTimesheetPage() {
   const { t } = useTranslation();
@@ -93,12 +104,14 @@ export function MyTimesheetPage() {
       {t(($) => $.page.myTimesheet.back)}
     </Link>
   );
-  if (detail.isPending) {
+  if (detail.data !== undefined) {
     return (
-      <section aria-busy="true" className="flex flex-col gap-4">
-        {back}
-        <LoadingRows />
-      </section>
+      <MyTimesheet
+        back={back}
+        detail={detail.data}
+        key={detail.data.timesheetId}
+        readFailed={detail.isRefetchError}
+      />
     );
   }
 
@@ -119,26 +132,46 @@ export function MyTimesheetPage() {
     );
   }
 
-  return <MyTimesheet back={back} detail={detail.data} key={detail.data.timesheetId} />;
+  return (
+    <section aria-busy="true" className="flex flex-col gap-4">
+      {back}
+      <LoadingRows />
+    </section>
+  );
 }
 
-function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNode }) {
+function MyTimesheet({
+  detail,
+  back,
+  readFailed,
+}: {
+  detail: TimesheetDetail;
+  back: ReactNode;
+  readFailed: boolean;
+}) {
   const { t } = useTranslation();
   const headingId = useId();
   const session = useSession();
   const dates = datesOf(detail.content);
   const canReadDays = session.permissions.includes(OWN_WORKDAYS_PERMISSION);
-  // The zone of the worker that week: the document holds instants only, and their workdays carry the zone (RN-003). SUPUESTO: the zone of the last
-  // workday of the week, as the week closes in the zone of its last date (`PA-028-2`); the zone of reference, said as such, without one.
+  // The version keeps no zone (`PA-028-57`): its workdays read today give only a zone to display its instants, never "the zone of that week". It is
+  // optional: without Punch.ViewOwn, or when the read fails, the page shows the instants with their offset in the zone of reference and says so.
   const workdays = useMyWorkdays(
     { from: detail.weekStart, to: weekEndOf(detail.weekStart), shown: dates },
     canReadDays,
   );
+  // Chosen once, when the version is presented, and kept while it is shown: a read again of the workdays (or of the version) never moves a time under
+  // an answer in flight.
+  const [display, setDisplay] = useState<DisplayZone | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // Answered here: the buttons leave at once, before the version is read again, so a second press answers nothing.
   const [answered, setAnswered] = useState(false);
-  // Until the zone is known no time is shown, nor can the version be answered: no time is read in one zone and then moves to another under the answer.
-  if (canReadDays && workdays.isLoading) {
+  const settled = !canReadDays || !workdays.isLoading;
+  if (display === null && settled) {
+    setDisplay(displayZoneOf(workdays.isSuccess ? workdays.data.items : undefined, REFERENCE_ZONE));
+  }
+
+  if (display === null) {
     return (
       <section aria-busy="true" className="flex flex-col gap-4">
         {back}
@@ -147,17 +180,16 @@ function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNod
     );
   }
 
-  const known = workdays.data?.items.at(-1)?.referenceTimeZone ?? null;
-  const zone = known ?? REFERENCE_ZONE;
+  const zone = display.zone;
   const now = serverNow();
   const superseded = isSuperseded(detail);
+  // By the instants of the server only (`now <= responseDueAt`): the term is never rebuilt from dates of a zone.
   const open = isOpen(detail, now);
   const answers = !answered && answerable(detail, now, session.permissions);
   const version = String(detail.version);
   const totals = totalsOf(detail.content);
   const underReview = underReviewCount(detail.content);
   const disputed = disputedCount(detail.content);
-  const left = daysLeft(detail.responseDueAt, now, zone);
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-6">
       {back}
@@ -171,11 +203,14 @@ function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNod
         <p>
           {t(($) => $.page.myTimesheet.version, {
             version,
-            date: formatDate(detail.deliveredAt, zone),
-            time: formatTime(detail.deliveredAt, zone),
+            generated: stamp(t, detail.generatedAt, zone),
+            delivered: stamp(t, detail.deliveredAt, zone),
           })}
         </p>
         <p className="font-medium">{timesheetStatusText(t, detail.status)}</p>
+        <p className="text-note text-muted-foreground">
+          {t(($) => $.page.myTimesheet.reference, { id: detail.timesheetId })}
+        </p>
       </div>
       {superseded && (
         <div className="flex max-w-prose flex-col gap-2 rounded-card border border-status-review bg-status-review-background p-4">
@@ -194,11 +229,11 @@ function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNod
       {Number(detail.version) > 1 && (
         <p className="flex max-w-prose items-start gap-2">
           <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          {t(($) => $.page.myTimesheet.updated, { date: formatDate(detail.generatedAt, zone) })}
+          {t(($) => $.page.myTimesheet.updated, { generated: stamp(t, detail.generatedAt, zone) })}
         </p>
       )}
       <p className="max-w-prose text-note text-muted-foreground">
-        {known !== null
+        {display.source === 'workdays'
           ? t(($) => $.page.myTimesheet.zone, { zone })
           : t(($) => $.page.myTimesheet.zoneFallback, { zone })}
       </p>
@@ -223,12 +258,10 @@ function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNod
         <p className="flex max-w-prose items-start gap-2 font-medium">
           <CalendarClock aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           {t(($) => $.page.myTimesheet.due, {
-            day: dayText(t, wallOf(detail.responseDueAt, zone).date),
+            day: dayText(t, localDateOf(detail.responseDueAt, zone)),
             time: formatTime(detail.responseDueAt, zone),
-            left:
-              left <= 0
-                ? t(($) => $.page.myTimesheet.leftToday)
-                : t(($) => $.page.myTimesheet.left, { count: left }),
+            offset: offsetText(detail.responseDueAt, zone),
+            zone,
           })}
         </p>
       )}
@@ -237,7 +270,10 @@ function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNod
         className="max-w-prose font-medium"
         role="status"
       >
-        {outcome?.failure === null ? outcome.text : ''}
+        {outcome !== null && outcome.kind !== 'failure' ? outcome.text : ''}
+        {outcome?.kind === 'recorded' && readFailed && (
+          <span className="block">{t(($) => $.page.myTimesheet.readFailed)}</span>
+        )}
       </p>
       {answers ? (
         <Answer
@@ -253,7 +289,7 @@ function MyTimesheet({ detail, back }: { detail: TimesheetDetail; back: ReactNod
           <State detail={detail} open={open} zone={zone} />
         )
       )}
-      {outcome?.failure != null && outcome.failure !== 'session' && (
+      {outcome?.kind === 'failure' && outcome.failure !== 'session' && (
         <p className="max-w-prose text-status-danger" role="alert">
           {outcome.text}
           {outcome.supportCode !== null && (
@@ -301,30 +337,54 @@ function Totals({ totals }: { totals: ReturnType<typeof totalsOf> }) {
   );
 }
 
-/** The entry and the exit of a workday in words, with what it lacks; the punches in order when it has neither. */
-function workdayHours(t: Translate, workday: TimesheetWorkdayView, zone: string): string {
+/**
+ * A time of a workday in the display zone: "(estimada)" when it is one (RN-007, D50), its date when the zone shows it on another date than the date
+ * of the workday of the document (which is kept), and its offset when `withOffset` (the offsets of the workday differ: a change of the clock).
+ */
+function pointText(
+  t: Translate,
+  punch: TimesheetPunchView,
+  date: string,
+  zone: string,
+  withOffset: boolean,
+): string {
+  const local = localDateOf(punch.occurredAt, zone);
+  const time = timeText(t, punch, zone);
+  const dated =
+    local === date
+      ? time
+      : t(($) => $.page.myTimesheet.days.otherDate, { time, date: formatLocalDate(local) });
+  return withOffset ? `${dated} ${offsetText(punch.occurredAt, zone)}` : dated;
+}
+
+/**
+ * The entry and the exit of a workday in words, with what it lacks; the punches in order when it has neither. One offset at the end when every time
+ * of the workday has the same, each its own otherwise (`PA-028-57`).
+ */
+function workdayHours(
+  t: Translate,
+  workday: TimesheetWorkdayView,
+  date: string,
+  zone: string,
+): string {
+  const offsets = new Set(workday.punches.map((punch) => offsetText(punch.occurredAt, zone)));
+  const each = offsets.size > 1;
+  const point = (punch: TimesheetPunchView) => pointText(t, punch, date, zone, each);
   const { start, end } = rangeOf(workday);
-  if (start !== null && end !== null) {
-    return t(($) => $.page.myTimesheet.days.range, {
-      from: timeText(t, start, zone),
-      to: timeText(t, end, zone),
-    });
-  }
-
-  if (start !== null) {
-    return t(($) => $.page.myTimesheet.days.noEnd, { from: timeText(t, start, zone) });
-  }
-
-  if (end !== null) {
-    return t(($) => $.page.myTimesheet.days.noStart, { to: timeText(t, end, zone) });
-  }
-
-  return workday.punches
-    .map(
-      (punch) =>
-        `${typeText(t, { type: punch.type, breakType: null })} ${timeText(t, punch, zone)}`,
-    )
-    .join(t(($) => $.page.myTimesheet.separator));
+  const text =
+    start !== null && end !== null
+      ? t(($) => $.page.myTimesheet.days.range, { from: point(start), to: point(end) })
+      : start !== null
+        ? t(($) => $.page.myTimesheet.days.noEnd, { from: point(start) })
+        : end !== null
+          ? t(($) => $.page.myTimesheet.days.noStart, { to: point(end) })
+          : workday.punches
+              .map(
+                (punch) => `${typeText(t, { type: punch.type, breakType: null })} ${point(punch)}`,
+              )
+              .join(t(($) => $.page.myTimesheet.separator));
+  const [only] = [...offsets];
+  return each || only === undefined ? text : `${text} (${only})`;
 }
 
 /** The badges of a workday: its flags (RN-031), a punch under review and a change applied without the agreement of the worker; each once. */
@@ -344,7 +404,10 @@ function badgesOf(t: Translate, workday: TimesheetWorkdayView, day: TimesheetDay
   return [...new Set(texts)];
 }
 
-/** UX-024 item 3: one line per date of the week, "Sin registro" on a date without punches (D63), each workday with its hours, total and badges. */
+/**
+ * UX-024 item 3: one line per date of the week, the date of the document (never recomputed in a zone), "Sin registro" on a date without punches
+ * (D63), each workday with its hours, total and badges.
+ */
 function Days({ days, zone }: { days: TimesheetDayView[]; zone: string }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -371,7 +434,7 @@ function Days({ days, zone }: { days: TimesheetDayView[]; zone: string }) {
                     className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
                     key={workday.ordinal}
                   >
-                    <span className="tabular-nums">{workdayHours(t, workday, zone)}</span>
+                    <span className="tabular-nums">{workdayHours(t, workday, day.date, zone)}</span>
                     <span className="tabular-nums">
                       {t(($) => $.page.myTimesheet.days.total, {
                         duration: formatDuration(Number(workday.effectiveMinutes) || 0),
@@ -399,22 +462,22 @@ function Days({ days, zone }: { days: TimesheetDayView[]; zone: string }) {
 /** The statuses of the case an objection opened (06 ENT-TimesheetObjectionCase); any other is said as registered. */
 const CASE_STATUSES = ['Open', 'InProgress', 'Resolved'] as const;
 
-/** Where a version stands once it no longer waits for the worker (09 UX-024 "Estados"): the answer, the case of the objection, or "Sin respuesta". */
+/**
+ * Where a version stands once it no longer waits for the worker (09 UX-024 "Estados"), as the server says it: the answer with the time it recorded,
+ * the case of the objection, or "Sin respuesta" (never accepted, D14). A replaced version keeps its answer and its case as evidence.
+ */
 function State({ detail, open, zone }: { detail: TimesheetDetail; open: boolean; zone: string }) {
   const { t } = useTranslation();
   const answer = detail.answer;
   const text = (() => {
     if (answer !== null) {
-      const when = {
-        date: formatDate(answer.recordedAt, zone),
-        time: formatTime(answer.recordedAt, zone),
-      };
+      const when = stamp(t, answer.recordedAt, zone);
       switch (answer.response) {
         case 'Acknowledged':
-          return t(($) => $.page.myTimesheet.state.acknowledged, when);
+          return t(($) => $.page.myTimesheet.state.acknowledged, { when });
         case 'Objected':
           return t(($) => $.page.myTimesheet.state.objected, {
-            ...when,
+            when,
             days: (answer.objectedDates ?? [])
               .map((date) => dayText(t, date))
               .join(t(($) => $.page.myTimesheet.separator)),
@@ -452,10 +515,12 @@ function State({ detail, open, zone }: { detail: TimesheetDetail; open: boolean;
 }
 
 /**
- * "Sí, estoy de acuerdo" and "No, quiero objetar" (09 UX-024 item 6), of the same size and always in that order. Each answer sends the
- * `contentSha256` of what the page shows (RN-188) with its `Idempotency-Key` (07 §1.4). While the outcome of an answer is in doubt (in flight, no
- * usable answer, a 5xx, the same key still running or the week busy) that answer is frozen: the other one cannot be chosen, the days cannot change,
- * and pressing its button again sends the same body with the same key, so the API never records two. An objection needs at least one day (D29).
+ * "Sí, estoy de acuerdo" and "No, quiero objetar" (09 UX-024 item 6), of the same size and always in that order. Each answer is one attempt
+ * `{version, kind, body, key}` (`AnswerAttempt`) with the `contentSha256` of what the page shows (RN-188) and its `Idempotency-Key` (07 §1.4). While
+ * the outcome of an attempt is in doubt (in flight, no usable answer, a 5xx, the same key still running or the week busy) it is the only one: `send`
+ * itself refuses any other (the contrary answer, other days), whichever control or key starts it, the days cannot change, and pressing its button
+ * again sends the very same attempt. Agreeing closes the objection sheet. An answer of the API is taken only for the attempt in force. An objection
+ * needs at least one day (D29) and no reason: the API keeps only the dates (`PA-028-56`).
  */
 function Answer({
   detail,
@@ -474,11 +539,14 @@ function Answer({
   const queryClient = useQueryClient();
   const keys = useIdempotencyKey();
   const id = detail.timesheetId;
+  const version = String(detail.version);
   const dates = datesOf(detail.content);
   const [objecting, setObjecting] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
   const [missingDay, setMissingDay] = useState(false);
-  const [frozen, setFrozen] = useState<Attempt | null>(null);
+  // The attempt in force: in flight or in doubt. The ref is what `send` and the answers check; the state is what the page shows.
+  const current = useRef<AnswerAttempt | null>(null);
+  const [frozen, setFrozen] = useState<AnswerAttempt | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
   const sending = useRef(false);
   const readAgain = () => {
@@ -487,87 +555,162 @@ function Answer({
     });
     void queryClient.invalidateQueries({ queryKey: [getTimesheetsListMineQueryKey()[0]] });
   };
-  const answer = useMutation<TimesheetAcknowledgement | TimesheetObjection, ApiProblem, Attempt>({
+  const release = () => {
+    keys.reset();
+    current.current = null;
+    setFrozen(null);
+  };
+  const answer = useMutation<
+    TimesheetAcknowledgement | TimesheetObjection,
+    ApiProblem,
+    AnswerAttempt
+  >({
     mutationFn: (attempt) => {
-      const options = withIdempotencyKey(keys({ id, ...attempt }));
+      const options = withIdempotencyKey(attempt.key);
       return attempt.kind === 'acknowledge'
         ? timesheetsAcknowledge(encodeURIComponent(id), attempt.body, options)
         : timesheetsObject(encodeURIComponent(id), attempt.body, options);
-    },
-    onMutate: (attempt) => {
-      onOutcome(null);
-      setSessionEnded(false);
-      setFrozen(attempt);
-    },
-    onSuccess: (answered, attempt) => {
-      keys.reset();
-      setFrozen(null);
-      onOutcome({
-        text:
-          attempt.kind === 'acknowledge'
-            ? t(($) => $.page.myTimesheet.acknowledged, { version: String(detail.version) })
-            : t(($) => $.page.myTimesheet.objected, {
-                count: 'objectedDays' in answered ? Number(answered.objectedDays) : chosen.length,
-              }),
-        failure: null,
-        supportCode: null,
-      });
-      onAnswered();
-      readAgain();
-    },
-    onError: (error) => {
-      const failure = answerFailure(error);
-      if (!inDoubt(failure)) {
-        // An answer of the API: the next attempt is another operation, with another key.
-        keys.reset();
-        setFrozen(null);
-      }
-
-      if (failure === 'session') {
-        setSessionEnded(true);
-        onOutcome({ text: '', failure, supportCode: null });
-        return;
-      }
-
-      if (failure === 'applied') {
-        onAnswered();
-      }
-
-      if (
-        failure === 'applied' ||
-        failure === 'changed' ||
-        failure === 'state' ||
-        failure === 'gone'
-      ) {
-        readAgain();
-      }
-
-      onOutcome({
-        text: t(($) => $.page.myTimesheet.failure[failure]),
-        // An answer already recorded whose confirmation was lost is not a failure: it is said as a result.
-        failure: failure === 'applied' ? null : failure,
-        supportCode: showsCode(failure) ? error.supportCode : null,
-      });
     },
     onSettled: () => {
       sending.current = false;
     },
   });
-  const send = (attempt: Attempt) => {
-    // One request per press: a second press while the first one runs sends nothing.
-    if (sending.current) {
+  const recorded = (
+    answered: TimesheetAcknowledgement | TimesheetObjection,
+    attempt: AnswerAttempt,
+  ) => {
+    if (current.current !== attempt) {
+      return;
+    }
+
+    release();
+    const status = timesheetStatusText(t, answered.status);
+    onOutcome({
+      kind: 'recorded',
+      text:
+        'objectedDays' in answered
+          ? t(($) => $.page.myTimesheet.objected, {
+              count: Number(answered.objectedDays),
+              version: attempt.version,
+              status,
+            })
+          : t(($) => $.page.myTimesheet.acknowledged, { version: attempt.version, status }),
+      failure: null,
+      supportCode: null,
+    });
+    onAnswered();
+    readAgain();
+  };
+  const refused = (error: ApiProblem, attempt: AnswerAttempt) => {
+    if (current.current !== attempt) {
+      return;
+    }
+
+    const failure = answerFailure(error);
+    if (!inDoubt(failure)) {
+      // An answer of the API: the next attempt is another operation, with another key.
+      release();
+    }
+
+    if (failure === 'session') {
+      setSessionEnded(true);
+      onOutcome({ kind: 'failure', text: '', failure, supportCode: null });
+      return;
+    }
+
+    if (failure === 'applied') {
+      onAnswered();
+    }
+
+    if (
+      failure === 'applied' ||
+      failure === 'changed' ||
+      failure === 'state' ||
+      failure === 'gone'
+    ) {
+      readAgain();
+    }
+
+    onOutcome({
+      // The request of the key was done and its answer lost: pending verification, never said as accepted.
+      kind: failure === 'applied' ? 'unverified' : 'failure',
+      text: t(($) => $.page.myTimesheet.failure[failure]),
+      failure: failure === 'applied' ? null : failure,
+      supportCode: showsCode(failure) ? error.supportCode : null,
+    });
+  };
+  const send = (attempt: AnswerAttempt) => {
+    // One request per press: a second press while the first one runs sends nothing. While an attempt is in doubt, only that very attempt goes again.
+    if (sending.current || (current.current !== null && current.current !== attempt)) {
       return;
     }
 
     sending.current = true;
-    answer.mutate(attempt);
+    current.current = attempt;
+    setFrozen(attempt);
+    onOutcome(null);
+    setSessionEnded(false);
+    answer.mutate(attempt, {
+      onSuccess: (answered) => {
+        recorded(answered, attempt);
+      },
+      onError: (error) => {
+        refused(error, attempt);
+      },
+    });
+  };
+  // A new attempt carries its key, from the whole of what makes it one operation (07 §1.4).
+  const acknowledgement = (): AnswerAttempt => {
+    const body = { contentSha256: detail.contentSha256 };
+    return {
+      version,
+      kind: 'acknowledge',
+      body,
+      key: keys({ id, version, kind: 'acknowledge', body }),
+    };
+  };
+  const objection = (days: { date: string }[]): AnswerAttempt => {
+    const body = { contentSha256: detail.contentSha256, days };
+    return { version, kind: 'object', body, key: keys({ id, version, kind: 'object', body }) };
+  };
+  const agree = () => {
+    if (!mayResend(current.current, 'acknowledge')) {
+      return;
+    }
+
+    const attempt = current.current ?? acknowledgement();
+    // Agreeing closes the objection sheet: its days are not sent, nor kept for later.
+    setObjecting(false);
+    setChosen([]);
+    setMissingDay(false);
+    send(attempt);
+  };
+  const object = () => {
+    if (!mayResend(current.current, 'object')) {
+      return;
+    }
+
+    if (current.current !== null) {
+      send(current.current);
+      return;
+    }
+
+    if (chosen.length === 0) {
+      setMissingDay(true);
+      return;
+    }
+
+    // In the order of the week, each once (the API orders them anyway, D29).
+    send(objection(dates.filter((date) => chosen.includes(date)).map((date) => ({ date }))));
   };
   const busy = answer.isPending;
   const toggle = (date: string) => {
+    if (current.current !== null) {
+      return;
+    }
+
     setMissingDay(false);
-    setChosen((current) =>
-      current.includes(date) ? current.filter((each) => each !== date) : [...current, date],
-    );
+    setChosen((now) => (now.includes(date) ? now.filter((each) => each !== date) : [...now, date]));
   };
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -583,13 +726,7 @@ function Answer({
           aria-busy={busy && frozen?.kind === 'acknowledge'}
           className="min-w-52"
           disabled={busy || frozen?.kind === 'object'}
-          onClick={() => {
-            send(
-              frozen?.kind === 'acknowledge'
-                ? frozen
-                : { kind: 'acknowledge', body: { contentSha256: detail.contentSha256 } },
-            );
-          }}
+          onClick={agree}
           type="button"
           variant="outline"
         >
@@ -638,24 +775,7 @@ function Answer({
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (frozen?.kind === 'object') {
-                send(frozen);
-                return;
-              }
-
-              if (chosen.length === 0) {
-                setMissingDay(true);
-                return;
-              }
-
-              send({
-                kind: 'object',
-                body: {
-                  contentSha256: detail.contentSha256,
-                  // In the order of the week, each once (the API orders them anyway, D29).
-                  days: dates.filter((date) => chosen.includes(date)).map((date) => ({ date })),
-                },
-              });
+              object();
             }}
           >
             <fieldset
@@ -690,7 +810,11 @@ function Answer({
               )}
             </fieldset>
             <div className="flex flex-wrap gap-2">
-              <Button aria-busy={busy && frozen?.kind === 'object'} disabled={busy} type="submit">
+              <Button
+                aria-busy={busy && frozen?.kind === 'object'}
+                disabled={busy || frozen?.kind === 'acknowledge'}
+                type="submit"
+              >
                 {t(($) => $.page.myTimesheet.objection.submit)}
               </Button>
               <Button
