@@ -19,7 +19,7 @@ import {
 } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { CalendarCheck } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
@@ -238,18 +238,31 @@ function Progress({
   const { t } = useTranslation();
   const countersId = useId();
   const progress = useProgress(week, filter);
+  // The last answer of this week (the component is keyed by the week): the counters are the same for every filter, so a filter
+  // whose first read fails keeps them, with the failure inside the list (WCAG 2.4.3). Another week never borrows them.
+  const [lastOfWeek, setLastOfWeek] = useState<{ pages: TimesheetProgress[] } | null>(null);
+  if (progress.data !== undefined && progress.data !== lastOfWeek) {
+    setLastOfWeek(progress.data);
+  }
   if (progress.isPending) {
     return <LoadingRows />;
   }
 
-  // Only a read with nothing on screen replaces the page: a next page or a read again that failed keeps the counters, the rows
-  // and the focus, and says so next to them (WCAG 2.4.3).
-  if (progress.isError && progress.data === undefined) {
-    return <WorkdaysFailure error={progress.error} onRetry={() => void progress.refetch()} />;
+  // Only a read with nothing of this week on screen replaces the page: a next page, a read again or a new filter that failed
+  // keep the counters and the focus, and say so next to them (WCAG 2.4.3).
+  const failed = progress.data === undefined ? progress.error : null;
+  const shown = progress.data ?? lastOfWeek;
+  if (shown === null) {
+    return failed === null ? (
+      <LoadingRows />
+    ) : (
+      <WorkdaysFailure error={failed} onRetry={() => void progress.refetch()} />
+    );
   }
+  const filterFailed = failed !== null;
 
-  const first = progress.data.pages[0];
-  const items = progress.data.pages.flatMap((page) => page.items);
+  const first = shown.pages[0];
+  const items = filterFailed ? [] : shown.pages.flatMap((page) => page.items);
   const counts = first === undefined ? null : countsOf(first.counts);
   if (counts === null || counts.issued === 0) {
     return (
@@ -361,13 +374,18 @@ function Progress({
       </section>
       <Workers
         filter={filter}
-        hasMore={progress.hasNextPage}
+        hasMore={!filterFailed && progress.hasNextPage}
         items={items}
         loadingMore={progress.isFetchingNextPage}
         onMore={() => void progress.fetchNextPage()}
         onShowAll={() => {
           onFilter(null);
         }}
+        failure={
+          failed === null ? null : (
+            <WorkdaysFailure error={failed} onRetry={() => void progress.refetch()} />
+          )
+        }
         moreFailed={progress.isFetchNextPageError}
         stale={progress.isRefetchError}
         updating={progress.isPlaceholderData}
@@ -386,6 +404,7 @@ function Workers({
   loadingMore,
   onMore,
   onShowAll,
+  failure,
   moreFailed,
   stale,
   updating,
@@ -397,6 +416,8 @@ function Workers({
   loadingMore: boolean;
   onMore: () => void;
   onShowAll: () => void;
+  /** The first read of the filter failed: the counters of the week stay, and the failure takes the place of the rows. */
+  failure: ReactNode;
   /** The next page failed: the rows already read stay, with a notice next to the button. */
   moreFailed: boolean;
   /** A read again failed: what is on screen is the last read that arrived. */
@@ -436,9 +457,13 @@ function Workers({
         {t(($) => $.page.timesheetProgress.zone, { zone: REFERENCE_ZONE })}
       </p>
       <p aria-live="polite" className="sr-only">
-        {updating ? '' : t(($) => $.page.timesheetProgress.list.loaded, { count: items.length })}
+        {updating || failure !== null
+          ? ''
+          : t(($) => $.page.timesheetProgress.list.loaded, { count: items.length })}
       </p>
-      {updating ? (
+      {failure !== null ? (
+        failure
+      ) : updating ? (
         <LoadingRows />
       ) : items.length === 0 ? (
         <p>{t(($) => $.page.timesheetProgress.emptyFiltered)}</p>

@@ -464,6 +464,41 @@ describe('The conformity view for HR and managers (no UX id yet, PA-028-60): the
     ]);
   });
 
+  it('keeps the counters and the focus when the first read of a filter fails, with the failure in the list', async () => {
+    const user = userEvent.setup();
+    let failFilter = true;
+    renderProgress(hr, {
+      progress: (search) => {
+        if (search.get('status') === 'Objected' && failFilter) {
+          failFilter = false;
+          // A 429 is not retried by the query client, so the failure reaches the page at once.
+          return { status: 429, body: { status: 429, code: 'RateLimited', traceId: TRACE } };
+        }
+        return {
+          status: 200,
+          body: {
+            weekStart: '2026-12-07',
+            counts: counts(),
+            items: search.get('status') === 'Objected' ? [WEEK[1]] : WEEK,
+            nextCursor: null,
+          },
+        };
+      },
+    });
+
+    await screen.findByRole('table');
+    screen.getByRole('button', { name: /^Con objeciones/ }).focus();
+    await user.keyboard('{Enter}');
+    // The counters of the week stay with the focus; the rows of everybody are not shown under the filter, the failure is.
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Con objeciones/ })).toHaveFocus();
+    expect(tile('Entregados')).toHaveTextContent(/^Entregados\s*5/);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findAllByRole('row')).toHaveLength(2);
+  });
+
   it('says that the week has no summaries in the scope', async () => {
     renderProgress(hr, {
       progress: () => ({
