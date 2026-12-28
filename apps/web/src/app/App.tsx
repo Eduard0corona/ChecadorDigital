@@ -80,6 +80,7 @@ import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { ShiftOverridesPage } from '../pages/schedules/ShiftOverridesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { InvitationSheetsPage } from '../pages/people/InvitationSheetsPage';
+import { ImportPage } from '../pages/people/ImportPage';
 import { InvitationsPage } from '../pages/people/InvitationsPage';
 import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
@@ -362,6 +363,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <InvitationSheetsPage />
+          </RequirePermission>
+        ),
+      },
+      // The import of workers from a CSV (UX-079; BLK-F1-009 part 9h-1; 07: POST /imports, "HR, ADM").
+      {
+        path: 'personas/importar',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <ImportPage />
           </RequirePermission>
         ),
       },

@@ -4210,6 +4210,139 @@ export const esMX = {
       intro:
         'Los trabajadores de tu alcance, por apellido. Busca por el inicio de un nombre o apellido, o por el número de empleado completo.',
       add: 'Nuevo trabajador',
+      importLink: 'Importar',
+      imports: {
+        title: 'Importar trabajadores',
+        intro:
+          'Da de alta a muchos trabajadores con un archivo CSV en lugar de capturarlos uno por uno. Primero revisamos el archivo y te mostramos qué filas tienen errores; nada se guarda hasta que tú lo confirmes.',
+        back: 'Volver a Personas',
+        status: 'Estado de la importación',
+        template: {
+          title: '1. Prepara el archivo',
+          body: 'Usa la plantilla: una fila por trabajador, con el encabezado tal como viene. Las columnas obligatorias deben llevar valor; las demás pueden ir vacías. Los centros, las áreas y los jefes se escriben con su clave o su número de empleado.',
+          download: 'Descargar plantilla CSV',
+          describe: 'Ver descripción de columnas',
+          caption: 'Columnas de la plantilla de trabajadores',
+          column: 'Columna',
+          required: 'Obligatoria',
+          meaning: 'Qué lleva',
+          yes: 'Sí',
+          no: 'No',
+          fileName: 'plantilla-trabajadores.csv',
+        },
+        columns: {
+          numero_empleado:
+            'El número del trabajador en su razón social: de 1 a 32 letras, dígitos, -, _, . o /. Es la clave de altas y actualizaciones.',
+          rfc_razon_social:
+            'El RFC de la razón social del trabajador, como está dado de alta en la organización.',
+          nombre: 'El nombre o los nombres.',
+          primer_apellido: 'El primer apellido.',
+          segundo_apellido: 'El segundo apellido, si tiene.',
+          nombre_corto:
+            'El nombre de las listas y del kiosco; si va vacío, el nombre y el primer apellido.',
+          correo: 'El correo para la invitación.',
+          celular: 'El celular: 10 dígitos en México, o con + y la clave del país.',
+          curp: 'La CURP (18 caracteres). Se guarda cifrada.',
+          rfc: 'El RFC del trabajador como persona física (13 caracteres). Se guarda cifrado.',
+          nss: 'El número de seguridad social (11 dígitos). Se guarda cifrado.',
+          fecha_nacimiento:
+            'Solo para quien aún no cumple 18: sirve para calcular el día en que cumple 16 y 18. La fecha de nacimiento nunca se guarda.',
+          sin_horas_extra: 'Sí si el trabajador no puede hacer horas extra (sin la causa).',
+          fecha_ingreso: 'El primer día de la relación laboral: aaaa-mm-dd o dd/mm/aaaa.',
+          fecha_antiguedad: 'El día desde el que cuenta la antigüedad, si es antes del ingreso.',
+          periodicidad_pago: 'Semanal, catorcenal, quincenal o mensual.',
+          puesto_de_confianza: 'Sí si es personal de confianza (también registra su jornada).',
+          centro: 'La clave del centro de trabajo de adscripción.',
+          area: 'La clave del área, si tiene.',
+          puesto: 'El puesto, si tiene.',
+          jefe_numero_empleado:
+            'El número de empleado de su jefe directo en la misma razón social, si tiene.',
+        },
+        upload: {
+          title: '2. Sube el archivo',
+          help: 'Un archivo .csv de hasta 20 MB, separado por comas, punto y coma o tabuladores.',
+          drop: 'Arrastra aquí el archivo CSV',
+          dropping: 'Suelta el archivo aquí',
+          choose: 'Elegir archivo',
+          fileLabel: 'Archivo CSV de trabajadores',
+          none: 'Ningún archivo elegido',
+          chosen: 'Archivo elegido: {{name}}',
+          submit: 'Subir y revisar',
+          notCsv: 'Elige un archivo con extensión .csv.',
+          empty: 'El archivo está vacío.',
+          tooLarge: 'El archivo pasa de 20 MB. Divídelo en partes más pequeñas.',
+          oneFile: 'Elige un solo archivo.',
+          invalid:
+            'No pudimos leer el archivo. Revisa que sea un CSV con el encabezado de la plantilla y vuelve a intentarlo.',
+          alreadyExists:
+            'Este mismo archivo ya se subió y su importación sigue abierta o ya se aplicó. Si lo corregiste, súbelo de nuevo con los cambios.',
+          openExisting: 'Ver esa importación',
+          rateLimited:
+            'Se subieron muchos archivos en poco tiempo. Espera unos minutos y vuelve a intentarlo.',
+        },
+        unavailable: {
+          title: 'La importación no está disponible por ahora',
+          body: 'Mientras tanto, puedes dar de alta a cada trabajador desde "Nuevo trabajador". Tu archivo no se envió ni se guardó.',
+        },
+        progress: {
+          Uploaded: 'Recibimos el archivo. En un momento empezamos a revisarlo.',
+          Validating: 'Revisando el archivo…',
+          Committing: 'Dando de alta a los trabajadores…',
+        },
+        review: {
+          title: '3. Revisa el resultado',
+          rows_one: '{{count}} fila',
+          rows: '{{count}} filas',
+          valid_one: '{{count}} válida',
+          valid: '{{count}} válidas',
+          errors: '{{count}} con errores',
+          noValid:
+            'Ninguna fila es válida. Corrige el archivo con la tabla de errores y vuelve a subirlo.',
+          validOnly: 'Importar solo las válidas',
+          allOrNothing: 'Importar todo o nada',
+          reupload: 'Corregir y volver a subir',
+          confirmValidOnly: '¿Dar de alta a las {{count}} filas válidas?',
+          confirmAllOrNothing: '¿Dar de alta a las {{count}} filas?',
+          confirmBody:
+            'Se dan de alta los trabajadores de las filas válidas; las filas con errores no se importan.',
+          confirmAllBody:
+            'Se dan de alta todas las filas o ninguna: si una deja de ser válida al aplicarse, no se importa nada.',
+          confirm: 'Importar',
+          expiresNote: 'Tienes 24 horas desde la subida para confirmar la importación.',
+        },
+        errorsTable: {
+          caption: 'Filas con errores',
+          row: 'Fila',
+          column: 'Columna',
+          reason: 'Motivo',
+          wholeRow: 'Toda la fila',
+          more: 'Ver más errores',
+          loadError: 'No se pudieron leer los errores del archivo.',
+          fileProblem: 'Problema del archivo',
+        },
+        result: {
+          title: '4. Resultado',
+          committed_one: 'Listo: se dio de alta {{count}} trabajador.',
+          committed: 'Listo: se dieron de alta {{count}} trabajadores.',
+          halted:
+            'La importación se detuvo antes de terminar y necesita la atención de RH o del equipo de operación.',
+          failed:
+            'La importación no se pudo completar y no se dio de alta a nadie. Revisa el archivo y vuelve a subirlo.',
+          expired:
+            'Pasaron 24 horas desde la subida sin confirmarla, así que la importación venció. Vuelve a subir el archivo.',
+          code: 'Código: {{code}}',
+          appliedSoFar_one: 'Hasta ahora se aplicó {{count}} fila.',
+          appliedSoFar: 'Hasta ahora se aplicaron {{count}} filas.',
+          newImport: 'Importar otro archivo',
+          people: 'Ir a Personas',
+        },
+        commitError: {
+          conflict:
+            'La importación ya no se puede confirmar: cambió de estado o pasaron 24 horas desde la subida.',
+          generic: 'No se pudo confirmar la importación. Intenta de nuevo.',
+        },
+        notFound: 'No encontramos esa importación.',
+      },
       created: 'Registraste a {{name}}.',
       namesError: {
         title: 'No se pudieron leer los centros o las áreas',
