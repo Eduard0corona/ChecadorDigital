@@ -1241,7 +1241,7 @@ Revertir el PR. No hay migración, contrato ni datos nuevos: las páginas solo l
 
 La parte agrega la vista web del avance de conformidad de una semana para quien lee resúmenes de otros: "Asistencia → Resúmenes semanales" (`/asistencia/resumenes-semanales`). Usa la ruta de lectura de 28f-1a (§8, `GET /api/v1/timesheets`) y el cliente generado. No toca el servidor, el contrato, el cliente ni la base. La bandeja de casos de objeción queda en **28g-2b** (plan, punto 7). Se separa por el presupuesto de la revisión automática, que no alcanzó a leer las pruebas de 28g-1 (~1 600 líneas).
 
-**Base:** `origin/main` en `5c74dd98` (28g-1 fusionada como #580). **Tamaño** (con las correcciones de la revisión de #581): 1 295 líneas agregadas a mano, más esta nota: 636 de código (la página con 502, el módulo puro, la ruta, el menú, el enlace de "Mi equipo hoy" y 63 de textos en `es-MX.ts`), 633 de pruebas de Vitest y 26 de la prueba E2E y su README.
+**Base:** `origin/main` en `5c74dd98` (28g-1 fusionada como #580). **Tamaño** (con las correcciones de la revisión de #581): 1 456 líneas agregadas a mano, más esta nota: 689 de código (la página con 551, el módulo puro con 48, la ruta, el menú, el enlace de "Mi equipo hoy" y 67 de textos en `es-MX.ts`), 734 de pruebas de Vitest (681 de la página y 53 del módulo) y 33 de la prueba E2E y su README.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
