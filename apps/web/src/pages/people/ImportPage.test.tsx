@@ -299,8 +299,15 @@ describe('UX-079, the import of workers (BLK-F1-009 part 9h-1)', () => {
       'href',
       '/personas/nuevo',
     );
-    // Still on the upload: nothing to follow.
-    expect(screen.getByRole('button', { name: 'Subir y revisar' })).toBeInTheDocument();
+    // A 503 is an unknown outcome (a gateway may answer it after the API kept the file): the page never says the file was not kept, and it offers
+    // the frozen actions that say it may exist (MINOR 5075137988 of #577).
+    expect(alert).not.toHaveTextContent(/no se envió|no se guardó/);
+    expect(
+      screen.getByRole('button', { name: 'Reintentar con el mismo archivo' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/La subida anterior pudo haber llegado al servidor/),
+    ).toBeInTheDocument();
   });
 
   it('RF_ADM_007_refuses_a_file_that_is_not_csv_before_sending_it', async () => {
