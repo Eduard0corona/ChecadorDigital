@@ -19,6 +19,7 @@ import {
   ZONE,
   zoneOfWeek,
 } from './MyTimesheet.fixtures';
+import { pagesClientOf } from '../../app/protectedCache';
 
 /** UX-024 in the web (BLK-F1-028 part 28g-1): the zone of display, the instants with their offset and the term (`PA-028-57`). */
 setUpWeekClock();
@@ -243,7 +244,7 @@ describe('UX-024 in the web: the zone of display and the instants (PA-028-57, co
     });
 
     await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
-    await queryClient.invalidateQueries();
+    await pagesClientOf(queryClient).invalidateQueries();
     await waitFor(() => {
       expect(sent.filter((each) => each.path === '/api/v1/me/workdays')).toHaveLength(2);
     });

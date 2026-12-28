@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { pagesClientOf } from '../../app/protectedCache';
 
 /** A session of the tenant with the permissions given, all held over others. */
 const tenantSession = (permissions: string[]) => ({
@@ -953,7 +954,7 @@ describe('UX-097, the editor of the privacy notice', () => {
     // Someone else saved, and the page read the notice again in the background.
     stored[0] = notice({ fullDraftMarkdown: theirs, etag: '"etag-theirs"' });
     const reads = requests(sent, 'GET', NOTICE).length;
-    await act(() => queryClient.invalidateQueries({ queryKey: [NOTICE] }));
+    await act(() => pagesClientOf(queryClient).invalidateQueries({ queryKey: [NOTICE] }));
     await waitFor(() => {
       expect(requests(sent, 'GET', NOTICE).length).toBeGreaterThan(reads);
     });

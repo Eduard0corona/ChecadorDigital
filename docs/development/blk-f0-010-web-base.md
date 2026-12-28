@@ -105,23 +105,52 @@
 - **Las exclusiones del *fallback* tienen prueba**: `POST /alive` y `POST /health` responden 405 y `GET /openapi/nothing` responde 404, nunca la página de la app (MINOR de Eduard0corona/ChecadorDigital#80).
 - **Antes de subir, la página se revisó en local** con `vite preview`, la sesión simulada, Playwright y axe: cero violaciones y sin desplazamiento horizontal a 360 px.
 
-## 5b. La caché de la web es de una sola identidad (corrección posterior)
+## 5b. La caché de las páginas es de una sola época de la sesión (corrección posterior, #582)
 
-**Qué cambia.** La web guarda en la caché de React Query lo que lee de la API. Hasta ahora, esa caché sobrevivía a un cambio de identidad de la sesión en la misma pestaña: si `GET /bff/session` se volvía a leer y traía otra persona u otro tenant, las páginas seguían mostrando lo que había leído la identidad anterior, sin volver a pedirlo, porque las llaves de las consultas no llevan la identidad. Salir de la sesión y el `401` ya limpiaban todo, porque navegan fuera de la aplicación. Ahora `Shell` compara la identidad de cada sesión leída con la de los datos de la caché (`useCacheFor` en `apps/web/src/app/sessionCache.ts`). La identidad es el par tenant y persona (`identityOf`). La sesión del BFF no trae hoy otro dato que la identifique, como un acceso asistido o una suplantación; si lo trae, se agrega ahí.
+**Qué cambia.** La web guarda en la caché de React Query lo que lee de la API, y esa caché sobrevivía a un cambio de sesión en la misma pestaña: con otra persona, otro tenant u otros permisos, las páginas seguían mostrando lo leído antes, porque las llaves de las consultas no llevan la identidad. Ahora cada **época** de la sesión tiene su propio cliente de consultas (`apps/web/src/app/protectedCache.ts`):
 
-Cuando cambia, `Shell` no dibuja las páginas: muestra «Cargando tu sesión…», y las páginas de la identidad anterior se desmontan. En un efecto de diseño (antes de que el navegador pinte), cancela y quita de la caché todas las consultas menos la de la sesión, y vacía las mutaciones. Solo entonces vuelve a dibujar las páginas, que leen todo de nuevo para la identidad nueva. La consulta de la sesión se conserva, para no volver a leerla en un ciclo. La misma identidad leída de nuevo conserva la caché.
+- **La llave de la época** (`epochKeyOf`) es el tenant, la persona y el contexto de autorización que trae `GET /bff/session`: los roles, los permisos sobre sí y los permisos sobre otros, ordenados. No cuentan la hora de inicio de sesión, los métodos ni la vigencia de la reautenticación. La sesión no trae hoy acceso asistido, suplantación, ámbitos, asignaciones ni una versión de ellos; si los trae, se agregan a la llave.
+- **El almacén de la caché protegida** (`protectedCacheOf`) es uno por cliente raíz y dura lo mismo que él. Se crea junto a él en el primer uso, así que la pertenencia de la caché sobrevive a que `Shell` se desmonte (por ejemplo, en la página pública UX-132). Da el cliente de la época vigente (`clientFor`): el mismo mientras la llave es la misma y uno nuevo para otra. La primera época también empieza con un cliente nuevo, nunca el raíz: una caché sin dueño establecido no se reutiliza para datos protegidos.
+- **`Shell`** sigue leyendo la sesión con el cliente raíz, que no se limpia y no se relee en ciclo, y la vuelve a leer cada vez que se monta (`refetchOnMount: 'always'`). Mientras esa lectura no llega, no dibuja las páginas, así que nunca se usa una sesión guardada de antes que para entonces puede ser de otra persona. Dibuja todo lo protegido (menú, campana y páginas) dentro de un `QueryClientProvider` con el cliente de la época, con la llave de la época como `key`: otra época es otro árbol, porque los hooks toman su cliente al montarse. Las páginas públicas siguen con el cliente raíz.
+- **Al cambiar de época** (`release`, en un efecto de diseño, cuando ya se desmontó el árbol de la anterior y antes de pintar), el cliente anterior se retira:
+  - Sus mutaciones pendientes pierden sus `onSuccess`, `onError` y `onSettled` de las opciones del hook. TanStack Query los llama aunque el componente ya no exista (MAJOR `5079702940`).
+  - Ninguna mutación pendiente se vuelve a intentar ni empieza. `canRun` del `MutationCache` de la época, que el reintento consulta antes de cada intento, responde que no, y la regla `retry` por omisión de la época también.
+  - Sus consultas se cancelan, lo que aborta la petición en vuelo con su `signal` y detiene sus reintentos, y todo lo que guardaba se olvida.
+  - Una respuesta tardía solo puede escribir en ese cliente muerto, que nadie dibuja.
+  - El código que sigue después de `await mutateAsync(…)` pregunta `isRetired(queryClient)` antes de un efecto global. Hoy el único que navega es `NotificationsPage`; los demás solo descartan el error.
+  - Las llaves de idempotencia viven en los componentes de la época, así que nunca se reusan ni se reenvía un cuerpo bajo la sesión nueva.
+  - Lo que el servidor ya aceptó pertenece a la época anterior: no se revierte ni se repite.
 
-**Por qué.** Privacidad y seguridad: ningún dato personal de una identidad se muestra a otra (AI-01 §4 inv. 9, aislamiento entre tenants de SEC-003). Lo pidió la recomendación técnica del asistente autorizado por Eduardo en #581 (comentario `8166089565`: «no conservar datos ante pérdida de autorización/cambio de identidad»), y la revisión de 28g-2a lo encontró.
+**Por qué.** Privacidad y seguridad: ningún dato personal de una identidad o un tenant se muestra a otro (AI-01 §4 inv. 9, SEC-003), y ninguna operación de una sesión sale con la cookie de otra. Lo pidieron la recomendación técnica del asistente autorizado por Eduardo en #581 (comentario `8166089565`), sus recomendaciones técnicas en #582 (comentarios `8166798332` y `8167508930`) y el MAJOR `5079702940` de la revisión de #582.
 
-**Pruebas:** `apps/web/src/app/SessionIdentity.test.tsx` (3), sobre «Correcciones y disputas» (UX-072) con la API simulada:
+**Límites.**
 
-- Lupita, de la persona A del tenant A, aparece. La sesión se vuelve a leer como B del tenant B, con la lectura de B detenida. Ningún cambio del DOM mientras la sesión es B contiene a Lupita, la caché ya no tiene datos de A, la página vuelve a pedir sus datos con la sesión de B y muestra a Pedro de B al llegar.
-- La misma identidad leída de nuevo no vuelve a pedir la página y conserva sus filas.
-- La misma persona en otro tenant también limpia la caché.
+- El cliente solo cierra la frontera cuando conoce el cambio, es decir, cuando vuelve a leer `GET /bff/session`. Una cookie sustituida sin que la web lo note (otra pestaña que inició sesión como otra persona) envía con la cookie nueva lo que la web pida antes de su siguiente lectura de la sesión. Una garantía más fuerte necesita un vínculo o una verificación de sesión del lado del servidor (por ejemplo, que cada petición lleve la época que el cliente cree y el servidor la rechace si no coincide), que es otro cambio de contrato y queda como propuesta.
+- Un cambio de alcance que la sesión no muestra (un equipo más chico con los mismos permisos) no cambia la época. El servidor revalida cada petición y sigue siendo la autoridad de identidad y permiso.
+- `canRun` es un método interno de TanStack Query 5, declarado en sus tipos. Una prueba lo cubre, así que una actualización que lo cambie se nota.
+- La app móvil queda para otro PR (`apps/mobile/src/AppProviders.tsx` vacía la caché solo al pasar a `signedOut`; comentario `8166798332`).
 
-Sin el cambio de `Shell`, la primera y la tercera fallan.
+**Pruebas.**
 
-**Rollback:** revertir el PR. No hay datos, contrato ni servidor tocados. Al revertirlo vuelve la caché compartida entre identidades de la misma pestaña.
+- `apps/web/src/app/SessionIdentity.test.tsx` (6), con UNA app y UN cliente raíz, sobre «Correcciones y disputas» (UX-072), con una persona distinta en cada _fixture_:
+  - Ana lee y va a la página pública; la sesión pasa a ser Carla, de otro tenant; al volver, con la lectura de Carla detenida, ningún cambio del DOM muestra a Ana y la página vuelve a leer como Carla.
+  - Ana releída igual conserva el mismo cliente, sin otra petición.
+  - Beto, del mismo tenant, no ve a Ana mientras su lectura espera.
+  - Ana con menos permisos sobre otros, aunque sigue en la sección: nada de lo leído antes se muestra mientras se vuelve a leer.
+  - La misma persona en otro tenant.
+  - Una lectura de Ana que llega tarde, después de cambiar a Beto, no deja nada en la caché de Beto ni en pantalla.
+- `apps/web/src/app/protectedCache.test.ts` (6):
+  - La llave: contexto ordenado, sin la hora, cada cambio de persona, tenant, roles o permisos.
+  - El primer cliente nunca es el raíz.
+  - El `onSuccess` tardío de una mutación retirada no escribe, no invalida y no se llama.
+  - Con un transporte simulado (`fetch` bajo `apiFetch`) y un `503` reintentable detenido: el cambio de época, la respuesta y el avance de los temporizadores no sacan un segundo intento de la mutación ni de una lectura que nadie observa.
+  - La respuesta tardía de una lectura no queda en ningún cliente.
+
+Sin el cambio, las pruebas de la app fallan con el `Shell` de `main` (5 de 6) y con el de `42f7f587` (3 de 6: la página pública, el permiso reducido y la lectura tardía). Cada parte del retiro se quitó a mano y la prueba de unidad correspondiente falló: el retiro de los callbacks, `canRun`, la cancelación con la limpieza, el primer cliente igual al raíz y la llave sin el contexto.
+
+**Pruebas ajustadas.** Las que leían o invalidaban las consultas de las páginas en el cliente raíz ahora usan `pagesClientOf(queryClient)`. La de la bandeja de RH (UX-051) espera la nueva lectura cuando cambian los permisos, porque ahora es otra época.
+
+**Rollback:** revertir el PR. No hay datos, contrato ni servidor tocados. Al revertirlo vuelve la caché compartida entre sesiones de la misma pestaña.
 
 ## 6. Trazabilidad
 
