@@ -304,7 +304,7 @@ describe('UX-020 by month: the calendar and its alternative list', () => {
     );
     expect(markOf(day('Jueves 10 de diciembre de 2026: Corregido, En disputa'))).toBe('dispute');
     expect(markOf(day('Lunes 7 de diciembre de 2026: Sin marcas'))).toBe('calculated');
-    expect(markOf(day('Martes 8 de diciembre de 2026: En revisión'))).toBe('review');
+    expect(markOf(day('Martes 8 de diciembre de 2026: Cálculo provisional'))).toBe('provisional');
     expect(markOf(day('Miércoles 9 de diciembre de 2026: Incompleta'))).toBe('incomplete');
     expect(markOf(day('Viernes 11 de diciembre de 2026: Corregido'))).toBe('corrected');
     expect(markOf(day('Sábado 12 de diciembre de 2026: Descanso'))).toBe('calculated');
@@ -336,7 +336,7 @@ describe('UX-020 by month: the calendar and its alternative list', () => {
     ).toEqual([
       'En disputa',
       'Incompleta',
-      'En revisión',
+      'Cálculo provisional',
       'Corregido',
       'En curso',
       'Jornada calculada',

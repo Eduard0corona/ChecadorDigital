@@ -172,18 +172,19 @@ export function weekdaysFrom(weekStartDay: number): number[] {
 export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 /**
- * The one mark of a day in the calendar (UX-020 "icono por día"), by what a worker most needs to see first: a dispute, then a missing punch, a punch
- * under review, a correction and a workday in progress (RN-031); "calculada" when it has none of them, and "none" without a calculated workday
- * (`PA-022-3`). The words of every flag still go with the day, in its name and in the alternative list.
+ * The one mark of a day in the calendar (UX-020 "icono por día"), by what a worker most needs to see first: a dispute, then a missing punch, a
+ * provisional calculation, a correction and a workday in progress (RN-031); "calculada" when it has none of them, and "none" without a calculated
+ * workday (`PA-022-3`). The words of every flag still go with the day, in its name and in the alternative list. A provisional day is «Cálculo
+ * provisional» whatever its cause: the calendar has the flag alone, so it never guesses one (BLK-F1-016 16d).
  */
 export type DayMark =
-  'dispute' | 'incomplete' | 'review' | 'corrected' | 'open' | 'calculated' | 'none';
+  'dispute' | 'incomplete' | 'provisional' | 'corrected' | 'open' | 'calculated' | 'none';
 
 /** The marks in the order of the legend. */
 export const DAY_MARKS: readonly DayMark[] = [
   'dispute',
   'incomplete',
-  'review',
+  'provisional',
   'corrected',
   'open',
   'calculated',
@@ -193,7 +194,7 @@ export const DAY_MARKS: readonly DayMark[] = [
 const MARK_FLAGS: readonly [string, DayMark][] = [
   ['Disputed', 'dispute'],
   ['Incomplete', 'incomplete'],
-  ['Provisional', 'review'],
+  ['Provisional', 'provisional'],
   ['Corrected', 'corrected'],
   ['Open', 'open'],
 ];
@@ -216,7 +217,7 @@ export function flagText(t: Translate, flag: string): string | null {
     case 'Incomplete':
       return t(($) => $.workday.flag.incomplete);
     case 'Provisional':
-      return t(($) => $.punch.status.underReview);
+      return t(($) => $.workday.flag.provisional);
     case 'Corrected':
       return t(($) => $.workday.flag.corrected);
     case 'Disputed':
@@ -232,6 +233,53 @@ export function flagText(t: Translate, flag: string): string | null {
     default:
       return null;
   }
+}
+
+/** A cause of RN-031 `Provisional` that the day proves (BLK-F1-016 16d), in the order they are shown. */
+export type ProvisionalCause = 'UnderReview' | 'OutOfSequence' | 'UnclassifiedBreakPending';
+
+/**
+ * The causes of «Cálculo provisional» of a workday that the data of its day prove, never one inferred (RN-031; review of #572, answer 2): a punch of
+ * the workday "en revisión" by the status of the punch now (that of `WorkdayDetail.punches`, which the timeline shows); an anomaly `OutOfSequence`
+ * in the incidents of its calculation, which stays while the order is broken even if the punch was validated; and `UnclassifiedBreakPending`, which
+ * the API gives only for a workday that knows it. None for a workday that is not `Provisional`, and none from `provisionalMinutes` or from a value
+ * that is unknown (null): such a workday says «Cálculo provisional» alone.
+ */
+export function provisionalCausesOf(
+  workday: Pick<WorkdayView, 'flags' | 'segments' | 'incidents'>,
+  punches: readonly Pick<WorkdayDetailPunchView, 'punchId' | 'status'>[],
+): ProvisionalCause[] {
+  if (!workday.flags.includes('Provisional')) {
+    return [];
+  }
+
+  // The punches of the workday: those of its segments and breaks, and those of its incidents (a punch out of sequence is in no segment, RN-022).
+  const ids = new Set([
+    ...workday.segments
+      .flatMap((segment) => [
+        segment.start,
+        segment.end,
+        ...segment.breaks.flatMap((taken) => [taken.start, taken.end]),
+      ])
+      .flatMap((punch) => (punch === null ? [] : [punch.punchId])),
+    ...workday.incidents.flatMap((incident) =>
+      incident.punchId === null ? [] : [incident.punchId],
+    ),
+  ]);
+  const causes: ProvisionalCause[] = [];
+  if (punches.some((punch) => ids.has(punch.punchId) && punch.status === 'UnderReview')) {
+    causes.push('UnderReview');
+  }
+
+  if (workday.incidents.some((incident) => incident.code === 'OutOfSequence')) {
+    causes.push('OutOfSequence');
+  }
+
+  if (workday.flags.includes('UnclassifiedBreakPending')) {
+    causes.push('UnclassifiedBreakPending');
+  }
+
+  return causes;
 }
 
 /** The kind of a day with a workday as a chip of UX-020 ("Descanso", "Festivo", "No laborable"); null on a working day or a kind it does not know. */

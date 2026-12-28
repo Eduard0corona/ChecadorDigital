@@ -122,6 +122,8 @@ export const esMX = {
       corrected: 'Corregido',
       disputed: 'En disputa',
       incomplete: 'Incompleta',
+      // RN-031 `Provisional` of a workday, whatever its cause (BLK-F1-016 16d; review of #572, answer 2): never «En revisión», the status of a punch.
+      provisional: 'Cálculo provisional',
     },
   },
   correction: {
@@ -5784,7 +5786,7 @@ export const esMX = {
           marks: {
             dispute: 'En disputa',
             incomplete: 'Incompleta',
-            review: 'En revisión',
+            provisional: 'Cálculo provisional',
             corrected: 'Corregido',
             open: 'En curso',
             calculated: 'Jornada calculada',
@@ -5883,12 +5885,24 @@ export const esMX = {
             'Pendiente de clasificar: la pausa de {{kind}} del horario, de {{from}} a {{to}} ({{minutes}}).',
         },
         calculatedAt: 'Calculada el {{date}} a las {{time}}.',
-        // The flags of RN-031 that have no state of 09 §2.2 (the others are StatusBadge: Incompleta, En revisión, Corregido, En disputa).
+        // The flags of RN-031 that have no state of 09 §2.2 (the others are StatusBadge: Incompleta, Cálculo provisional, Corregido, En disputa).
         flags: {
           Open: 'En curso',
           PostClose: 'Ajustada después del cierre',
           Exempt: 'Sin control de horario',
           UnclassifiedBreakPending: 'Pausa sin clasificar',
+        },
+        // RN-031 (BLK-F1-016 16d; review of #572, answer 2): the causes of «Cálculo provisional» the day proves, each from its own data; the break
+        // without its type says «Pausa sin clasificar» (`flags.UnclassifiedBreakPending`). `name` is the accessible name of the badge with its causes.
+        causes: {
+          UnderReview: 'Marcaje en revisión',
+          OutOfSequence: 'Secuencia por corregir',
+          name: 'Cálculo provisional: {{causes}}',
+          spoken: {
+            UnderReview: 'marcaje en revisión',
+            OutOfSequence: 'secuencia por corregir',
+            UnclassifiedBreakPending: 'pausa sin clasificar',
+          },
         },
         notices: {
           heading: 'Avisos del día',

@@ -8,6 +8,8 @@ describe('the es-MX resources', () => {
     expect(i18n.t(($) => $.punch.status.valid)).toBe('Válido');
     expect(i18n.t(($) => $.punch.status.underReview)).toBe('En revisión');
     expect(i18n.t(($) => $.workday.flag.disputed)).toBe('En disputa');
+    // A workday whose calculation is provisional, whatever its cause, is not a punch «En revisión» (RN-031; BLK-F1-016 16d).
+    expect(i18n.t(($) => $.workday.flag.provisional)).toBe('Cálculo provisional');
     expect(i18n.t(($) => $.correction.status.employerResolved)).toBe(
       'Aplicada sin acuerdo (en disputa)',
     );

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BREAK_END,
   BREAK_START,
+  DAY,
   DISPUTED,
   ENTRY,
   EXIT,
@@ -40,6 +41,7 @@ import {
   myWeekPath,
   proposedText,
   proposerText,
+  provisionalCausesOf,
   signedDuration,
   spanText,
   statusLook,
@@ -413,7 +415,7 @@ describe('the calendar of the month', () => {
     expect(dayMarkOf([day([])])).toBe('calculated');
     expect(dayMarkOf([day(['Corrected', 'Disputed'])])).toBe('dispute');
     expect(dayMarkOf([day(['Provisional', 'Incomplete'])])).toBe('incomplete');
-    expect(dayMarkOf([day(['Corrected', 'Provisional'])])).toBe('review');
+    expect(dayMarkOf([day(['Corrected', 'Provisional'])])).toBe('provisional');
     expect(dayMarkOf([day(['Open', 'Corrected'])])).toBe('corrected');
     expect(dayMarkOf([day(['Open', 'NoAgreement'])])).toBe('open');
     expect(dayMarkOf([day(['PostClose', 'Exempt', 'SomethingNew'])])).toBe('calculated');
@@ -423,7 +425,7 @@ describe('the calendar of the month', () => {
     expect(dayStateText(t, [])).toBe('Sin jornada calculada');
     expect(dayStateText(t, [day([])])).toBe('Sin marcas');
     expect(dayStateText(t, [day(['Provisional', 'Corrected', 'Disputed'])])).toBe(
-      'En revisión, Corregido, En disputa',
+      'Cálculo provisional, Corregido, En disputa',
     );
     expect(
       dayStateText(t, [
@@ -450,6 +452,83 @@ describe('the calendar of the month', () => {
     expect(calendarDayText(t, '2026-12-07')).toBe('Lunes 7 de diciembre de 2026');
     expect(calendarDayText(t, '2026-12-10')).toBe('Jueves 10 de diciembre de 2026');
     expect(calendarDayText(t, '2027-01-01')).toBe('Viernes 1 de enero de 2027');
+  });
+});
+
+describe('the causes of «Cálculo provisional» (RN-031; BLK-F1-016 16d)', () => {
+  const STRAY = '0190a000-0000-7000-8000-000000000305';
+  const outOfSequence = {
+    code: 'OutOfSequence',
+    punchType: null,
+    punchId: STRAY,
+    breakType: null,
+    expectedMinutes: null,
+    overMinutes: null,
+  };
+  const now = (status: Record<string, string>) =>
+    [...punches(), { ...punchOf(ENTRY), punchId: STRAY }].map((punch) => ({
+      punchId: punch.punchId,
+      status: status[punch.punchId] ?? 'Valid',
+    }));
+
+  it('are the ones the data of the day prove, each from its own, in the order they are shown', () => {
+    const provisional = (overrides = {}) => workday(DAY, { flags: ['Provisional'], ...overrides });
+
+    expect(provisionalCausesOf(provisional(), now({ [EXIT]: 'UnderReview' }))).toEqual([
+      'UnderReview',
+    ]);
+    // A punch out of sequence is in no segment: it belongs to the workday by its incident.
+    expect(
+      provisionalCausesOf(
+        provisional({ incidents: [outOfSequence] }),
+        now({ [STRAY]: 'UnderReview' }),
+      ),
+    ).toEqual(['UnderReview', 'OutOfSequence']);
+    expect(provisionalCausesOf(provisional({ incidents: [outOfSequence] }), now({}))).toEqual([
+      'OutOfSequence',
+    ]);
+    expect(
+      provisionalCausesOf(
+        provisional({ flags: ['Provisional', 'UnclassifiedBreakPending'] }),
+        now({}),
+      ),
+    ).toEqual(['UnclassifiedBreakPending']);
+    expect(
+      provisionalCausesOf(
+        provisional({
+          flags: ['UnclassifiedBreakPending', 'Provisional'],
+          incidents: [outOfSequence],
+        }),
+        now({ [BREAK_START]: 'UnderReview' }),
+      ),
+    ).toEqual(['UnderReview', 'OutOfSequence', 'UnclassifiedBreakPending']);
+  });
+
+  it('never come from a stale or a foreign status, from the minutes, or for a workday that is not provisional', () => {
+    const provisional = workday(DAY, {
+      flags: ['Provisional'],
+      totals: { ...workday().totals, provisionalMinutes: 558, unclassifiedBreakMinutes: null },
+    });
+    const stale = {
+      ...provisional,
+      segments: provisional.segments.map((segment) => ({
+        ...segment,
+        start: segment.start === null ? null : { ...segment.start, status: 'UnderReview' },
+      })),
+    };
+
+    // The status of the punch now governs: one validated after the calculation is not a cause, whatever the segment kept.
+    expect(provisionalCausesOf(stale, now({}))).toEqual([]);
+    // A punch under review of another workday of the date (a double shift) is not one of its punches.
+    expect(provisionalCausesOf(provisional, now({ [STRAY]: 'UnderReview' }))).toEqual([]);
+    // Neither its minutes nor an unknown break say a cause.
+    expect(provisionalCausesOf(provisional, now({}))).toEqual([]);
+    expect(
+      provisionalCausesOf(
+        workday(DAY, { flags: ['UnclassifiedBreakPending'], incidents: [outOfSequence] }),
+        now({ [ENTRY]: 'UnderReview', [STRAY]: 'UnderReview' }),
+      ),
+    ).toEqual([]);
   });
 });
 
