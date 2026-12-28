@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 200268,
-      "sha256": "fa53e3606ec5083b20a4c14a35549b09cf390f049515592e7dadb904084fc991"
+      "bytes": 200868,
+      "sha256": "081c4f59f6a962e6c91b915104dc1b652b21d4e1ee8b87805fe9f78cb429d22e"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 378196,
-      "sha256": "8131f8a9118300ae04dd0f605e713a2bed78c9bab02c049edb6527850259d522"
+      "bytes": 378452,
+      "sha256": "079818b1bf8634a83e69bf86db5d90c7e1b17132fa781308ccdc27beee188e39"
     },
     {
       "path": "decision-log.md",
