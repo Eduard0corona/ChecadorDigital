@@ -73,6 +73,8 @@ interface Outcome {
   text: string;
   failure: AnswerFailure | null;
   supportCode: string | null;
+  /** The status the API answered with a `recorded` answer, shown in the header until the version read again says it (review 5078354760 of #580). */
+  status?: string;
 }
 
 /** An instant in the display zone with its offset, "14/12/2026 a las 00:00 (UTC−06:00)" (`PA-028-57`): never ambiguous. */
@@ -219,7 +221,8 @@ function MyTimesheet({
   const superseded = isSuperseded(detail);
   // By the instants of the server only (`now <= responseDueAt`): the term is never rebuilt from dates of a zone.
   const open = isOpen(detail, now);
-  const verifying = doubtful && detail.status === 'Pending' && !superseded;
+  // An attempt in force on the page: only while the answer is still offered (never after a 200 or a lost confirmation, review 5078354760 of #580).
+  const verifying = !answered && doubtful && detail.status === 'Pending' && !superseded;
   const answers = !answered && (answerable(detail, now, session.permissions) || verifying);
   const version = String(detail.version);
   const totals = totalsOf(detail.content);
@@ -242,11 +245,7 @@ function MyTimesheet({
             delivered: stamp(t, detail.deliveredAt, zone),
           })}
         </p>
-        <p className="font-medium">
-          {verifying && !open
-            ? t(($) => $.page.myTimesheet.verifying)
-            : timesheetStatusText(t, shownStatus(detail, now))}
-        </p>
+        <p className="font-medium">{headerStatus(t, { detail, now, open, verifying, outcome })}</p>
         <p className="text-note text-muted-foreground">
           {t(($) => $.page.myTimesheet.reference, { id: detail.timesheetId })}
         </p>
@@ -310,7 +309,7 @@ function MyTimesheet({
         role="status"
       >
         {outcome !== null && outcome.kind !== 'failure' ? outcome.text : ''}
-        {outcome?.kind === 'recorded' && readFailed && (
+        {outcome !== null && outcome.kind !== 'failure' && readFailed && (
           <span className="block">{t(($) => $.page.myTimesheet.readFailed)}</span>
         )}
       </p>
@@ -346,6 +345,32 @@ function MyTimesheet({
       )}
     </section>
   );
+}
+
+/**
+ * The status the header says (D14; reviews 5078058012 and 5078354760 of #580): while the version still reads `Pending`, an answer the API recorded
+ * here says its status, a lost confirmation is "Pendiente de verificar", and an attempt in doubt past the term too; otherwise `shownStatus`.
+ */
+function headerStatus(
+  t: Translate,
+  state: {
+    detail: TimesheetDetail;
+    now: number;
+    open: boolean;
+    verifying: boolean;
+    outcome: Outcome | null;
+  },
+): string {
+  const { detail, now, open, verifying, outcome } = state;
+  if (detail.status === 'Pending' && outcome?.kind === 'recorded' && outcome.status !== undefined) {
+    return timesheetStatusText(t, outcome.status);
+  }
+
+  if (detail.status === 'Pending' && (outcome?.kind === 'unverified' || (verifying && !open))) {
+    return t(($) => $.page.myTimesheet.verifying);
+  }
+
+  return timesheetStatusText(t, shownStatus(detail, now));
 }
 
 /** UX-024 item 2 as pairs of label and value (A11y): what the document holds; what it does not calculate yet is said, never shown as zero. */
@@ -603,6 +628,13 @@ function Answer({
   useEffect(() => {
     onDoubt(frozen !== null);
   }, [frozen, onDoubt]);
+  // Leaving the page, or the answer leaving it, ends any doubt of the page: what the server says is read again.
+  useEffect(
+    () => () => {
+      onDoubt(false);
+    },
+    [onDoubt],
+  );
   const readAgain = () => {
     void queryClient.invalidateQueries({
       queryKey: getTimesheetsGetMineQueryKey(encodeURIComponent(id)),
@@ -613,6 +645,7 @@ function Answer({
     keys.reset();
     current.current = null;
     setFrozen(null);
+    onDoubt(false);
   };
   const answer = useMutation<
     TimesheetAcknowledgement | TimesheetObjection,
@@ -651,6 +684,7 @@ function Answer({
           : t(($) => $.page.myTimesheet.acknowledged, { version: attempt.version, status }),
       failure: null,
       supportCode: null,
+      status: answered.status,
     });
     onAnswered();
     readAgain();

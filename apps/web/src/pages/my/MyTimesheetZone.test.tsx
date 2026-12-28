@@ -14,6 +14,7 @@ import {
   sessionOf,
   setUpWeekClock,
   tijuana,
+  version,
   worker,
   ZONE,
   zoneOfWeek,
@@ -168,6 +169,69 @@ describe('UX-024 in the web: the zone of display and the instants (PA-028-57, co
     expect(await screen.findByText(/^Registramos tu respuesta/)).toBeVisible();
     const [one, two] = posts(sent, 'acknowledge');
     expect(two?.key).toBe(one?.key);
+  });
+
+  it('a 200 that arrives after the term, with a read again that fails, is the answer recorded, never in doubt (review 5078354760)', async () => {
+    vi.setSystemTime(new Date(DUE - 1_500));
+    const pending = later();
+    renderWeek(worker, {
+      acknowledge: () => pending.promise,
+      details: [
+        { status: 200, body: version() },
+        { status: 200, body: version() },
+        problem(403, 'Forbidden'),
+      ],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    vi.setSystemTime(new Date(DUE + 1));
+    // The term ends while the agreement is in flight: it is in doubt until the API answers.
+    await waitFor(
+      () => {
+        expect(statusOf()).toBe('Pendiente de verificar');
+      },
+      { timeout: 4_000 },
+    );
+    pending.give({ status: 200, body: { timesheetId: ID, status: 'Acknowledged' } });
+
+    expect(
+      await screen.findByText(/^Registramos tu respuesta: Estuviste de acuerdo/),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(/^Pendiente de verificar: no pudimos volver a leer el resumen/),
+    ).toBeVisible();
+    expect(statusOf()).toBe('Estuviste de acuerdo');
+    expect(screen.queryByText(/estaba en duda/)).toBeNull();
+    expect(screen.queryByText(/mismo botón/)).toBeNull();
+    expect(answers()).toEqual([]);
+  });
+
+  it('a lost confirmation after the term stays pending verification, without asking for a button that is gone', async () => {
+    const user = userEvent.setup();
+    vi.setSystemTime(new Date(DUE - 1_500));
+    renderWeek(worker, {
+      acknowledge: (attempt) => (attempt === 1 ? 'offline' : problem(409, 'Conflict')),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
+    vi.setSystemTime(new Date(DUE + 1));
+    expect(
+      await screen.findByText(/^El plazo terminó mientras tu respuesta estaba en duda/, undefined, {
+        timeout: 4_000,
+      }),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Sí, estoy de acuerdo' }));
+
+    expect(
+      await screen.findByText(
+        'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. La estamos verificando con el servidor al volver a leer el resumen.',
+      ),
+    ).toBeVisible();
+    expect(statusOf()).toBe('Pendiente de verificar');
+    expect(screen.queryByText(/estaba en duda/)).toBeNull();
+    expect(screen.queryByText(/mismo botón/)).toBeNull();
+    expect(screen.queryByText(/^Sin respuesta/)).toBeNull();
+    expect(answers()).toEqual([]);
   });
 
   it('keeps the zone of display it presented while an answer is in flight, although the workdays are read again with another zone', async () => {

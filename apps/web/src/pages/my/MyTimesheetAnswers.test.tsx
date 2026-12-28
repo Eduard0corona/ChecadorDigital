@@ -134,7 +134,7 @@ describe('UX-024 in the web: answering one version (RN-188, D14, D29, 07 §1.4)'
     await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
     expect(
       await screen.findByText(
-        'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. Abajo ves lo que dice el servidor al volver a leer el resumen.',
+        'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. La estamos verificando con el servidor al volver a leer el resumen.',
       ),
     ).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();

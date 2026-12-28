@@ -1831,7 +1831,7 @@ export const esMX = {
           'Tu respuesta todavía se está procesando. Intenta de nuevo en unos segundos con el mismo botón; no contará dos veces.',
         busy: 'No se registró: tu resumen de esa semana se estaba actualizando. Intenta de nuevo en unos segundos con el mismo botón.',
         applied:
-          'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. Abajo ves lo que dice el servidor al volver a leer el resumen.',
+          'Pendiente de verificar: esta petición ya se había procesado, pero se perdió su confirmación. La estamos verificando con el servidor al volver a leer el resumen.',
         changed:
           'No se registró: tu resumen cambió desde que lo abriste. Mostramos el resumen al día: revisa la versión más nueva antes de responder.',
         state:
