@@ -676,6 +676,54 @@ public sealed partial class ImportValidationTests
     }
 
     [Fact]
+    public async Task RF_ADM_007_the_failure_halts_instead_without_coverage_with_a_count_or_a_mark_out_of_place_or_with_its_policy_revoked()
+    {
+        await using var world = await WorldAsync();
+
+        // Each case: an AllOrNothing whose row is refused with the attempt that holds the turn (RefuseImportRowsCommand, past the reconciliation of the take),
+        // so FailOrHaltAsync itself decides. None reaches Failed: a precondition of the proof does not hold, so it halts and keeps everything (06, Fallo de la
+        // confirmación and Política vigente; MINOR 5073246669 and owner technical review 8148491884 on #574).
+        var cases = new (string Name, byte? Coverage, string Sql, Action<World>? Before, string Halt)[]
+        {
+            ("no coverage", null, "", null, "RowsNotValid"),
+            ("another version", (byte)(ImportVocabulary.ProvenanceVersion + 1), "", null, "RowsNotValid"),
+            ("AppliedRows without rows Applied", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET AppliedRows = 1 WHERE Id = '{job}';", null, "RowsNotValid"),
+            ("a mark in EmployeeAssignment", ImportVocabulary.ProvenanceVersion, """
+                INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, DepartmentId, Position, ValidFrom, ValidTo, CreatedAtUtc, SourceImportJobId)
+                SELECT NEWID(), e.TenantId, e.EmployeeId, w.Id, NULL, NULL, '2020-01-01', '2020-06-01', e.CreatedAtUtc, '{job}'
+                FROM org.Employment AS e CROSS JOIN (SELECT TOP (1) Id FROM org.WorkSite WHERE Code = 'CDMX-01') AS w WHERE e.EmployeeNumber = 'J-001';
+                """, null, "RowsNotValid"),
+            ("counts that do not square", ImportVocabulary.ProvenanceVersion, "UPDATE org.ImportJob SET ValidRows = ValidRows + 1, TotalRows = TotalRows + 1 WHERE Id = '{job}';", null, "EffectsNotReconciled"),
+            ("the agreement revoked", ImportVocabulary.ProvenanceVersion, "", static world => world.Authors.DpaAccepted = false, "DpaNotAccepted"),
+            ("the author suspended", ImportVocabulary.ProvenanceVersion, "", static world => world.Authors.Access = new PersonAccess(TenantMemberStatus.Suspended, null, []), "AuthorNotAllowed"),
+        };
+        var sequence = 0L;
+        foreach (var (name, coverage, sql, before, halt) in cases)
+        {
+            sequence++;
+            var job = await world.ValidatedAsync(TestDatabase.TenantA, T0.AddMinutes(sequence), Header, $"E-9{sequence:00},ALF990101AB1,Ana,Zamora,2026-01-01,mensual,CDMX-01,,");
+            await world.AdmitAsync(TestDatabase.TenantA, job, sequence, "AllOrNothing", coverage);
+            var taken = await World.TakeCommitAsync(world.One, TestDatabase.TenantA, job);
+            if (sql.Length > 0)
+            {
+                await world.ExecuteAsync(TestDatabase.TenantA, sql.Replace("{job}", job.ToString(), StringComparison.Ordinal));
+            }
+
+            before?.Invoke(world);
+            var step = await World.SendAsync(world.One, TestDatabase.TenantA, new RefuseImportRowsCommand(job, taken.AttemptId!.Value, "Employees", sequence, [new(2, "[]")], ImportHaltReasons.RowsNotValid));
+            world.Authors.DpaAccepted = true;
+            world.Authors.Access = Authors.WholeTenant;
+            step.Value!.Outcome.ShouldBe(ImportApplyOutcome.Halted, name);
+            (await world.StateAsync(TestDatabase.TenantA, job)).Status.ShouldBe("Committing", name);
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND HaltReason = '{halt}' AND FailureCode IS NULL;")).ShouldBe(1, name);
+            (await world.CommitAuditAsync(TestDatabase.TenantA, job)).ShouldHaveSingleItem(name).Action.ShouldBe("ImportCommitHalted", name);
+        }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportJob WHERE Status = 'Failed';")).ShouldBe(0, "a precondition missing never fails");
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.ImportReceipt;")).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails()
     {
         await using var world = await WorldAsync();

@@ -524,8 +524,7 @@ internal static class ImportApplyRules
         element.ValueKind == JsonValueKind.String && Guid.TryParseExact(element.GetString(), "D", out var id) && id != Guid.Empty ? id : null;
 }
 
-internal sealed class ReadImportCommitHandler(
-    OrganizationDbContext context, IPersonAccess people, IManagerReachPolicy reach, IDpaStatus dpa)
+internal sealed class ReadImportCommitHandler(OrganizationDbContext context, ImportCommitAuthority authority, IDpaStatus dpa)
     : IQueryHandler<ReadImportCommitQuery, ImportCommitSubject>
 {
     public async Task<Result<ImportCommitSubject>> Handle(ReadImportCommitQuery query, CancellationToken cancellationToken)
@@ -557,16 +556,42 @@ internal sealed class ReadImportCommitHandler(
         // 06: the author is who resumed it, if anybody, else who asked for it; always a real user of the admission (9g-1, 9g-2).
         var author = UserId.From((job.CommitResumedByUserId ?? job.CommitRequestedByUserId)
             ?? throw new InvalidOperationException("A confirmation without who asked for it."));
-        var scope = await ScopeAsync(author, cancellationToken).ConfigureAwait(false);
+        var scope = await authority.ScopeAsync(author, cancellationToken).ConfigureAwait(false);
         var accepted = await dpa.IsAcceptedAsync(cancellationToken).ConfigureAwait(false);
         return new ImportCommitSubject(
             job.Kind, job.FileSha256, job.BlobPath, job.CommitMode!, job.AdmissionSequence!.Value, author, accepted, scope, rows, job.AppliedRows);
+    }
+}
+
+/// <summary>
+/// The policy and the authority in force of a confirmation (06, Confirmación y reanudación, Política vigente), read at the take of the turn
+/// (<see cref="ReadImportCommitHandler"/>) and again at the terminal transition to <c>Failed</c> (owner technical review 8148491884 on #574): the kind,
+/// the agreement in force (PRV-001) and the scope of <c>Organization.Manage</c> of who confirms. A block never leads to <c>Failed</c>: it halts with its reason.
+/// </summary>
+internal sealed class ImportCommitAuthority(IPersonAccess people, IManagerReachPolicy reach, IDpaStatus dpa)
+{
+    /// <summary>The reason of policy or of authority that blocks the confirmation now, or null when it is in force.</summary>
+    public async Task<string?> BlockAsync(string kind, Guid? requestedBy, Guid? resumedBy, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(kind, "Employees", StringComparison.Ordinal))
+        {
+            return ImportHaltReasons.ApplyNotAvailable;
+        }
+
+        if (!await dpa.IsAcceptedAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return ImportHaltReasons.DpaNotAccepted;
+        }
+
+        return (resumedBy ?? requestedBy) is { } author && await ScopeAsync(UserId.From(author), cancellationToken).ConfigureAwait(false) is not null
+            ? null
+            : ImportHaltReasons.AuthorNotAllowed;
     }
 
     // The scope of Organization.Manage of the author now, from their membership and their valid roles (D54, as ReportExportGenerator). SUPUESTO: their roles
     // count as in a session with a second factor, because every role that holds Organization.Manage asks for one (SEC-024) and the admission came from such
     // a session (as ReassignApproval does for Approval.Decide).
-    private async Task<EmployeeScope?> ScopeAsync(UserId author, CancellationToken cancellationToken)
+    public async Task<EmployeeScope?> ScopeAsync(UserId author, CancellationToken cancellationToken)
     {
         var access = await people.ReadAsync(author, cancellationToken).ConfigureAwait(false);
         if (access.Status != TenantMemberStatus.Active)
@@ -636,6 +661,7 @@ internal sealed class ApplyAllImportRowsHandler(
     IOutbox outbox,
     IFieldEncryptor encryptor,
     IAuditTrail audit,
+    ImportCommitAuthority authority,
     TimeProvider timeProvider,
     IClock clock,
     IOptions<ImportTurnOptions> options)
@@ -702,7 +728,7 @@ internal sealed class ApplyAllImportRowsHandler(
                 // proven here it fails, keeping its rows with their errors.
                 return ImportApplyRules.Ended(
                     await ImportCommitTurnRules.FailOrHaltAsync(
-                            context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
+                            context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
                         .ConfigureAwait(false),
                     halt);
             }
@@ -738,7 +764,13 @@ internal sealed class ApplyAllImportRowsHandler(
 }
 
 internal sealed class RefuseImportRowsHandler(
-    OrganizationDbContext context, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider, IOptions<ImportTurnOptions> options)
+    OrganizationDbContext context,
+    ITenantContext tenantContext,
+    IOutbox outbox,
+    IAuditTrail audit,
+    ImportCommitAuthority authority,
+    TimeProvider timeProvider,
+    IOptions<ImportTurnOptions> options)
     : ICommandHandler<RefuseImportRowsCommand, ImportApplyStep>
 {
     public async Task<Result<ImportApplyStep>> Handle(RefuseImportRowsCommand command, CancellationToken cancellationToken)
@@ -782,7 +814,7 @@ internal sealed class RefuseImportRowsHandler(
         {
             return ImportApplyRules.Ended(
                 await ImportCommitTurnRules.FailOrHaltAsync(
-                        context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
+                        context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
                     .ConfigureAwait(false),
                 halt);
         }
@@ -796,7 +828,13 @@ internal sealed class RefuseImportRowsHandler(
 }
 
 internal sealed class CloseImportCommitHandler(
-    OrganizationDbContext context, ITenantContext tenantContext, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider, IOptions<ImportTurnOptions> options)
+    OrganizationDbContext context,
+    ITenantContext tenantContext,
+    IOutbox outbox,
+    IAuditTrail audit,
+    ImportCommitAuthority authority,
+    TimeProvider timeProvider,
+    IOptions<ImportTurnOptions> options)
     : ICommandHandler<CloseImportCommitCommand, ImportApplyStep>
 {
     public async Task<Result<ImportApplyStep>> Handle(CloseImportCommitCommand command, CancellationToken cancellationToken)
@@ -839,7 +877,7 @@ internal sealed class CloseImportCommitHandler(
             // 06, Fallo de la confirmación (P-10): nothing applied and nothing isolated; with the zero effects proven here it fails.
             return ImportApplyRules.Ended(
                 await ImportCommitTurnRules.FailOrHaltAsync(
-                        context, outbox, audit, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
+                        context, outbox, audit, authority, command.ImportId, command.AttemptId, null, halt, now, options.Value.PhaseTimeout, cancellationToken)
                     .ConfigureAwait(false),
                 halt);
         }

@@ -1844,7 +1844,7 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 59/59, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
+- Integración `*Import*`: 60/60, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
 
@@ -1855,7 +1855,9 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 **Base:** #569 (9g-3b-2b-1). **Norma:** 06 ENT-ImportJob, Fallo de la confirmación (P-10, aprobada por el dueño el 28-dic-2026, PR de documentación #570). `Imports:Enabled` sigue en `false`. No acredita RF-ADM-007.
 
 - **`ImportCommitTurnRules.FailOrHaltAsync`.** Solo acepta los tres fallos definitivos de P-10 (`RetriesExhausted`, `RowsNotValid`, `NoRowApplied`) y el fallo demostrado del archivo de P-11 (`FileNotVerified` con `ImportFileMissing` o `ImportFileChanged`). Cualquier otro motivo, incluidos los bloqueos de política o de autoridad, es un error de programación y nunca llega a `Failed` (Política vigente). Corre en la transacción del llamador, bajo el bloqueo `imports:{TenantId}`:
+  0. Revalida la política y la autoridad vigentes con `ImportCommitAuthority`, la misma comprobación que la toma del turno (el tipo, el contrato de encargo y el alcance de `Organization.Manage` de quien confirma). Un bloqueo detiene el job con su propio motivo (`ApplyNotAvailable`, `DpaNotAccepted` o `AuthorNotAllowed`) y nunca lo lleva a `Failed`, sea cual sea el fallo (revisión técnica 8148491884 de #574).
   1. Lee la parte de la prueba de cero efectos que no cabe en el *compare-and-set*: ninguna `ImportJobRow` en `Applied` ni en `Isolated`, ninguna con `NormalizedJson` (una evidencia, también fuera de `Applied`, o una forma que este corte no clasifica; condición 5, 8145501588 de #569) y ninguna fila de `Employee`, `Employment` o `EmployeeAssignment` con `SourceImportJobId` = el job.
+  1b. Sin efectos, comprueba que los conteos de diagnóstico cuadren con las filas: `TotalRows` = `ValidRows` + `ErrorRows`, cada uno igual al número de filas en ese estado, y ninguna fila de más. Si no cuadran, se detiene con `EffectsNotReconciled` (8148491884). Con efectos, se detiene con su propio motivo.
   2. Pasa a `Failed` con un *compare-and-set* sobre el intento que exige `AppliedRows = 0`, el tipo `Employees` y la cobertura de este escritor (condición 7). Fija `FailureCode` = el motivo (o el código del archivo en P-11), limpia `AttemptId` y deja `HaltReason` y `HaltedAtUtc` nulos.
   3. Escribe una sola vez `ImportCommitFailed` con `reason`, sin datos del archivo ni de las filas. Suelta el turno, pide el siguiente y cuenta `failed` en la métrica `imports.commit`. La alerta a operación es el registro 3928 con el `FailureCode` (fallos de las filas y del archivo; `HaltImportCommitCommand` devuelve si el job falló o se detuvo), o el 3929 cuando fallan las retomas agotadas; nunca el 3924 ni el 3922 de una detención (MAJOR 5073244914 de #574).
   4. Conserva las `ImportJobRow` y no escribe `ImportReceipt`. `CommitMode`, `AdmissionSequence` y `ProvenanceVersion` no cambian, y el archivo se puede volver a subir.
@@ -1886,12 +1888,13 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 - Una fila cuya clave ya no es la validada falla con `RowsNotValid` y un archivo cambiado con `ImportFileChanged`; las detenciones por contrato, autor y alcance siguen siendo detenciones.
 - La confirmación de otro tenant sin filas válidas falla con `NoRowApplied`.
 - Nueva: `RF_ADM_007_the_failure_proves_zero_effects_in_its_own_transaction_and_halts_with_an_effect_marked_after_the_take`, con el intento que tiene el turno; incluye un archivo que ya no está, que falla con `ImportFileMissing`, y una fila que el archivo no produce con el hash correcto, que se detiene con `FileNotVerified` sin `FailureCode`. Una entrega repetida del job fallido no hace nada (una sola `ImportCommitFailed`, sin recibo), y un almacén que no responde no demuestra ausencia: el intento cae y se reintenta, sin `FailureCode` ni bitácora.
+- Nueva: `RF_ADM_007_the_failure_halts_instead_without_coverage_with_a_count_or_a_mark_out_of_place_or_with_its_policy_revoked`. Con el intento vigente y `RefuseImportRowsCommand`, siete casos se detienen sin `FailureCode` en vez de fallar: sin cobertura, otra versión, `AppliedRows` sin filas `Applied`, una marca en `EmployeeAssignment`, conteos que no cuadran, el contrato revocado y el autor suspendido (MINOR 5073246669 y 8148491884). Quitar cada condición (cerca de versión, `AppliedRows`, la marca, los conteos, la política) la deja en rojo.
 - Nueva: `RF_ADM_007_a_file_changed_after_an_effect_halts_with_file_not_verified_and_never_fails`. El archivo cambia después de aplicar E-997: la retoma se detiene con `FileNotVerified` y conserva la fila aplicada, sin `Failed`.
 - MINOR 5072136539 de #569: la cerca también se prueba con un job admitido con otra versión (`ProvenanceVersion + 1`): no aplica filas, se detiene con `EffectsNotReconciled` y conserva la versión.
 - Mutaciones: quitar la comprobación propia de cero efectos, o debilitar la cerca a «no nula», deja su prueba en rojo.
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 59/59, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
+- Integración `*Import*`: 60/60, con los registros 3928 (archivo ausente) y 3929 (retomas agotadas) comprobados; la mutación que vuelve a registrar «detenido» deja la prueba en rojo.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
