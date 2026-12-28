@@ -1942,3 +1942,13 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
 **RF-ADM-007, sin acreditarlo:** faltan 9f-2c-2 y las preguntas abiertas de actualizaciones y jefe. Ninguna prueba lleva el prefijo `RF_ADM_007_CA` y `tools/gates/implemented-rf.txt` no cambia.
 
 **Rollback:** revertir el commit; no hay migraciones ni cambios de contrato.
+
+## 28. El texto del 503 de la importación (parte 9h-2)
+
+**Base:** `main` 48d6a174 tras #577. Cierra el MINOR 5075137988 de #577: con un 503, la página no puede saber si el archivo llegó (un *gateway* puede responderlo después de que la API lo guardó), así que el texto de «La importación no está disponible por ahora» ya no dice «Tu archivo no se envió ni se guardó». Ahora dice que, mientras esté apagada, ningún archivo se procesa, junto a las acciones congeladas que avisan que la subida anterior pudo haber llegado.
+
+**Pruebas:** `ImportPage.test.tsx` (19) fija que el aviso del 503 no afirma que el archivo no se envió ni se guardó, y que muestra «Reintentar con el mismo archivo» y el aviso de la subida anterior. Con el texto viejo, la prueba queda en rojo.
+
+**Comandos:** `pnpm --filter @jornada/web typecheck`, `lint` y `pnpm run format:check` en verde; `ImportPage.test.tsx` 19/19; `pnpm --filter @jornada/i18n test` 12/12.
+
+**RF-ADM-007, sin acreditarlo.** `Imports:Enabled` sigue apagado. **Rollback:** revertir el commit.

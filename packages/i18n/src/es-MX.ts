@@ -4295,7 +4295,7 @@ export const esMX = {
         },
         unavailable: {
           title: 'La importación no está disponible por ahora',
-          body: 'Mientras tanto, puedes dar de alta a cada trabajador desde "Nuevo trabajador". Tu archivo no se envió ni se guardó.',
+          body: 'Mientras esté apagada, ningún archivo se procesa. Puedes dar de alta a cada trabajador desde "Nuevo trabajador".',
         },
         progress: {
           Uploaded: 'Recibimos el archivo. En un momento empezamos a revisarlo.',
