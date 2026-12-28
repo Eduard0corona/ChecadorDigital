@@ -86,7 +86,12 @@ internal enum WorkdayFlags
     /// <summary>Some <c>MissingPunch</c> stands (RN-025).</summary>
     Incomplete = 2,
 
-    /// <summary>Some punch is "en revisión", or out of sequence and so on its way to it (RN-022, RN-030).</summary>
+    /// <summary>
+    /// Some punch is "en revisión", or out of sequence and so on its way to it (RN-022, RN-030), or some <c>BreakStart</c> without its type is pending
+    /// classification (RN-026 "Pausa sin clasificar"): open, shorter than a minute or excluded as early arrival too, so not <c>ProvisionalMinutes &gt; 0</c>.
+    /// <c>SUPUESTO</c> (RN-031, part 16a of the alignment of BLK-F1-016, until 03 formalizes it): the break changes neither the status of its punch nor a
+    /// signal; its cause can be told from <c>unclassifiedBreaks</c> and <c>pendingBreaks</c> of <c>SegmentsJson</c> until part 16b stores it.
+    /// </summary>
     Provisional = 4,
 
     /// <summary>Some value is corrected (RN-162).</summary>
@@ -308,7 +313,10 @@ internal static class WorkdayCalculator
         var flags = WorkdayFlags.None;
         flags |= open ? WorkdayFlags.Open : WorkdayFlags.None;
         flags |= anomalies.Any(static anomaly => anomaly is MissingPunch) ? WorkdayFlags.Incomplete : WorkdayFlags.None;
-        flags |= group.Punches.Any(static punch => punch.Provisional) || anomalies.Any(static anomaly => anomaly is OutOfSequence)
+        // RN-031 Provisional: a punch under review, one out of sequence, or a BreakStart without its type pending classification (RN-026 "Pausa sin
+        // clasificar"; SUPUESTO of part 16a of the alignment): any one of the pairing, open or closed, whatever time it leaves in W_d.
+        var unclassified = group.Pairing.Segments.Any(static segment => segment.Breaks.Any(static taken => taken.Start.BreakType is null));
+        flags |= group.Punches.Any(static punch => punch.Provisional) || anomalies.Any(static anomaly => anomaly is OutOfSequence) || unclassified
             ? WorkdayFlags.Provisional
             : WorkdayFlags.None;
         // RN-162: a correction marks the workday also when it invalidated the punch (the table of states of 03).

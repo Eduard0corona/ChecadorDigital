@@ -197,7 +197,7 @@ public sealed class WorkdayRecordsTests
         var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
 
         (record.EffectiveMinutes, record.NonComputableBreakMinutes, record.ComputableBreakMinutes, record.ProvisionalMinutes).ShouldBe((540, 0, 0, 10));
-        record.IsProvisional.ShouldBeFalse("a break without its type changes no status of a punch");
+        record.IsProvisional.ShouldBeTrue("a break without its type pending classification makes the workday provisional (RN-031, SUPUESTO)");
         using var segments = JsonDocument.Parse(record.SegmentsJson);
         segments.RootElement.GetProperty("deductedBreaks").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("alerts").GetArrayLength().ShouldBe(0);

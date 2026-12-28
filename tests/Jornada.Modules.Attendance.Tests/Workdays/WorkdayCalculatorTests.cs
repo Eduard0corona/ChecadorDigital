@@ -297,6 +297,78 @@ public sealed class WorkdayCalculatorTests
     }
 
     [Fact]
+    public void RN_031_a_break_without_its_type_makes_the_workday_provisional_without_changing_the_status_of_its_punch()
+    {
+        // RN-026 "Pausa sin clasificar" (SUPUESTO of part 16a of the alignment): W_d keeps its 480 minutes and the 30 of the break are provisional.
+        var untyped = BreakStart($"{Monday}T12:00") with { BreakType = null };
+
+        var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T08:00"), untyped, BreakEnd($"{Monday}T12:30"), Out($"{Monday}T16:00"))
+            .ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        (result.Time.EffectiveMinutes, result.Time.ProvisionalMinutes).ShouldBe((480, 30));
+        result.Punches.ShouldAllBe(static punch => punch.Status == PunchStatusCode.Valid);
+        result.Anomalies.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("2027-01-18T13:00", true)]
+    [InlineData("2027-02-01T00:00", false)]
+    public void RN_031_an_open_break_without_its_type_makes_the_workday_provisional_and_keeps_open_or_incomplete(string asOf, bool open)
+    {
+        var flags = (open ? WorkdayFlags.Open : WorkdayFlags.Incomplete) | WorkdayFlags.Provisional;
+        var untyped = BreakStart($"{Monday}T12:00") with { BreakType = null };
+
+        var result = Calculate(Week(Monday, Monday), Punches.At(asOf), In($"{Monday}T08:00"), untyped).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(flags);
+        (result.Time.UnclassifiedBreaks, result.Time.Provisional, result.Time.Effective).ShouldBe((Duration.Zero, Duration.Zero, Duration.Zero));
+    }
+
+    [Fact]
+    public void RN_031_a_break_without_its_type_excluded_whole_as_early_arrival_still_makes_the_workday_provisional()
+    {
+        // Shift 09:00–17:00 and early_arrival_counts = false: the break of 07:30–08:00 falls whole in the early time, so it adds nothing to W_d.
+        var untyped = BreakStart($"{Monday}T07:30") with { BreakType = null };
+        var ruleSet = RuleSet with { WorkedTime = new WorkedTimeRules(Duration.Zero, EarlyArrivalCounts: false) };
+
+        var result = Calculate(
+            Week(Monday, Monday, (Monday, Shift(($"{Monday}T09:00", $"{Monday}T17:00")))), Later, ruleSet,
+            In($"{Monday}T07:00"), untyped, BreakEnd($"{Monday}T08:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        (result.Time.EarlyArrivalExcludedMinutes, result.Time.EffectiveMinutes, result.Time.UnclassifiedBreakMinutes).ShouldBe((120, 480, 30));
+        result.Time.Provisional.ShouldBe(Duration.Zero, "no effective contribution");
+    }
+
+    [Fact]
+    public void RN_031_a_break_without_its_type_shorter_than_a_minute_makes_the_workday_provisional()
+    {
+        var untyped = BreakStart($"{Monday}T12:00") with { BreakType = null };
+
+        var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T08:00"), untyped, BreakEnd($"{Monday}T12:00:30"), Out($"{Monday}T16:00"))
+            .ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        result.Time.UnclassifiedBreaks.ShouldBe(Duration.FromSeconds(30));
+        (result.Time.UnclassifiedBreakMinutes, result.Time.ProvisionalMinutes, result.Time.EffectiveMinutes).ShouldBe((0, 0, 480));
+    }
+
+    [Theory]
+    [InlineData(PunchStatusCode.Valid, false)]
+    [InlineData(PunchStatusCode.UnderReview, true)]
+    public void RN_031_a_workday_whose_breaks_have_their_type_keeps_its_flag_as_before(PunchStatusCode entry, bool provisional)
+    {
+        var flags = provisional ? WorkdayFlags.Provisional : WorkdayFlags.None;
+        var result = Calculate(
+            Week(Monday, Monday), Later, In($"{Monday}T08:00", entry), BreakStart($"{Monday}T12:00"), BreakEnd($"{Monday}T12:30"), Out($"{Monday}T16:00"))
+            .ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(flags);
+        result.Time.Unclassified.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void RN_022_and_D18_a_punch_out_of_sequence_goes_under_review_so_the_workday_is_provisional()
     {
         var stray = BreakEnd($"{Monday}T12:00");
