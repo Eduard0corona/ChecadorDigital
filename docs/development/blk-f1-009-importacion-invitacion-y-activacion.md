@@ -1827,7 +1827,9 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - **Cobertura de este escritor:** el job tiene `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Un `NULL` u otra versión es cobertura incierta, nunca prueba (condición 6).
   - **Ambas direcciones, por job:** las filas de `Employee`, `Employment` y `EmployeeAssignment` con `SourceImportJobId` = el job son exactamente los ids que nombran las evidencias `import-applied/v1`, una de cada tabla por evidencia. Como la evidencia no repite ids, conteos iguales y cada evidencia hallada entre las filas marcadas forman una biyección. Un efecto sin evidencia, una evidencia sin su efecto marcado o una marca repetida no cuadran (condición 3).
   - **Cada efecto marcado es el de su fila:** la relación de ese trabajador con ese patrón, y la adscripción que creó el alta en ese centro y departamento. Una adscripción cerrada después por un movimiento legítimo sigue probando el efecto, porque se cierra (`ValidTo`) y no se reescribe (condición 4).
-  - Si algo no cuadra, el job se detiene con `EffectsNotReconciled` (condición 5).
+  - **Ninguna evidencia fuera de `Applied`** (condición 5; recomendación técnica 8145501588 de #569): la reconciliación lee todas las filas del job con su estado. Solo la aplicación de una fila escribe `NormalizedJson`, como su evidencia, y la validación no escribe ninguno. Por eso un `NormalizedJson` en una fila `Valid`, `Error` o `Isolated` es una evidencia o algo que este corte no sabe clasificar, nunca una fila sin efectos, aunque `AppliedRows` y las marcas estén en cero. Se detiene y no se reescribe. `SUPUESTO:` el clasificador de este corte acepta como legítimo, fuera de `Applied`, solo el `NormalizedJson` nulo; si la validación llegara a escribir una forma propia, se agrega al clasificador.
+  - Si algo no cuadra, el job se detiene con `EffectsNotReconciled` (condición 5). Las filas `Isolated` siguen deteniendo el cierre con `KeyConflict`.
+- **`MarkAsync`** solo marca una fila pendiente sin `NormalizedJson`: nunca sobrescribe una evidencia fuera de `Applied`.
 - **Cerca de versión en cada escritura que aplica filas (`RenewCoveredAsync`).** El *compare-and-set* del intento en `ApplyImportRowHandler` y en `ApplyAllImportRowsHandler` exige también `ProvenanceVersion = ImportVocabulary.ProvenanceVersion`. Así la guarda se revalida en cada transacción que aplica, y no solo al tomar el turno. Sin la cobertura de este escritor no se aplica ninguna fila y el intento termina sin efectos (`ImportAttemptLost`); la siguiente toma lo reconcilia y lo detiene.
 - `SUPUESTO:` la cobertura incierta se detiene con `EffectsNotReconciled`, el motivo de «procedencia ajena o ambigua» de la condición 5, sin un motivo nuevo en la lista cerrada. Un job de una versión posterior también se detiene, en vez de esperar a un escritor más nuevo. Es lo más conservador mientras hay una sola versión (primer despliegue, §24).
 
@@ -1837,11 +1839,12 @@ Este corte aplica las condiciones 3 a 6 de la procedencia (06 ENT-ImportJob, Pro
   - Un job admitido sin cobertura: con el intento que tiene el turno, ni `ApplyImportRowCommand` ni `ApplyAllImportRowsCommand` aplican (`ImportAttemptLost`), y el Worker lo detiene antes de cualquier fila, sin rellenar la cobertura.
 - `CommittingAsync` del mundo de pruebas admite ahora en dos pasos (`Validated` → `Committing`) con la cobertura, como la admisión real. `AdmitAsync` acepta `covered: false`.
 - MINOR 5071385906 de #567 (control positivo), en la de `ValidOnly`, con la conexión del dueño y con `jornada_app_role`, en las tres tablas: un `UPDATE` de otra columna de las filas importadas y `SET SourceImportJobId = SourceImportJobId` devuelven 2 filas sin error.
-- Mutaciones: quitar la dirección inversa o la cerca deja la prueba nueva en rojo.
+- Nueva: `RF_ADM_007_an_evidence_outside_applied_halts_the_take_without_touching_the_row_even_with_zero_marks_and_counts`. Una evidencia `import-applied/v1` en una fila `Valid` y en una `Error`, y un JSON de forma desconocida, con `AppliedRows` en 0, sin marcas y con la cobertura v1: la toma se detiene con `EffectsNotReconciled`, sin marcar filas ni reescribir su `NormalizedJson`, sin recibo y sin `Committed`.
+- Mutaciones: quitar la dirección inversa, la cerca o la lectura de la evidencia fuera de `Applied` deja su prueba en rojo.
 
 **Comandos:**
 - `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
-- Integración `*Import*`: 56/56.
+- Integración `*Import*`: 57/57.
 - `Jornada.Modules.Organization.Tests`: 789/789.
 - `Jornada.ArchitectureTests`: 241/241.
 

@@ -279,11 +279,15 @@ internal static class ImportApplyRules
         return conflicting;
     }
 
-    /// <summary>Marks a pending row (<c>Valid</c> or <c>Isolated</c>) with a status; false when it was not pending.</summary>
+    /// <summary>
+    /// Marks a pending row (<c>Valid</c> or <c>Isolated</c>, without a <c>NormalizedJson</c>) with a status; false when it was not pending. A pending row
+    /// that already carries a <c>NormalizedJson</c> is an evidence outside <c>Applied</c> (06, Procedencia de los efectos, condition 5): never rewritten.
+    /// </summary>
     public static async Task<bool> MarkAsync(
         OrganizationDbContext context, Guid importId, int rowNumber, string status, string? errorsJson, string? normalizedJson, CancellationToken cancellationToken) =>
         await context.ImportJobRows
-            .Where(row => row.ImportJobId == importId && row.RowNumber == rowNumber && (row.Status == ImportVocabulary.ValidRow || row.Status == ImportVocabulary.IsolatedRow))
+            .Where(row => row.ImportJobId == importId && row.RowNumber == rowNumber && (row.Status == ImportVocabulary.ValidRow || row.Status == ImportVocabulary.IsolatedRow)
+                && row.NormalizedJson == null)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(row => row.Status, status)
@@ -383,6 +387,10 @@ internal static class ImportApplyRules
     /// <item>the job carries the coverage of this writer (<paramref name="coverage"/> = <see cref="ImportVocabulary.ProvenanceVersion"/>): a null or
     ///   another version is uncertain coverage, never proof (condition 6);</item>
     /// <item><c>AppliedRows</c> squares with the rows <c>Applied</c> and their evidence reads fail-closed (<see cref="Evidence"/>);</item>
+    /// <item>no row outside <c>Applied</c> carries a <c>NormalizedJson</c> (06, Procedencia de los efectos, condition 5: «evidencia fuera de
+    ///   <c>Applied</c>»; owner technical recommendation 8145501588 on #569): only the application of a row writes it, as its evidence, and the validation
+    ///   writes none, so outside <c>Applied</c> it is an evidence or something this cut cannot classify, never a row without effects. It is read, never
+    ///   rewritten;</item>
     /// <item>in both directions, by job: the rows of the three tables marked with <c>SourceImportJobId</c> = the job are exactly the ids the evidence
     ///   names, one of each table by evidence, so an effect without evidence, an evidence without its marked effect or a mark repeated do not square
     ///   (condition 3);</item>
@@ -393,11 +401,19 @@ internal static class ImportApplyRules
     /// The reconciliation decides, never the count in memory; the provenance is read by the job, never returned.
     /// </summary>
     public static async Task<bool> SquaresAsync(
-        OrganizationDbContext context, Guid importId, byte? coverage, IReadOnlyCollection<string?> applied, int appliedRows, CancellationToken cancellationToken)
+        OrganizationDbContext context,
+        Guid importId,
+        byte? coverage,
+        IReadOnlyCollection<(string Status, string? NormalizedJson)> rows,
+        int appliedRows,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(applied);
-        if (coverage != ImportVocabulary.ProvenanceVersion || applied.Count != appliedRows || Evidence(applied) is not { } evidence)
+        ArgumentNullException.ThrowIfNull(rows);
+        var applied = rows.Where(static row => row.Status == ImportVocabulary.AppliedRow).Select(static row => row.NormalizedJson).ToList();
+        if (coverage != ImportVocabulary.ProvenanceVersion || applied.Count != appliedRows
+            || rows.Any(static row => row.Status != ImportVocabulary.AppliedRow && row.NormalizedJson is not null)
+            || Evidence(applied) is not { } evidence)
         {
             return false;
         }
@@ -779,7 +795,8 @@ internal sealed class CloseImportCommitHandler(
 
         // 06, Efectos parciales o inciertos: the reconciliation decides the state, not the count in memory.
         var applied = rows.Where(static row => row.Status == ImportVocabulary.AppliedRow).Select(static row => row.NormalizedJson).ToList();
-        var squares = await ImportApplyRules.SquaresAsync(context, command.ImportId, job.ProvenanceVersion, applied, job.AppliedRows, cancellationToken)
+        var squares = await ImportApplyRules.SquaresAsync(
+                context, command.ImportId, job.ProvenanceVersion, [.. rows.Select(static row => (row.Status, row.NormalizedJson))], job.AppliedRows, cancellationToken)
             .ConfigureAwait(false);
         var halt = rows.Exists(static row => row.Status == ImportVocabulary.IsolatedRow) ? ImportHaltReasons.KeyConflict
             : !squares ? ImportHaltReasons.EffectsNotReconciled
@@ -855,10 +872,12 @@ internal sealed class ReconcileImportCommitHandler(
 
         var job = await context.ImportJobs.AsNoTracking().Where(row => row.Id == command.ImportId)
             .Select(static row => new { row.AppliedRows, row.ProvenanceVersion }).SingleAsync(cancellationToken).ConfigureAwait(false);
-        var applied = await context.ImportJobRows.AsNoTracking()
-            .Where(row => row.ImportJobId == command.ImportId && row.Status == ImportVocabulary.AppliedRow)
-            .Select(static row => row.NormalizedJson).ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (await ImportApplyRules.SquaresAsync(context, command.ImportId, job.ProvenanceVersion, applied, job.AppliedRows, cancellationToken).ConfigureAwait(false))
+        // Every row of the job, by status: the evidence outside Applied counts too (condition 5), whatever AppliedRows and the marks say.
+        var rows = await context.ImportJobRows.AsNoTracking().Where(row => row.ImportJobId == command.ImportId)
+            .Select(static row => new { row.Status, row.NormalizedJson }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (await ImportApplyRules.SquaresAsync(
+                context, command.ImportId, job.ProvenanceVersion, [.. rows.Select(static row => (row.Status, row.NormalizedJson))], job.AppliedRows, cancellationToken)
+            .ConfigureAwait(false))
         {
             return new ImportApplyStep(ImportApplyOutcome.Reconciled);
         }
