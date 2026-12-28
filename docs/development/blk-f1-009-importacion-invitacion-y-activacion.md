@@ -1745,3 +1745,36 @@ Van en un PR de documentación aparte:
 - La alerta recurrente y el escalamiento a las 24 h y a las 72 h de las detenidas.
 - La prueba de 6,500 filas (20 MB) con `punch-online` dentro de sus objetivos; procesar por lotes (`RowsPerBatch`) en `ValidOnly` si la prueba lo pide.
 - Después: 9f-2c-2, la página (9h) y la compuerta de encendido de §15.
+
+## 23. La procedencia de las altas importadas (parte 9g-3b-2a)
+
+**Base:** `main` 3147d9be tras #564 (P-09 aprobada por el dueño el 28-dic-2026, opción A; recomendación técnica 8134292486). **Estado:** columnas, escritura de la procedencia y de la cobertura, y EF sin `OUTPUT` en las cuatro tablas. **Sin triggers todavía:** por la revisión adicional 8139477909, los triggers de inmutabilidad van en un paso posterior, después de la barrera de versiones. La reconciliación en ambas direcciones, la cerca de versión y la prueba de cero efectos antes de `Failed` van en 9g-3b-2b. `Imports:Enabled` sigue en `false`; RF-ADM-007 no se acredita.
+
+- **Columnas (migración `ImportProvenance`):** `SourceImportJobId` uid? en `org.Employee`, `org.Employment` y `org.EmployeeAssignment`, sin FK, con IX filtrado `(TenantId, SourceImportJobId) WHERE SourceImportJobId IS NOT NULL`; `ImportJob.ProvenanceVersion` tinyint?. Es aditiva y nullable, y no rellena filas existentes.
+- **Escritura:** `EmployeeRegistration.RegisterAsync` recibe `sourceImportJobId` y lo pone en las tres filas antes del `INSERT`, en la misma transacción que marca la fila `Applied` y escribe `import-applied/v1` (condición 1). `POST /employees` no lo pasa: sus altas quedan con `NULL`.
+- **Cobertura:** el *compare-and-set* de la admisión (`ImportCommits`) fija `ProvenanceVersion = ImportVocabulary.ProvenanceVersion` (1); la reanudación no la toca (condición 6).
+- **Compatibilidad con escritores anteriores (revisión 8139477909, punto 1):** EF SQL Server usa `OUTPUT` para leer `RowVersion`, y SQL Server lo rechaza en una tabla con triggers. Por eso este paso solo declara `HasTrigger` en `Employee`, `Employment`, `EmployeeAssignment` e `ImportJob`, y un binario de este modelo guarda igual con o sin triggers. Toda la suite de este PR corre así: binario nuevo contra esquema sin triggers. Los triggers (`db/security`) llegan en el paso siguiente, solo después de que todos los escritores (API y Worker) corran este modelo. Esa barrera se verifica con la versión desplegada, no con `Imports:Enabled`.
+- **Rollback (punto 1):** se corrige hacia adelante. `Down` solo es seguro mientras ningún job haya escrito marcas ni cobertura (con `Imports:Enabled` apagado y antes de los triggers), y nunca después, porque borraría procedencia histórica.
+- **Auditoría:** `SourceImportJobId` va en `Unaudited` de las tres entidades: no cambia después del alta, es metadato seudonimizado que no se expone, y la importación ya se audita a sí misma (`ImportCommitted`).
+
+**Pruebas:**
+- `ImportValidationTests.Apply.cs`, la de `ValidOnly` ampliada: las dos altas del job llevan `SourceImportJobId` en las tres tablas y la relación de E-203, que no se importó, no lo lleva. La cobertura que fija `AdmitAsync` es 1 (MINOR 5070300905).
+- `StructureEndpointsTests.ImportsCommit.cs`: la admisión real fija `ProvenanceVersion = 1`.
+
+**Comandos:**
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores.
+- Organization.Tests 789/789; ArchitectureTests 241/241.
+- Integración: `--filter-method "*Import*"` 55/55; `MigrationsModelTests` 14/14; la prueba de admisión de `ImportsCommit`.
+
+**Pendiente:**
+- **9g-3b-2a-2, triggers tras la barrera de versiones:** `db/security/090_import_provenance.sql`. Ya está probado en el head 183da3fa de #566, con la corrección de la lógica de tres valores. A eso se suman:
+  - la guarda de `INSERT` para `ProvenanceVersion` (punto 2: un `INSERT` con cobertura no nula, 52011);
+  - la guarda de que existan las columnas (`COL_LENGTH`);
+  - el orden de rollback (retirar los triggers antes de cualquier `Down`);
+  - los casos de prueba del MINOR 5070300662;
+  - las pruebas con varias filas por sentencia y con el rol de la aplicación.
+- **9g-3b-2b:**
+  - la reconciliación en ambas direcciones con cardinalidades (52010 no autentica por sí solo un `INSERT` con marca: una marca aislada nunca es prueba);
+  - la cerca de versión;
+  - la prueba de cero efectos con cobertura válida antes de `Failed`;
+  - la revalidación de las guardas en cada transacción.

@@ -337,6 +337,10 @@ internal static class OrganizationAudit
             nameof(Persistence.Employee.CurpCipher), nameof(Persistence.Employee.CurpBlindIndex),
             nameof(Persistence.Employee.RfcCipher), nameof(Persistence.Employee.RfcBlindIndex),
             nameof(Persistence.Employee.NssCipher), nameof(Persistence.Employee.NssBlindIndex),
+
+            // The provenance of an imported registration (06 ENT-ImportJob, Procedencia de los efectos): set once in the insert and never changed
+            // (a later trigger of db/security keeps it), a pseudonymised metadatum kept out of the entries; the import audits itself (ImportCommitted).
+            nameof(Persistence.Employee.SourceImportJobId),
         ]);
 
     /// <summary>
@@ -352,7 +356,7 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.Employment.TerminationReasonCode))
         .Plain(nameof(Persistence.Employment.IsTrustedPosition))
         .Plain(nameof(Persistence.Employment.PayPeriodFrequency))
-        .Unaudited([.. Common, nameof(Persistence.Employment.EmployeeId)]);
+        .Unaudited([.. Common, nameof(Persistence.Employment.EmployeeId), nameof(Persistence.Employment.SourceImportJobId)]);
 
     /// <summary>An adscription (06 ENT-EmployeeAssignment): nothing personal.</summary>
     public static AuditedFields<EmployeeAssignment> EmployeeAssignment { get; } = new AuditedFields<EmployeeAssignment>()
@@ -361,7 +365,7 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.EmployeeAssignment.Position))
         .Plain(nameof(Persistence.EmployeeAssignment.ValidFrom))
         .Plain(nameof(Persistence.EmployeeAssignment.ValidTo))
-        .Unaudited([.. Common, nameof(Persistence.EmployeeAssignment.EmployeeId)]);
+        .Unaudited([.. Common, nameof(Persistence.EmployeeAssignment.EmployeeId), nameof(Persistence.EmployeeAssignment.SourceImportJobId)]);
 
     /// <summary>A direct manager (06 ENT-ManagerAssignment): the manager is the pseudonymous id of another worker.</summary>
     public static AuditedFields<ManagerAssignment> ManagerAssignment { get; } = new AuditedFields<ManagerAssignment>()

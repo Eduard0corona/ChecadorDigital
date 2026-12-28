@@ -86,6 +86,18 @@ public sealed partial class ImportValidationTests
             .ShouldBe(1);
         (await world.CurpAsync(world.One, TestDatabase.TenantA, evidence.GetProperty("employeeId").GetGuid())).ShouldBe(("HEGG560427MVZRRL04", true));
 
+        // Provenance (06 ENT-ImportJob, Procedencia de los efectos; P-09, opción A): each registration of the job carries it in its three rows, set in the
+        // insert; the relation that held E-203, never imported, has none. The coverage here is the one AdmitAsync writes, as the admission does; the
+        // admission itself fixes it in StructureEndpointsTests.ImportsCommit (MINOR 5070300905 of #566).
+        foreach (var table in new[] { "Employee", "Employment", "EmployeeAssignment" })
+        {
+            (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.{table} WHERE SourceImportJobId = '{job}';")).ShouldBe(2, table);
+        }
+
+        (await world.ScalarAsync(TestDatabase.TenantA, "SELECT COUNT(*) FROM org.Employment WHERE EmployeeNumber = 'E-203' AND SourceImportJobId IS NULL;")).ShouldBe(1);
+        (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportJob WHERE Id = '{job}' AND ProvenanceVersion = {ImportVocabulary.ProvenanceVersion};"))
+            .ShouldBe(1);
+
         // The receipt and ImportCommitted: mode and rows applied, nothing of the file; each worker audited as created.
         (await world.ScalarAsync(TestDatabase.TenantA, $"SELECT COUNT(*) FROM org.ImportReceipt WHERE ImportJobId = '{job}' AND Kind = 'Employees' AND CommitMode = 'ValidOnly' AND AppliedRows = 2 AND CommittedAtUtc = '{world.Clock.Now.UtcDateTime:yyyy-MM-ddTHH:mm:ss}';"))
             .ShouldBe(1);

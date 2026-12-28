@@ -311,7 +311,7 @@ public sealed partial class ImportValidationTests
         public Task AdmitAsync(TenantId tenant, Guid job, long sequence, string mode) =>
             ExecuteAsync(tenant, $"""
                 UPDATE org.ImportJob SET Status = 'Committing', CommitMode = '{mode}', CommitRequestedByUserId = NEWID(),
-                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}
+                    CommitRequestedAtUtc = QueuedAtUtc, AdmissionSequence = {sequence}, ProvenanceVersion = {ImportVocabulary.ProvenanceVersion}
                 WHERE Id = '{job}' AND Status = 'Validated';
                 """);
 
