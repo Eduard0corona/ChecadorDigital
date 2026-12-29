@@ -595,6 +595,50 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)).toHaveLength(1);
   });
 
+  it('keeps the explanation being written for B when a late refusal of A resets the reads of the cases', async () => {
+    const assignA = held();
+    const rereadB = held();
+    let readsB = 0;
+    const caseB = detailOf({
+      objectionCaseId: 'case-b',
+      employee: { employeeId: 'emp-ana', displayName: 'Ana Gil' },
+      status: 'InProgress',
+      assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+    });
+    const { router } = renderCase({
+      detail: (id) => {
+        if (id !== 'case-b') {
+          return { status: 200, body: detailOf() };
+        }
+
+        readsB += 1;
+        // The read of B after the reset is held, so its panel is gone (loading) until it answers.
+        return readsB === 1 ? { status: 200, body: caseB } : rereadB.promise;
+      },
+      assign: () => assignA.promise,
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await act(() => router.navigate('/asistencia/casos-objecion/case-b'));
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+      'Explicación a medias.',
+    );
+    assignA.release(problem(404, 'NotFound'));
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('textbox', { name: 'Explicación para el trabajador' })).toBeNull();
+    });
+    rereadB.release({ status: 200, body: caseB });
+
+    // B reads again and its panel comes back with the text as it was left.
+    expect(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+    ).toHaveValue('Explicación a medias.');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Caso de objeción de Ana Gil' }),
+    ).toBeVisible();
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({

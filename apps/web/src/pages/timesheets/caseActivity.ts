@@ -81,6 +81,11 @@ interface Store {
   all: number;
   /** Raised on every refusal that forgets one case (a 404 of it). */
   fence: Map<string, number>;
+  /**
+   * The explanation being written for each case and not sent yet (review 5087181436): kept outside the panel, so a reset of the reads caused by a
+   * refusal on another case, which remounts the panel, does not lose it; forgotten with the case on a refusal of its own access.
+   */
+  drafts: Map<string, string>;
 }
 
 /**
@@ -92,7 +97,13 @@ const stores = new WeakMap<QueryClient, Store>();
 function storeOf(client: QueryClient): Store {
   let store = stores.get(client);
   if (store === undefined) {
-    store = { activity: new Map(), listeners: new Set(), all: 0, fence: new Map() };
+    store = {
+      activity: new Map(),
+      listeners: new Set(),
+      all: 0,
+      fence: new Map(),
+      drafts: new Map(),
+    };
     stores.set(client, store);
   }
 
@@ -122,6 +133,20 @@ function write(client: QueryClient, caseId: string, next: CaseActivity): void {
   }
 
   notify(store);
+}
+
+/** The explanation being written for a case, as it was left. */
+export const draftOf = (client: QueryClient, caseId: string): string =>
+  storeOf(client).drafts.get(caseId) ?? '';
+
+/** Keeps the explanation being written for a case (nothing when empty). */
+export function keepDraft(client: QueryClient, caseId: string, text: string): void {
+  const { drafts } = storeOf(client);
+  if (text === '') {
+    drafts.delete(caseId);
+  } else {
+    drafts.set(caseId, text);
+  }
 }
 
 /** The fence of a case: an answer that arrives with another one belongs to activity forgotten meanwhile. */
@@ -288,8 +313,13 @@ export function forgetOnRefusal(
     store.fence.set(oneCase, (store.fence.get(oneCase) ?? 0) + 1);
   }
 
+  if (oneCase === null) {
+    store.drafts.clear();
+  }
+
   for (const [id, activity] of [...store.activity]) {
     if (oneCase === null || id === oneCase) {
+      store.drafts.delete(id);
       const next = forgotten(client, id, activity);
       if (next === IDLE) {
         store.activity.delete(id);

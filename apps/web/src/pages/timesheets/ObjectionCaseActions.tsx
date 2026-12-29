@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { useSession } from '../../app/session';
 import {
   activityOf,
+  draftOf,
+  keepDraft,
   isNewer,
   reconcile,
   send,
@@ -47,7 +49,8 @@ export function ObjectionCaseActions({
   const errorId = useId();
   const caseId = summary.objectionCaseId;
   const { intent, notice, readBefore, suspended } = useCaseActivity(client, caseId);
-  const [explanation, setExplanation] = useState('');
+  // The text starts from what was left for this case in the epoch (a remount does not lose it) and goes back there on every change.
+  const [explanation, setExplanation] = useState(() => draftOf(client, caseId));
   const [missing, setMissing] = useState(false);
 
   // A newer read that shows the effect of an intent whose outcome was unknown closes it, without sending anything again.
@@ -191,6 +194,7 @@ export function ObjectionCaseActions({
               return;
             }
 
+            keepDraft(client, caseId, '');
             start('resolve', explanation);
           }}
         >
@@ -208,6 +212,7 @@ export function ObjectionCaseActions({
             id={explanationId}
             onChange={(event) => {
               setExplanation(event.target.value);
+              keepDraft(client, caseId, event.target.value);
               setMissing(false);
             }}
             readOnly={locked}
