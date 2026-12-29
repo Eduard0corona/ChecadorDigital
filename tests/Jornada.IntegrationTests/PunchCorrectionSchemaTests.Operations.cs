@@ -99,15 +99,15 @@ public sealed partial class PunchCorrectionSchemaTests
         // Anything else is refused by a check constraint or a foreign key (547), whoever writes it, and by the one that names the rule broken (review
         // 5088979489): the two mixed shapes point to a correction that carries their operation, so the foreign key holds and only the check can refuse them.
         var mixed = Guid.CreateVersion7();
-        var other = await ObjectionCorrectionAsync(connection, TestDatabase.TenantA, employee, punch, mixed);
+        var mixedCorrection = await ObjectionCorrectionAsync(connection, TestDatabase.TenantA, employee, punch, mixed);
         const string Shape = "CK_PunchCorrectionOperationOutcome_Outcome";
         const string Actor = "CK_PunchCorrectionOperationOutcome_Actor";
         var refused = new (string Why, string Constraint, (string Column, string Value)[] Change)[]
         {
             ("created without its correction", Shape, [("Outcome", "'Created'")]),
-            ("created with a code", Shape, [.. Created(other, mixed), ("RejectionCode", "'CorrectionAlreadyOpen'")]),
+            ("created with a code", Shape, [.. Created(mixedCorrection, mixed), ("RejectionCode", "'CorrectionAlreadyOpen'")]),
             ("rejected without its code", Shape, [("RejectionCode", "NULL")]),
-            ("rejected with a correction", Shape, [("CorrectionId", $"'{other}'"), ("ObjectionOperationId", $"'{mixed}'")]),
+            ("rejected with a correction", Shape, [("CorrectionId", $"'{mixedCorrection}'"), ("ObjectionOperationId", $"'{mixed}'")]),
             ("an outcome outside 06", Shape, [("Outcome", "'Pending'")]),
             ("a correction that does not exist", "FK_PunchCorrectionOperationOutcome_Correction", Created(Guid.CreateVersion7(), Guid.CreateVersion7())),
             ("the system with a user", Actor, [.. SystemCall, ("ActorUserId", "NEWID()")]),
