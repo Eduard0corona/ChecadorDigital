@@ -264,8 +264,9 @@ internal static class PersonalDataInventory
             "time.PunchView");
 
         // The corrections of the record with the events of their life and the notes about the punches and the corrections, with their handlers (part
-        // 33i-1b-2), registered by the module.
-        Handled(DataCategory.TimeRecord, "time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote");
+        // 33i-1b-2), and the outcome of each operation of the port of the objection (06 R-LAB PunchCorrection*; BLK-F1-028 part 28f-2a-3), registered by
+        // the module.
+        Handled(DataCategory.TimeRecord, "time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchCorrectionOperationOutcome", "time.PunchNote");
 
         // What derives from the record (06 §5.1: projections; 08 §4.10, the aggregates "como parte del acceso"): the calculated workdays and the missing
         // punches of att and the daily facts of rep, with their handlers (part 33i-1d-1), registered by their modules.

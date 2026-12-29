@@ -217,6 +217,33 @@ internal sealed class PunchCorrectionEventHandler(TimeTrackingDbContext context)
 }
 
 /// <summary>
+/// <c>TimeRecord</c> in <c>time.PunchCorrectionOperationOutcome</c>: the outcome of each operation of the port of the objection about a correction of the
+/// worker (ADR-IMP-014 step 6.2), the correction created or the code that refused it, in the order they were decided.
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (part 28f-2a-3): append-only (06 §5.1) and, by its name, in <c>PunchCorrection*</c> of R-LAB (06 §8), so it follows the corrections:
+/// the suppression of the titular does not apply (the law keeps the record), nor the dissociation by term (it holds only ids, a code of the catalogue and
+/// the instants, no personal data in clear); no handler changes, erases or dissociates a row of it. Nothing here writes, so no legal hold is asked.
+/// </remarks>
+internal sealed class PunchCorrectionOperationOutcomeHandler(TimeTrackingDbContext context) : TimeTrackingStoreHandler(context)
+{
+    /// <inheritdoc />
+    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("time.PunchCorrectionOperationOutcome");
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(EmployeeId worker, CancellationToken cancellationToken)
+    {
+        var rows = await Context.PunchCorrectionOperationOutcomes.AsNoTracking()
+            .Where(row => row.EmployeeId == worker)
+            .OrderBy(static row => row.DecidedAtUtc)
+            .ThenBy(static row => row.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. rows.Select(TimeTrackingAccess.Record)];
+    }
+}
+
+/// <summary>
 /// <c>TimeRecord</c> in <c>time.PunchNote</c>: the notes about the punches and the corrections of the worker, in the order they were written, with the text
 /// of those that are theirs or addressed to them and the text of the others withheld (<see cref="TimeTrackingAccess.Record(PunchNote)"/>).
 /// </summary>

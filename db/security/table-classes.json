@@ -454,6 +454,9 @@
     "time.PunchCorrectionEvent": {
       "class": "AppendOnly"
     },
+    "time.PunchCorrectionOperationOutcome": {
+      "class": "AppendOnly"
+    },
     "time.PunchLocation": {
       "class": "Suppressible"
     },

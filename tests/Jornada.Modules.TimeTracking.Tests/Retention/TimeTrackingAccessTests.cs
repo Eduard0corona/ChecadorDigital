@@ -349,8 +349,8 @@ public sealed class TimeTrackingAccessTests
         record.Id.ShouldBe(Row.ToString("D"));
         Names(record).ShouldBe(
         [
-            "appliedAt", "batchId", "contentSha256", "createdPunchId", "isExtemporaneous", "kind", "objectionCaseId", "origin", "parentCorrectionId",
-            "proposedAt", "proposedOccurredAt", "proposedPunchType", "proposedTimeEvidenceStatus", "proposedTimeSource", "proposedWorkdayDate", "reasonCode",
+            "appliedAt", "batchId", "contentSha256", "createdPunchId", "isExtemporaneous", "kind", "objectionCaseId", "objectionOperationId", "origin",
+            "parentCorrectionId", "proposedAt", "proposedOccurredAt", "proposedPunchType", "proposedTimeEvidenceStatus", "proposedTimeSource", "proposedWorkdayDate", "reasonCode",
             "reasonNoteId", "responseDueAt", "status", "statusChangedAt", "targetPunchId", "workdayDate",
         ]);
         record.Fields.Count.ShouldBe(
@@ -448,6 +448,51 @@ public sealed class TimeTrackingAccessTests
         // A proposal carries no evidence of its act: nothing to withhold.
         var proposed = TimeTrackingAccess.Record(Event("Proposed", "Proposer", null, null, null));
         (Text(proposed, "deviceId"), proposed.Fields["actorEvidenceWithheld"].Written).ShouldBe((null, (object)false));
+    }
+
+    [Fact]
+    public void D56_the_outcome_of_an_operation_of_the_port_goes_by_its_id_with_the_operation_and_what_was_decided_never_who_nor_the_hash_of_the_request()
+    {
+        var (operation, correction) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        PunchCorrectionOperationOutcome Outcome(string outcome, Guid? correctionId, string? code, UserId? actor, string kind) => new()
+        {
+            Id = Row,
+            TenantId = Tenant,
+            EmployeeId = Worker,
+            ObjectionOperationId = operation,
+            RequestSha256 = Sha,
+            Outcome = outcome,
+            CorrectionId = correctionId,
+            RejectionCode = code,
+            DecidedAtUtc = Received,
+            RecordedAtUtc = Received,
+            ActorUserId = actor,
+            ActorKind = kind,
+            OnBehalfOfUserId = actor is null ? null : Delegator,
+        };
+
+        // ADR-IMP-014 step 6.2: the correction the port created at the call of a person.
+        var created = TimeTrackingAccess.Record(Outcome("Created", correction, null, Actor, "User"));
+        created.Id.ShouldBe(Row.ToString("D"));
+        Names(created).ShouldBe(["actorKind", "correctionId", "decidedAt", "objectionOperationId", "outcome", "recordedAt", "rejectionCode"]);
+        created.Fields.Count.ShouldBe(
+            typeof(PunchCorrectionOperationOutcome).GetProperties().Length - 6,
+            "every column but the id, the tenant, the titular, the users of the act and the hash of the request");
+        (Text(created, "objectionOperationId"), Text(created, "outcome"), Text(created, "correctionId"), Text(created, "rejectionCode"))
+            .ShouldBe((operation.ToString("D"), "Created", correction.ToString("D"), null));
+
+        // The hash of what the port received is an internal value of the idempotency: a SHA-256 without a key links, so it is never delivered (D56).
+        Values(created).ShouldNotContain(Convert.ToHexStringLower(Sha));
+        Values(created).ShouldNotContain(Convert.ToHexString(Sha));
+        (Text(created, "decidedAt"), Text(created, "recordedAt"), Text(created, "actorKind"))
+            .ShouldBe(("2027-01-15T15:02:30.125Z", "2027-01-15T15:02:30.125Z", "User"));
+        NeverTheActors(created);
+        NeverTheTitularNorTheTenant(created);
+
+        // A rejection by a reconciliation of the system: its code, no correction.
+        var rejected = TimeTrackingAccess.Record(Outcome("Rejected", null, "CorrectionAlreadyOpen", null, "System"));
+        (Text(rejected, "outcome"), Text(rejected, "correctionId"), Text(rejected, "rejectionCode"), Text(rejected, "actorKind"))
+            .ShouldBe(("Rejected", null, "CorrectionAlreadyOpen", "System"));
     }
 
     // Whether the text of each kind is delivered: the titular's (D30) and what the norm addresses to them (RN-160, RN-161, RN-164, RN-187); not what a
