@@ -494,8 +494,6 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         .HasDatabaseName("UQ_TimesheetObjectionCaseLink_TenantId_CaseId_CorrectionId")
                         .HasFilter("[CorrectionId] IS NOT NULL");
 
-                    b.HasIndex("TenantId", "CaseId", "OperationId");
-
                     b.HasIndex("TenantId", "CaseId", "PriorCaseId")
                         .IsUnique()
                         .HasDatabaseName("UQ_TimesheetObjectionCaseLink_TenantId_CaseId_PriorCaseId")
@@ -633,6 +631,10 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "CaseId", "IdempotencyKeySha256"));
 
                     b.HasIndex("TenantId", "EmployeeId", "CaseId");
+
+                    b.HasIndex("TenantId", "CaseId", "Id", "CorrectionId", "WorkdayDate")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_Id_CorrectionId_WorkdayDate");
 
                     b.HasIndex(new[] { "TenantId", "CaseId" }, "IX_TimesheetObjectionCaseOperation_Unpropagated")
                         .HasFilter("[Status] = 'Confirmed' AND [ReferencePropagatedAtUtc] IS NULL");
@@ -1168,13 +1170,6 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
 
             modelBuilder.Entity("Jornada.Modules.Attendance.Persistence.TimesheetObjectionCaseLinkRecord", b =>
                 {
-                    b.HasOne("Jornada.Modules.Attendance.Persistence.TimesheetObjectionCaseOperationRecord", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "CaseId", "OperationId")
-                        .HasPrincipalKey("TenantId", "CaseId", "Id")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .HasConstraintName("FK_TimesheetObjectionCaseLink_Operation");
-
                     b.HasOne("Jornada.Modules.Attendance.Persistence.TimesheetObjectionCaseRecord", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "EmployeeId", "CaseId")

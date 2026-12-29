@@ -248,18 +248,18 @@ internal static class AttendanceAccess
 
     /// <summary>
     /// An operation of a case of an objection of the titular (06 ENT-TimesheetObjectionCaseOperation; ADR-IMP-014 step 6; BLK-F1-028 part 28f-2a-2), by its
-    /// id (the <c>OperationId</c> of the port): the case, the proposal without free text, the note of its reason by id (its text comes with the store of the
-    /// notes, <c>PA-028-47</c>), the workday, its status, the correction or the code of the port, when it was settled, and when it was created and updated.
-    /// Never who asked it or changed it (<see cref="DataCategory.Audit"/>), nor the hashes of the key and of the body (internal values of the idempotency, a
-    /// SHA-256 without a key that links and anonymizes nothing, as <c>time.PunchCorrectionOperationOutcome</c>), nor the end of the propagation of its
-    /// correction, a technical mark of a job, as the end of the scan of the case.
+    /// id (the <c>OperationId</c> of the port), as a semantic projection: the case, the note of its reason by id (its text comes with the store of the notes,
+    /// <c>PA-028-47</c>, whatever the status), the workday, its status, the correction or the code of the port, when it was settled, and when it was created
+    /// and updated. Never the proposal as stored (<c>RequestJson</c>: not yet a versioned schema with an allowlist, review 8200161085), who asked it or changed
+    /// it (<see cref="DataCategory.Audit"/>), the hashes of the key and of the body (internal values of the idempotency, a SHA-256 without a key that links
+    /// and anonymizes nothing, as <c>time.PunchCorrectionOperationOutcome</c>), nor the end of the propagation of its correction, a technical mark of a job,
+    /// as the end of the scan of the case.
     /// </summary>
     public static PersonalDataRecord Record(TimesheetObjectionCaseOperationRecord row)
     {
         ArgumentNullException.ThrowIfNull(row);
         return new PersonalDataRecord(row.Id.ToString("D"), Fields(
             ("caseId", PersonalDataValue.Id(row.CaseId)),
-            ("request", PersonalDataValue.Text(row.RequestJson)),
             ("reasonNoteId", PersonalDataValue.Id(row.ReasonNoteId)),
             ("workdayDate", Day(row.WorkdayDate)),
             ("status", PersonalDataValue.Text(row.Status)),

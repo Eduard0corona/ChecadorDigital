@@ -94,12 +94,13 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
                 "PK_TimesheetObjectionCaseOperation NONCLUSTERED unique=1 - (Id)",
                 "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_IdempotencyKeySha256 CLUSTERED unique=1 - (TenantId, CaseId, IdempotencyKeySha256)",
                 "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_Id NONCLUSTERED unique=1 - (TenantId, CaseId, Id)",
+                "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_Id_CorrectionId_WorkdayDate NONCLUSTERED unique=1 - (TenantId, CaseId, Id, CorrectionId, WorkdayDate)",
                 "IX_TimesheetObjectionCaseOperation_Unsettled NONCLUSTERED unique=0 ([Status]='Pending' OR [Status]='Uncertain') (TenantId, CaseId)",
                 "IX_TimesheetObjectionCaseOperation_Unpropagated NONCLUSTERED unique=0 ([Status]='Confirmed' AND [ReferencePropagatedAtUtc] IS NULL) (TenantId, CaseId)",
                 "IX_TimesheetObjectionCaseOperation_TenantId_EmployeeId_CaseId NONCLUSTERED unique=0 - (TenantId, EmployeeId, CaseId)",
             ],
             ignoreOrder: true,
-            "06: the two filtered indexes of the close (a filtered index admits no OR across them)");
+            "06: the two filtered indexes of the close (a filtered index admits no OR across them); the target of the foreign key of an Origin, without a filter");
         (await NamesAsync(connection, ForeignKeys("att.TimesheetObjectionCaseOperation"))).ShouldBe(
             ["FK_TimesheetObjectionCaseOperation_Case trusted=1 (TenantId, EmployeeId, CaseId) -> att.TimesheetObjectionCase (TenantId, EmployeeId, Id)"]);
     }
@@ -114,16 +115,30 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
         var ofColleague = await CaseAsync(database, TestDatabase.TenantA, Colleague, 1);
         var inB = await CaseAsync(database, TestDatabase.TenantB, Worker, 1);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
-        var (priorOperation, currentOperation, laterOperation) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
-        (await AppendOnlyTests.ExecuteAsync(connection, OperationOf(prior, ("Id", $"'{priorOperation}'"), ("Status", "'Confirmed'"), ("CorrectionId", "NEWID()"))))
-            .ShouldBe(1);
-        (await AppendOnlyTests.ExecuteAsync(connection, OperationOf(current, ("Id", $"'{currentOperation}'")))).ShouldBe(1);
-        (await AppendOnlyTests.ExecuteAsync(connection, OperationOf(later, ("Id", $"'{laterOperation}'")))).ShouldBe(1);
         var correction = Guid.CreateVersion7();
+
+        // Review 8200156070: an Origin names a Confirmed operation of its case with its very correction and workday (2027-01-12, as Origin writes it). The
+        // operations each refused Origin points to break only FK_TimesheetObjectionCaseLink_Operation: pending (no correction), rejected, confirmed with
+        // another correction.
+        var (priorOperation, currentConfirmed, laterOperation) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (currentPending, currentRejected, currentOther) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        foreach (var (objectionCase, id, change) in new (Guid Case, Guid Id, (string Column, string Value)[] Change)[]
+        {
+            (prior, priorOperation, Confirmed(correction)),
+            (current, currentConfirmed, Confirmed(correction)),
+            (later, laterOperation, Confirmed(correction)),
+            (current, currentPending, []),
+            (current, currentRejected, [("Status", "'Rejected'"), ("OutcomeCode", "'CorrectionAlreadyOpen'")]),
+            (current, currentOther, Confirmed(Guid.CreateVersion7())),
+        })
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, OperationOf(objectionCase, [.. change, ("Id", $"'{id}'")]))).ShouldBe(1);
+        }
 
         // Anything else is refused (547) by the constraint that names the rule broken, before any link is in place.
         const string Shape = "CK_TimesheetObjectionCaseLink_Shape";
         const string Actor = "CK_TimesheetObjectionCaseLink_Actor";
+        const string Operation = "FK_TimesheetObjectionCaseLink_Operation";
         var refused = new (string Why, string Constraint, (string Column, string Value)[] Change)[]
         {
             ("a kind outside 06", "CK_TimesheetObjectionCaseLink_LinkKind", [("LinkKind", "'Duplicate'")]),
@@ -133,10 +148,10 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
             ("an earlier case without it", Shape, [("PriorCaseId", "NULL")]),
             ("an earlier case with a correction", Shape, [("CorrectionId", "NEWID()")]),
             ("an earlier case with a role", Shape, [("Role", "'Origin'")]),
-            ("a correction without its role", Shape, [.. Origin(correction, currentOperation), ("Role", "NULL")]),
-            ("an origin without its operation", Shape, [.. Origin(correction, currentOperation), ("OperationId", "NULL")]),
-            ("an origin without its workday", Shape, [.. Origin(correction, currentOperation), ("WorkdayDate", "NULL")]),
-            ("an origin with a source case", Shape, [.. Origin(correction, currentOperation), ("SourceCaseId", $"'{prior}'")]),
+            ("a correction without its role", Shape, [.. Origin(correction, currentConfirmed), ("Role", "NULL")]),
+            ("an origin without its operation", Shape, [.. Origin(correction, currentConfirmed), ("OperationId", "NULL")]),
+            ("an origin without its workday", Shape, [.. Origin(correction, currentConfirmed), ("WorkdayDate", "NULL")]),
+            ("an origin with a source case", Shape, [.. Origin(correction, currentConfirmed), ("SourceCaseId", $"'{prior}'")]),
             ("a reference without its provenance", Shape, [.. Reference(correction, prior), ("Provenance", "NULL")]),
             ("a reference without its source case", Shape, [.. Reference(correction, prior), ("SourceCaseId", "NULL")]),
             ("a reference with a reason", Shape, [.. Reference(correction, prior), ("ReviewReasonCode", "'WorkdayChanged'")]),
@@ -152,7 +167,11 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
             ("the earlier case of another worker", "FK_TimesheetObjectionCaseLink_PriorCase", [("PriorCaseId", $"'{ofColleague}'")]),
             ("an earlier case of another tenant", "FK_TimesheetObjectionCaseLink_PriorCase", [("PriorCaseId", $"'{inB}'")]),
             ("a source case that does not exist", "FK_TimesheetObjectionCaseLink_SourceCase", Reference(correction, Guid.CreateVersion7())),
-            ("the operation of another case", "FK_TimesheetObjectionCaseLink_Operation", Origin(correction, priorOperation)),
+            ("the operation of another case", Operation, Origin(correction, priorOperation)),
+            ("an operation still pending, with no correction", Operation, Origin(correction, currentPending)),
+            ("a rejected operation", Operation, Origin(correction, currentRejected)),
+            ("an operation confirmed with another correction", Operation, Origin(correction, currentOther)),
+            ("an operation confirmed for another workday", Operation, [.. Origin(correction, currentConfirmed), ("WorkdayDate", "'2027-01-13'")]),
         };
         foreach (var (why, constraint, change) in refused)
         {
@@ -161,8 +180,8 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
             error.Message.ShouldContain(constraint, Case.Sensitive, why);
         }
 
-        // The four shapes of 06: the earlier case, the origin in the earlier case (written by the system in a reconciliation), its reference in the new
-        // case, and a review of another correction there.
+        // The four shapes of 06: the earlier case, the origin in the earlier case to its Confirmed operation with the same correction and workday (written
+        // by the system in a reconciliation), its reference in the new case, and a review of another correction there.
         (await AppendOnlyTests.ExecuteAsync(connection, LinkOf(current, prior))).ShouldBe(1, "PriorCase");
         (await AppendOnlyTests.ExecuteAsync(connection, LinkOf(prior, prior, [.. Origin(correction, priorOperation), ("ActorKind", "'System'"), ("ActorUserId", "NULL")])))
             .ShouldBe(1, "Origin");
@@ -199,7 +218,6 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
                 "UQ_TimesheetObjectionCaseLink_TenantId_CaseId_CorrectionId NONCLUSTERED unique=1 ([CorrectionId] IS NOT NULL) (TenantId, CaseId, CorrectionId)",
                 "UQ_TimesheetObjectionCaseLink_TenantId_CaseId_PriorCaseId NONCLUSTERED unique=1 ([PriorCaseId] IS NOT NULL) (TenantId, CaseId, PriorCaseId)",
                 "UQ_TimesheetObjectionCaseLink_Origin NONCLUSTERED unique=1 ([Role]='Origin') (TenantId, CorrectionId)",
-                "IX_TimesheetObjectionCaseLink_TenantId_CaseId_OperationId NONCLUSTERED unique=0 - (TenantId, CaseId, OperationId)",
                 "IX_TimesheetObjectionCaseLink_TenantId_EmployeeId_CaseId NONCLUSTERED unique=0 - (TenantId, EmployeeId, CaseId)",
                 "IX_TimesheetObjectionCaseLink_TenantId_EmployeeId_PriorCaseId NONCLUSTERED unique=0 - (TenantId, EmployeeId, PriorCaseId)",
                 "IX_TimesheetObjectionCaseLink_TenantId_EmployeeId_SourceCaseId NONCLUSTERED unique=0 - (TenantId, EmployeeId, SourceCaseId)",
@@ -210,7 +228,8 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
                 "FK_TimesheetObjectionCaseLink_Case trusted=1 (TenantId, EmployeeId, CaseId) -> att.TimesheetObjectionCase (TenantId, EmployeeId, Id)",
                 "FK_TimesheetObjectionCaseLink_PriorCase trusted=1 (TenantId, EmployeeId, PriorCaseId) -> att.TimesheetObjectionCase (TenantId, EmployeeId, Id)",
                 "FK_TimesheetObjectionCaseLink_SourceCase trusted=1 (TenantId, EmployeeId, SourceCaseId) -> att.TimesheetObjectionCase (TenantId, EmployeeId, Id)",
-                "FK_TimesheetObjectionCaseLink_Operation trusted=1 (TenantId, CaseId, OperationId) -> att.TimesheetObjectionCaseOperation (TenantId, CaseId, Id)",
+                "FK_TimesheetObjectionCaseLink_Operation trusted=1 (TenantId, CaseId, OperationId, CorrectionId, WorkdayDate) -> "
+                + "att.TimesheetObjectionCaseOperation (TenantId, CaseId, Id, CorrectionId, WorkdayDate)",
             ],
             ignoreOrder: true);
     }
@@ -403,6 +422,9 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
             stored.Status = AttendanceVocabulary.OperationConfirmed;
             stored.CorrectionId = correction;
             stored.CompletedAtUtc = admitted.AddSeconds(1);
+
+            // The confirmation first: EF does not know FK_TimesheetObjectionCaseLink_Operation (the migration writes it), so it would not order the two.
+            await context.SaveChangesAsync(Token);
             context.ObjectionCaseLinks.Add(new TimesheetObjectionCaseLinkRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -448,6 +470,10 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
             database.ConnectionString, tenant, timesheet, "Objected", """["2027-01-12"]""", caseStatus: "InProgress", assignee: Hr);
         return objectionCase.ShouldNotBeNull();
     }
+
+    // An operation confirmed with the correction given.
+    private static (string Column, string Value)[] Confirmed(Guid correction) =>
+        [("Status", "'Confirmed'"), ("CorrectionId", $"'{correction}'"), ("CompletedAtUtc", "SYSUTCDATETIME()")];
 
     // The origin of a correction, confirmed by the operation given.
     private static (string Column, string Value)[] Origin(Guid correction, Guid operation) =>

@@ -439,7 +439,7 @@ public sealed class AttendanceAccessTests
     }
 
     [Fact]
-    public void PRV_018_an_operation_of_a_case_goes_with_its_proposal_reason_by_id_and_outcome_and_never_its_hashes_its_propagation_nor_who_asked_it()
+    public void PRV_018_an_operation_of_a_case_goes_as_its_semantic_projection_never_its_stored_proposal_its_hashes_its_propagation_nor_who_asked_it()
     {
         var (objectionCase, note, correction) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000f6"));
@@ -453,7 +453,7 @@ public sealed class AttendanceAccessTests
             EmployeeId = Worker,
             IdempotencyKeySha256 = key,
             RequestSha256 = request,
-            RequestJson = """{"type":"Invalidate","reasonCode":"WrongPunch"}""",
+            RequestJson = """{"type":"Invalidate","reasonCode":"WrongPunch","sentinel":"SENTINEL-28f2a2"}""",
             ReasonNoteId = note,
             WorkdayDate = new DateOnly(2027, 1, 12),
             Status = AttendanceVocabulary.OperationConfirmed,
@@ -469,12 +469,15 @@ public sealed class AttendanceAccessTests
 
         record.Id.ShouldBe(Row.ToString("D"));
         Names(record).ShouldBe(
-            ["caseId", "completedAt", "correctionId", "createdAt", "outcomeCode", "reasonNoteId", "request", "status", "updatedAt", "workdayDate"]);
+            ["caseId", "completedAt", "correctionId", "createdAt", "outcomeCode", "reasonNoteId", "status", "updatedAt", "workdayDate"]);
         record.Fields.Count.ShouldBe(
-            typeof(TimesheetObjectionCaseOperationRecord).GetProperties().Length - 9,
-            "every column but the id, the tenant, the titular, the two hashes, the end of the propagation, the authors and the version");
-        (Text(record, "caseId"), Text(record, "request"), Text(record, "reasonNoteId"), Text(record, "workdayDate"), Text(record, "status"))
-            .ShouldBe((objectionCase.ToString("D"), """{"type":"Invalidate","reasonCode":"WrongPunch"}""", note.ToString("D"), "2027-01-12", "Confirmed"));
+            typeof(TimesheetObjectionCaseOperationRecord).GetProperties().Length - 10,
+            "every column but the id, the tenant, the titular, the stored proposal, the two hashes, the end of the propagation, the authors and the version");
+        (Text(record, "caseId"), Text(record, "reasonNoteId"), Text(record, "workdayDate"), Text(record, "status"))
+            .ShouldBe((objectionCase.ToString("D"), note.ToString("D"), "2027-01-12", "Confirmed"));
+        Values(record).ShouldAllBe(
+            static value => !value.Contains("SENTINEL-28f2a2", StringComparison.Ordinal) && !value.Contains("WrongPunch", StringComparison.Ordinal),
+            "review 8200161085: the stored proposal is not delivered until it is a versioned schema with an allowlist");
         (Text(record, "correctionId"), Text(record, "outcomeCode"), Text(record, "completedAt"))
             .ShouldBe((correction.ToString("D"), (string?)null, "2027-01-21T09:00:01.000Z"));
         Values(record).ShouldNotContain(Convert.ToHexStringLower(key), "an internal value of the idempotency");

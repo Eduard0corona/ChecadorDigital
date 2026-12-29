@@ -399,6 +399,13 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
                 .HasDatabaseName("UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_IdempotencyKeySha256")
                 .IsUnique()
                 .IsClustered();
+            // The target of FK_TimesheetObjectionCaseLink_Operation (review 8200156070): an Origin names a Confirmed operation of its case with its very
+            // correction and workday. Unique by its id already; without the filter EF adds to a unique index on nullable columns, because a foreign key cannot
+            // reference a filtered index.
+            entity.HasIndex(static operation => new { operation.TenantId, operation.CaseId, operation.Id, operation.CorrectionId, operation.WorkdayDate })
+                .HasDatabaseName(OperationOriginKey)
+                .IsUnique()
+                .HasFilter(null);
             entity.HasIndex(static operation => new { operation.TenantId, operation.CaseId }, "IX_TimesheetObjectionCaseOperation_Unsettled")
                 .HasFilter(ObjectionCaseOperationChecks.UnsettledFilter);
             entity.HasIndex(static operation => new { operation.TenantId, operation.CaseId }, "IX_TimesheetObjectionCaseOperation_Unpropagated")
@@ -424,8 +431,8 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
     // 06 ENT-TimesheetObjectionCaseLink (part 28f-2a-2; ADR-IMP-014 point 7): append-only (06 §5.1), with the block [E], clustered by its case and its time.
     // The database keeps the shape of each kind, one link or review per case and correction, one per case and earlier case, and one originating case per
     // correction (the three filtered unique indexes of 06). SUPUESTO (note, §18): the case, the earlier case and the source case are of the same tenant and
-    // worker, and the operation of an Origin is of the same case, by composite foreign keys (SQL Server does not check one with a null column); the
-    // correction is of another schema, so it has none (05 §13.1).
+    // worker, and the operation of an Origin is a Confirmed one of the same case with the same correction and workday (review 8200156070), by composite
+    // foreign keys (SQL Server does not check one with a null column); the correction is of another schema, so it has none (05 §13.1).
     private static void ConfigureObjectionCaseLink(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<TimesheetObjectionCaseLinkRecord>(entity =>
         {
@@ -481,12 +488,12 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
                 .HasPrincipalKey(static objectionCase => new { objectionCase.TenantId, objectionCase.EmployeeId, objectionCase.Id })
                 .HasConstraintName("FK_TimesheetObjectionCaseLink_SourceCase")
                 .OnDelete(DeleteBehavior.NoAction);
-            entity.HasOne<TimesheetObjectionCaseOperationRecord>()
-                .WithMany()
-                .HasForeignKey(static link => new { link.TenantId, link.CaseId, link.OperationId })
-                .HasPrincipalKey(static operation => new { operation.TenantId, operation.CaseId, operation.Id })
-                .HasConstraintName("FK_TimesheetObjectionCaseLink_Operation")
-                .OnDelete(DeleteBehavior.NoAction);
+
+            // FK_TimesheetObjectionCaseLink_Operation is composite, (TenantId, CaseId, OperationId, CorrectionId, WorkdayDate) to the five columns of
+            // OperationOriginKey, and its migration writes it (review 8200156070, as FK_PunchCorrectionOperationOutcome_Correction of #590): EF makes every
+            // column of a principal key required, and CorrectionId of an operation is null until it is confirmed. With
+            // CK_TimesheetObjectionCaseOperation_Correction, an Origin can only name a Confirmed operation of its case with its correction and workday; SQL
+            // Server does not check a foreign key with a null column, so the other kinds (no operation) are free.
 
             entity.Property(static link => link.LinkKind).HasMaxLength(AttendanceVocabulary.LinkCodeMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static link => link.Role).HasMaxLength(AttendanceVocabulary.LinkCodeMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
@@ -497,6 +504,9 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.Property(static link => link.ActorKind).HasMaxLength(AttendanceVocabulary.ActorKindMaxLength).IsUnicode(false)
                 .UseCollation(BinaryCollation);
         });
+
+    /// <summary>The unique index of <c>att.TimesheetObjectionCaseOperation</c> that the composite foreign key of an <c>Origin</c> link references.</summary>
+    internal const string OperationOriginKey = "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_Id_CorrectionId_WorkdayDate";
 
     /// <summary>The alternate key of <c>att.TimesheetObjectionCase</c> that the foreign keys of its operations and links reference.</summary>
     internal const string CaseWorkerKey = "UQ_TimesheetObjectionCase_TenantId_EmployeeId_Id";

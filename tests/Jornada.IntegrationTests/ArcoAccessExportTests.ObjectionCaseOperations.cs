@@ -10,7 +10,7 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The access of the operations and the links of the cases of objection of a worker (BLK-F1-028 part 28f-2a-2; D56; PA-028-47): <c>att.TimesheetObjectionCaseOperation</c>
 /// and <c>att.TimesheetObjectionCaseLink</c> of <c>TimeRecord</c> in the package <c>jornada-arco-access/v1</c>, each with the records of its titular and
-/// nothing else, and the reason of each operation with its text in <c>att.AttendanceNote</c>, also of a rejected operation; never the hashes of the
+/// nothing else, and the reason of each operation with its text in <c>att.AttendanceNote</c>, also of a rejected operation; never the stored proposal, the hashes of the
 /// idempotency, who of HR asked or linked, anything of her colleague or of tenant B, nor anything personal in a log.
 /// </summary>
 public sealed partial class ArcoAccessExportTests
@@ -21,7 +21,7 @@ public sealed partial class ArcoAccessExportTests
 
     private const string ConfirmedReason = "La salida del martes fue a las 18:00.";
 
-    private const string RejectedRequest = """{"type":"ChangeTime","reasonCode":"WrongTime"}""";
+    private const string RejectedRequest = """{"type":"ChangeTime","reasonCode":"WrongTime","sentinel":"SENTINEL-28f2a2"}""";
 
     private const string ConfirmedRequest = """{"type":"Invalidate","reasonCode":"WrongPunch"}""";
 
@@ -54,14 +54,18 @@ public sealed partial class ArcoAccessExportTests
         var notes = Store(timeRecord, "Sql:att.AttendanceNote");
         ((string?)notes["itemsSha256"]).ShouldBe(Digest($"{ops.AnaRejectedNote:D}", $"{ops.AnaConfirmedNote:D}"));
 
-        // The rejected operation: its proposal, its reason by id, its status and the code of the port; never the hashes of its key and body.
+        // The rejected operation: its reason by id, its status and the code of the port; never its stored proposal nor the hashes of its key and body.
         var rejected = Record(operations, ops.AnaRejected);
         rejected.Select(static field => field.Key).ShouldBe(
-            ["caseId", "completedAt", "correctionId", "createdAt", "outcomeCode", "reasonNoteId", "request", "status", "updatedAt", "workdayDate"]);
+            ["caseId", "completedAt", "correctionId", "createdAt", "outcomeCode", "reasonNoteId", "status", "updatedAt", "workdayDate"]);
         ((string?)rejected["caseId"], (string?)rejected["reasonNoteId"], (string?)rejected["status"], (string?)rejected["outcomeCode"], (string?)rejected["correctionId"])
             .ShouldBe((sheets.AnaCase.ToString("D"), ops.AnaRejectedNote.ToString("D"), "Rejected", "CorrectionAlreadyOpen", null));
-        ((string?)rejected["workdayDate"], (string?)rejected["request"], (string?)rejected["completedAt"])
-            .ShouldBe(("2026-09-15", RejectedRequest, "2026-09-24T10:00:01.000Z"));
+        ((string?)rejected["workdayDate"], (string?)rejected["completedAt"]).ShouldBe(("2026-09-15", "2026-09-24T10:00:01.000Z"));
+        foreach (var stored in new[] { "SENTINEL-28f2a2", "WrongTime", "WrongPunch" })
+        {
+            text.ShouldNotContain(stored, Case.Sensitive, "review 8200161085: the stored proposal is not delivered, only its semantic projection");
+        }
+
         ((string?)Record(operations, ops.AnaConfirmed)["correctionId"]).ShouldBe(ops.Correction.ToString("D"));
         text.ShouldNotContain(new string('a', 64), Case.Insensitive, "the hash of the key of idempotency");
         text.ShouldNotContain(new string('b', 64), Case.Insensitive, "the hash of the body");
