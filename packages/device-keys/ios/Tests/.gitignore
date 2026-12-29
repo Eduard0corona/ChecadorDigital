@@ -1,0 +1,4 @@
+# Output of `swift build` / `swift test` for the platform-independent tests (see Package.swift).
+.build/
+.swiftpm/
+Package.resolved

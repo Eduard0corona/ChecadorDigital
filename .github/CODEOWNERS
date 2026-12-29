@@ -63,3 +63,8 @@
 # La CLI jornada-verify (BLK-F1-031 parte 31b-1) y sus pruebas: lo que un perito corre para verificar un paquete.
 /src/Tools/Jornada.Verifier.Cli/        @Eduard0corona
 /tests/Jornada.Verifier.Cli.Tests/      @Eduard0corona
+# BLK-F0-002: vectores dorados de la firma del sobre de marcaje (JCS + ECDSA P-256) y la prueba de interoperabilidad
+# .NET que los verifica. Son la referencia probatoria del formato de firma: cambiarlos sin revisión rompería la
+# verificación de marcajes ya firmados.
+/tests/vectors/                         @Eduard0corona
+/tests/Jornada.DeviceKeys.Interop.Tests/ @Eduard0corona

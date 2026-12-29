@@ -19,6 +19,13 @@ export default defineConfig(
     '**/.expo/**',
     '**/.turbo/**',
     'packages/api-client/src/generated/**',
+    // Native projects of packages/device-keys (BLK-F0-002), by EXACT path (an `ios/` or `android/` folder elsewhere may
+    // hold TypeScript that must be linted): hand-written Kotlin/Swift and the folders that `expo prebuild` generates in
+    // its example app.
+    'packages/device-keys/android/**',
+    'packages/device-keys/ios/**',
+    'packages/device-keys/example/android/**',
+    'packages/device-keys/example/ios/**',
   ]),
 
   js.configs.recommended,
@@ -59,6 +66,55 @@ export default defineConfig(
   {
     files: ['**/*.{js,mjs,cjs}'],
     extends: [tseslint.configs.disableTypeChecked],
+  },
+
+  // Runtime code of packages/device-keys (BLK-F0-002) runs on Hermes (React Native), which has no Node globals: `Buffer`,
+  // `process` and `node:*` modules must not slip into src/. It also must not read the clock behind the caller's back: the
+  // wall clock travels inside the ClockSnapshot that the native module returns (05 §6.1, invariant 8 of AI-01 §4).
+  {
+    files: ['packages/device-keys/src/**/*.ts'],
+    ignores: ['packages/device-keys/src/**/__tests__/**', 'packages/device-keys/src/**/*.test.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'Buffer', message: 'Not available in Hermes: use Uint8Array and base64url.ts.' },
+        { name: 'process', message: 'Not available in Hermes.' },
+        { name: 'require', message: 'Use ES imports.' },
+        { name: '__dirname', message: 'Not available in Hermes.' },
+        { name: '__filename', message: 'Not available in Hermes.' },
+      ],
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['node:*'], message: 'Node built-ins do not exist in Hermes.' }] },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+          message: 'No hidden clock reads: use the wallClockEpochMs of a ClockSnapshot.',
+        },
+        {
+          selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+          message: 'No hidden clock reads: use the wallClockEpochMs of a ClockSnapshot.',
+        },
+      ],
+    },
+  },
+
+  // Small Node scripts of the BLK-F0-002 harness (summarize-results.mjs): they use the Node globals `process`, `console`
+  // and `Buffer`.
+  {
+    files: ['packages/device-keys/example/scripts/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly', Buffer: 'readonly' } },
+  },
+
+  // CommonJS configuration files that the Expo tooling requires by name (metro.config.js of the BLK-F0-002 harness).
+  {
+    files: ['packages/device-keys/example/*.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: { module: 'writable', require: 'readonly', __dirname: 'readonly' },
+    },
   },
 
   // React in the web (BLK-F0-010): the rules of hooks, and accessibility (09 §8, RNF-013: WCAG 2.2 AA) in every JSX file.
