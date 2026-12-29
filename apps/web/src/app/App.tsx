@@ -40,6 +40,8 @@ import { MyDayPage } from '../pages/my/MyDayPage';
 import { MyDocumentsPage } from '../pages/my/MyDocumentsPage';
 import { MyFullPrivacyNoticePage } from '../pages/my/MyFullPrivacyNoticePage';
 import { MyTimesheetPage } from '../pages/my/MyTimesheetPage';
+import { TimesheetProgressPage } from '../pages/timesheets/TimesheetProgressPage';
+import { TIMESHEET_PROGRESS_PATH } from '../pages/timesheets/progress';
 import { MyTimesheetsPage } from '../pages/my/MyTimesheetsPage';
 import { TIMESHEET_VIEW_PERMISSION } from '../pages/my/timesheets';
 import { NotificationsPage } from '../pages/notifications/NotificationsPage';
@@ -186,6 +188,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/asistencia': <PunchReviewsPage />,
   // UX-072 "Correcciones y disputas" (BLK-F1-022 part 22c): the corrections by tab, each opening its page below.
   '/asistencia/correcciones': <CorrectionsPage />,
+  // The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week in the scope of the person.
+  [TIMESHEET_PROGRESS_PATH]: <TimesheetProgressPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
