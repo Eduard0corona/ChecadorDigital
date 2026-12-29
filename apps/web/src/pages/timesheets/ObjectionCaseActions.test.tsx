@@ -486,6 +486,52 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)).toHaveLength(1);
   });
 
+  it('offers the actions again on a newer read after the query of the case was reset by a refusal on another case', async () => {
+    let caseB = detailOf({
+      objectionCaseId: 'case-b',
+      employee: { employeeId: 'emp-ana', displayName: 'Ana Gil' },
+    });
+    const { sent, router } = renderCase(
+      {
+        detail: (id) => ({ status: 200, body: id === 'case-b' ? caseB : detailOf() }),
+        assign: (id) => {
+          if (id === 'case-b') {
+            caseB = detailOf({
+              objectionCaseId: 'case-b',
+              employee: { employeeId: 'emp-ana', displayName: 'Ana Gil' },
+              status: 'InProgress',
+              assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+            });
+            return transition('InProgress');
+          }
+
+          return problem(403, 'Forbidden');
+        },
+      },
+      '/asistencia/casos-objecion/case-b',
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await screen.findByText('Tú lo atiendes.');
+    await act(() => router.navigate(PATH));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await screen.findByText(
+      'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+    );
+    await act(() => router.navigate('/asistencia/casos-objecion/case-b'));
+
+    expect(await screen.findByText('Tú lo atiendes.')).toBeVisible();
+    await vi.waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+      ).toBeEnabled();
+    });
+    expect(
+      screen.queryByText('Leyendo el caso como quedó antes de ofrecerte otra acción.'),
+    ).toBeNull();
+    expect(posts(sent)).toHaveLength(2);
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({

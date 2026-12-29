@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useSession } from '../../app/session';
 import {
   activityOf,
+  isNewer,
   reconcile,
   send,
   showsEffect,
@@ -56,7 +57,7 @@ export function ObjectionCaseActions({
       open.intent !== null &&
       open.intent.state !== 'sending' &&
       open.readBefore !== null &&
-      readAt > open.readBefore &&
+      isNewer(client, caseId, open.readBefore) &&
       showsEffect(open.intent, summary, session.userId)
     ) {
       reconcile(client, caseId);
@@ -66,7 +67,7 @@ export function ObjectionCaseActions({
   /** Starts an intent, unless one is open or the read is not newer than the last transition: checked on the store, not on a render. */
   const start = (action: CaseIntent['action'], text: string | null) => {
     const now = activityOf(client, caseId);
-    if (now.intent !== null || (now.readBefore !== null && readAt <= now.readBefore)) {
+    if (now.intent !== null || !isNewer(client, caseId, now.readBefore)) {
       return;
     }
 
@@ -108,7 +109,8 @@ export function ObjectionCaseActions({
   }
 
   const waiting = intent !== null;
-  const stale = readBefore !== null && readAt <= readBefore;
+  // `readAt` changes with every read, so the panel draws again and asks.
+  const stale = readAt >= 0 && !isNewer(client, caseId, readBefore);
   const locked = waiting || stale;
   const mine = summary.assignedTo !== null && summary.assignedTo.userId === session.userId;
   const takenByOther = summary.status === 'InProgress' && !mine;

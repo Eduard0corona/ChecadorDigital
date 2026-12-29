@@ -48,11 +48,21 @@ export interface CaseActivity {
   intent: CaseIntent | null;
   notice: CaseNotice | null;
   /**
-   * How many reads of the detail had arrived (`dataUpdateCount`) when the API answered (review 5087028233): a read in flight before the answer can
-   * finish later and still show the state before the transition, but `readCasesAgain` cancels it right after the answer, so only a read counted
-   * after this number started after the answer. Actions come back with it.
+   * The read of the detail the web had when the API answered (reviews 5087028233 and 5087110010): actions come back with a read newer than it. A read in
+   * flight before the answer can finish later and still show the state before the transition, but `readCasesAgain` cancels it right after the answer,
+   * so it is already in this mark.
    */
-  readBefore: number | null;
+  readBefore: ReadMark | null;
+}
+
+/**
+ * A read of the detail of a case: the query that held it, how many reads it had (`dataUpdateCount`) and when the last one arrived (`dataUpdatedAt`).
+ * The count starts again when the query is collected (its `gcTime`) or reset (a refusal of another case), so the mark keeps all three.
+ */
+export interface ReadMark {
+  query: object | undefined;
+  count: number;
+  at: number;
 }
 
 const IDLE: CaseActivity = { intent: null, notice: null, readBefore: null };
@@ -114,10 +124,38 @@ export function useCaseActivity(client: QueryClient, caseId: string): CaseActivi
   return useSyncExternalStore(subscribe, () => activityOf(client, caseId));
 }
 
-/** How many reads of the detail of a case have arrived in this epoch (`dataUpdateCount` of its query). */
+const detailQueryOf = (client: QueryClient, caseId: string) =>
+  client.getQueryCache().find({
+    queryKey: getTimesheetObjectionCasesGetQueryKey(encodeURIComponent(caseId)),
+    exact: true,
+  });
+
+/** How many reads of the detail of a case its query holds (`dataUpdateCount`): a change re-renders the panel. */
 export const readsOf = (client: QueryClient, caseId: string): number =>
-  client.getQueryState(getTimesheetObjectionCasesGetQueryKey(encodeURIComponent(caseId)))
-    ?.dataUpdateCount ?? 0;
+  detailQueryOf(client, caseId)?.state.dataUpdateCount ?? 0;
+
+/** The read of the detail of a case the web has now. */
+export function markOf(client: QueryClient, caseId: string): ReadMark {
+  const query = detailQueryOf(client, caseId);
+  return { query, count: query?.state.dataUpdateCount ?? 0, at: query?.state.dataUpdatedAt ?? 0 };
+}
+
+/**
+ * Whether the read shown is newer than a mark: another query (the one of the mark was collected, so every read of this one started after it), more
+ * reads in the same query, or a read that arrived later (the query was reset and read again).
+ */
+export function isNewer(client: QueryClient, caseId: string, mark: ReadMark | null): boolean {
+  if (mark === null) {
+    return true;
+  }
+
+  const now = markOf(client, caseId);
+  return (
+    now.query !== undefined &&
+    now.count > 0 &&
+    (now.query !== mark.query || now.count > mark.count || now.at > mark.at)
+  );
+}
 
 /** Closes an intent whose effect a newer read shows (a reconciliation): nothing is sent again. */
 export const reconcile = (client: QueryClient, caseId: string) => {
@@ -180,7 +218,7 @@ export async function send(
   write(client, caseId, {
     intent: { ...intent, state: 'sending' },
     notice: null,
-    readBefore: readsOf(client, caseId),
+    readBefore: markOf(client, caseId),
   });
   const options = withIdempotencyKey(intent.key);
   try {
@@ -202,7 +240,7 @@ export async function send(
     write(client, caseId, {
       intent: null,
       notice: { kind: intent.action === 'assign' ? 'assigned' : 'resolved' },
-      readBefore: readsOf(client, caseId),
+      readBefore: markOf(client, caseId),
     });
   } catch (caught) {
     if (isRetired(client)) {
@@ -219,7 +257,7 @@ export async function send(
       return;
     }
 
-    const readBefore = readsOf(client, caseId);
+    const readBefore = markOf(client, caseId);
     const sameKey = mayHaveArrived(error) ? 'uncertain' : sameKeyConflict(error);
     if (sameKey === 'uncertain' || sameKey === 'running') {
       // The outcome is unknown: the same intent stays open, with its key and its body, until a definite answer or a read that shows its effect.
