@@ -43,6 +43,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { browser } from '../../app/browser';
 import { useHoldsOverOthers } from '../../app/session';
+import { TIMESHEET_PROGRESS_PATH, TIMESHEET_PROGRESS_PERMISSION } from '../timesheets/progress';
 import { countOf } from '../home/dashboard';
 import { UpdatedAgo } from '../home/HrDashboardPage';
 import { ReauthNotice } from '../network/ReauthNotice';
@@ -88,6 +89,7 @@ export function TeamTodayPage() {
   const params = useMemo(() => teamParams(choice), [choice]);
   const list = useTeamToday(params);
   const canExport = useHoldsOverOthers('Team.Export');
+  const canViewSummaries = useHoldsOverOthers(TIMESHEET_PROGRESS_PERMISSION);
   const pages = list.data?.pages ?? [];
   const first = pages[0];
   const announcement = useNotRegisteredAnnouncement(
@@ -105,6 +107,15 @@ export function TeamTodayPage() {
           {t(($) => $.page.teamToday.title)}
         </h1>
         <p className="max-w-prose text-muted-foreground">{t(($) => $.page.teamToday.intro)}</p>
+        {canViewSummaries && (
+          // The same route and permission as "Asistencia → Resúmenes semanales" (PA-028-60, comment 8166089565): no second view for managers.
+          <Link
+            className="inline-flex min-h-touch items-center self-start text-primary underline underline-offset-4"
+            to={TIMESHEET_PROGRESS_PATH}
+          >
+            {t(($) => $.page.teamToday.summaries)}
+          </Link>
+        )}
         {first !== undefined && (
           <p className="text-note text-muted-foreground tabular-nums">
             {formatLocalDate(first.view.date)} · <UpdatedAgo at={first.updatedAt} />

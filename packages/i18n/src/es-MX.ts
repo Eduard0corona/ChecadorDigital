@@ -359,6 +359,8 @@ export const esMX = {
     attendance: 'Asistencia',
     // UX-072 (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c), for whoever reads the corrections of others.
     corrections: 'Correcciones y disputas',
+    // The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week, for whoever reads them over others.
+    timesheetProgress: 'Resúmenes semanales',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
     reports: 'Reportes',
@@ -520,6 +522,8 @@ export const esMX = {
       title: 'Mi equipo hoy',
       intro:
         'Quién está, quién no ha registrado su entrada y quién tiene algo en revisión, de lo más urgente a lo menos urgente. Se actualiza cada 30 segundos.',
+      // The way to the conformity of the weekly summaries of the team (BLK-F1-028 part 28g-2a), with the permission of that page.
+      summaries: 'Ver los resúmenes semanales del equipo',
       filters: {
         legend: 'Qué personas ver',
         shift: 'Turno',
@@ -1846,6 +1850,69 @@ export const esMX = {
     // UX-111 "Reportes" básicos in the web (09 UX-111, §2.4, §6; BLK-F1-032 part 32g-3): attendance (REP-005) and its matrix (REP-004), worked vs.
     // scheduled hours (REP-010) and record quality (REP-019) of 07 GET /reports/{reportCode}, with the filters in the address, the filters saved in
     // this browser and the CSV of 07 GET /reports/{reportCode}/export. A scheduled day without a punch is "Sin registro", never an absence (S3).
+    // The conformity of a week for HR and managers (07 GET /timesheets, MET-046; BLK-F1-028 part 28g-2a): the counts of the week in the scope of the
+    // person and the last version of each worker. A version without an answer is never shown as agreed (D14).
+    timesheetProgress: {
+      intro:
+        'Cuántos trabajadores a tu alcance confirmaron, objetaron o no respondieron su resumen de la semana. Cada trabajador cuenta una vez, con su última versión.',
+      counters: {
+        title: 'La semana',
+        help: 'Los porcentajes son sobre los resúmenes respondidos o vencidos. Toca un contador para filtrar la lista; los contadores no cambian con el filtro.',
+        issued: 'Entregados',
+        pending: 'Esperando al trabajador',
+        acknowledged: 'Conformes',
+        objected: 'Con objeciones',
+        noResponse: 'Sin respuesta',
+        anyVersion: 'Confirmados en alguna versión',
+        objectedDates: 'Días objetados',
+        rate: '{{rate}} de {{closed}} respondidos o vencidos',
+        noBase: 'Sin respondidos ni vencidos todavía',
+      },
+      zone: 'Fechas y horas en la zona {{zone}}, la de referencia: no es necesariamente la zona de cada trabajador. Cada hora lleva su diferencia con UTC.',
+      stamp: '{{date}} {{time}} ({{offset}})',
+      list: {
+        title: 'Trabajadores',
+        caption: 'Resúmenes de la semana del {{from}} al {{to}}',
+        filtered: 'Solo «{{label}}».',
+        showAll: 'Mostrar todos',
+        employee: 'Trabajador',
+        version: 'Versión',
+        status: 'Estado',
+        delivered: 'Entrega',
+        due: 'Plazo',
+        case: 'Objeción',
+        hasCase: 'Con caso para RH',
+        noCase: '—',
+        more: 'Ver más trabajadores',
+        loaded: 'Se muestra {{count}} trabajador.',
+        loaded_other: 'Se muestran {{count}} trabajadores.',
+        moreFailed:
+          'No pudimos cargar más trabajadores. Lo que ya ves sigue aquí; intenta de nuevo.',
+        stale:
+          'No pudimos volver a leer esta semana. Las cifras y la lista son de la última lectura que sí llegó.',
+      },
+      status: {
+        Pending: 'Esperando al trabajador',
+        Acknowledged: 'Conforme',
+        Objected: 'Con objeciones',
+        NoResponse: 'Sin respuesta',
+        other: 'En otro estado',
+      },
+      // PA-028-61 (recommendation of comment 8166089565): the week is the one of the rule in force today; an empty one is not a proven absence.
+      empty: {
+        title: 'No encontramos resúmenes a tu alcance para la semana que empieza el {{date}}',
+        body: 'Esa semana es la de la regla de inicio vigente hoy en tu empresa. Si la regla cambió, los resúmenes de esa época pueden estar en una semana que empieza otro día. También puede ser que aún no se entreguen.',
+      },
+      rule: 'Las semanas empiezan en {{weekday}}, según la regla vigente hoy en tu empresa. Si esa regla cambió, una semana anterior pudo empezar otro día y esta página no lo sabe.',
+      unresolved: {
+        title: 'No podemos ubicar esa semana sin ambigüedad',
+        body: 'El {{date}} no es un primer día de semana con la regla vigente hoy en tu empresa ({{weekday}}). Pudo serlo con una regla anterior: esta página no lo puede saber, así que no la cambia por otra.',
+        link: 'Ver la semana que empieza el {{date}}',
+      },
+      emptyFiltered: 'Ningún trabajador tiene ese estado esta semana.',
+      weekLoading: 'Leyendo en qué día empieza la semana de tu empresa…',
+      weekStartFailed: 'No pudimos saber en qué día empieza la semana en tu empresa.',
+    },
     reports: {
       title: 'Reportes',
       intro:
