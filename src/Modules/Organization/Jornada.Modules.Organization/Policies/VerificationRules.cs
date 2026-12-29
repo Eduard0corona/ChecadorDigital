@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Jornada.Application;
 using Jornada.Application.Auditing;
@@ -8,6 +9,7 @@ using Jornada.Modules.Organization.Domain.Verification;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;
@@ -93,6 +95,29 @@ internal static class VerificationRuleRules
 
     public static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "La regla de verificación no existe.");
 
+    /// <summary>
+    /// Takes, until the end of the transaction of the command, the lock of one rule (<c>org.VerificationRule/{tenant}/{rule}</c>): a change of the rule and
+    /// an assignment of the method alternative to the photo that names it (<see cref="AssignPhotoAlternativeHandler"/>) do not cross. A change of a rule
+    /// takes only this lock, never the one of a series of values, so it cannot wait in a circle with an assignment. Null with the lock held, or 409
+    /// (<see cref="PolicyValueRules.PolicyValuesBusy"/>) when the wait ran out.
+    /// </summary>
+    public static async Task<Error?> LockAsync(OrganizationDbContext context, ITenantContext tenantContext, Guid ruleId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(tenantContext);
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The rules of verification are of one tenant: a command runs with its tenant in scope.");
+        var resource = $"org.VerificationRule/{tenant.Value:N}/{ruleId:N}";
+        var result = new SqlParameter("@lockResult", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        await context.Database.ExecuteSqlAsync(
+            $"EXEC {result} = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {PolicyValueRules.LockTimeoutMilliseconds};",
+            cancellationToken).ConfigureAwait(false);
+
+        // 0 and 1 grant the lock; a negative value (timeout, cancellation, deadlock victim, bad call) does not, and the command touches nothing.
+        return result.Value is int granted && granted >= 0
+            ? null
+            : Error.Conflict(PolicyValueRules.PolicyValuesBusy, "Se está guardando un cambio de esta regla o un valor que la nombra: vuelve a intentarlo en unos segundos.");
+    }
+
     public static VerificationRuleView View(VerificationRule rule) => new(
         rule.Id,
         rule.Name,
@@ -177,13 +202,22 @@ internal sealed class CreateVerificationRuleHandler(OrganizationDbContext contex
 /// <summary>
 /// Replaces the rule on the version the client read (412 otherwise) and raises its version; the same rule, in any order of its fields, writes nothing and
 /// keeps the version. Answers with the work sites where the rule now asks for a geofence they lack (RF-ADM-003 CA2, <see cref="RuleGeofenceWarnings"/>).
+/// First it takes the lock of the rule (<see cref="VerificationRuleRules.LockAsync"/>): under it, a rule that is the method alternative to the photo of a
+/// worker, in force or future (D27, RN-222), keeps its expression (409 <see cref="PhotoAlternativeAssignment.RuleIsPhotoAlternative"/>; its name may
+/// change): adding the photo, or anything else, would change the method of that worker without an assignment. The administrator creates another rule and
+/// the alternative is assigned again. There is no deactivation of a rule yet; when there is one, it takes the same lock and the same refusal.
 /// </summary>
-internal sealed class UpdateVerificationRuleHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+internal sealed class UpdateVerificationRuleHandler(OrganizationDbContext context, ITenantContext tenantContext, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<UpdateVerificationRuleCommand, VerificationRuleView>
 {
     public async Task<Result<VerificationRuleView>> Handle(UpdateVerificationRuleCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (await VerificationRuleRules.LockAsync(context, tenantContext, command.RuleId, cancellationToken).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
+        }
+
         var rule = await context.VerificationRules.SingleOrDefaultAsync(row => row.Id == command.RuleId, cancellationToken).ConfigureAwait(false);
         if (rule is null)
         {
@@ -202,12 +236,19 @@ internal sealed class UpdateVerificationRuleHandler(OrganizationDbContext contex
             return VerificationRuleRules.NameTaken();
         }
 
-        rule.Name = draft.Name!;
+        var today = Instant.FromDateTimeOffset(timeProvider.GetUtcNow()).InZone(AssignedRolesReader.ValidityZone).Date;
         var expression = VerificationRuleRules.Expression(draft);
         if (expression != rule.ExpressionJson)
         {
+            if (await PhotoAlternativeAssignment.NamesAsync(context, rule.Id, today, cancellationToken).ConfigureAwait(false))
+            {
+                return PhotoAlternativeAssignment.Named();
+            }
+
             rule.ExpressionJson = expression;
         }
+
+        rule.Name = draft.Name!;
 
         if (context.ChangeTracker.HasChanges())
         {
@@ -231,7 +272,6 @@ internal sealed class UpdateVerificationRuleHandler(OrganizationDbContext contex
 
         await audit.RecordAsync(OrganizationAudit.Actions.VerificationRuleUpdated, OrganizationAudit.Entities.VerificationRule, rule.Id, changes, cancellationToken)
             .ConfigureAwait(false);
-        var today = Instant.FromDateTimeOffset(timeProvider.GetUtcNow()).InZone(AssignedRolesReader.ValidityZone).Date;
         var warnings = await RuleGeofenceWarnings.ForRuleAsync(context, rule.Id, VerificationRuleJson.Parse(rule.ExpressionJson).Definition!, today, cancellationToken)
             .ConfigureAwait(false);
         return VerificationRuleRules.View(rule) with { Warnings = warnings };

@@ -4856,6 +4856,46 @@ export const esMX = {
           moves: 'Movimientos',
           // "Jornadas (→ UX-055)" of UX-078 (BLK-F1-022 part 22b): a link to the workdays of the person, for whoever reads them (Punch.View).
           workdays: 'Jornada',
+          policies: 'Políticas',
+        },
+        // UX-078 "Políticas", partial (BLK-F1-023 part 23f): the rule of verification and the method alternative to the photo, never with a reason (D27).
+        policies: {
+          title: 'Regla de verificación',
+          rule: 'Regla vigente hoy',
+          defaultRule: 'La regla por defecto de la plataforma',
+          origin: 'Origen',
+          origins: {
+            Default: 'Por defecto: ningún nivel de la organización le asigna una regla',
+            Employee: 'Asignada a este trabajador',
+            inherited: 'Heredada de: {{level}}',
+          },
+          photo: 'Foto de evidencia',
+          photoYes: 'La pide',
+          photoNo: 'No la pide',
+          alternative: {
+            title: 'Método alternativo a la foto de evidencia',
+            intro:
+              'Si el trabajador pidió no tomarse la foto de evidencia, asígnale una regla sin foto. No tiene que justificarlo: aquí no se pide ni se guarda ningún motivo, y sus registros no quedan en revisión ni con señales por no llevar foto.',
+            rule: 'Regla sin foto',
+            ruleHelp:
+              'Solo aparecen reglas activas que no piden foto. Debe ser exactamente la regla vigente del trabajador sin la foto: los mismos canales y los mismos métodos, ni más ni menos.',
+            noRule:
+              'No hay ninguna regla activa sin foto. Quien administra la organización debe crear una igual a la regla vigente del trabajador pero sin la foto; el trabajador no tiene que hacer nada.',
+            choose: 'Elige una regla',
+            ruleError: 'Elige la regla sin foto.',
+            from: 'Desde',
+            fromError: 'Escribe el primer día en que aplica.',
+            submit: 'Asignar método alternativo',
+            saved: 'Asignaste la regla {{name}} desde el {{date}}.',
+            changed:
+              'Alguien cambió la regla de este trabajador mientras capturabas. Revisa la regla vigente y vuelve a asignar.',
+            busy: 'Se está guardando otro cambio de esta regla. Vuelve a asignar en unos segundos.',
+            refused: 'No se pudo asignar esta regla como método alternativo.',
+            reauth:
+              'Asignar una regla de verificación pide que hayas iniciado sesión hace poco. Confirma tu identidad antes de asignarla.',
+            reauthExpired:
+              'Tu confirmación de identidad venció. Confírmala de nuevo y vuelve a asignar.',
+          },
         },
         loading: 'Cargando…',
         unread: 'No se pudo leer',

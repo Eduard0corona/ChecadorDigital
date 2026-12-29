@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
+using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -16,14 +17,17 @@ namespace Jornada.Modules.Organization.Policies;
 /// "ADM", E; RN-220 to RN-222, RF-ADM-012). Reading is <c>Policy.View</c>, like the rules and the groups, with the values of a worker only for whoever
 /// reaches them; writing is <c>Policy.Configure</c> (the administrator) with a recent authentication: 07 §2.2 asks for it to change the rules of
 /// verification, geofences and retention, and a value of <c>Verification.rule_id</c>, of <c>Verification.margin_m</c> or of a key of retention changes them
-/// as much as editing the rule does. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
+/// as much as editing the rule does. The route itself takes <c>Policy.Manage</c> (HR O, ADM A; 07 §2.3) since BLK-F1-023 part 23f, for one explicit
+/// operation: with <c>purpose</c> <c>PhotoAlternative</c>, human resources assign a worker of their scope the method alternative to the photo without a
+/// reason (D27, RF-VER-008 CA1; <see cref="AssignPhotoAlternativeCommand"/>). Without <c>purpose</c> the route is the configuration it always was: a caller
+/// without <c>Policy.Configure</c> gets 403 before the configuration is validated or run (the body is already bound: one that does not bind is a 400 first), and the reason is required. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
 /// recent authentication: it only counts. The effective policy of a worker (07 <c>GET /employees/{employeeId}/effective-policy</c>, part 5d-2) is read
 /// with the other routes of a worker.
 /// </summary>
 internal static class PolicyValueEndpoints
 {
     private static readonly ContractExtensions ValueRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM", "AUD", "SUP"]);
-    private static readonly ContractExtensions ValueWrite = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
+    private static readonly ContractExtensions ValueWrite = new(["RF-ADM-012", "RF-VER-008"], ["SEC-028", "SEC-029"], ["HR", "ADM"]);
     private static readonly ContractExtensions EffectiveRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM"]);
     private static readonly ContractExtensions Impact = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
 
@@ -49,8 +53,15 @@ internal static class PolicyValueEndpoints
                 + "advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del "
                 + "último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, "
                 + "warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una "
-                + "autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.")
-            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), ValueWrite)
+                + "autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla. Sin purpose es la configuración: pide "
+                + "Policy.Configure sobre el destino (403 sin él) y changeReason siempre; el texto de catálogo del método alternativo no es un motivo (400), "
+                + "y la regla de un trabajador con el método alternativo vigente ese día o después no cambia por aquí (409 PhotoAlternativeInForce). Con "
+                + "purpose PhotoAlternative es la operación del método alternativo a la foto (D27, RF-VER-008): solo Verification.rule_id con scopeType "
+                + "Employee (400 en purpose), de un trabajador del alcance de Policy.Manage, sin changeReason (400), con una regla activa exactamente igual a "
+                + "la regla vigente del trabajador ese día menos la foto: mismos canales y mismos grupos de métodos en cada modalidad y tipo de marcaje (400 "
+                + "en value; también si la regla vigente no pide foto) y una fecha dentro de la adscripción actual (400 en validFrom). Se guarda con un texto "
+                + "de catálogo, nunca con un motivo. PolicyValuesBusy (409) si otro cambio de la misma serie o de la regla está en curso: se puede reintentar.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), ValueWrite)
             .RequireRecentAuthentication()
             .ReturnsEntityTag()
             .Produces<PolicyValueView>()
@@ -135,8 +146,24 @@ internal static class PolicyValueEndpoints
         IDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var scope = await scopes.ResolveAsync(user, Permissions.PolicyConfigure, cancellationToken).ConfigureAwait(false);
-        var result = await dispatcher.Send(new SetPolicyValueCommand(Person(user), scope, policy, key, ifMatch, draft), cancellationToken).ConfigureAwait(false);
+        Result<PolicyValueView> result;
+        if (draft.Purpose is null)
+        {
+            // The configuration, as before part 23f: Policy.Configure, or 403 before its validator or handler runs. The draft is already bound here, so a body
+            // that does not bind is a 400 of the framework first.
+            var configures = await scopes.ResolveAsync(user, Permissions.PolicyConfigure, cancellationToken).ConfigureAwait(false);
+            result = configures.IsNothing
+                ? Error.Forbidden(
+                    ErrorCodes.Forbidden,
+                    "Los valores de las políticas los configura quien administra la organización. Con tu rol solo asignas el método alternativo a la foto (purpose PhotoAlternative).")
+                : await dispatcher.Send(new SetPolicyValueCommand(Person(user), configures, policy, key, ifMatch, draft), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            var manages = await scopes.ResolveAsync(user, Permissions.PolicyManage, cancellationToken).ConfigureAwait(false);
+            result = await dispatcher.Send(new AssignPhotoAlternativeCommand(Person(user), manages, policy, key, ifMatch, draft), cancellationToken).ConfigureAwait(false);
+        }
+
         return result.ToHttpResult(view => Tagged(response, view.Etag, TypedResults.Ok(view)));
     }
 }

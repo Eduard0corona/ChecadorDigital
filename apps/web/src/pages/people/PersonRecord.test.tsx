@@ -516,7 +516,7 @@ describe('UX-078, the record of a worker', () => {
       within(tabs)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Datos', 'Laboral', 'Movimientos']);
+    ).toEqual(['Datos', 'Laboral', 'Movimientos', 'Políticas']);
     expect(await screen.findByLabelText(/^Nombre o nombres/)).toHaveValue('Ana');
     expect(screen.getByLabelText(/^Segundo apellido/)).toHaveValue('Pérez');
     // The short name the API made shows empty: a change of the name changes it too.

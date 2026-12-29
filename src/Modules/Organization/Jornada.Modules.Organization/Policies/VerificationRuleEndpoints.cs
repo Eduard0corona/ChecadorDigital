@@ -21,6 +21,9 @@ internal static class VerificationRuleEndpoints
     private static readonly ContractExtensions RuleRead = new(["RF-VER-010"], ["SEC-029"], ["HR", "ADM", "AUD", "SUP"]);
     private static readonly ContractExtensions RuleWrite = new(["RF-VER-010", "RF-VER-011"], ["SEC-028", "SEC-029"], ["ADM"]);
 
+    /// <summary>The change of a rule also keeps the method alternative to the photo of the workers that hold it (RF-VER-008, BLK-F1-023 part 23f).</summary>
+    private static readonly ContractExtensions RuleUpdate = new(["RF-VER-010", "RF-VER-011", "RF-VER-008"], ["SEC-028", "SEC-029"], ["ADM"]);
+
     public static IEndpointRouteBuilder MapVerificationRuleEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup(Prefix).WithTags("API-Admin-Policies");
@@ -54,8 +57,10 @@ internal static class VerificationRuleEndpoints
             .WithDescription(
                 "La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. "
                 + "Si la regla pide la ubicación en la zona, warnings lista los centros donde aplica que no tienen una geocerca activa (RF-ADM-003 CA2): "
-                + "advierte y guarda. Pide una autenticación reciente.")
-            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RuleWrite)
+                + "advierte y guarda. Pide una autenticación reciente. Si la regla es el método alternativo a la foto de algún trabajador, vigente o futuro "
+                + "(D27), su expresión no cambia (409 RuleIsPhotoAlternative; su nombre sí): se crea otra regla y se reasigna el método alternativo. "
+                + "PolicyValuesBusy (409) si otro cambio de la regla o una asignación que la nombra está en curso: se puede reintentar.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RuleUpdate)
             .RequireRecentAuthentication()
             .RequireIfMatch()
             .Produces<VerificationRuleView>()
