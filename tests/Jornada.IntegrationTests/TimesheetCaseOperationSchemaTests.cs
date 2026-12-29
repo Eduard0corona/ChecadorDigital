@@ -95,7 +95,7 @@ public sealed class TimesheetCaseOperationSchemaTests(SqlServerFixture sql)
                 "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_IdempotencyKeySha256 CLUSTERED unique=1 - (TenantId, CaseId, IdempotencyKeySha256)",
                 "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_Id NONCLUSTERED unique=1 - (TenantId, CaseId, Id)",
                 "UQ_TimesheetObjectionCaseOperation_TenantId_CaseId_Id_CorrectionId_WorkdayDate NONCLUSTERED unique=1 - (TenantId, CaseId, Id, CorrectionId, WorkdayDate)",
-                "IX_TimesheetObjectionCaseOperation_Unsettled NONCLUSTERED unique=0 ([Status]='Pending' OR [Status]='Uncertain') (TenantId, CaseId)",
+                "IX_TimesheetObjectionCaseOperation_Unsettled NONCLUSTERED unique=0 ([Status] IN ('Pending', 'Uncertain')) (TenantId, CaseId)",
                 "IX_TimesheetObjectionCaseOperation_Unpropagated NONCLUSTERED unique=0 ([Status]='Confirmed' AND [ReferencePropagatedAtUtc] IS NULL) (TenantId, CaseId)",
                 "IX_TimesheetObjectionCaseOperation_TenantId_EmployeeId_CaseId NONCLUSTERED unique=0 - (TenantId, EmployeeId, CaseId)",
             ],
