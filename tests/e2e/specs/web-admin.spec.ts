@@ -994,6 +994,31 @@ test('el administrador configura la organización desde la web: asistente, razó
     await expectAccessible(page);
     await capture(page, `admin-resumenes-semanales-${String(width)}`);
   }
+
+  // 21. "Casos de objeción" (the inbox of the cases for HR, no UX id yet, PA-028-52; BLK-F1-028 part 28g-2b-2), from the menu: the administrator reads
+  // the cases still waiting; the page shows the empty state or the table, accessible at 360 and 1280 px.
+  const cases = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/timesheet-objection-cases',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Casos de objeción' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Casos de objeción' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/asistencia/casos-objecion');
+  const casesResponse = await cases;
+  expect(casesResponse.status()).toBe(200);
+  const { items } = (await casesResponse.json()) as { items: unknown[] };
+  const casesShown =
+    items.length === 0
+      ? page.getByRole('heading', { level: 2, name: 'No hay casos pendientes a tu alcance.' })
+      : page.getByRole('table', { name: 'Pendientes' });
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(casesShown).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, `admin-casos-objecion-${String(width)}`);
+  }
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */

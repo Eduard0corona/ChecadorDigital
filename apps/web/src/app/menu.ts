@@ -12,6 +12,7 @@ import {
   House,
   Landmark,
   ListChecks,
+  MessageSquareWarning,
   ScrollText,
   Settings,
   Timer,
@@ -130,6 +131,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.timesheetProgress),
     icon: CalendarCheck,
     permission: 'Timesheet.View',
+  },
+  // The inbox of the cases of objection (no UX id yet, PA-028-52; 09 §3.5 "Asistencia"; BLK-F1-028 part 28g-2b-2): with the permission the API reads them
+  // with (07 GET /timesheet-objection-cases, "HR, ADM": Timesheet.Manage over others). A manager, payroll, the auditor and support do not see it.
+  {
+    path: '/asistencia/casos-objecion',
+    label: keyFromSelector(($) => $.nav.objectionCases),
+    icon: MessageSquareWarning,
+    permission: 'Timesheet.Manage',
   },
   // The workers (UX-077): GET /employees asks for Organization.Manage (HR and the administrator), so the auditor and support, who read the structure
   // with Organization.View, would open an empty section that answers 403 (BLK-F1-008 part 8b).
