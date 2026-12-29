@@ -226,8 +226,15 @@ internal static class PersonalDataInventory
 
         // The weekly summary, its answers and its cases of objection (BLK-F1-028 part 28b creates them, with no writer yet), with their handlers (part 28c of
         // the same block; 08 §4.10 names "resúmenes semanales y objeciones" in the row of the record), registered by Attendance before part 28d-1 issues a
-        // summary or part 28e writes an answer or a case of real data (D56).
-        Handled(DataCategory.TimeRecord, "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+        // summary or part 28e writes an answer or a case of real data (D56); and the operations and the links of a case (06 R-LAB Timesheet*; part 28f-2a-2),
+        // before the port and the scan of references write them.
+        Handled(
+            DataCategory.TimeRecord,
+            "att.Timesheet",
+            "att.TimesheetAcknowledgement",
+            "att.TimesheetObjectionCase",
+            "att.TimesheetObjectionCaseOperation",
+            "att.TimesheetObjectionCaseLink");
 
         // The events of the transitions of the subjects of att and their suppressible notes (06 §3.7; BLK-F1-028 part 28f-1b-1 creates them with their
         // handlers, before /assign and /resolve of part 28f-1b-2 write the first one: D56, PA-028-19). Today their subject is a case of objection, part of the

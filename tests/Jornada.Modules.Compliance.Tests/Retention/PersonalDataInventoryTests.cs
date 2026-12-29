@@ -19,7 +19,10 @@ public sealed class PersonalDataInventoryTests
 
     private static readonly string[] DerivedTimeRecord = ["att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact"];
 
-    private static readonly string[] WeeklySummaryTimeRecord = ["att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase"];
+    private static readonly string[] WeeklySummaryTimeRecord =
+    [
+        "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase", "att.TimesheetObjectionCaseOperation", "att.TimesheetObjectionCaseLink",
+    ];
 
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
@@ -79,7 +82,7 @@ public sealed class PersonalDataInventoryTests
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("att.Timesheet", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. WeeklySummaryTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
-            "the weekly summary, its answers and its cases (BLK-F1-028 part 28b), each once and only in TimeRecord (08 §4.10), with their handlers since part 28c, before any part writes them");
+            "the weekly summary, its answers and its cases (BLK-F1-028 part 28b) with their operations and links (part 28f-2a-2), each once and only in TimeRecord (08 §4.10), with their handlers since part 28c, before any part writes them");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("att.Attendance", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             ["TimeRecord Sql:att.AttendanceEvent Handled", "TimeRecord Sql:att.AttendanceNote Handled"],
             ignoreOrder: true,

@@ -28,7 +28,7 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task PA_028_40_the_event_table_takes_each_transition_of_a_case_that_the_core_allows_HR_and_refuses_any_other_shape()
+    public async Task PA_028_40_the_event_table_takes_each_transition_of_a_case_that_the_core_allows_HR_and_PA_028_46_a_close_with_its_explanation_and_refuses_any_other_shape()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -40,6 +40,9 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
                 .ShouldBe(1, $"{eventType} {from} -> {to}");
         }
 
+        // PA-028-46 (part 28f-2a-2): the close as CorrectionsResolved may also carry its explanation; the command decides when it is required.
+        (await AppendOnlyTests.ExecuteAsync(connection, EventOf(Resolution("CorrectionsResolved", note: true)))).ShouldBe(1, "CorrectionsResolved with its explanation");
+
         // A check constraint (547) refuses anything else.
         var refused = new (string Why, (string Column, string Value)[] Change)[]
         {
@@ -47,8 +50,7 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
             ("another case of the subject", [("SubjectType", "'timesheetobjectioncase'")]),
             ("an event outside the vocabulary", [("EventType", "'Reopened'")]),
             ("PA-028-15: NoChangeNeeded without its explanation", Resolution("NoChangeNeeded", note: false)),
-            ("PA-028-40: only NoChangeNeeded carries a note, not CorrectionsResolved", Resolution("CorrectionsResolved", note: true)),
-            ("PA-028-40: only NoChangeNeeded carries a note, not the assignment", [("NoteId", "NEWID()")]),
+            ("PA-028-40: the assignment carries no note", [("NoteId", "NEWID()")]),
             ("RN-188: a case nobody took does not close", [.. Resolution("CorrectionsResolved", note: false), ("FromStatus", "'Open'")]),
             ("a resolved case is never taken again", [("FromStatus", "'Resolved'")]),
             ("the assignment leaves the case InProgress, never Resolved", [("ToStatus", "'Resolved'")]),
@@ -66,7 +68,11 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, EventOf(change)))).Number.ShouldBe(547, why);
         }
 
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.AttendanceEvent;")).ShouldBe(AttendanceEventChecks.CaseRows.Count);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.AttendanceEvent;")).ShouldBe(AttendanceEventChecks.CaseRows.Count + 1);
+        (await ScalarAsync(connection, """
+            SELECT COUNT(*) FROM sys.check_constraints
+            WHERE name IN (N'CK_AttendanceEvent_Note', N'CK_AttendanceNote_Kind') AND is_not_trusted = 0 AND is_disabled = 0;
+            """)).ShouldBe(2, "the two checks widened by part 28f-2a-2 are validated (WITH CHECK)");
         (await NamesAsync(connection, "SELECT name FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'att.AttendanceEvent');")).ShouldBe(
             [
                 "CK_AttendanceEvent_SubjectType", "CK_AttendanceEvent_EventType", "CK_AttendanceEvent_FromStatus", "CK_AttendanceEvent_ToStatus",
@@ -83,12 +89,15 @@ public sealed class AttendanceEventSchemaTests(SqlServerFixture sql)
         await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         (await AppendOnlyTests.ExecuteAsync(connection, NoteOf(Guid.CreateVersion7()))).ShouldBe(1, "an explanation with its salt");
+        (await AppendOnlyTests.ExecuteAsync(connection, NoteOf(Guid.CreateVersion7(), ("Kind", "'OperationReason'"))))
+            .ShouldBe(1, "PA-028-47 (part 28f-2a-2): the reason of an operation of a case");
         (await AppendOnlyTests.ExecuteAsync(connection, NoteOf(Guid.CreateVersion7(), ("Text", "NULL"), ("Salt", "NULL"), ("SuppressedAtUtc", "SYSUTCDATETIME()"))))
             .ShouldBe(1, "a suppressed one: its commitment stays");
 
         var refused = new (string Why, (string Column, string Value)[] Change)[]
         {
             ("a kind outside the vocabulary", [("Kind", "'ReviewComment'")]),
+            ("another kind", [("Kind", "'operationreason'")]),
             ("PA-028-15: an empty explanation", [("Text", "N''")]),
             ("a text without its salt", [("Salt", "NULL")]),
             ("a text suppressed and still there", [("SuppressedAtUtc", "SYSUTCDATETIME()")]),

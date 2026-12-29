@@ -114,12 +114,85 @@ internal static class AttendanceVocabulary
     /// <summary>The explanation of HR when it closes a case of objection as <c>NoChangeNeeded</c> (<c>PA-028-15</c>, option a).</summary>
     public const string CaseResolutionNote = "CaseResolution";
 
+    /// <summary>
+    /// The reason of an operation of a case of objection (06 ENT-TimesheetObjectionCaseOperation <c>ReasonNoteId</c>, ENT-AttendanceNote; BLK-F1-028 part
+    /// 28f-2a-2): the text that reaches the port with the operation, delivered to the titular by ARCO (<c>PA-028-47</c>). The kind is a <c>SUPUESTO</c> of
+    /// the shape in 06.
+    /// </summary>
+    public const string OperationReasonNote = "OperationReason";
+
     /// <summary>06 ENT-AttendanceNote <c>Kind</c> vc(24), as <c>time.PunchNote</c>: what the free text is.</summary>
-    public static IReadOnlyList<string> AttendanceNoteKinds { get; } = [CaseResolutionNote];
+    public static IReadOnlyList<string> AttendanceNoteKinds { get; } = [CaseResolutionNote, OperationReasonNote];
 
     /// <summary>06 ENT-AttendanceNote <c>Kind</c> vc(24).</summary>
     public const int AttendanceNoteKindMaxLength = 24;
 
     /// <summary>06 ENT-AttendanceNote <c>Text</c> nvc(1000), as <c>time.PunchNote</c>.</summary>
     public const int AttendanceNoteMaxLength = 1000;
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>Status</c>: admitted, the port did not confirm yet.</summary>
+    public const string OperationPending = "Pending";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>Status</c>: the call ended without a definite answer; only a reconciliation settles it.</summary>
+    public const string OperationUncertain = "Uncertain";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>Status</c>: the correction exists and its <c>Origin</c> link was recorded.</summary>
+    public const string OperationConfirmed = "Confirmed";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>Status</c>: the port refused it by a rule; no link.</summary>
+    public const string OperationRejected = "Rejected";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>Status</c> vc(16) (ADR-IMP-014 step 6).</summary>
+    public static IReadOnlyList<string> OperationStatuses { get; } = [OperationPending, OperationUncertain, OperationConfirmed, OperationRejected];
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>Status</c> vc(16).</summary>
+    public const int OperationStatusMaxLength = 16;
+
+    /// <summary>06 ENT-TimesheetObjectionCaseOperation <c>OutcomeCode</c> vc(48): the code of the error of the port, with no check of the catalogue.</summary>
+    public const int OperationOutcomeCodeMaxLength = 48;
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>LinkKind</c>: a case of an earlier version of the same worker and week.</summary>
+    public const string PriorCaseLink = "PriorCase";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>LinkKind</c>: a correction, with its <c>Role</c>.</summary>
+    public const string CorrectionLink = "Correction";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>LinkKind</c>: an explicit review for HR of an ambiguous reference (ADR-IMP-014 point 7.5); no effect.</summary>
+    public const string ReferenceReviewLink = "ReferenceReview";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>LinkKind</c> vc(16).</summary>
+    public static IReadOnlyList<string> LinkKinds { get; } = [PriorCaseLink, CorrectionLink, ReferenceReviewLink];
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Role</c>: the one case that originated the correction (its <c>ObjectionCaseId</c>).</summary>
+    public const string OriginRole = "Origin";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Role</c>: another case of the week that shares the correction.</summary>
+    public const string ReferenceRole = "Reference";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Role</c> vc(16), only with <see cref="CorrectionLink"/>.</summary>
+    public static IReadOnlyList<string> LinkRoles { get; } = [OriginRole, ReferenceRole];
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Provenance</c> vc(24) (closed catalogue, <c>SUPUESTO</c> of 06): the scan at the opening or the recovery.</summary>
+    public const string AutoOnNewVersion = "AutoOnNewVersion";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Provenance</c>: the propagation of an <c>Origin</c> confirmed later (<c>PA-028-41</c>).</summary>
+    public const string AutoOnOriginConfirmed = "AutoOnOriginConfirmed";
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Provenance</c> vc(24).</summary>
+    public static IReadOnlyList<string> LinkProvenances { get; } = [AutoOnNewVersion, AutoOnOriginConfirmed];
+
+    /// <summary>
+    /// 06 ENT-TimesheetObjectionCaseLink <c>ReviewReasonCode</c> vc(32) (closed catalogue of lasting reasons, <c>SUPUESTO</c> of 06; ADR-IMP-014 point 7.5):
+    /// the workday is no longer the one its <c>Origin</c> validated, or a reassignment splits it across the dates objected.
+    /// </summary>
+    public static IReadOnlyList<string> LinkReviewReasons { get; } = ["WorkdayChanged", "ReassignmentSplit"];
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>LinkKind</c> and <c>Role</c> vc(16).</summary>
+    public const int LinkCodeMaxLength = 16;
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>Provenance</c> vc(24).</summary>
+    public const int LinkProvenanceMaxLength = 24;
+
+    /// <summary>06 ENT-TimesheetObjectionCaseLink <c>ReviewReasonCode</c> vc(32).</summary>
+    public const int LinkReviewReasonMaxLength = 32;
 }

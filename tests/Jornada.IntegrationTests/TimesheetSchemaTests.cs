@@ -232,7 +232,8 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
                 "CK_TimesheetObjectionCase_Assigned", "CK_TimesheetObjectionCase_ObjectedDatesJson",
             ],
             ignoreOrder: true);
-        await ShouldPointToItsVersionAsync(connection, "att.TimesheetObjectionCase", "FK_TimesheetObjectionCase_Timesheet");
+        await ShouldPointToItsVersionAsync(
+            connection, "att.TimesheetObjectionCase", "FK_TimesheetObjectionCase_Timesheet", "UQ_TimesheetObjectionCase_TenantId_EmployeeId_Id NONCLUSTERED unique=1");
         await ShouldHaveItsTriggerAndClassAsync(
             connection, "att.TimesheetObjectionCase", typeof(TimesheetObjectionCaseRecord), "TR_TimesheetObjectionCase_ContentImmutable",
             TableClass.ContentImmutable, "Status", "AssignedToUserId", "ResolvedAtUtc", "ResolutionCode", "UpdatedAtUtc", "UpdatedByUserId");
@@ -662,8 +663,9 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         return $"INSERT INTO {table} ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
     }
 
-    // The foreign key to the version of the same tenant (UQ_Timesheet_TenantId_Id), and the one clustered unique index by tenant and version.
-    private static async Task ShouldPointToItsVersionAsync(SqlConnection connection, string table, string foreignKey)
+    // The foreign key to the version of the same tenant (UQ_Timesheet_TenantId_Id), and the one clustered unique index by tenant and version, beside the
+    // other indexes given (the key of a case by tenant, worker and id that its operations and links reference, part 28f-2a-2).
+    private static async Task ShouldPointToItsVersionAsync(SqlConnection connection, string table, string foreignKey, params string[] others)
     {
         (await NamesAsync(connection, $"""
             SELECT COL_NAME(parent_object_id, parent_column_id) + N'->' + COL_NAME(referenced_object_id, referenced_column_id)
@@ -674,7 +676,7 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         (await NamesAsync(connection, $"""
             SELECT name COLLATE DATABASE_DEFAULT + N' ' + type_desc COLLATE DATABASE_DEFAULT + N' unique=' + CAST(is_unique AS nvarchar(1))
             FROM sys.indexes WHERE object_id = OBJECT_ID(N'{table}') AND name IS NOT NULL;
-            """)).ShouldBe([$"PK_{name} NONCLUSTERED unique=1", $"UQ_{name}_TenantId_TimesheetId CLUSTERED unique=1"], ignoreOrder: true);
+            """)).ShouldBe([$"PK_{name} NONCLUSTERED unique=1", $"UQ_{name}_TenantId_TimesheetId CLUSTERED unique=1", .. others], ignoreOrder: true);
     }
 
     // The trigger of its class is the one its EF configuration declares (so EF saves without OUTPUT), and the class the product deploys is the tests'.
