@@ -1984,6 +1984,8 @@ export const esMX = {
         retry: 'Enviar otra vez la misma solicitud',
         uncertain:
           'No supimos si tu solicitud se guardó. Hasta saberlo no puedes hacer otra cosa con este caso: envía otra vez la misma solicitud (no se hará dos veces) o espera a que el caso muestre el cambio.',
+        uncertainResolve:
+          'No supimos si tu cierre se guardó. Para saberlo, envía otra vez la misma solicitud (no se hará dos veces); ver el caso cerrado no lo confirma, porque otra persona de RH pudo cerrarlo. Hasta entonces no puedes hacer otra cosa con este caso.',
         running:
           'Tu solicitud todavía se está procesando. Envíala otra vez en unos segundos: es la misma y no se hará dos veces.',
         reading: 'Leyendo el caso como quedó antes de ofrecerte otra acción.',

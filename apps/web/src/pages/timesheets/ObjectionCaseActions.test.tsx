@@ -394,7 +394,9 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
       screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
     );
 
-    expect(await screen.findByText(/^No supimos si tu solicitud se guardó\./)).toBeVisible();
+    expect(
+      await screen.findByText(/^No supimos si tu (solicitud|cierre) se guardó\./),
+    ).toBeVisible();
     // The read after the lost answer still shows the case open: that proves nothing, so the intent stays and nothing else can start.
     await vi.waitFor(() => {
       expect(reads(sent)).toBe(2);
@@ -430,7 +432,7 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
-    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await screen.findByText(/^No supimos si tu (solicitud|cierre) se guardó\./);
     await vi.waitFor(() => {
       expect(reads).toBe(2);
     });
@@ -540,7 +542,7 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
-    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await screen.findByText(/^No supimos si tu (solicitud|cierre) se guardó\./);
     denied = true;
     await act(() => router.navigate('/asistencia/casos-objecion'));
     await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
@@ -810,11 +812,14 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     await userEvent.click(
       screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
     );
-    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await screen.findByText(/^No supimos si tu (solicitud|cierre) se guardó\./);
     await vi.waitFor(() => {
       expect(reads(sent)).toBe(2);
     });
 
+    // Waiting for the case to show the change never settles a close: the notice asks for the same request again (review 5087416152).
+    expect(screen.getByText(/^No supimos si tu cierre se guardó\./)).toBeVisible();
+    expect(screen.queryByText(/espera a que el caso muestre el cambio/)).toBeNull();
     expect(screen.queryByText('El caso ya muestra el cambio de tu solicitud anterior.')).toBeNull();
     await userEvent.click(
       screen.getByRole('button', { name: 'Enviar otra vez la misma solicitud' }),
@@ -833,12 +838,14 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
-    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await screen.findByText(/^No supimos si tu (solicitud|cierre) se guardó\./);
     await act(() => router.navigate('/asistencia/casos-objecion'));
     await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
     await act(() => router.navigate(PATH));
 
-    expect(await screen.findByText(/^No supimos si tu solicitud se guardó\./)).toBeVisible();
+    expect(
+      await screen.findByText(/^No supimos si tu (solicitud|cierre) se guardó\./),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
     expect(posts(sent)).toHaveLength(1);
   });

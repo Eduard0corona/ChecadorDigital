@@ -141,7 +141,9 @@ export function ObjectionCaseActions({
           <p className="text-body">
             {intent.state === 'running'
               ? t(($) => $.page.objectionCases.actions.running)
-              : t(($) => $.page.objectionCases.actions.uncertain)}
+              : intent.action === 'resolve'
+                ? t(($) => $.page.objectionCases.actions.uncertainResolve)
+                : t(($) => $.page.objectionCases.actions.uncertain)}
           </p>
           {held && (
             <p className="text-note text-muted-foreground">
