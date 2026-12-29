@@ -188,13 +188,13 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 184654,
-      "sha256": "6659aca5d490aaeefc325c36075d51cb4995c8857712508ef1e66b2a82de9dd6"
+      "bytes": 184762,
+      "sha256": "569ee45d15756fc4234ff0805326b8c6c7dd91f0d5ced390b314430748436a8e"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 129765,
-      "sha256": "ddfa224643db9c9f26de3863701fb0d5ab4b3b9181e39680a7072253917df106"
+      "bytes": 129951,
+      "sha256": "1beee51690dfdf1a876b7f6cf96673e2d0c1d2cec0870a05a7622472228ee2ab"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
