@@ -1950,6 +1950,8 @@ export const esMX = {
         loaded: 'Se muestra {{count}} caso.',
         loaded_other: 'Se muestran {{count}} casos.',
         moreFailed: 'No pudimos cargar más casos. Lo que ya ves sigue aquí; intenta de nuevo.',
+        refreshFailed:
+          'No pudimos actualizar los casos. Lo que ves puede estar desactualizado; intenta de nuevo.',
       },
       detail: {
         back: 'Volver a los casos de objeción',

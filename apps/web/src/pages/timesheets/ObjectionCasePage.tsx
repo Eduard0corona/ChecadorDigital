@@ -12,7 +12,12 @@ import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
 import { caseStamp, caseStatusText, assigneeText } from './ObjectionCasesPage';
-import { OBJECTION_CASES_PATH, explanationStateOf, transitionTypeOf } from './cases';
+import {
+  OBJECTION_CASES_PATH,
+  explanationStateOf,
+  transitionTypeOf,
+  useForgetCasesOnDenial,
+} from './cases';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -29,6 +34,8 @@ export function ObjectionCasePage() {
   const detail = useTimesheetObjectionCasesGet(encodeURIComponent(caseId), {
     query: { enabled: caseId !== '' },
   });
+  // An error comes before any data kept (a refetch that the API refuses hides the case read before), and a refusal forgets every case kept (8185955527).
+  useForgetCasesOnDenial(detail.error);
   return (
     <section className="flex flex-col gap-4">
       <div>

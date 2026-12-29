@@ -5,7 +5,8 @@ import {
   type ObjectionCasePage,
   type TimesheetObjectionCasesListParams,
 } from '@jornada/api-client';
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 /** The inbox of the cases of objection (BLK-F1-028 part 28g-2b-2; no UX id yet, `PA-028-52`): its place in "Asistencia" (09 §3.5). */
 export const OBJECTION_CASES_PATH = '/asistencia/casos-objecion';
@@ -90,3 +91,33 @@ export type ExplanationState = (typeof EXPLANATION_STATES)[number];
 
 export const explanationStateOf = (state: string): ExplanationState | null =>
   EXPLANATION_STATES.find((each) => each === state) ?? null;
+
+/** The start of the key of every read of the cases (the list of each tab and each detail) in the cache of the web. */
+const CASES_KEY = '/api/v1/timesheet-objection-cases';
+
+/**
+ * Whether the API refused the read itself (recommendation 8185955527 of the authorized assistant): the session ended (401), the person lost the
+ * permission or the scope (403, D63) or the case is out of reach (404). Then nothing read before is shown; an error of the network or of the server
+ * (5xx) is not a refusal, and what was already allowed stays with a notice that it may be out of date.
+ */
+export const isDenial = (error: ApiProblem | null): boolean =>
+  error !== null && (error.status === 401 || error.status === 403 || error.status === 404);
+
+/**
+ * When the API refuses a read of the cases, forgets every case the web keeps (the other tabs, the other pages and the details), so neither another
+ * tab nor coming back shows what was read before the refusal. The API stays the authority: the web forgets only once it learns of the refusal.
+ */
+export function useForgetCasesOnDenial(error: ApiProblem | null): void {
+  const queryClient = useQueryClient();
+  const denied = isDenial(error);
+  useEffect(() => {
+    if (denied) {
+      queryClient.removeQueries({
+        predicate: (query) => {
+          const [head] = query.queryKey;
+          return typeof head === 'string' && head.startsWith(CASES_KEY);
+        },
+      });
+    }
+  }, [denied, queryClient]);
+}

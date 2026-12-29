@@ -134,8 +134,9 @@ function renderCases(session: ReturnType<typeof sessionOf>, api: Api = {}, path 
     return reply({ status: 404, body: { status: 404, code: 'NotFound', traceId: TRACE } });
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient };
 }
 
 const listReads = (sent: { path: string; search: URLSearchParams }[]) =>
@@ -383,5 +384,134 @@ describe('the detail of a case of objection (BLK-F1-028 part 28g-2b-2)', () => {
       'href',
       PATH,
     );
+  });
+});
+
+const FORBIDDEN_TEXT = 'No tienes acceso a esta sección. Si crees que es un error, habla con RH.';
+const problem = (status: number): Reply => ({
+  status,
+  body: {
+    status,
+    code: status === 401 ? 'Unauthenticated' : status === 403 ? 'Forbidden' : 'NotFound',
+    traceId: TRACE,
+  },
+});
+
+/** What the web keeps of the cases in its cache: nothing after a refusal of the API. */
+const casesKept = (queryClient: ReturnType<typeof renderCases>['queryClient']) =>
+  queryClient
+    .getQueryCache()
+    .findAll()
+    .filter((query) => String(query.queryKey[0]).startsWith('/api/v1/timesheet-objection-cases'));
+
+describe('a refusal of the API hides what was read before (recommendation 8185955527)', () => {
+  it.each([
+    [403, FORBIDDEN_TEXT],
+    [401, null],
+  ] as const)(
+    'a refetch the API refuses (%i) hides the table read before and forgets every case kept, even on coming back',
+    async (status, text) => {
+      const api: Api = {};
+      const { queryClient } = renderCases(hr, api);
+      expect(await screen.findByRole('rowheader', { name: 'Beto Ruiz' })).toBeVisible();
+      await userEvent.click(screen.getByRole('link', { name: 'Resueltos' }));
+      await screen.findByRole('heading', { level: 2, name: 'Resueltos' });
+
+      // The scope of the person changes in the same session: coming back to "Pendientes" refetches, and the API refuses it.
+      api.list = () => problem(status);
+      await userEvent.click(screen.getByRole('link', { name: 'Pendientes' }));
+      if (text !== null) {
+        expect(await screen.findByText(text)).toBeVisible();
+      } else {
+        await vi.waitFor(() => {
+          expect(screen.queryByRole('table')).toBeNull();
+        });
+      }
+
+      expect(screen.queryByRole('rowheader', { name: 'Beto Ruiz' })).toBeNull();
+      expect(screen.queryByText('08/12/2026, 10/12/2026')).toBeNull();
+      await vi.waitFor(() => {
+        expect(casesKept(queryClient)).toEqual([]);
+      });
+    },
+  );
+
+  it('a next page the API refuses (403) hides the pages already read, not as an empty list', async () => {
+    const { queryClient } = renderCases(hr, {
+      list: (search) =>
+        search.has('cursor')
+          ? problem(403)
+          : { status: 200, body: { items: [summary()], nextCursor: 'next-page' } },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver más casos' }));
+
+    expect(await screen.findByText(FORBIDDEN_TEXT)).toBeVisible();
+    expect(screen.queryByRole('rowheader', { name: 'Beto Ruiz' })).toBeNull();
+    expect(screen.queryByText('No hay casos pendientes a tu alcance.')).toBeNull();
+    await vi.waitFor(() => {
+      expect(casesKept(queryClient)).toEqual([]);
+    });
+  });
+
+  it('an error of the server on the next page keeps the pages already allowed, with a notice', async () => {
+    renderCases(hr, {
+      list: (search) =>
+        search.has('cursor')
+          ? problem(500)
+          : { status: 200, body: { items: [summary()], nextCursor: 'next-page' } },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver más casos' }));
+
+    expect(
+      await screen.findByText(
+        'No pudimos cargar más casos. Lo que ya ves sigue aquí; intenta de nuevo.',
+        undefined,
+        { timeout: 8000 },
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('rowheader', { name: 'Beto Ruiz' })).toBeVisible();
+  }, 15000);
+
+  it('a refetch that fails on the server keeps the table already allowed and says it may be out of date', async () => {
+    const api: Api = {};
+    renderCases(hr, api);
+    expect(await screen.findByRole('rowheader', { name: 'Beto Ruiz' })).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'Resueltos' }));
+    await screen.findByRole('heading', { level: 2, name: 'Resueltos' });
+
+    api.list = () => problem(503);
+    await userEvent.click(screen.getByRole('link', { name: 'Pendientes' }));
+
+    expect(
+      await screen.findByText(
+        'No pudimos actualizar los casos. Lo que ves puede estar desactualizado; intenta de nuevo.',
+        undefined,
+        { timeout: 8000 },
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('rowheader', { name: 'Beto Ruiz' })).toBeVisible();
+  }, 15000);
+
+  it('a case the API no longer gives (200, then 404) shows neither its worker nor its history on coming back', async () => {
+    const api: Api = {};
+    const { queryClient } = renderCases(hr, api);
+    await userEvent.click(await screen.findByRole('link', { name: 'Beto Ruiz' }));
+    expect((await screen.findAllByText('Quién: Hilda Paz')).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('link', { name: 'Volver a los casos de objeción' }));
+    await screen.findByRole('rowheader', { name: 'Beto Ruiz' });
+
+    api.detail = () => problem(404);
+    await userEvent.click(screen.getByRole('link', { name: 'Beto Ruiz' }));
+
+    expect(await screen.findByText('No encontramos ese caso a tu alcance.')).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { level: 1, name: 'Caso de objeción de Beto Ruiz' }),
+    ).toBeNull();
+    expect(screen.queryByText('Quién: Hilda Paz')).toBeNull();
+    await vi.waitFor(() => {
+      expect(casesKept(queryClient)).toEqual([]);
+    });
   });
 });

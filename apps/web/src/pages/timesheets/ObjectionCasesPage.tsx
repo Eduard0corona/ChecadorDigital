@@ -15,7 +15,9 @@ import {
   caseStatusOf,
   caseTabOf,
   caseTabParams,
+  isDenial,
   objectionCasePath,
+  useForgetCasesOnDenial,
   useObjectionCases,
   type CaseTab,
 } from './cases';
@@ -98,7 +100,11 @@ function CasesPanel({ tab }: { tab: CaseTab }) {
   const { t } = useTranslation();
   const headingId = useId();
   const list = useObjectionCases(caseTabParams(tab));
-  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
+  useForgetCasesOnDenial(list.error);
+  // A refusal of the API (401, 403, 404) hides what was read before, even if a refetch or a next page brought it (8185955527); only an error of the
+  // network or of the server keeps the pages already allowed.
+  const denied = isDenial(list.error);
+  const items = denied ? [] : (list.data?.pages.flatMap((page) => page.items) ?? []);
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
       <h2 className="text-heading font-semibold" id={headingId}>
@@ -106,7 +112,7 @@ function CasesPanel({ tab }: { tab: CaseTab }) {
       </h2>
       {list.isPending ? (
         <LoadingRows />
-      ) : list.isError && list.data === undefined ? (
+      ) : list.isError && (list.data === undefined || denied) ? (
         <WorkdaysFailure error={list.error} onRetry={() => void list.refetch()} />
       ) : items.length === 0 ? (
         <EmptyState icon={Inbox} title={t(($) => $.page.objectionCases.empty[tab.id])} />
@@ -119,6 +125,16 @@ function CasesPanel({ tab }: { tab: CaseTab }) {
           <p className="max-w-prose text-note text-muted-foreground">
             {t(($) => $.page.objectionCases.zone, { zone: REFERENCE_ZONE })}
           </p>
+          {list.isRefetchError && (
+            <div className="flex flex-col items-start gap-2" role="alert">
+              <p className="text-body text-destructive">
+                {t(($) => $.page.objectionCases.list.refreshFailed)}
+              </p>
+              <Button onClick={() => void list.refetch()} type="button" variant="outline">
+                {t(($) => $.state.error.retry)}
+              </Button>
+            </div>
+          )}
           {list.isFetchNextPageError && (
             <p className="text-body text-destructive" role="alert">
               {t(($) => $.page.objectionCases.list.moreFailed)}
