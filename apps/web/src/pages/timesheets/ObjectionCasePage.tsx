@@ -29,7 +29,9 @@ type Translate = ReturnType<typeof useTranslation>['t'];
  */
 export function ObjectionCasePage() {
   const { t } = useTranslation();
-  const { caseId = '' } = useParams();
+  // One id for the case everywhere (the read, its cache, the panel and the refusals): the address may carry the GUID in capitals, the API answers it
+  // in lower case (review 5087261904).
+  const caseId = (useParams().caseId ?? '').toLowerCase();
   const client = useQueryClient();
   const detail = useTimesheetObjectionCasesGet(encodeURIComponent(caseId), {
     // Every read that arrives re-renders the page, even with the same data: the panel counts reads (`readsOf`), not changes.
@@ -68,6 +70,7 @@ export function ObjectionCasePage() {
         )
       ) : detail.isSuccess ? (
         <CaseDetail
+          caseId={caseId}
           detail={detail.data}
           key={caseId}
           onDenied={(deniedCase, denial) => {
@@ -82,10 +85,13 @@ export function ObjectionCasePage() {
 }
 
 function CaseDetail({
+  caseId,
   detail,
   readAt,
   onDenied,
 }: {
+  /** The id of the case as the page reads it. */
+  caseId: string;
   detail: ObjectionCaseDetail;
   readAt: number;
   onDenied: (caseId: string, error: ApiProblem) => void;
@@ -131,7 +137,7 @@ function CaseDetail({
               })}
         </dd>
       </dl>
-      <ObjectionCaseActions onDenied={onDenied} readAt={readAt} summary={summary} />
+      <ObjectionCaseActions caseId={caseId} onDenied={onDenied} readAt={readAt} summary={summary} />
       <section aria-labelledby={historyId} className="flex flex-col gap-3">
         <h2 className="text-heading font-semibold" id={historyId}>
           {t(($) => $.page.objectionCases.detail.history)}

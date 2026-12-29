@@ -30,10 +30,13 @@ import { EXPLANATION_MAX_LENGTH } from './cases';
  * is offered until a newer read arrives. The API decides who may act and on which state, every time; a refusal of the person goes to the page.
  */
 export function ObjectionCaseActions({
+  caseId,
   summary,
   readAt,
   onDenied,
 }: {
+  /** The id of the case as the page reads it and keys its cache (never `summary.objectionCaseId`, which may differ in case). */
+  caseId: string;
   summary: ObjectionCaseSummary;
   /** How many reads of the detail have arrived (`dataUpdateCount`): the read shown is the last of them. */
   readAt: number;
@@ -47,7 +50,6 @@ export function ObjectionCaseActions({
   const explanationId = useId();
   const counterId = useId();
   const errorId = useId();
-  const caseId = summary.objectionCaseId;
   const { intent, notice, readBefore, suspended } = useCaseActivity(client, caseId);
   // The text starts from what was left for this case in the epoch (a remount does not lose it) and goes back there on every change.
   const [explanation, setExplanation] = useState(() => draftOf(client, caseId));

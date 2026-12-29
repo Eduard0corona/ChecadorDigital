@@ -639,6 +639,33 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     ).toBeVisible();
   });
 
+  it('works the same with the id of the case in capitals in the address, as the API answers it in lower case', async () => {
+    let current = detailOf();
+    const { sent } = renderCase(
+      {
+        detail: () => ({ status: 200, body: current }),
+        assign: () => {
+          current = detailOf({
+            status: 'InProgress',
+            assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+          });
+          return transition('InProgress');
+        },
+      },
+      `/asistencia/casos-objecion/${CASE.toUpperCase()}`,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+
+    expect(await screen.findByText('Tú lo atiendes.')).toBeVisible();
+    await vi.waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+      ).toBeEnabled();
+    });
+    expect(posts(sent)[0]?.path).toBe(`/api/v1/timesheet-objection-cases/${CASE}/assign`);
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({
