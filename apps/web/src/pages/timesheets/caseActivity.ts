@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
 import { isRetired } from '../../app/protectedCache';
-import { isDenial, readCasesAgain } from './cases';
+import { isCaseQuery, isDenial, readCasesAgain } from './cases';
 
 /**
  * One transition HR asked for on a case, frozen when it starts (recommendation 8188444395 of the authorized assistant): the action, the body and the
@@ -190,7 +190,10 @@ export async function send(
 
     const error = caught as ApiProblem;
     if (refusesThePerson(error)) {
+      // The web forgets every case it keeps as soon as it learns of the refusal (8185955527), whether or not the page that sent it is still there.
       forgetActivity(client, caseId);
+      // Reset, not only removed: the data goes at once and a list still on screen reads again, so the refusal shows instead of what was kept.
+      void client.resetQueries({ predicate: isCaseQuery });
       onDenied(caseId, error);
       return;
     }

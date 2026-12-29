@@ -124,7 +124,7 @@ export function useForgetCasesOnDenial(error: ApiProblem | null): void {
 }
 
 /** Whether a query of the cache is a read of the cases (the list of a tab or a detail). */
-const isCaseQuery = (query: Query): boolean => {
+export const isCaseQuery = (query: Query): boolean => {
   const [head] = query.queryKey;
   return typeof head === 'string' && head.startsWith(CASES_KEY);
 };

@@ -521,6 +521,41 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)).toHaveLength(1);
   });
 
+  it('forgets every case kept when a refusal arrives after leaving the case, so neither the inbox nor coming back shows it', async () => {
+    const assign = held();
+    let denied = false;
+    const { router } = renderCase({
+      detail: () => (denied ? problem(403, 'Forbidden') : { status: 200, body: detailOf() }),
+      list: () =>
+        denied
+          ? problem(403, 'Forbidden')
+          : { status: 200, body: { items: [summary()], nextCursor: null } },
+      assign: () => assign.promise,
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    expect(await screen.findByRole('rowheader', { name: 'Beto Ruiz' })).toBeVisible();
+    denied = true;
+    assign.release(problem(403, 'Forbidden'));
+
+    expect(
+      await screen.findByText(
+        'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('rowheader', { name: 'Beto Ruiz' })).toBeNull();
+    await act(() => router.navigate(PATH));
+    expect(
+      await screen.findByText(
+        'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { level: 1, name: 'Caso de objeción de Beto Ruiz' }),
+    ).toBeNull();
+  });
+
   it('keeps the cases apart: going from A to B carries no text, intent or notice of A, and a late refusal of A does not hide B', async () => {
     const assignA = held();
     const { router } = renderCase(

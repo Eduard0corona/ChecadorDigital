@@ -53,7 +53,7 @@ export function ObjectionCasePage() {
           {t(($) => $.page.objectionCases.detail.back)}
         </Link>
       </div>
-      {detail.isPending ? (
+      {refused === null && detail.isPending ? (
         <LoadingRows />
       ) : error !== null ? (
         error.status === 404 ? (
