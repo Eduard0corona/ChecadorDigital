@@ -85,6 +85,11 @@ internal static class PermissionScriptBuilder
                 sql.AppendLine(CultureInfo.InvariantCulture, $"DROP TRIGGER IF EXISTS {contentTrigger};");
             }
 
+            if (rule.Class != TableClass.ContentImmutable && rule.SetOnceColumns is { Count: > 0 })
+            {
+                throw new InvalidOperationException($"{rule.Table}: setOnceColumns only applies to a ContentImmutable table.");
+            }
+
             sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT ON {target} TO {ReaderRole};");
             switch (rule.Class)
             {
@@ -101,9 +106,15 @@ internal static class PermissionScriptBuilder
                         throw new InvalidOperationException($"{rule.Table} is ContentImmutable without mutableColumns: classify it AppendOnly instead.");
                     }
 
+                    var setOnce = Columns(rule, rule.SetOnceColumns, shape, nameof(TableRule.SetOnceColumns));
+                    foreach (var column in setOnce.Where(column => mutable.Contains(column, StringComparer.OrdinalIgnoreCase)))
+                    {
+                        throw new InvalidOperationException($"{rule.Table}: {column} is in both mutableColumns and setOnceColumns.");
+                    }
+
                     sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, INSERT ON {target} TO {AppRole};");
-                    sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT UPDATE ({string.Join(", ", mutable.Select(Quote))}) ON {target} TO {AppRole};");
-                    sql.AppendLine(Exec(ContentImmutableTrigger(rule, shape, mutable, target, contentTrigger)));
+                    sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT UPDATE ({string.Join(", ", mutable.Concat(setOnce).Select(Quote))}) ON {target} TO {AppRole};");
+                    sql.AppendLine(Exec(ContentImmutableTrigger(rule, shape, mutable, setOnce, target, contentTrigger)));
                     break;
 
                 case TableClass.Suppressible:
@@ -162,11 +173,14 @@ internal static class PermissionScriptBuilder
             """;
     }
 
-    private static string ContentImmutableTrigger(TableRule rule, TableShape shape, IReadOnlyList<string> mutable, string target, string trigger)
+    private static string ContentImmutableTrigger(
+        TableRule rule, TableShape shape, IReadOnlyList<string> mutable, IReadOnlyList<string> setOnce, string target, string trigger)
     {
         // UPDATE() of a rowversion column is true on every update (SQL Server sets it), so counting it as content would refuse every change of state.
         var frozen = shape.Columns
-            .Where(column => !mutable.Contains(column, StringComparer.OrdinalIgnoreCase) && !shape.RowVersionColumns.Contains(column, StringComparer.OrdinalIgnoreCase))
+            .Where(column => !mutable.Contains(column, StringComparer.OrdinalIgnoreCase)
+                && !setOnce.Contains(column, StringComparer.OrdinalIgnoreCase)
+                && !shape.RowVersionColumns.Contains(column, StringComparer.OrdinalIgnoreCase))
             .ToList();
         var condition = string.Join(" OR ", frozen.Select(column => $"UPDATE({Quote(column)})"));
         return $"""
@@ -177,7 +191,32 @@ internal static class PermissionScriptBuilder
                 SET NOCOUNT ON;
                 IF {condition}
                     THROW 51001, N'{Literal(rule.Table)}: solo se actualizan sus columnas de estado (06 §5.1).', 1;
-            END;
+            {SetOnceGuard(rule, shape, setOnce)}END;
+            """;
+    }
+
+    // A column written once (06 ENT-TimesheetObjectionCase, part 28f-2): the update that finds a value already written and leaves another one, null
+    // included, throws. Rows are matched by the primary key, which an update of this class can never change (the key is not a mutable column).
+    private static string SetOnceGuard(TableRule rule, TableShape shape, IReadOnlyList<string> setOnce)
+    {
+        if (setOnce.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        if (shape.KeyColumns.Count == 0)
+        {
+            throw new InvalidOperationException($"{rule.Table} has setOnceColumns without a primary key: its trigger could not compare each row with its old value.");
+        }
+
+        var join = string.Join(" AND ", shape.KeyColumns.Select(column => $"d.{Quote(column)} = i.{Quote(column)}"));
+        var changed = string.Join(
+            " OR ",
+            setOnce.Select(column => $"(d.{Quote(column)} IS NOT NULL AND (i.{Quote(column)} IS NULL OR i.{Quote(column)} <> d.{Quote(column)}))"));
+        return $"""
+                IF EXISTS (SELECT 1 FROM inserted AS i JOIN deleted AS d ON {join} WHERE {changed})
+                    THROW 51002, N'{Literal(rule.Table)}: {Literal(string.Join(", ", setOnce))} se escribe una sola vez (06 §5.1).', 1;
+
             """;
     }
 

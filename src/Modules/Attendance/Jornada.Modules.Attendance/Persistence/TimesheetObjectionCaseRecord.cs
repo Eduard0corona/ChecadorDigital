@@ -39,6 +39,12 @@ internal sealed class TimesheetObjectionCaseRecord : ITenantOwned
     /// <summary>How it closed (<see cref="AttendanceVocabulary.TimesheetCaseResolutions"/>); null until it is <c>Resolved</c>.</summary>
     public string? ResolutionCode { get; set; }
 
+    /// <summary>
+    /// When the scan of its references ended (06 ENT-TimesheetObjectionCase, ADR-IMP-014 point 7.6; part 28f-2): null until a job writes it, once (the trigger of
+    /// db/security refuses a second value). No user and no transition: it is not an event of <c>att.AttendanceEvent</c>.
+    /// </summary>
+    public DateTime? ReferenceScanCompletedAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public UserId? CreatedByUserId { get; set; }
