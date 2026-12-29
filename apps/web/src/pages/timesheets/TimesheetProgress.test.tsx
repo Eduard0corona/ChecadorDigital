@@ -523,6 +523,34 @@ describe('The conformity view for HR and managers (no UX id yet, PA-028-60): the
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('forgets the counters and the rows when the next page is refused (403), and shows the refusal as such', async () => {
+    const user = userEvent.setup();
+    renderProgress(hr, {
+      progress: (search) =>
+        search.get('cursor') === null
+          ? {
+              status: 200,
+              body: {
+                weekStart: '2026-12-07',
+                counts: counts(),
+                items: WEEK.slice(0, 3),
+                nextCursor: 'c2',
+              },
+            }
+          : { status: 403, body: { status: 403, code: 'Forbidden', traceId: TRACE } },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Ver más trabajadores' }));
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Con objeciones/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No pudimos cargar más trabajadores/)).toBeNull();
+  });
+
   it('says that the week has no summaries in the scope', async () => {
     renderProgress(hr, {
       progress: () => ({

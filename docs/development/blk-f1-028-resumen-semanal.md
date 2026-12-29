@@ -1241,7 +1241,7 @@ Revertir el PR. No hay migración, contrato ni datos nuevos: las páginas solo l
 
 La parte agrega la vista web del avance de conformidad de una semana para quien lee resúmenes de otros: "Asistencia → Resúmenes semanales" (`/asistencia/resumenes-semanales`). Usa la ruta de lectura de 28f-1a (§8, `GET /api/v1/timesheets`) y el cliente generado. No toca el servidor, el contrato, el cliente ni la base. La bandeja de casos de objeción queda en **28g-2b** (plan, punto 7). Se separa por el presupuesto de la revisión automática, que no alcanzó a leer las pruebas de 28g-1 (~1 600 líneas).
 
-**Base:** `origin/main` en `5c74dd98` (28g-1 fusionada como #580), con `main` integrado en `839c42e` (#582). **Tamaño** (con las correcciones de la revisión de #581): 1 603 líneas agregadas a mano, más esta nota: 689 de código (la página con 551, el módulo puro con 48, la ruta, el menú, el enlace de "Mi equipo hoy" y 67 de textos en `es-MX.ts`), 881 de pruebas de Vitest (681 de la página, 147 con la frontera de la sesión y 53 del módulo) y 33 de la prueba E2E y su README.
+**Base:** `origin/main` en `5c74dd98` (28g-1 fusionada como #580), con `main` integrado en `839c42e` (#582). **Tamaño** (con las correcciones de la revisión de #581): 1 636 líneas agregadas a mano, más esta nota: 694 de código (la página con 556, el módulo puro con 48, la ruta, el menú, el enlace de "Mi equipo hoy" y 67 de textos en `es-MX.ts`), 909 de pruebas de Vitest (709 de la página, 147 con la frontera de la sesión y 53 del módulo) y 33 de la prueba E2E y su README.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -1290,12 +1290,13 @@ De la recomendación técnica del comentario `8166089565`:
 | WCAG 2.2 AA 2.4.3 (revisión `5079585258`): una página siguiente o una relectura que falla no borran lo leído | `Progress` (el error completo solo sin `data`), `Workers` (`moreFailed` junto al botón, `stale`) | `keeps the counters, the rows and the focus when the next page fails, and reads only that page again` |
 | WCAG 2.2 AA 2.4.3 (revisión `5079652586`): un filtro de la misma semana cuya primera lectura falla conserva los contadores | `Progress` (`lastOfWeek`, la última respuesta de la semana), `Workers` (`failure` en lugar de las filas) | `keeps the counters and the focus when the first read of a filter fails, with the failure in the list` |
 | Recomendación técnica del asistente autorizado por Eduardo (comentario `8166801951`): solo un error pasajero (sin red, 429, 5xx) conserva los contadores; un 401, un 403 u otro rechazo los olvida | `Progress` (`transient`; `lastOfWeek` se borra ante un rechazo) | `forgets the counters when a filter is refused (403), and shows the refusal as such` |
+| Revisión `5080590530`: la misma regla para una página siguiente o una relectura rechazadas | `Progress` (`refused` sobre cualquier error, antes de pintar) | `forgets the counters and the rows when the next page is refused (403), and shows the refusal as such` |
 | Recomendaciones `8166798332` y `8166801951` (#582 y #581): la página junto con la frontera de la sesión | la caché por época de #582 (`protectedCache.ts`); `Progress` | `TimesheetProgressSession.test.tsx`: `never shows the counters or the rows of the person before, with a filter applied, while the read of the new one is held back` |
 | TST-111 (axe a 360 y 1280 px) | — | `tests/e2e/specs/web-admin.spec.ts`, paso 20 |
 
 ### Pruebas
 
-- `apps/web/src/pages/timesheets/TimesheetProgress.test.tsx` (21 pruebas, Vitest y Testing Library, la app completa con `createMemoryRouter`, `fetch` sustituido y la hora fija el miércoles 16 de diciembre de 2026 a las 12:00 en Ciudad de México). La semana del 7 al 13 de diciembre: Ana conforme en su versión 2, Beto con objeciones y su caso, Ciro sin respuesta, Dana esperando y Eva con el plazo vencido sin que el job lo haya escrito.
+- `apps/web/src/pages/timesheets/TimesheetProgress.test.tsx` (22 pruebas, Vitest y Testing Library, la app completa con `createMemoryRouter`, `fetch` sustituido y la hora fija el miércoles 16 de diciembre de 2026 a las 12:00 en Ciudad de México). La semana del 7 al 13 de diciembre: Ana conforme en su versión 2, Beto con objeciones y su caso, Ciro sin respuesta, Dana esperando y Eva con el plazo vencido sin que el job lo haya escrito.
   - La semana por omisión, la entrada del menú, la lectura con `weekStart` y `limit`, los siete contadores y sus porcentajes.
   - La lista: los estados (Eva "Sin respuesta"), la fila de Beto completa con las horas y su diferencia con UTC, y el rótulo de la zona.
   - Sin base: "Sin respondidos ni vencidos todavía", nunca 0 %.
@@ -1311,7 +1312,7 @@ De la recomendación técnica del comentario `8166089565`:
 Con Node 22 (el repositorio pide Node 24):
 
 - `pnpm install --frozen-lockfile`; `pnpm --filter @jornada/web typecheck` y `lint`: correctos.
-- `vitest run src/pages/timesheets/`: 26 pruebas correctas (21 de la página, 1 con la frontera de la sesión de #582 y 4 del módulo). `vitest run src/pages/team/`: 31 correctas. `pnpm --filter @jornada/i18n test`: correcto.
+- `vitest run src/pages/timesheets/`: 27 pruebas correctas (22 de la página, 1 con la frontera de la sesión de #582 y 4 del módulo). `vitest run src/pages/team/`: 31 correctas. `pnpm --filter @jornada/i18n test`: correcto.
 - `pnpm --filter @jornada/e2e typecheck` y `lint`, `pnpm run format:check`: correctos.
 - `python3 tools/check_rf_tests.py`, `check_sec_tests.py` y `check_conventional_commits.py --base origin/main --head HEAD`: OK.
 

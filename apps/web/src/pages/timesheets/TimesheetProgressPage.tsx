@@ -241,6 +241,18 @@ function Progress({
   // The last answer of this week (the component is keyed by the week): the counters are the same for every filter, so a filter
   // whose first read fails keeps them, with the failure inside the list (WCAG 2.4.3). Another week never borrows them.
   const [lastOfWeek, setLastOfWeek] = useState<{ pages: TimesheetProgress[] } | null>(null);
+  // Only a transient failure (no network, 429, 5xx) keeps what was read of the week. A 401, a 403 or any other refusal, of the
+  // first read, of a filter, of a next page or of a read again, forgets it and shows the refusal as such, so nothing read under the
+  // previous authorization stays on screen (recommendation 8166801951; review 5080590530).
+  const error = progress.error;
+  const refused =
+    error !== null && !(error.isNetworkError || error.status === 429 || error.status >= 500);
+  if (refused) {
+    if (lastOfWeek !== null) {
+      setLastOfWeek(null);
+    }
+    return <WorkdaysFailure error={error} onRetry={() => void progress.refetch()} />;
+  }
   if (progress.data !== undefined && progress.data !== lastOfWeek) {
     setLastOfWeek(progress.data);
   }
@@ -250,16 +262,9 @@ function Progress({
 
   // Only a read with nothing of this week on screen replaces the page: a next page, a read again or a new filter that failed
   // keep the counters and the focus, and say so next to them (WCAG 2.4.3).
+  // A transient failure of a new filter keeps the counters of the week, with the failure in the place of the rows.
   const failed = progress.data === undefined ? progress.error : null;
-  // Only a transient failure (no network, 429, 5xx) keeps the counters of the week: a 401, a 403 or any other refusal forgets
-  // them and shows the failure as such, so nothing read under the previous authorization stays on screen
-  // (recommendation 8166801951).
-  const transient =
-    failed !== null && (failed.isNetworkError || failed.status === 429 || failed.status >= 500);
-  if (failed !== null && !transient && lastOfWeek !== null) {
-    setLastOfWeek(null);
-  }
-  const shown = progress.data ?? (failed === null || transient ? lastOfWeek : null);
+  const shown = progress.data ?? lastOfWeek;
   if (shown === null) {
     return failed === null ? (
       <LoadingRows />
