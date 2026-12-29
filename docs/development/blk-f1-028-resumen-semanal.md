@@ -1358,7 +1358,7 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 | Origen | Código | Prueba |
 |---|---|---|
 | `PA-028-52` (comentario `8178846877`), 03 §10, RN-188: las transiciones con quién y cuándo | `HistoryAsync` | `TimesheetCaseTransitionTests.PA_028_52_HR_reads_in_the_detail_who_took_and_closed_the_case_and_its_explanation_until_the_member_leaves_or_the_text_is_suppressed` |
-| Identidad mínima: nombre solo de un miembro vigente, nunca el id | `HistoryAsync` (`TenantMemberStatus.Revoked`) | la misma prueba: Iván sale del tenant y su transición queda sin nombre; el detalle no lleva el id de Hilda |
+| Identidad mínima: nombre solo con membresía `Active` o `Suspended` (lista explícita), nunca el id | `HistoryAsync` y `SummariesAsync` (`NameOf`, `NamedStatuses`) | la misma prueba: Iván sale del tenant y su transición y el asignado quedan sin nombre; el detalle no lleva el id de Hilda. `ObjectionCaseActorNameTests`: cada estado, la ausencia del miembro y la enumeración completa |
 | La explicación: de su nota, suprimida o faltante | `Explanation` | `ObjectionCaseExplanationTests` (3 pruebas); la prueba de integración con la nota suprimida |
 | La lista sin transiciones ni explicación; su asignado con la misma regla de nombre; sin datos personales en logs (AI-01 §4 inv. 9) | `SummariesAsync` (`NameOf`) | la misma prueba (`NamesNothing(Explanation)`) |
 | 07 §2.3, SEC-003: el mismo `404` fuera de alcance | `Handle(GetObjectionCaseQuery)` sin cambios | `TimesheetHrReadTests`, `TimesheetCaseTransitionTests.SEC_003_…` |
