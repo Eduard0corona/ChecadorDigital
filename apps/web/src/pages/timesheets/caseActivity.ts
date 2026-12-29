@@ -114,15 +114,22 @@ export const reconcile = (client: QueryClient, caseId: string) => {
   write(client, caseId, { intent: null, notice: { kind: 'reconciled' }, readBefore: null });
 };
 
-/** Whether a read of the case shows that the intent took effect (part of a reconciliation; any other read proves nothing). */
+/**
+ * Whether a read of the case shows that the intent took effect (part of a reconciliation; any other read proves nothing). Only a take can be proved by
+ * a read: the case is the person's own. A close cannot (review 5086985780): any person of HR in reach closes it and the read does not say who, so a
+ * closed case may be someone else's close, with another explanation. That intent stays open until the same request gets a definite answer, which is
+ * always safe with its key (07 §1.4): the answer kept, or 409 `InvalidStateTransition` if it never arrived.
+ */
 export function showsEffect(
   intent: CaseIntent,
   summary: { status: string; assignedTo: { userId: string | null } | null },
   me: string,
 ): boolean {
-  return intent.action === 'resolve'
-    ? summary.status === 'Resolved'
-    : summary.status === 'InProgress' && summary.assignedTo?.userId === me;
+  return (
+    intent.action === 'assign' &&
+    summary.status === 'InProgress' &&
+    summary.assignedTo?.userId === me
+  );
 }
 
 /** How a definite answer that is not a refusal of access reads in the panel. */

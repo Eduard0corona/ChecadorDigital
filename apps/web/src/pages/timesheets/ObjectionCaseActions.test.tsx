@@ -501,37 +501,74 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)).toHaveLength(1);
   });
 
-  it('closes an intent whose outcome was unknown when a newer read shows its effect, without sending it again', async () => {
-    let current = detailOf({
-      status: 'InProgress',
-      assignedTo: { userId: ME, displayName: 'Hilda Paz' },
-    });
+  it('closes an uncertain take when a newer read shows the case is the person’s own, without sending it again', async () => {
+    let current = detailOf();
     const { sent } = renderCase({
       detail: () => ({ status: 200, body: current }),
-      resolve: () => {
+      assign: () => {
         current = detailOf({
-          status: 'Resolved',
+          status: 'InProgress',
           assignedTo: { userId: ME, displayName: 'Hilda Paz' },
-          resolvedAt: '2026-12-16T18:00:00.000Z',
-          resolutionCode: 'NoChangeNeeded',
         });
         return problem(504, 'GatewayTimeout');
       },
     });
 
-    await userEvent.type(
-      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
-      'Coincide.',
-    );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
-    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
 
     expect(
       await screen.findByText('El caso ya muestra el cambio de tu solicitud anterior.'),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Enviar otra vez la misma solicitud' })).toBeNull();
     expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('never takes a closed case for the effect of an uncertain close: someone else may have closed it, so only the same request settles it', async () => {
+    let current = detailOf({
+      status: 'InProgress',
+      assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+    });
+    let calls = 0;
+    const { sent } = renderCase({
+      detail: () => ({ status: 200, body: current }),
+      resolve: () => {
+        calls += 1;
+        if (calls === 1) {
+          // Our close never arrived; another person of HR closes the case meanwhile, with another explanation.
+          current = detailOf({
+            status: 'Resolved',
+            assignedTo: { userId: OTHER, displayName: 'Iván Sol' },
+            resolvedAt: '2026-12-16T18:00:00.000Z',
+            resolutionCode: 'NoChangeNeeded',
+          });
+          return problem(504, 'GatewayTimeout');
+        }
+
+        return problem(409, 'InvalidStateTransition');
+      },
+    });
+
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+      'Mi explicación.',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+    );
+    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await vi.waitFor(() => {
+      expect(reads(sent)).toBe(2);
+    });
+
+    expect(screen.queryByText('El caso ya muestra el cambio de tu solicitud anterior.')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Enviar otra vez la misma solicitud' }),
+    );
+    expect(
+      await screen.findByText('El caso cambió y ya no permite eso. Te mostramos cómo está ahora.'),
+    ).toBeVisible();
+    const [first, second] = posts(sent);
+    expect(second?.key).toBe(first?.key);
   });
 
   it('finds the open intent again after leaving the case and coming back in the same session', async () => {
