@@ -58,6 +58,88 @@
 - **Llegan después:** el *refresh* con `device_assertion` y `X-Device-Id` con la vinculación del dispositivo (BLK-F1-011), la `Idempotency-Key` automática con el marcaje móvil (BLK-F1-012), y la URL de la tienda en la pantalla de actualización cuando existan las fichas.
 - **Riesgo a verificar en dispositivo:** la redirección HTTPS dentro de `ASWebAuthenticationSession` depende de la versión de iOS (los *callbacks* HTTPS llegaron en iOS 17.4). En iOS 16.4–17.3 hay que comprobar en el iPhone de referencia que el App Link regresa a la app; si no, el plan B es el esquema propio con PKCE solo para esas versiones, con su `PREGUNTA ABIERTA` al dueño.
 
+## 2b. Épocas de la sesión en la app (corrección posterior)
+
+**Qué cambia.** Antes, la app vaciaba su caché solo al pasar a `signedOut`, y `Session.#set('signedIn')` no avisaba cuando el estado anterior también era `signedIn`. Por eso un inicio de sesión de otra persona o de otro tenant sin pasar por `signedOut` conservaba la caché anterior. Ahora la sesión tiene una **época local observable** y cada época tiene su propia caché:
+
+- **`Session.epoch`** (`src/auth/session.ts`) cambia antes de admitir una autenticación nueva, en `signIn`, apenas llegan los tokens. También cambia cuando la sesión termina (salida o expiración) y cuando el servidor dice otra identidad (`restart`). Avisa a sus oyentes aunque el estado siga en `signedIn`. **No** cambia cuando el token solo rota, ni con un inicio de sesión cancelado. El refresco tardío de una sesión anterior ya lo descartaba `#generation`, y no toca la época nueva.
+- **Una caché por época** (`src/epochs.ts`, `src/queryClient.ts`):
+  - `createEpochStore` da un `QueryClient` nuevo a cada época, nunca el de las pantallas sin sesión, y el mismo mientras dura.
+  - `AppProviders` dibuja las pantallas de una sesión dentro de un `QueryClientProvider` con el cliente de su época y la época como `key`. Otra época es otro árbol, sin el estado de pantalla de la anterior.
+  - Las pantallas sin sesión siguen con el cliente de los servicios.
+- **Al terminar una época**, cuando ya se desmontaron sus pantallas, su cliente se retira (`retireClient`). Es el mismo diseño de la web en #582 (`docs/development/blk-f0-010-web-base.md` §5b):
+  - sus mutaciones pendientes pierden sus callbacks de hook y no se reintentan ni empiezan (`EpochMutationCache.canRun`), y la regla de reintento por omisión tampoco reintenta;
+  - sus lecturas se cancelan y su caché se olvida;
+  - la app no tiene hoy efectos globales (navegación tras `await mutateAsync`, avisos) que cercar; `isRetired(client)` queda para el código que los agregue;
+  - lo que el servidor ya aceptó pertenece a esa época: no se revierte ni se repite.
+- **La identidad la da el servidor** (`IdentityGate` en `src/AppProviders.tsx`):
+  - Las pantallas de una época esperan `GET /me/session` y se atan a la identidad que dice el servidor: tenant, persona, roles y permisos (`identityOf`), nunca datos del teléfono.
+  - Si la misma época lee después otra identidad (un refresco que trae otro tenant o permisos), la frontera se cierra (`restart`: otra época) y se verifica de nuevo.
+  - Si no se puede leer la identidad, no se muestra nada de la sesión, solo el error con su código de soporte, «Reintentar» y «Cerrar sesión».
+  - Una lectura posterior rechazada por el servidor (401, 403 u otro 4xx) también deja de mostrar la sesión, aunque antes hubiera una respuesta. Una lectura que falla por la red, por un 429 o por un 5xx es transitoria y conserva las pantallas, como en la regla de la web (comentario `8170225241`).
+  - La actualización obligatoria (426) pasa.
+
+- **El transporte del teléfono también respeta la época** (`sessionTransport` en `src/services.ts`, opción `epoch` de `createNativeTransport` en `packages/api-client/src/mutator/native.ts`; comentario `8170225241`). Cada petición queda ligada a la época en la que se admite, y se comprueba en tres momentos:
+  - después de leer el token, antes de salir: si la época cambió, no sale; es una cancelación (`AbortError`);
+  - cuando llega un 401, antes de cualquier refresco: si la época cambió, la app ve el 401;
+  - después del refresco, antes de volver a enviarla.
+
+  Así, una mutación de A cuyo 401 llega después de que B inició sesión nunca se refresca ni se vuelve a enviar con el token de B. Antes del cambio sí pasaba: `Session.refresh(refused)` devolvía el token vigente de B y el transporte reenviaba la petición. La prueba lo mostró antes de la corrección. El refresco legítimo de la misma sesión sigue igual: una sola vez y la misma petición otra vez. Sin `epoch`, el transporte se porta como antes, y la web no lo usa.
+
+**Por qué.** SEC-003 y AI-01 §4 inv. 9 son invariantes: ningún dato de una persona o un tenant bajo otro, aunque hoy la app no ofrezca cambio de cuenta ni de tenant. Lo pidieron las recomendaciones técnicas del asistente autorizado por Eduardo: comentario `8166798332` (la parte móvil, en este PR aparte), comentario `8167508930` (cerrar también los reintentos de la época anterior) y comentario `8170225241` (el reintento del transporte tras un 401 y el verificador después de una relectura).
+
+**Cola de marcajes sin conexión (D18, RN-007).** En `main` la app todavía no tiene marcaje ni cola: el marcaje en línea llega con BLK-F1-012 y la cola cliente con BLK-F1-014. Nada de este PR descarta ni repite un marcaje. La recomendación técnica del asistente autorizado por Eduardo (comentario `8170225241`) fija las reglas pendientes para 012 y 014. Solo se anotan aquí, no se implementan:
+
+- **La cola es cifrada y durable** (SQLCipher verificado; D18, RN-007, 05 §6.3, 10 BLK-F1-014), distinta de la caché de pantalla y de sus épocas efímeras.
+- **Cada sobre firmado conserva lo que tenía al capturarse:** el tenant, el sujeto (el trabajador acreditado), el dispositivo con su llave, el vínculo vigente, el `deviceSeq` y su idempotencia. El dueño del sobre no se infiere de la sesión que sincroniza, y la evidencia no cambia al cambiar de sesión.
+- **Solo la misma identidad acreditada drena sus propios lotes,** en el ámbito y el dispositivo autorizados. Se conservan las reglas del servidor de BLK-F1-013: identidad a la captura, revocación posterior, FIFO y rechazos.
+- **El kiosco es otra frontera:** su identidad de dispositivo y su autorización de sincronización son distintas, y nunca se reutiliza la sesión de un trabajador para otros.
+- **Cerrar la sesión con pendientes sigue bloqueado** (10).
+- **Si una expiración, una revocación o un cambio forzado lo impone,** se protege la cola y se bloquea su exposición y su sincronización bajo otra identidad. Los pendientes se conservan, con una ruta de recuperación o soporte según la política aprobada.
+- **Nunca hay borrado automático, nueva firma ni reenvío cruzado.** «Nunca descartar por un cambio de sesión» no significa retención indefinida, ni saltarse la retención, ARCO o los rechazos normativos, ni garantizar que el servidor lo acepte.
+- **La interfaz confirma un marcaje solo después de guardarlo de forma durable.** Mantiene el estado incierto y la deduplicación, sin fabricar hora ni recibo.
+- **Pruebas pendientes:**
+  - sin conexión al arrancar con una identidad ya acreditada y un vínculo válido; sin identidad o sin vínculo, la captura se niega;
+  - A captura y pierde la sesión, B no ve ni drena lo de A, A vuelve y reanuda FIFO sin duplicados;
+  - reinicio, o almacén no disponible;
+  - expiración, revocación y traslado;
+  - dos tenants;
+  - respuesta perdida;
+  - sincronización concurrente.
+- **Riesgo con el modo sin conexión:** hoy `IdentityGate` exige `GET /me/session` antes de mostrar la sesión. 012 y 014 deben diseñar una frontera sin conexión mínima y acreditada (la identidad acreditada antes y su vínculo vigente) que no convierta `IdentityGate` en un atajo ni obligue a tener red en cada captura.
+
+**Límites.**
+
+- El teléfono solo cierra la frontera cuando conoce el cambio: un inicio de sesión, una salida, una expiración o una lectura de `GET /me/session` con otra identidad. Una garantía más fuerte requiere el vínculo de sesión del lado del servidor del comentario `8168195806`, que queda como propuesta de contrato aparte (07, 05 y 08) y no se implementa aquí. En la app corresponde a su contexto de Bearer y dispositivo, no a la cookie y el `X-CSRF` de la web: la identidad y el permiso los decide el servidor, con transición de versiones de autorización, error tipado, rechazo sin efecto y nunca un reenvío bajo otra identidad (comentario `8170225241`).
+- Un cambio de alcance que la sesión no muestra lo revalida el servidor en cada petición.
+- `canRun` es interno de TanStack Query 5 (declarado en sus tipos) y una prueba lo cubre.
+
+**Pruebas.**
+
+- `__tests__/session.test.ts` (+5): otra persona sin pasar por `signedOut` (época nueva, oyentes avisados, sus tokens); un inicio de sesión cancelado conserva época y sesión; la rotación del token conserva la época; un refresco tardío de la sesión anterior no toca la nueva y se revoca; la expiración y `restart` cambian la época. Una prueba existente ahora registra estado y época.
+- `__tests__/app.test.tsx` (+4):
+  - otra persona sin `signedOut`: caché nueva y la anterior retirada y vacía;
+  - la misma persona en otro tenant dentro de la misma época: la frontera se cierra, la época avanza y se verifica de nuevo;
+  - la rotación del token conserva el cliente y no relee;
+  - una lectura pendiente al cerrar sesión: su cliente queda retirado y la respuesta tardía no queda en ninguna caché.
+- `__tests__/transport.test.ts` (4), con el transporte real de la librería (`sessionTransport`) y una red simulada:
+  - una mutación de A con su 401 detenido, B inicia sesión, se suelta el 401: la app ve el 401 y no sale ninguna petición con el token de B;
+  - una petición de A cuyo token se leyó antes de que B iniciara sesión no sale;
+  - control: el refresco normal de A sigue enviando una vez más con el token nuevo;
+  - la salida o la expiración con el 401 detenido no reenvían.
+
+  Sin el cambio de `native.ts`, fallan las dos primeras: la mutación de A se reenviaba con el token de B y respondía 200.
+- `packages/api-client/src/mutator/native.test.ts` (+3): con `epoch`, un 401 que llega en otra época no refresca ni reenvía; una época que cambia durante el refresco no reenvía y una que cambia al leer el token no envía; una época que se mantiene refresca y reenvía como antes.
+- `__tests__/app.test.tsx`, el verificador después de una relectura (4 casos): un 403 o un 401 que no es del token ocultan la sesión; un 503 o un 429 la conservan. Sin el cambio, fallan los dos rechazos.
+- `__tests__/epochs.test.ts` (5):
+  - la identidad y su orden;
+  - el almacén y `bind`;
+  - una mutación retirada no llama su `onSuccess` ni escribe;
+  - con el transporte del teléfono y una red simulada, un fallo reintentable detenido, el cambio de época y los temporizadores no sacan otro intento ni de la mutación ni de la lectura.
+- Cada parte se quitó a mano y fallaron pruebas: la época en `signIn` (3), el retiro al cerrar sesión (1), el `restart` del verificador (1), el retiro de callbacks (1), `canRun` (1), y la cancelación con la limpieza (3).
+
+**Rollback:** revertir el PR. No toca datos, contrato ni servidor. Al revertirlo vuelve la caché que solo se vacía al pasar a `signedOut`.
+
 ## 3. Lo que espera al dueño
 
 - **Cuentas**: Apple Developer, Google Play Console y el proyecto de EAS con su *token* (secreto del repositorio para el build `preview`), y el certificado de firma de OTA (la llave privada queda con el dueño).
