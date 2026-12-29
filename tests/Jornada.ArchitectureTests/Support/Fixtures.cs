@@ -133,6 +133,9 @@ internal static class Fixtures
     /// <summary>Rule 5: a stand-in for a provider of ADO.NET (local types in the <c>Microsoft.Data.SqlClient</c> namespace) used outside a *Reader class, and inside one.</summary>
     public const string R5Provider = "Jornada.Modules.FxR5Provider";
 
+    /// <summary>Rule 12: local stand-ins of facial recognition SDKs used by a module, and the facial port used outside its one evaluator.</summary>
+    public const string FaceViolator = "Jornada.Modules.FxFaceViolator";
+
     /// <summary>The fixtures with the given assembly names, as the rules see them.</summary>
     public static ArchitectureSubject Subject(params string[] assemblyNames) =>
         new(assemblyNames.Select(name => Assembly.Load(new AssemblyName(name))));

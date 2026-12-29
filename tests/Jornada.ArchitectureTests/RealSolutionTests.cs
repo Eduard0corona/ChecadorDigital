@@ -383,6 +383,14 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void R12_the_module_that_holds_the_selfies_never_reaches_a_facial_recognition_service()
+    {
+        // D11, ADR-007 §5, RF-VER-008 CA2 (BLK-F1-023): the rule fails as vacuous if no assembly of TimeTracking is inspected.
+        ArchitectureRules.NoFacialRecognition(RealSolution.Subject, ArchitectureRules.SelfieModule).ShouldBeNone("Rule 12 (BLK-F1-023)");
+        RealSolution.Subject.AssemblyNames.ShouldContain("Jornada.Modules.TimeTracking.Contracts");
+    }
+
+    [Fact]
     public void R7_integration_events_carry_only_ids_and_enumerations()
     {
         ArchitectureRules.IntegrationEvents(RealSolution.Subject).ShouldBeNone("Rule 7 (05 §3.5)");

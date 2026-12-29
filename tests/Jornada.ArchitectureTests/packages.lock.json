@@ -1046,6 +1046,9 @@
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
+      "jornada.modules.fxfaceviolator": {
+        "type": "Project"
+      },
       "jornada.modules.fxprojectlist": {
         "type": "Project",
         "dependencies": {

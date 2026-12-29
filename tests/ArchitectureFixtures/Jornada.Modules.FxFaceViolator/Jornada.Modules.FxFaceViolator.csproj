@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F1-023, parte 23a), regla 12 (D11, ADR-007 §5, RF-VER-008 CA2): el módulo que guarda las selfies nunca llega a un servicio de
+    reconocimiento facial. Ningún SDK facial está en este repositorio (ni debe estarlo), así que el fixture declara TIPOS LOCALES en los espacios de nombres de
+    esos SDK (Azure.AI.Vision.Face, Amazon.Rekognition, Google.Cloud.Vision.V1 y un tipo con Face en Azure.AI.Vision.ImageAnalysis) y los usa: la regla los
+    reconoce por el espacio de nombres y el nombre, que son los de los paquetes reales. No agrega ningún paquete. También el puerto de la fase 2
+    (IFaceVerificationProvider), que solo FaceVerificationEvaluator puede usar. Lo que no debe reportarse: un cliente de análisis de imagen sin Face y el
+    evaluador permitido.
+    CA1812: los tipos internal existen solo para ser analizados; nadie los instancia. CA1822/IDE0060: los imitadores nunca se ejecutan.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812;CA1822;IDE0060</NoWarn>
+  </PropertyGroup>
+
+</Project>

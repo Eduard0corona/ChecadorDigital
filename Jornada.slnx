@@ -92,6 +92,7 @@
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider.Contracts/Jornada.Modules.FxProvider.Contracts.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxClean/Jornada.Modules.FxClean.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxClean.Contracts/Jornada.Modules.FxClean.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxFaceViolator/Jornada.Modules.FxFaceViolator.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Violator/Jornada.Modules.FxR1Violator.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR2Violator/Jornada.Modules.FxR2Violator.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Violator/Jornada.Modules.FxR3Violator.csproj" />
