@@ -35,6 +35,8 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
 {
     private const string Explanation = "Los marcajes del martes y del jueves coinciden con la bitácora de vigilancia.";
 
+    private const string OtherExplanation = "El reloj checador estuvo en mantenimiento y los registros manuales coinciden.";
+
     private static readonly DateOnly Monday = new(2027, 1, 11);
 
     private static readonly Instant Now = Instant.FromUtc(2027, 1, 19, 18, 30);
@@ -121,6 +123,13 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         (await world.SendAsync(world.Hilda, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
         var events = await world.RowsAsync("SELECT Id FROM att.AttendanceEvent ORDER BY RecordedAtUtc;");
 
+        // Another case of the tenant, of another worker, taken and closed with its own explanation: none of it reaches the detail of Beto's case (revisión
+        // 5083799620: the history is of this case and its worker).
+        var other = await world.CaseAsync(world.IvanEmployee, Monday, """["2027-01-13"]""");
+        (await world.SendAsync(world.Hilda, other, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Hilda, other, "resolve", NoChange(OtherExplanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.CountsAsync()).ShouldBe((5, 2), "control: both cases wrote their events and notes");
+
         // The transitions, the oldest first, with who acted by name and the explanation of the close; the opening comes from the objection (openedAt).
         var detail = await DetailAsync(world.Hilda, world.Case);
         Same(detail["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = "Persona de prueba" });
@@ -131,6 +140,7 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
             Step((Guid)events[2]["Id"]!, "NoChangeNeeded", "InProgress", "Resolved", "2027-01-19T18:33:00.000Z", "Persona de prueba",
                 new JsonObject { ["state"] = "Available", ["text"] = Explanation })));
         detail.ToJsonString().ShouldNotContain(world.HildaUser.ToString(), Case.Insensitive, "who acted goes by name, never by the id of their account");
+        detail.ToJsonString().ShouldNotContain("mantenimiento", Case.Insensitive, "the explanation of the other case");
 
         // The list shows neither the transitions nor the explanation.
         using (var list = await world.Hilda.GetAsync(new Uri("/api/v1/timesheet-objection-cases", UriKind.Relative), Token))
@@ -148,11 +158,11 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         Same(left["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = null }); // the same rule (5083796656)
 
         // The retention suppresses the text (as its signed procedure writes it): the close says so, its transition stays.
-        await world.ExecuteAsync("UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME();");
+        await world.ExecuteAsync("UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE SubjectId = @case;", ("@case", world.Case));
         var suppressed = await DetailAsync(world.Hilda, world.Case);
         Same(suppressed["history"]![2]!["explanation"]!, new JsonObject { ["state"] = "Suppressed", ["text"] = null });
         suppressed["history"]!.AsArray().Count.ShouldBe(3);
-        world.NamesNothing(Explanation);
+        world.NamesNothing(Explanation, OtherExplanation);
     }
 
     [Fact]

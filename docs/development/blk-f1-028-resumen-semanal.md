@@ -1344,7 +1344,7 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 ### Decisiones y `SUPUESTO:` de la parte
 
 - `SUPUESTO:` (`PA-028-52`, comentario `8178846877`, puntos 1 a 4) **lee el detalle quien ya lo leía:** `Timesheet.Manage` con el cruce de D63 de 28f-1a y el mismo `404` para un caso ausente, ajeno o fuera de alcance. Jefes con `Timesheet.View`, nómina, auditoría y soporte no leen casos. La lista no cambia: no lleva transiciones ni explicaciones.
-- `SUPUESTO:` **un tope de 100 transiciones** con `historyComplete`, en lugar de un cursor: cada transición es una toma o un cierre de una persona de RH. Si un caso llegara a más, el cursor ligado al caso y al alcance se agrega sin romper el contrato.
+- `SUPUESTO:` **un tope de 100 transiciones** con `historyComplete`, en lugar de un cursor: cada transición es una toma o un cierre de una persona de RH. El tope no tiene prueba de integración propia (101 transiciones de un caso); queda para la parte que agregue el cursor. Si un caso llegara a más, el cursor ligado al caso y al alcance se agrega sin romper el contrato.
 - `PREGUNTA ABIERTA:` **el `userId` del asignado** (`assignedTo.userId`, contrato de 28f-1a) se conserva, aun cuando el asignado salió del tenant y su nombre ya no se muestra (revisión `5083796656`). Quitarlo cambiaría un contrato ya publicado; queda para la ratificación de `PA-028-52`.
 - `SUPUESTO:` **la identidad de quien salió del tenant no se recupera.** Recuperar la identidad histórica de un exmiembro sería un contrato de auditoría aparte, con justificación y ratificación de privacidad, fuera de 28g-2b.
 - El acceso ARCO del trabajador conserva su contrato (`actorWithheld`): esta vista de RH no lo cambia.
@@ -1364,7 +1364,7 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 ### Pruebas
 
 - `tests/Jornada.Modules.Attendance.Tests/Timesheets/ObjectionCaseExplanationTests.cs` (3 pruebas): la explicación de este caso con su texto; una suprimida sin texto; una ausente, de otro caso, de otro trabajador, de otro tipo o sin texto ni supresión es `Missing`.
-- `tests/Jornada.IntegrationTests/TimesheetCaseTransitionTests.cs` (1 prueba nueva): Hilda toma el caso, Iván lo retoma y Hilda lo cierra con su explicación; el detalle da las tres transiciones con su nombre y la explicación `Available`; la lista no las trae; Iván sale del tenant y su transición queda sin nombre; la retención suprime el texto y el cierre dice `Suppressed`. **No se corrió aquí:** necesita SQL Server (job de CI); compila.
+- `tests/Jornada.IntegrationTests/TimesheetCaseTransitionTests.cs` (1 prueba nueva): Hilda toma el caso, Iván lo retoma y Hilda lo cierra con su explicación; otro caso del tenant, de otro trabajador, se toma y se cierra con otra explicación y nada de él llega al detalle (revisión `5083799620`); el detalle da las tres transiciones con su nombre y la explicación `Available`; la lista no las trae; Iván sale del tenant y su transición queda sin nombre; la retención suprime el texto y el cierre dice `Suppressed`. **No se corrió aquí:** necesita SQL Server (job de CI); compila.
 
 ### Comandos y evidencia
 
