@@ -1,4 +1,4 @@
-import { createNativeTransport, setApiTransport } from '@jornada/api-client';
+import { createNativeTransport, setApiTransport, type ApiTransport } from '@jornada/api-client';
 import type { QueryClient } from '@tanstack/react-query';
 import { createActivationClient, type ActivationClient } from './auth/activation';
 import { createOidcClient } from './auth/oidc';
@@ -36,14 +36,26 @@ export function createServices(config: AppConfig | null): AppServices {
 
   const now = () => Date.now();
   const session = new Session(createOidcClient(config, now), secureTokenStore, now);
-  setApiTransport(
-    createNativeTransport({
-      baseUrl: config.apiBaseUrl,
-      appVersion: config.appVersion,
-      accessToken: () => session.accessToken(),
-      refresh: (refused) => session.refresh(refused),
-    }),
-  );
+  setApiTransport(sessionTransport(session, config));
   const activation = createActivationClient(config.issuer, (input, init) => fetch(input, init));
   return { session, activation, upgrade, queryClient, epochs };
+}
+
+/**
+ * The transport of the phone for every function of @jornada/api-client: Bearer from the session, `X-App-Version`, one refresh after a 401, and each
+ * request bound to the epoch it was admitted in, never sent, refreshed or sent again under another (comment 8170225241).
+ */
+export function sessionTransport(
+  session: Session,
+  config: Pick<AppConfig, 'apiBaseUrl' | 'appVersion'>,
+  send?: typeof fetch,
+): ApiTransport {
+  return createNativeTransport({
+    baseUrl: config.apiBaseUrl,
+    appVersion: config.appVersion,
+    accessToken: () => session.accessToken(),
+    refresh: (refused) => session.refresh(refused),
+    epoch: () => session.epoch,
+    ...(send === undefined ? {} : { fetch: send }),
+  });
 }

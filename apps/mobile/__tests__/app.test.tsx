@@ -3,10 +3,11 @@ import { createNativeTransport, setApiTransport, type ApiTransport } from '@jorn
 import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactModule from 'react';
+import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import type * as ReactNativeModule from 'react-native';
 import { Linking } from 'react-native';
-import { PaperProvider } from 'react-native-paper';
+import { PaperProvider, Text } from 'react-native-paper';
 import IndexScreen from '../app/index';
 import { AppProviders } from '../src/AppProviders';
 import {
@@ -164,12 +165,13 @@ function services(options: {
   return { app, oidc, api, session, activation };
 }
 
-async function renderApp(app: AppServices) {
+async function renderApp(app: AppServices, extra?: ReactNode) {
   await render(
     <I18nextProvider i18n={i18n}>
       <PaperProvider theme={lightTheme}>
         <AppProviders services={app}>
           <IndexScreen />
+          {extra}
         </AppProviders>
       </PaperProvider>
     </I18nextProvider>,
@@ -747,4 +749,50 @@ describe('the epochs of the session in the app (recommendation of the authorized
     expect(pending?.getQueryCache().getAll()).toHaveLength(0);
     expect(app.queryClient.getQueryCache().getAll()).toHaveLength(0);
   });
+
+  it.each([
+    ['a 403', 403, false],
+    ['a 401 that is not of the token', 401, false],
+    ['a 503', 503, true],
+    ['a 429', 429, true],
+  ])(
+    'after an earlier answer, a later read of /me/session refused with %s shows nothing of the session unless it is transient (comment 8170225241)',
+    async (_case, status, kept) => {
+      let failing = false;
+      const { app } = services({
+        stored: 'refresh-0',
+        api: () =>
+          Promise.resolve(
+            failing
+              ? json(
+                  { status, code: status === 401 ? 'ReauthenticationRequired' : 'Refused' },
+                  status,
+                )
+              : json(sessionBody),
+          ),
+      });
+      await renderApp(app, <Text>Datos de la sesión</Text>);
+      expect(await screen.findByText('Datos de la sesión')).toBeOnTheScreen();
+
+      failing = true;
+      const client = app.epochs.current();
+      await act(() => client?.invalidateQueries() ?? Promise.resolve());
+
+      await waitFor(() => {
+        expect(client?.getQueryState(['/api/v1/me/session'])?.status).toBe('error');
+      });
+      if (kept) {
+        expect(screen.getByText('Datos de la sesión')).toBeOnTheScreen();
+      } else {
+        await waitFor(() => {
+          expect(screen.queryByText('Datos de la sesión')).toBeNull();
+        });
+        expect(
+          screen.getByText(
+            'No pudimos comprobar tu sesión. Revisa tu conexión e intenta de nuevo.',
+          ),
+        ).toBeOnTheScreen();
+      }
+    },
+  );
 });

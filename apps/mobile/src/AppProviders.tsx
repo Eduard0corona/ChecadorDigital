@@ -84,7 +84,8 @@ export function AppProviders({
 /**
  * The screens of an epoch wait for who the server says the session is (`GET /me/session`, never data of the phone). When the same epoch later reads
  * another identity (a refresh that brought another person, tenant or authorization context), the boundary closes: another epoch, and the identity is
- * read again. When it cannot be read, nothing of the session is shown but the way to retry or sign out. The mandatory update goes through.
+ * read again. When it cannot be read, or a later read is refused, nothing of the session is shown but the way to retry or sign out; a later read
+ * that fails for the network, 429 or 5xx keeps the screens. The mandatory update goes through.
  */
 function IdentityGate({
   session,
@@ -108,7 +109,11 @@ function IdentityGate({
     }
   }, [identity, epochs, epoch, session]);
 
-  if (upgradeRequired || known) {
+  // A refusal of the server (401, 403, any other 4xx) after an earlier answer is a loss of authorization: nothing of the session is shown, whatever was
+  // read before. No answer, 429 or 5xx is transient, and the screens stay with what the server said (comment 8170225241; the rule of the web).
+  const refused =
+    me.isError && !(me.error.isNetworkError || me.error.status === 429 || me.error.status >= 500);
+  if (upgradeRequired || (known && !refused)) {
     return children;
   }
 

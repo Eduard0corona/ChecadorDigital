@@ -15,6 +15,22 @@ export interface NativeTransportOptions {
   refresh: (refused: string) => Promise<string | null>;
   /** The fetch to use (a test gives its own); the global one by default. */
   fetch?: typeof fetch;
+  /**
+   * The epoch of the session (recommendation of the authorized assistant of Eduardo, comment 8170225241): each request is bound to the one in force when
+   * it is admitted, and it neither goes out, nor refreshes, nor goes again once another epoch began (another person, a sign-out, an expiry). Without it,
+   * every request is of one session.
+   */
+  epoch?: () => number;
+}
+
+/**
+ * The request of an epoch that ended before it went out: it never goes out under the next one. A cancellation (its name is `AbortError`, which
+ * `apiFetch` lets through as it is): nothing was sent, and nothing of the epoch before is shown any longer.
+ */
+function epochEnded(): Error {
+  const error = new Error('The session of this request ended before it was sent.');
+  error.name = 'AbortError';
+  return error;
 }
 
 /**
@@ -49,6 +65,10 @@ async function tokenRefused(response: Response): Promise<boolean> {
  * refuses the token comes from the authentication of the API, before any endpoint runs, so the first request did nothing. Retries for the network stay
  * with the caller (TanStack Query retries only reads).
  *
+ * With `epoch`, a request bound to an epoch that ended is never sent, refreshed or sent again under the next one: it is checked after the token is
+ * read (before the first request), when a 401 arrives (before any refresh) and after the refresh (before the request goes again). A 401 of an epoch
+ * that ended reaches the app as it is; what the server already did with the first request stays done.
+ *
  * The token never leaves the origin of the API: a URL that resolves to another origin is refused before any request. The refresh with
  * `device_assertion`, `X-Device-Id` and the automatic `Idempotency-Key` of 07 §6 arrive with the binding of the device (BLK-F1-011, BLK-F1-012).
  */
@@ -79,13 +99,24 @@ export function createNativeTransport(options: NativeTransportOptions): ApiTrans
       return send(target.href, { ...init, headers, credentials: 'omit' });
     };
 
+    const admitted = options.epoch?.();
+    const current = () => options.epoch === undefined || options.epoch() === admitted;
     const token = await options.accessToken();
+    if (!current()) {
+      throw epochEnded();
+    }
+
     const response = await request(token);
     if (response.status !== 401 || token === null || !(await tokenRefused(response))) {
       return response;
     }
 
+    // Never a refresh, nor the token of the session in force, for a request of the session before.
+    if (!current()) {
+      return response;
+    }
+
     const fresh = await options.refresh(token);
-    return fresh === null ? response : request(fresh);
+    return fresh === null || !current() ? response : request(fresh);
   };
 }
