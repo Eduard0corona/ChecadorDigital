@@ -62,7 +62,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 
 | `code` | HTTP | Cuándo |
 |---|---|---|
-| `ValidationFailed` | 400 | Forma inválida (incluye `errors`) |
+| `ValidationFailed` | 400 | Forma inválida (incluye `errors`); en la selfie, cuerpo vacío o `Content-Digest` ausente, mal formado o que no corresponde a los bytes, sin cambiar la evidencia |
 | `Unauthenticated` | 401 | Sin sesión o token inválido |
 | `ReauthenticationRequired` | 401 | Acción sensible sin `auth_time` ≤ 10 min; cabecera `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600` (05 §8.3) |
 | `MfaRequired` | 401 | Rol con MFA obligatoria sin `amr` de segundo factor |
@@ -89,8 +89,9 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `KioskRevoked` | 403 | Kiosco revocado (llamadas nuevas) |
 | `PairingCodeInvalid` | 422 | Código de emparejamiento inválido, vencido o usado (mensaje genérico) |
 | `ActivationCodeInvalid` | 422 | Código de activación inválido o vencido (host de identidad) |
-| `SelfieHashMismatch` | 422 | El SHA-256 de la imagen no coincide con `selfieSha256` firmado |
-| `SelfieAlreadyStored` | 409 | La evidencia ya fue recibida |
+| `SelfieHashMismatch` | 422 | El SHA-256 de la imagen no coincide con `selfieSha256` firmado, con el `Content-Digest` correcto y la evidencia pendiente (`AwaitingUpload` o `HashMismatch`); un digest de transporte ausente o roto es `ValidationFailed` |
+| `SelfieAlreadyStored` | 409 | La evidencia ya está guardada (`Stored` o `Reencoded`) y llegan otros bytes válidos; no se sobrescribe ni se dice qué hay guardado. La misma foto firmada responde `204` (idempotente) |
+| `SelfieRetentionEnded` | 409 | La evidencia está `Deleted` o su retención venció de forma verificada (también la que nunca se recibió): terminal; el `PUT` no la resucita, no guarda nada ni amplía el plazo (`Punches_UploadSelfie`) |
 | `CorrectionInvalidSequence` | 422 | La simulación de RN-022 con el valor propuesto queda inválida (RN-160) |
 | `CorrectionWindowExpired` | 422 | Fuera de `employee_request_window_days` (RN-166) |
 | `CorrectionContentMismatch` | 409 | El `contentSha256` enviado no coincide con la versión vigente (lo que vio el trabajador cambió) |
@@ -117,11 +118,11 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `PreconditionRequired` | 428 | `PUT` sin `If-Match` |
 | `ConcurrencyConflict` | 412 | `If-Match` no coincide con la versión actual |
 | `PayloadTooLarge` | 413 | Excede límites de §1.1 (lote > 50 elementos: `SyncBatchTooLarge`) |
-| `UnsupportedMediaType` | 415 | Tipo de contenido no permitido (selfie distinta de `image/jpeg`) |
+| `UnsupportedMediaType` | 415 | Tipo de contenido no permitido (selfie distinta de `image/jpeg`, fuera del perfil cerrado o que no se puede guardar sin cambiar cómo se ve, 05 §7.5) |
 | `UnsupportedAppVersion` | 426 | Versión de app no soportada (**nunca** en `/sync/*` ni `/time`, RNF-028) |
 | `RateLimited` | 429 | Cuota agotada; `Retry-After` |
 | `TenantSuspended` | 403 | Tenant suspendido: solo lectura y exportaciones (RF-PLT-005; marcaje según PA-12) |
-| `ServiceUnavailable` | 503 | Dependencia caída, función deshabilitada en el ambiente o contención transitoria sin efectos (p. ej. el bloqueo `imports:{TenantId}` del `commit` que no llega a tiempo, resolución del dueño del 26-dic-2026, PR #551); `Retry-After` |
+| `ServiceUnavailable` | 503 | Dependencia caída, función deshabilitada en el ambiente o contención transitoria sin efectos (p. ej. el bloqueo `imports:{TenantId}` del `commit` que no llega a tiempo, resolución del dueño del 26-dic-2026, PR #551); `Retry-After`. En la selfie, también un resultado incierto de Storage o SQL, o un estado o una política que no se pueden verificar: nunca un `204` falso |
 
 ### 1.4 Idempotencia
 
@@ -201,7 +202,7 @@ El WAF limita por IP antes (SEC-055). Planes Empresarial pueden ampliar `tenant-
 
 ### 1.11 Archivos
 
-- **Selfie-evidencia:** `PUT /punches/{clientPunchId}/selfie` directo a la API (05 §6.4, §7.5): la API verifica tipo real, EXIF y hash, cifra con CEK por objeto y escribe en Blob. **No** se emiten URL SAS para selfies (el contenido se cifra en la aplicación; cumple la intención de SEC-035).
+- **Selfie-evidencia:** `PUT /punches/{clientPunchId}/selfie` directo a la API (05 §6.4, §7.5): la API verifica el tipo real, el hash firmado y el perfil cerrado del JPEG, quita los metadatos sin recodificar (o responde 415 si quitarlos cambiaría la imagen), cifra con una CEK por objeto y escribe en Blob. **No** se emiten URL SAS para selfies (el contenido se cifra en la aplicación; cumple la intención de SEC-035).
 - **Importaciones CSV (D57; resolución delegada del dueño del 12-dic-2026, PR #336):** **por la API, sin SAS**. `POST /imports` es **una sola** petición *multipart* (el campo `kind` y una sola parte de archivo) que recibe el CSV completo, persiste la importación y responde `202` con `Location`; no hay paso `complete`.
   - **Orden:** (1) autorización y política `imports` de §1.7 (si la petición excede un límite de subida, `429` con `Retry-After` antes de leer el cuerpo); (2) reserva de subida en SQL (06 ENT-ImportJob) y de la `Idempotency-Key` (§1.4); (3) lectura en *streaming*, sin *buffering* del cuerpo completo, al contenedor privado `imports` (05 §13.5) con prefijo `{tenantId}/` y nombre aleatorio, calculando el SHA-256 y contando los bytes mientras escribe; (4) una transacción, bajo el bloqueo por tenant de la reserva, que comprueba con *compare-and-set* que la reserva de subida y la de la `Idempotency-Key` siguen siendo de esta petición (si no, se revierte sin `202`, §1.4), registra la idempotencia, crea el `ImportJob` en `Uploaded`, cierra la reserva y encola la validación (Outbox + Hangfire).
   - **Tamaño:** ≤ 20 MB de CSV (20,971,520 bytes) y ≤ 25 MB de cuerpo HTTP (26,214,400 bytes, con los encabezados y todas las partes del *multipart*). Exceder cualquiera de los dos responde **413** `PayloadTooLarge`: antes de leer si `Content-Length` ya lo declara y, si no, en cuanto el conteo durante la lectura lo pasa, también con `Transfer-Encoding: chunked` o con un *multipart* mal formado. Un *multipart* inválido que no excede el tamaño responde 400 `ValidationFailed`. El gateway aplica a esta ruta una política WAF propia sin desactivar la inspección (ADR-009); como el WAF no garantiza inspeccionar todo el cuerpo, la API y el Worker validan el contenido completo.
@@ -452,7 +453,16 @@ Respuestas:
 - `422 PunchRejected` con `reason` (`SignatureInvalid`, `UnknownDevice`, `MalformedEnvelope`, `EmployeeDeviceMismatch`): no atribuible, va a `RejectedSubmission`.
 - Un marcaje con verificación fallida **no** es error: `201` con `"status": "UnderReview"` y `statusReasonCategory` (`LocationNotVerified`, `TimeNotVerified`, `DeviceNotVerified`, `IdentityNotVerified`, `OutOfSequence`) — el trabajador ve la categoría, no la heurística (RN-143).
 
-**`PUT /punches/{clientPunchId}/selfie`:** cuerpo binario `image/jpeg`; cabecera `Content-Digest: sha-256=:<base64>:` (RFC 9530). `204` si el hash coincide con `selfieSha256` firmado (si traía EXIF se recodifica y se marca `EvidenceReencoded`, SEC-043); `409 SelfieAlreadyStored`; `422 SelfieHashMismatch` (el dispositivo la marca fallida; no se reintenta); `404` si el marcaje aún no se sincroniza (reintentar después del `Accepted`); `413`, `415`.
+**`PUT /punches/{clientPunchId}/selfie`** (propuesta del 26-dic-2026 de BLK-F1-023, partes 23a y 23b; la confirma la fusión de su PR de documentación, sin `D##`): cuerpo binario `image/jpeg`; cabecera `Content-Digest: sha-256=:<base64>:` (RFC 9530; solo esta forma: un algoritmo y base64 canónico de 32 bytes). `Content-Digest` verifica el **transporte**, no la identidad: la foto la identifica el `selfieSha256` firmado (`DeclaredSha256`, 06). Orden de las comprobaciones:
+1. **Identidad, autorización y tenant**, antes de leer el estado de la evidencia o su `DeclaredSha256`. Un marcaje de otro tenant o fuera del alcance del actor es siempre `404` (§1.3); también `404` si el marcaje aún no se sincroniza (reintentar después del `Accepted`).
+2. **La petición, sin mirar la evidencia:** `413 PayloadTooLarge` antes de consumir más de 2 MB (por `Content-Length` o en cuanto la lectura lo pasa); `400 ValidationFailed` si el cuerpo está vacío o `Content-Digest` falta, está mal formado o no corresponde a los bytes recibidos: no cambia la evidencia y nunca es `HashMismatch`. El `400` no es una falla temporal: el dispositivo corrige la cabecera o la transferencia y reenvía **los mismos bytes firmados**, con un número acotado de intentos, y no repite indefinidamente una petición idéntica que ya recibió `400`; `429` y `503` se repiten después de `Retry-After` y dentro del plazo vigente (03 RN-143).
+3. **Retención terminada:** evidencia `Deleted`, o con vencimiento efectivo verificado (también la que nunca se recibió) → `409 SelfieRetentionEnded`, terminal: nada se guarda para borrarlo después, y un `PUT` no resucita la evidencia ni amplía el plazo. Un plazo nominal vencido no prueba que no haya una retención (D28, BLK-F2-001): si el estado o la política no se pueden verificar, `503`.
+4. **Ya guardada** (`Stored` o `Reencoded`): `204` idempotente si coinciden el `DeclaredSha256` (no el hash de lo guardado) y el digest validado, dentro de la ventana efectiva y con la autorización vigente, sin volver a guardar, cifrar ni señalar y sin repetir fecha ni retención; con otros bytes válidos, `409 SelfieAlreadyStored`, sin sobrescribir ni decir qué hay guardado.
+5. **Pendiente** (`AwaitingUpload` o `HashMismatch`): `422 SelfieHashMismatch` **solo** si el digest de transporte es correcto y el SHA-256 difiere del `selfieSha256` firmado (`AwaitingUpload` → `HashMismatch`; en `HashMismatch` no cambia); `415 UnsupportedMediaType`, sin cambio de estado, si los bytes firmados no son `image/jpeg`, están fuera del perfil cerrado o no se pueden guardar sin cambiar cómo se ven (05 §7.5): la evidencia sigue esperando y la persigue el *watchdog*. Si no, se quitan los metadatos sin recodificar, se cifra, se escribe y responde `204` (`Stored`, o `Reencoded` con `EvidenceReencoded` encadenada como `PunchSignalAdded`, 06 §3.6.1).
+
+- **`HashMismatch` no es terminal en el servidor.** El `422` es final para esos bytes en el dispositivo: no reintenta en bucle, no captura otra foto para sustituir la firmada ni cambia el sobre. El original correcto solo llega por un flujo de recuperación autorizado antes del cierre de la retención (`HashMismatch` → `Stored` o `Reencoded`); una repetición equivocada no escribe nada. Ni `415` ni un digest erróneo son `HashMismatch`.
+- **`503 ServiceUnavailable`** (`Retry-After`) si Storage o SQL fallan o su resultado es incierto: antes de un `204`, el servidor reconcilia esa misma ejecución por identidad, versión y hash del objeto; nunca un `204` falso ni un segundo blob. La concurrencia y la retención van bajo CAS y *fence*, y nunca se borra el objeto de otro intento.
+- Los errores son genéricos: no llevan hashes, bytes, rutas ni el estado de otra evidencia. Ninguna respuesta toca el marcaje: una foto que no llega o no coincide nunca descarta un marcaje real ni lo cambia a rechazado (D18), y termina, a lo más, en una señal y una revisión (03 RN-143, RN-144).
 
 **`GET /punches/{punchId}/receipt`** → `{"folio","type","occurredAt","local",…,"workSite","municipality","method":"Geofence + foto","status","fingerprint","verificationCode":null}`; el comprobante provisional offline lo arma la app y se reemplaza al sincronizar.
 
@@ -996,7 +1006,7 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 - **Disparadores:** tras cada marcaje, al volver a primer plano, al recuperar red, cada 60 s con la app abierta y pendientes; tareas en segundo plano solo como oportunidad (RF-MAR-007).
 - **Backoff** exponencial con *jitter* completo de 1 s a 5 min; respeta `Retry-After`; un solo envío en curso por dispositivo.
 - **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada; huecos de `deviceSeq` → `SequenceGap` (`Low`).
-- **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días; si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
+- **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días contados desde la hora confiable de captura (03 RN-143); `429` y `503` se repiten con los mismos bytes después de `Retry-After` y dentro del plazo; tras un `400` el dispositivo corrige la cabecera o la transferencia y reenvía los mismos bytes firmados con un límite de intentos, sin repetir una petición idéntica; `409` y `422` son finales para esos bytes (§3, `Punches_UploadSelfie`). Si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
 - **Dispositivo revocado o reemplazado:** si el trabajador inicia sesión de nuevo en el mismo teléfono, la cola se envía y los marcajes capturados antes de la revocación se aceptan con `DeviceRevokedAfterCapture` (SEC-018). Un **kiosco revocado** puede pedir tokens con alcance restringido `kiosk:drain` durante 7 días, que solo permiten `/sync/punches` con capturas anteriores a la revocación (RF-ADM-016: "su cola pendiente se sincroniza aunque haya sido desactivado después"); **no** si el motivo de la revocación es `Compromised` (05 §7.4), porque un kiosco robado podría fabricar capturas con fecha anterior.
 
 ### 4.7 Relojes y hora confiable
@@ -1275,8 +1285,14 @@ paths:
       tags: [API-Punches]
       summary: Subir la selfie-evidencia de un marcaje ya aceptado
       description: >-
-        La API verifica tipo real y EXIF, compara el SHA-256 con selfieSha256 firmado, cifra con una CEK por
-        objeto y guarda en Blob. No se emiten URL SAS para selfies (05 §7.5).
+        Orden de 07 §3 (API-Punches): identidad, autorización y tenant antes de leer la evidencia (otro tenant,
+        404); 413 antes de consumir más del límite; 400 si el cuerpo está vacío o Content-Digest, que verifica
+        el transporte y no la identidad, falta, está mal formado o no corresponde; 409 SelfieRetentionEnded si
+        la evidencia está Deleted o su retención venció; ya guardada, 204 idempotente para la misma foto firmada
+        y 409 SelfieAlreadyStored para otros bytes; pendiente, 422 solo si el digest es correcto y el SHA-256
+        difiere de selfieSha256 firmado, y 415 fuera del perfil cerrado (05 §7.5). La API quita los metadatos
+        sin recodificar, cifra con una CEK por objeto y guarda en Blob; 503 si Storage o SQL fallan o el
+        resultado es incierto. No se emiten URL SAS para selfies (05 §7.5).
       x-permission: Punch.Record
       x-rate-limit-policy: punch-sync
       security:
@@ -1296,14 +1312,45 @@ paths:
           image/jpeg:
             schema: { type: string, format: binary, maxLength: 2097152 }
       responses:
-        '204': { description: Evidencia almacenada (o recodificada sin metadatos). }
+        '204':
+          description: >-
+            Evidencia guardada (Stored, o Reencoded si se quitaron metadatos sin recodificar), o la misma foto
+            firmada que ya estaba guardada (idempotente).
+        '400':
+          description: >-
+            ValidationFailed: cuerpo vacío o Content-Digest ausente, mal formado o que no corresponde a los bytes.
+            No cambia la evidencia ni es HashMismatch; no es una falla temporal: se corrige la cabecera o la
+            transferencia y se reenvían los mismos bytes firmados, con un límite de intentos.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example: { type: 'https://errors.jornada.mx/ValidationFailed', title: Content-Digest inválido, status: 400, code: ValidationFailed, traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
-        '422': { $ref: '#/components/responses/ValidationFailedUnprocessable' }
+        '422':
+          description: >-
+            SelfieHashMismatch: el Content-Digest es correcto y el SHA-256 de los bytes difiere del selfieSha256
+            firmado, con la evidencia en AwaitingUpload o HashMismatch. Final para esos bytes en el dispositivo; el
+            marcaje no cambia (D18).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example: { type: 'https://errors.jornada.mx/SelfieHashMismatch', title: La foto no es la firmada, status: 422, code: SelfieHashMismatch, traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503':
+          description: >-
+            Storage o SQL fallaron, su resultado es incierto, o el estado o la política no se pueden verificar
+            (ServiceUnavailable): la evidencia no quedó confirmada y el mismo PUT se repite después de
+            Retry-After; nunca un 204 incierto.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /api/v1/sync/punches:
     post:
       operationId: Sync_SubmitPunches
@@ -1427,12 +1474,12 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     ValidationFailedUnprocessable:
-      description: Regla de negocio incumplida (p. ej. SelfieHashMismatch).
+      description: Regla de negocio incumplida (422, con el code del catálogo de 07 §1.3).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Conflict:
-      description: Conflicto de estado (p. ej. SelfieAlreadyStored).
+      description: Conflicto de estado (p. ej. SelfieAlreadyStored o SelfieRetentionEnded).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }

@@ -44,6 +44,18 @@
 
 **Aceptado** — 13-nov-2026 · v0.2 · actor: dueño del producto · decisión D11. Implementa D11; ajustado por D27 (90 días, alternativa sin justificar), D33 (subida por API) y D35 (`EvidenceNotReceived`).
 
+## Enmienda técnica propuesta 26-dic-2026 (BLK-F1-023)
+
+Esta sección no cambia la decisión aceptada el 13-nov-2026 (D11) ni su estado: deja constancia de qué frases de los puntos 1, 2, 4 y 4 bis quedan sustituidas por la precisión técnica vigente, que viven en los documentos canónicos citados. Es una propuesta preparada a pedido del dueño con las recomendaciones del asistente autorizado por Eduardo ([PR #552](https://github.com/Eduard0corona/ChecadorDigital/pull/552#issuecomment-8104129849), [PR #553](https://github.com/Eduard0corona/ChecadorDigital/pull/553#issuecomment-8106115082) y [PR #555](https://github.com/Eduard0corona/ChecadorDigital/pull/555#issuecomment-8106698684)); la confirma la fusión de su PR de documentación (`registro-de-aprobaciones.md` §3), sin `D##`. No aprueba ADR-004, la retención real, la biometría ni la activación de la ruta.
+
+| Punto | Frase original | Queda sustituida por | Canónico |
+|---|---|---|---|
+| 1 | «Compresión a 640 px en JPEG (≤ 150 KB) con `expo-image-manipulator`, que recodifica y elimina EXIF.» | Se conserva, y se agrega: antes de firmar, la app normaliza la orientación y convierte a sRGB sin perfil incrustado. | 05 §7.5 |
+| 2 | «verificación del tipo real, sin metadatos (si los trae, se recodifica, se registra `storedSha256` y se emite la señal `EvidenceReencoded`)» | Verificación del tipo real y de un perfil cerrado del JPEG (validación estructural; la decodificabilidad acotada es precondición antes de exponer la ruta). Los metadatos se quitan **sin recodificar**, se registra `storedSha256` y se emite `EvidenceReencoded`; si quitarlos cambiaría la imagen (orientación ≠ 1, perfil ICC, cabecera de color incoherente), la respuesta es `415`. | 05 §7.5, 08 SEC-043, 07 `Punches_UploadSelfie` |
+| 2 | «Cifrado de sobre con CEK por objeto y guardado en `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin` con la etiqueta `retainUntil`.» | La CEK sellada vive solo en la fila de SQL (`CekWrapped`), nunca en el blob; la etiqueta `retainUntil` es un índice aproximado y no la autoridad de la retención. | 05 §5.8 y §7.5, 06 ENT-PunchEvidence y §6 |
+| 4 | «aplicada por `RetentionJob`, que la extiende si la foto está ligada a una disputa, a una revisión abierta o a una retención por litigio (D28).» | Se conserva, y se agrega: borra con el ETag verificado y bajo el *fence* de D28, sin reglas de ciclo de vida por etiqueta. | 05 §7.5 y §13.5, 06 §5.4 |
+| 4 bis | «si la foto exigida no se recibe dentro de la ventana offline + 7 días» | El plazo se cuenta desde el `TrustedOccurredAtUtc` del marcaje con la ventana histórica congelada de su política; los bordes, la llegada tardía y la excepción del `Pending` están en 03. | 03 RN-143 y RN-144 |
+
 ## Trazabilidad
 
 D8, D11, D27, D28, D33, D35; RF-VER-006, RF-VER-007 (Fase 2), RF-VER-008; PRV-008, PRV-009, PRV-010, PRV-011, PRV-012, PRV-013, PRV-023, PRV-032; SEC-035, SEC-043, SEC-056; RNF-019; 08 §4.2, RR-01; 05 §7.5.

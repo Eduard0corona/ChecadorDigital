@@ -1,7 +1,7 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-26 23:47 UTC** y revisada a mano (§5).
-> **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1107 IDs definidos, 0 duplicados, 0 referencias rotas.
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-28 15:07 UTC** y revisada a mano (§5).
+> **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1108 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D63. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
 ## 1. Cómo leerla
@@ -109,7 +109,7 @@
 | PRV-029 | Plantillas con clasificación de variables y prueba de contrato (§10.3) | BLK-F1-021 | TST-075 |
 | PRV-030 | Inventario de subencargados versionado; Azure Policy *Allowed locations* = `mexicocentral` (+ `global` solo p… (§19.1, 18.2) | BLK-F0-008 | TST-093, TST-097 |
 | PRV-031 | `SupportAccessGrant` con caducidad y auditoría visible al tenant (§8.5) | BLK-F3-007 | TST-093 |
-| PRV-032 | Evento `SensitiveDataAccessed` en cada vista de selfie, coordenadas, adjunto o exportación (§7.5) | BLK-F1-023, BLK-F1-026 | TST-093 |
+| PRV-032 | Evento `SensitiveDataAccessed` en cada vista de selfie, coordenadas, adjunto o exportación (§7.5) | BLK-F1-023, BLK-F1-026 | TST-093, TST-120 |
 | PRV-033 | Runbook de vulneraciones (≤ 24 h al responsable) (§19.4) | BLK-F1-034, BLK-F3-006, BLK-F3-010 | TST-093 |
 | PRV-034 | Módulo Compliance: plantillas versionadas (aviso, convenio), generación de PDF, eventos PrivacyNoticeShown… (§3.2, 5.2) | BLK-F1-020 | TST-069 |
 | PRV-035 | Plantilla de exportación minimizada por defecto; inclusión de coordenadas/selfies con motivo y bitácora (§11.4) | BLK-F1-029 | TST-080, TST-086 |
@@ -144,14 +144,14 @@
 | SEC-031 | Política TLS de Application Gateway (TLS 1.2 mínimo, 1.3 preferido), HSTS con preload, `Encrypt=True` (§18.3) | BLK-F0-006 | TST-093 |
 | SEC-032 | TDE y SSE por defecto, auditados con Azure Policy (§18.2) | BLK-F0-008 | TST-093 |
 | SEC-034 | Cifrado de sobre AES-256-GCM, DEK por tenant-año, KEK en Key Vault, índices ciegos (§5.8, 13.5) | BLK-F1-002 | TST-093 |
-| SEC-035 | Contenedores privados, solo Entra ID, imágenes servidas por la API con permiso y bitácora, lifecycle por etiq… (§7.5, 13.5) | BLK-F1-023 | TST-093 |
+| SEC-035 | Contenedores privados, solo Entra ID, sin SAS ni Shared Key; imágenes subidas y servidas por la API con permi… (§7.5, 13.5) | BLK-F1-023 | TST-093, TST-120 |
 | SEC-036 | Key Vault RBAC, soft delete, purge protection, private endpoint, rotación anual de KEK (§18.3) | BLK-F0-008 | TST-093 |
 | SEC-037 | Identidades administradas, OIDC de GitHub a Azure, secret scanning + push protection, cero secretos en apps (§18.4) | BLK-F0-001 | TST-093 |
 | SEC-038 | Private endpoints para SQL, Storage y Key Vault (Service Bus no se usa en MVP); WAF_v2 con OWASP CRS (§2.2, 18.3) | BLK-F0-008 | TST-093 |
 | SEC-039 | SQLCipher + SecureStore; selfies offline en la base cifrada; borrado tras `acked` (§6.3) | BLK-F0-002, BLK-F0-011, BLK-F1-014 | TST-059 |
 | SEC-041 | Hermes, sin modo debug, R8, `allowBackup=false`, MobSF en CI (§15.3, 18.4) | BLK-F0-011, BLK-F1-025 | TST-093 |
 | SEC-042 | Checklists ASVS 5.0 L2 y MASVS v2 L1+RESILIENCE en el repo (§18.5) | BLK-F1-034, BLK-F3-010 | TST-110 |
-| SEC-043 | DTOs explícitos, límites de tamaño, verificación de tipo y EXIF (§7.5, 14) | BLK-F1-023 | TST-093 |
+| SEC-043 | DTOs explícitos, límites de tamaño, verificación de tipo y del perfil cerrado del JPEG (estructural), elimina… (§7.5, 14) | BLK-F1-023 | TST-093, TST-120 |
 | SEC-044 | CSP estricta, cookies `__Host-` `SameSite=Strict`, `X-CSRF`, antiforgery (§8.2, 15.2) | BLK-F0-010 | TST-093 |
 | SEC-045 | `AuditEntry` append-only con cadena por tenant, anclada diariamente (§5.6, 13.3) | BLK-F1-003 | TST-093 |
 | SEC-046 | Defender for Cloud + alertas de exportación masiva, accesos sensibles, RLS, `Reject`, JIT (§16) | BLK-F3-010 | TST-093 |

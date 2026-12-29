@@ -730,12 +730,18 @@
 - **Definición:** el catálogo **canónico** de señales es el de **06 §3.6.1** (D35; CK de `time.RiskSignal.SignalCode`). Esta regla reproduce sus nombres y severidades por defecto para fijar el puntaje; ante cualquier diferencia, prevalece 06. 02, 07, 08 y 09 usan **solo** estos nombres (los alias anteriores —`LateSync`, `ClockTampering`, `DeviceRebooted`, `LowAccuracy`, `QrExpired`, `MockLocation`, `QrReuse`, `RevokedDevice`— ya no se usan). Severidad ajustable por tenant salvo `Reject`:
   - `Info`: `NearDuplicate`, `OffTripDestination`, `OutsideScheduleWork`, `EvidenceReencoded`, `PunchDuringAbsence` (en vacaciones), `ClockSkewExceeded` (en línea).
   - `Low`: `LowLocationAccuracy`, `ApproximateLocationOnly`, `SelfieQualityLow`, `SequenceGap`, `ForeignSite` (permitido), `KioskBurstPunches`, `NewDeviceLogin`, `IpLocationMismatch`, `WeakKeyStorage`, `KioskUnmanaged` (`F2`).
-  - `Medium`: `ClockSkewExceeded` (offline), `TimeUnverifiable`, `OfflineDelayExceeded`, `OutOfSequence`, `ImpossibleTravel`, `SharedDevice`, `DeviceMismatch`, `QrTokenExpired`, `AnonymizerIp`, `DeviceIntegrityFailed`, `DeviceRevokedAfterCapture` (teléfono del trabajador desvinculado después de la captura; RF-VER-013 CA2), `KioskRevokedAfterCapture`, `NewDevice` (24 h), `ForeignSite` (no permitido), `EvidenceNotReceived` (D35: la foto exigida por la regla no llegó dentro de la ventana offline + 7 días; mientras tanto el método queda `Pending`).
+  - `Medium`: `ClockSkewExceeded` (offline), `TimeUnverifiable`, `OfflineDelayExceeded`, `OutOfSequence`, `ImpossibleTravel`, `SharedDevice`, `DeviceMismatch`, `QrTokenExpired`, `AnonymizerIp`, `DeviceIntegrityFailed`, `DeviceRevokedAfterCapture` (teléfono del trabajador desvinculado después de la captura; RF-VER-013 CA2), `KioskRevokedAfterCapture`, `NewDevice` (24 h), `ForeignSite` (no permitido), `EvidenceNotReceived` (D35: la foto exigida por la regla no llegó dentro de la ventana offline + 7 días, con el plazo y los bordes de abajo; mientras tanto el método queda `Pending`, con la excepción de RN-144).
   - `High`: `MockLocationDetected`, `QrTokenReplayed`, `KioskPinMismatch`, `PunchDuringAbsence` (en incapacidad), `FaceMismatch` (`F2`), `LivenessFailed` (`F2`).
   - `Reject` (no editable; **no son señales**, no crean `Punch` ni `RiskSignal`): no atribuibles a `RejectedSubmission` (`SignatureInvalid`, `UnknownDevice`, `MalformedEnvelope`, `EmployeeDeviceMismatch`, `KioskTokenInvalid`); atribuibles a `PunchAttempt.Reason` (`InactiveEmployment`, `QrSignatureInvalid`, `DeviceRevokedBeforeCapture`, `KioskRevokedBeforeCapture`, `ChannelNotAllowed`) (06 §3.6.1).
   Tampoco son señales los resultados de método de RN-142 (`Outside`, `Indeterminate`, `IpNotAllowed`, `SelfieMissing`), los eventos de seguridad de cuenta (sesiones concurrentes) ni la auditoría de cambios de geocerca.
   `RiskScore = Σ peso(severidad)` con pesos `Info 0, Low 10, Medium 30, High 60` (configurables).
 - **Bordes:** las señales y el puntaje **nunca** generan descuentos, faltas ni sanciones (PRV-022); el trabajador ve la categoría del motivo, no la heurística. Una señal nueva se agrega primero en 06 §3.6.1.
+- **`EvidenceNotReceived`** (propuesta del 26-dic-2026 de BLK-F1-023, partes 23a y 23b; la confirma la fusión de su PR de documentación, sin `D##`):
+  - **Plazo.** La captura es el `TrustedOccurredAtUtc` del marcaje (06 `PunchEvidence.CapturedAtUtc`; no la hora declarada ni la recepción) y la ventana, `Verification.offline_max_window_hours` de la política histórica del marcaje, congelada y auditable, también en línea. Vence si `ahora > captura + ventana + 7 días`; la igualdad todavía está a tiempo. Una sincronización tardía puede llegar con el plazo ya vencido: no se espera otra ventana.
+  - **Hora o ventana indeterminadas.** Si no se pueden comprobar, no se fabrican: la evidencia va a la ruta de revisión, sin un plazo automático nuevo contado desde la recepción (precondición antes de activar el *watchdog*, 10 BLK-F1-023).
+  - **Qué cuenta como no recibida:** la evidencia exigida en `AwaitingUpload` o en `HashMismatch` (la foto firmada sigue sin llegar). No se informa por una foto opcional ni cuando aplica el método alternativo de D27 (RF-VER-008 CA1). Una evidencia `Deleted` por retención no es una nunca recibida, y no se recuperan datos suprimidos.
+  - **Una vez por hecho.** `EvidenceWatchdogJob` es idempotente por hecho y vuelve a comprobar el estado en carrera con el `PUT`: la señal se encadena una sola vez (`PunchSignalAdded`) y el estado y la notificación solo cambian si cambian.
+  - **Llegada tardía.** Una foto guardada con `UploadedAtUtc` estrictamente posterior al plazo es tardía aunque llegue antes de que corra el job: nunca pasa por puntual ni borra la incidencia, que se registra una sola vez (en el job o al reconciliar en el `PUT`); las señales y la historia se conservan y el estado se revisa según RN-144 y las demás causas, sin validarlo a ciegas.
 
 #### RN-144 · Estado inicial del marcaje (D18)
 `MVP-N` · Traza: D18; RF-VER-011; SEC-021
@@ -747,11 +753,12 @@
      UnderReview si verificación ∈ {Fail, Indeterminate}
                  o severidad máxima ≥ P.Verification.review_min_severity (Medium)
                  o RiskScore ≥ P.Verification.risk_score_threshold (50)
-                 o Pending > 24 h
+                 o Pending > 24 h                 // salvo la selfie bajo D35 (excepción abajo)
      Valid en otro caso
      JustificationRequired = existe señal High (si la política lo activa)
   ```
   No existe acción "bloquear" para fallas de verificación (D18; RF-VER-011 ya alineado, C-02).
+- **Excepción de la selfie** (propuesta del 26-dic-2026 de BLK-F1-023; sin `D##`): un método `Pending` **solo** porque la foto exigida todavía puede llegar bajo D35 espera hasta el plazo de RN-143 (captura + ventana offline histórica + 7 días), no 24 h; al vencer, aplica `EvidenceNotReceived`. Cualquier otra causa de `Pending`, incluida la caída del servicio facial de F2 (RN-142), mantiene las 24 h. La espera no bloquea ningún marcaje ni el método alternativo; si se quiere una revisión anticipada por otro motivo, va con su propia señal y su justificación.
 - **Ejemplo:** marcaje con `Outside` → `UnderReview`; con dos señales `Low` (20 puntos) y verificación `Pass` → `Valid`.
 
 #### RN-145 · Revalidación automática y recálculo por aprobaciones posteriores
@@ -1149,7 +1156,7 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Attendance.consecutive_unjustified_alert_days` | 3 | RN-126 |
 | `Attendance.disconnection_margin_minutes` | 15 | RN-150 |
 | `Verification.clock_skew_threshold_seconds` | 300 | RN-008 |
-| `Verification.offline_max_window_hours` | 72 (máx. 168, D25) | RN-008 |
+| `Verification.offline_max_window_hours` | 72 (máx. 168, D25) | RN-008, RN-143 (plazo de la selfie) |
 | `Verification.max_accuracy_m` / `margin_m` | 100 / 0 | RN-142 |
 | `Verification.review_min_severity` / `risk_score_threshold` | `Medium` / 50 | RN-144 |
 | `Verification.impossible_travel_kmh` | 250 | RN-147 |

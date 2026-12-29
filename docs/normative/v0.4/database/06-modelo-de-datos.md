@@ -710,19 +710,20 @@ Referencia a la selfie-evidencia cifrada en Blob (D11, D27, ADR-007).
 |---|---|---|---|---|---|
 | `TenantId` | uid | No | No | No | RLS |
 | `PunchId` | uid | No | No | No | 1:1 con `Punch` |
-| `CapturedAtUtc` | dt | No | No | No | Orden y purga |
-| `DeclaredSha256` | b32 | No | No | No | Hash firmado en el sobre (= `Punch.SelfieSha256`) |
-| `StoredSha256` | b32 | Sí | No | No | Hash de lo guardado (difiere si se recodificó: `EvidenceReencoded`) |
-| `BlobPath` | vc(200) | Sí | No | **Sí** | `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin` |
-| `CekWrapped` | vb(512) | Sí | No | **Sí** | CEK del objeto envuelta con la DEK (**ENC**) |
-| `KeyVersion` | int | Sí | No | No | — |
+| `CapturedAtUtc` | dt | No | No | No | El `TrustedOccurredAtUtc` del marcaje (no la hora declarada ni la recepción): orden, plazo del *watchdog* (03 RN-143) y retención |
+| `DeclaredSha256` | b32 | No | No | No | Hash firmado en el sobre (= `Punch.SelfieSha256`), inmutable; identifica la foto (el `Content-Digest` solo verifica el transporte, 07) |
+| `StoredSha256` | b32 | Sí | No | No | SHA-256 del JPEG en claro que se guarda, antes de cifrarlo: igual a `DeclaredSha256` si no se quitó nada (`Stored`) y distinto si se quitaron metadatos sin recodificar (`Reencoded`, `EvidenceReencoded`; 05 §7.5). Se compara al descifrar |
+| `BlobPath` | vc(200) | Sí | No | **Sí** | Contenedor y nombre: `selfies/{tenantId}/{yyyy}/{MM}/{dd}/{uuid}.bin`, con el día UTC de `CapturedAtUtc`; el `{uuid}` es aleatorio, versión 4 (no el `PunchId`, que lleva la hora), y `.bin` porque el objeto es texto cifrado. La comprobación de prefijo de 05 §4.5 (6) es sobre el nombre dentro del contenedor (`{tenantId}/` del tenant del contexto) y la de la forma exacta, antes de cualquier petición a Storage (TST-052) |
+| `CekWrapped` | vb(512) | Sí | No | **Sí** | CEK del objeto sellada con la DEK vigente del tenant como un valor de §6, con AAD `tenantId\|time.PunchEvidence\|CekWrapped\|punchId` (**ENC**). Vive **solo** en esta columna: nunca en metadatos ni etiquetas del blob, logs, eventos, colas ni copias auxiliares (§6) |
+| `KeyVersion` | int | Sí | No | No | Versión de la DEK dentro de su año: la que nombra la cabecera de `CekWrapped` (el año va en la misma cabecera); al leer se comprueba que coincidan |
+| `BlobETag` | vc(64) | Sí | No | **Sí** | ETag del objeto escrito (o del mismo objeto leído y autenticado con su CEK, su AAD y `StoredSha256`), guardado con el CAS del estado: opaco, completo y con sus comillas, sin normalizar; uno más largo no se trunca, falla cerrado. Obligatorio en `Stored` y `Reencoded`; el borrado de la retención lo exige (`If-Match`, 05 §7.5). El ETag de un objeto ajeno (un conflicto) nunca autoriza borrarlo |
 | `SizeBytes` | int | Sí | No | No | CK ≤ 2 MB |
-| `Status` | vc(16) | No | No | No | `AwaitingUpload`, `Stored`, `HashMismatch`, `Reencoded`, `Deleted` |
-| `UploadedAtUtc` | dt | Sí | No | No | — |
-| `RetainUntilUtc` | dt | No | No | No | `CapturedAtUtc` + R-SELFIE (90 días; 30–180, D27); se extiende si hay disputa, revisión abierta o legal hold. Si la foto exigida no llega en la ventana offline + 7 días, `EvidenceWatchdogJob` agrega `EvidenceNotReceived` (D35) |
-| `DeletedAtUtc` | dt | Sí | No | No | Borrado físico del blob |
+| `Status` | vc(16) | No | No | No | `AwaitingUpload`, `Stored`, `HashMismatch`, `Reencoded`, `Deleted`. Transiciones: `AwaitingUpload` → `Stored` \| `Reencoded` \| `HashMismatch` \| `Deleted`; `HashMismatch` → `Stored` \| `Reencoded` (solo por un flujo de recuperación autorizado antes del cierre de la retención) \| `Deleted`; `Stored` \| `Reencoded` → `Deleted`. `HashMismatch` no es terminal en el servidor; `Deleted` es irreversible aunque cambie la política (07 `Punches_UploadSelfie`) |
+| `UploadedAtUtc` | dt | Sí | No | No | Instante del servidor, durable, en que la foto quedó guardada; se compara con el plazo del *watchdog* para registrar una llegada tardía una sola vez, sin que pase por puntual (03 RN-143) |
+| `RetainUntilUtc` | dt | No | No | No | `CapturedAtUtc` + R-SELFIE (90 días; 30–180, D27); se extiende si hay disputa, revisión abierta o legal hold. Si la foto exigida sigue sin llegar (`AwaitingUpload` o `HashMismatch`) estrictamente después de `CapturedAtUtc` + la ventana offline de la política histórica del marcaje + 7 días, `EvidenceWatchdogJob` agrega `EvidenceNotReceived` una sola vez (D35, 03 RN-143) |
+| `DeletedAtUtc` | dt | Sí | No | No | Borrado físico del blob, verificado (solo un `BlobNotFound` verificado bajo el *fence* prueba la ausencia, 05 §7.5) |
 
-Agrupado `(TenantId, CapturedAtUtc, PunchId)`; UQ `(TenantId, PunchId)`; IX filtrado `(TenantId, Status) WHERE Status = 'AwaitingUpload'` (reintentos). La imagen es **DP** (identificación); nunca se procesa con reconocimiento facial en el MVP (08 §4.2).
+Agrupado `(TenantId, CapturedAtUtc, PunchId)`; UQ `(TenantId, PunchId)`; IX filtrado `(TenantId, CapturedAtUtc) WHERE Status IN ('AwaitingUpload','HashMismatch')` (*watchdog* y reintentos: las dos son una foto exigida que no llegó, 03 RN-143). La imagen es **DP** (identificación); nunca se procesa con reconocimiento facial en el MVP (08 §4.2). Objeto en Blob, cifrado con la CEK, y su borrado: §6 y 05 §7.5 (propuesta del 26-dic-2026 de BLK-F1-023, partes 23a y 23b; la confirma la fusión de su PR de documentación, sin `D##`). La supresión completa, verificada y bajo el *fence* de D28, deja `BlobPath`, `CekWrapped` y `BlobETag` en `NULL`, `Status = 'Deleted'` y `DeletedAtUtc`; hasta verificarla se conservan la referencia, el ETag y la intención durable.
 
 #### ENT-PunchNote · `time.PunchNote` — SUP
 Texto libre del módulo `TimeTracking` separado de los hechos (05 §13.3): comentario al marcar, anotación del trabajador (D30), motivo y respuestas de correcciones, comentario de revisión. `Id` uid PK · `TenantId` · `EmployeeId` uid · `Kind` vc(24) (`PunchComment`, `PunchAnnotation`, `CorrectionReason`, `CorrectionResponse`, `ReviewComment`, `EmployerResolution`) · `SubjectId` uid (marcaje o corrección) · `Text` nvc(1000)? **DP** **SUP** · `Salt` b32? **SUP** · `Commitment` b32 (**COM**; se conserva) · `AuthorUserId` uid · `CreatedAtUtc` dt · `RetainUntilUtc` dt? · `SuppressedAtUtc` dt?. IX `(TenantId, SubjectId)`. Retención: R-LAB (los motivos de correcciones son parte de la trazabilidad, se suprimen con la disociación).
@@ -807,7 +808,7 @@ Lote de correcciones masivas (RF-COR-006, RN-167): crea una corrección individu
 | `NearDuplicate` | Info | Sync | — | Mismo tipo dentro de la ventana anti-duplicado |
 | `OffTripDestination` | Info | Sync | — | Fuera del destino de un viaje aprobado |
 | `OutsideScheduleWork` | Info | Async | — | Trabajo fuera de la ventana laboral (RN-150) |
-| `EvidenceReencoded` | Info | Sync | — | Selfie con metadatos recodificada (05 §7.5) |
+| `EvidenceReencoded` | Info | Al recibir la selfie (`PUT`), encadenada como `PunchSignalAdded`; no `Sync`, porque la foto llega después de aceptado el marcaje | — | Se quitaron metadatos de la selfie sin recodificar los píxeles (05 §7.5); una sola vez por evidencia |
 | `ClockSkewExceeded` | Info en línea · Medium offline | Sync | `ClockTampering` | RN-007/008 |
 | `PunchDuringAbsence` | Info en vacaciones · High en incapacidad | Async (`Attendance`, ADR-020) | — | Agregada con `AddRiskSignalV1` |
 | `LowLocationAccuracy` | Low | Sync | `LowAccuracy` | Precisión peor que `max_accuracy_m` |
@@ -831,7 +832,7 @@ Lote de correcciones masivas (RF-COR-006, RN-167): crea una corrección individu
 | `DeviceRevokedAfterCapture` | Medium | Sync | `RevokedDevice` | Teléfono revocado después de capturar (SEC-018) |
 | `KioskRevokedAfterCapture` | Medium | Sync | — | Kiosco revocado después de capturar |
 | `NewDevice` | Medium (24 h) | Sync | — | — |
-| `EvidenceNotReceived` | Medium | Async (`EvidenceWatchdogJob`) | — | **D35:** la selfie exigida no llegó en la ventana offline + 7 días |
+| `EvidenceNotReceived` | Medium | Async (`EvidenceWatchdogJob`) | — | **D35:** la selfie exigida no llegó (`AwaitingUpload` o `HashMismatch`) estrictamente después de la captura confiable + la ventana offline histórica + 7 días (03 RN-143); idempotente por hecho, encadenada una sola vez; no por fotos opcionales ni por la alternativa de D27 |
 | `MockLocationDetected` | High | Sync | `MockLocation` | — |
 | `QrTokenReplayed` | High | Async | `QrReuse` | — |
 | `KioskPinMismatch` | High | Sync | — | El servidor no confirma el PIN del kiosco (05 §7.4) |
@@ -1286,7 +1287,7 @@ Los IDs de usuario (`actor`, `proposedBy`) son UUID seudónimos globales. El ord
 |---|---|---|---|
 | Nombre, contacto, CURP/RFC/NSS, foto | `org.Employee`, `rep.EmployeeDim`, `identity.User` | No (solo `employeeId`) | Disociación al vencer R-LAB |
 | Coordenadas + sal + distancia a 10 m | `time.PunchLocation` | `locationCommitment`; resultado y distancia a 100 m (D34) | `DELETE` a 90 días (D34) salvo disputa, revisión abierta o legal hold; al borrar la sal el compromiso es irreversible |
-| Selfie | Blob `selfies` + `time.PunchEvidence` | `selfieSha256` | Borrado del blob y de la CEK a 90 días (D27) |
+| Selfie | Blob `selfies` + `time.PunchEvidence` | `selfieSha256` | Borrado del blob (con su ETag verificado) y de la CEK de la fila a 90 días (D27), bajo el *fence* de D28 y sin regla de ciclo de vida (05 §7.5); no es una supresión criptográfica inmediata y definitiva por objeto (§6) |
 | IP / *user-agent* | `time.PunchNetwork`, `compl.AuditEntryNetwork` | `ipCommitment` | 1 año |
 | Texto libre | `*.…Note` | `…Commitment` | Con la disociación (o antes, por ARCO procedente) |
 | Señales | `time.RiskSignal` | `PunchSignalAdded` | 1 año, salvo que sustenten revisión o corrección |
@@ -1312,7 +1313,11 @@ La cadena queda verificable tras cualquier supresión: lo que se borra son datos
 | `compl.Attachment` (blob + `CekWrapped`) | Certificados, justificantes, escaneos | — |
 | Fase 2: referencia biométrica | Foto de referencia facial | — |
 
-- **Jerarquía de llaves:** KEK por tenant (Key Vault, RSA 3072, `wrapKey`/`unwrapKey`) → DEK por (tenant, año) en `compl.TenantDataKey` → AES-256-GCM por valor. Formato del valor cifrado: `0x01 ‖ keyYear(2) ‖ keyVersion(2) ‖ nonce(12) ‖ ciphertext ‖ tag(16)`; AAD = `tenantId|esquema.tabla|columna|rowId`. Blobs: CEK aleatoria por objeto envuelta con la DEK (metadato del blob y columna `CekWrapped`).
+- **Jerarquía de llaves:** KEK por tenant (Key Vault, RSA 3072, `wrapKey`/`unwrapKey`) → DEK por (tenant, año) en `compl.TenantDataKey` → AES-256-GCM por valor. Formato del valor cifrado: `0x01 ‖ keyYear(2) ‖ keyVersion(2) ‖ nonce(12) ‖ ciphertext ‖ tag(16)`; AAD = `tenantId|esquema.tabla|columna|rowId`. Blobs: CEK aleatoria por objeto envuelta con la DEK (metadato del blob y columna `CekWrapped`), salvo las selfies (abajo); esta propuesta no se extiende a `compl.Attachment` sin verificar sus contratos.
+- **Selfies** (`time.PunchEvidence`; propuesta del 26-dic-2026 de BLK-F1-023, partes 23a y 23b, que confirma la fusión de su PR de documentación, sin `D##`):
+  - **CEK solo en SQL.** CEK aleatoria de 256 bits por objeto, sellada con la DEK vigente del tenant como un valor de esta sección (AAD `tenantId|time.PunchEvidence|CekWrapped|punchId`) y guardada **solo** en la columna `CekWrapped` de la fila (con RLS): nunca en metadatos ni etiquetas del blob, logs, eventos, colas ni copias auxiliares. Así el borrado de §5.4 alcanza la CEK, y un blob sin su fila no se puede leer.
+  - **Objeto.** `0x01 ‖ nonce(12) ‖ ciphertext ‖ tag(16)` (AES-256-GCM con la CEK, nonce aleatorio de 96 bits) con AAD `jornada-object/v1|tenantId|blobPath`: un blob copiado a otra ruta o a otro tenant no descifra, y una CEK copiada a otra fila, columna o tenant no se abre. Al leer: la DEK que nombra la cabecera de `CekWrapped` (aunque esté retirada), `KeyVersion` coherente con esa cabecera y el SHA-256 de lo descifrado comparado con `StoredSha256` en tiempo constante; un fallo de Key Vault es de infraestructura y se reintenta.
+  - **Límite de la supresión por objeto.** Borrar el blob y la CEK de la fila no es una supresión criptográfica individual definitiva e inmediata: los respaldos PITR de SQL (≤ 35 días) pueden conservar la CEK sellada y el *soft delete* de Blob (7 días), el objeto. Un *restore* no debe volver a hacer disponibles datos ya suprimidos: se reconcilian las supresiones registradas antes de habilitar el servicio (05 §19.3). Se conservan el hash, el compromiso probatorio y el estado de la evidencia.
 - **Índices ciegos:** `HMAC-SHA256(K_idx, valorNormalizado)` con `K_idx = HKDF(DEK_índice_del_tenant, "blind-index|" + columna)`; la DEK de índice se guarda en `TenantDataKey` con `KeyYear = 0` (no rota con el año para no invalidar búsquedas; rotarla exige recalcular los índices en lote).
 - **Rotación:** anual de KEK (re-envolver DEK, sin recifrar datos); nueva DEK cada año calendario; los datos viejos se leen con su `KeyVersion`.
 - **Crypto-shredding:** en la baja del tenant, tras `usp_PurgeTenant`, se programa la eliminación de la KEK (vence la *purge protection*) y `plat.Tenant.KekStatus = Destroyed`; columnas cifradas y blobs quedan ilegibles también en respaldos.
@@ -1378,7 +1383,7 @@ Escrituras por marcaje en línea: `Punch`, `PunchView`, `EmployeePunchState`, `L
 | Solicitudes e incidencias | `req.*`, `att.Incident`, `att.*Notice`, `Justification`, `notif.MissingPunchEscalationNotice` (D59) | Igual que R-LAB | Disociación (notas borradas) |
 | Incapacidades | `MedicalLeave`, `Attachment(Health)` | R-LAB | Al bloquear: borrado del adjunto; se conservan folio cifrado y fechas hasta la disociación |
 | Coordenadas precisas | `PunchLocation` | **90 días (30–180, D34)** | `DELETE`; se conservan en `Punch` resultado, centro, distancia a 100 m y municipio; se extiende con disputa, revisión abierta o legal hold |
-| Selfies | `PunchEvidence` + blob | **90 días (30–180, D27)** | Borrado de blob y CEK; se extiende con disputa, revisión abierta o legal hold |
+| Selfies | `PunchEvidence` + blob | **90 días (30–180, D27)** | Borrado de blob y CEK por el job, con el ETag verificado y sin regla de ciclo de vida (la etiqueta `retainUntil` es un índice, 05 §7.5); se extiende con disputa, revisión abierta o legal hold, y una retención sin fecha fin mantiene la foto sin inventarle una |
 | IP | `PunchNetwork`, `AuditEntryNetwork`, `RejectedSubmission` | 1 año | `DELETE` |
 | Señales | `RiskSignal` | 1 año (si no sustentan revisión o corrección) | Disociación |
 | Dispositivos | `EmployeeDevice` | Vida + 1 año | Anonimizar columnas técnicas |
@@ -1769,6 +1774,7 @@ CREATE TABLE [time].PunchEvidence (
     BlobPath                varchar(200)     NULL,
     CekWrapped              varbinary(512)   NULL,
     KeyVersion              int              NULL,
+    BlobETag                varchar(64)      NULL,
     SizeBytes               int              NULL,
     Status                  varchar(16)      NOT NULL,
     UploadedAtUtc           datetime2(3)     NULL,
@@ -1778,10 +1784,10 @@ CREATE TABLE [time].PunchEvidence (
     CONSTRAINT FK_PunchEvidence_Punch FOREIGN KEY (PunchId) REFERENCES [time].Punch (Id),
     CONSTRAINT CK_PunchEvidence_Status CHECK (Status IN ('AwaitingUpload','Stored','HashMismatch','Reencoded','Deleted')),
     CONSTRAINT CK_PunchEvidence_Size CHECK (SizeBytes IS NULL OR SizeBytes BETWEEN 1 AND 2097152),
-    CONSTRAINT CK_PunchEvidence_Stored CHECK (Status NOT IN ('Stored','Reencoded') OR (BlobPath IS NOT NULL AND CekWrapped IS NOT NULL))
+    CONSTRAINT CK_PunchEvidence_Stored CHECK (Status NOT IN ('Stored','Reencoded') OR (BlobPath IS NOT NULL AND CekWrapped IS NOT NULL AND BlobETag IS NOT NULL))
 );
 CREATE UNIQUE CLUSTERED INDEX CIX_PunchEvidence ON [time].PunchEvidence (TenantId, CapturedAtUtc, PunchId);
-CREATE NONCLUSTERED INDEX IX_PunchEvidence_AwaitingUpload ON [time].PunchEvidence (TenantId, CapturedAtUtc) WHERE Status = 'AwaitingUpload';
+CREATE NONCLUSTERED INDEX IX_PunchEvidence_Pending ON [time].PunchEvidence (TenantId, CapturedAtUtc) WHERE Status IN ('AwaitingUpload','HashMismatch');
 
 CREATE TABLE [time].PunchCorrection (
     Id                      uniqueidentifier NOT NULL,
