@@ -550,6 +550,14 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 .HasDatabaseName("UQ_PunchCorrection_ObjectionOperation")
                 .IsUnique()
                 .HasFilter("[ObjectionOperationId] IS NOT NULL");
+
+            // The target of FK_PunchCorrectionOperationOutcome_Correction (ADR-IMP-014 step 6.2): a created outcome names a correction of its tenant, of its
+            // worker and with its very operation. Unique by its id already; without the filter EF adds to a unique index on a nullable column, because a
+            // foreign key cannot reference a filtered index.
+            entity.HasIndex(static correction => new { correction.TenantId, correction.EmployeeId, correction.Id, correction.ObjectionOperationId })
+                .HasDatabaseName(CorrectionOperationKey)
+                .IsUnique()
+                .HasFilter(null);
             entity.HasIndex(static correction => correction.CreatedPunchId)
                 .HasDatabaseName("UQ_PunchCorrection_CreatedPunchId")
                 .IsUnique()
@@ -630,7 +638,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     // 06 ENT-PunchCorrectionOperationOutcome (ADR-IMP-014 step 6.2): append-only, one outcome per operation of the port of the objection, clustered by the
     // tenant and the operation as 06 writes it (two simultaneous calls: the one that loses reads the outcome of the other). A created correction names its
-    // correction; a rejection its code, with no check of the catalogue (07 §1.3).
+    // correction, of the same tenant and worker and with the same operation (the composite foreign key of the migration); a rejection its code, with no
+    // check of the catalogue (07 §1.3).
     private static void ConfigurePunchCorrectionOperationOutcome(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<PunchCorrectionOperationOutcome>(entity =>
         {
@@ -648,9 +657,10 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 .HasDatabaseName("UQ_PunchCorrectionOperationOutcome_TenantId_ObjectionOperationId")
                 .IsUnique()
                 .IsClustered();
-            entity.HasOne<PunchCorrection>().WithMany().HasForeignKey(static outcome => outcome.CorrectionId)
-                .HasConstraintName("FK_PunchCorrectionOperationOutcome_Correction")
-                .OnDelete(DeleteBehavior.NoAction);
+
+            // FK_PunchCorrectionOperationOutcome_Correction is composite, (TenantId, EmployeeId, CorrectionId, ObjectionOperationId) to the four columns of
+            // CorrectionOperationKey, and its migration writes it: EF makes every column of a principal key required, and ObjectionOperationId of a
+            // correction is null outside an objection. SQL Server does not check a foreign key with a null column, so a rejection (no correction) is free.
 
             entity.Property(static outcome => outcome.Id).ValueGeneratedNever();
             entity.Property(static outcome => outcome.RequestSha256).HasMaxLength(32).IsFixedLength();
@@ -660,6 +670,9 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 .HasMaxLength(CorrectionVocabulary.RejectionCodeMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static outcome => outcome.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
+
+    /// <summary>The unique index of <c>time.PunchCorrection</c> that the composite foreign key of an outcome references.</summary>
+    internal const string CorrectionOperationKey = "UQ_PunchCorrection_TenantId_EmployeeId_Id_ObjectionOperationId";
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));
 }

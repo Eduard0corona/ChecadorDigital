@@ -649,6 +649,10 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .HasDatabaseName("UQ_PunchCorrection_OpenPerPunch")
                         .HasFilter("[Status] IN ('PendingEmployee', 'PendingApproval') AND [TargetPunchId] IS NOT NULL");
 
+                    b.HasIndex("TenantId", "EmployeeId", "Id", "ObjectionOperationId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrection_TenantId_EmployeeId_Id_ObjectionOperationId");
+
                     b.HasIndex("TenantId", "EmployeeId", "WorkdayDate", "Id")
                         .IsUnique()
                         .HasDatabaseName("CIX_PunchCorrection");
@@ -879,8 +883,6 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.HasKey("Id");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
-
-                    b.HasIndex("CorrectionId");
 
                     b.HasIndex("TenantId", "ObjectionOperationId")
                         .IsUnique()
@@ -1511,15 +1513,6 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionEvent", "NoteId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_PunchCorrectionEvent_PunchNote");
-                });
-
-            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionOperationOutcome", b =>
-                {
-                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", null)
-                        .WithMany()
-                        .HasForeignKey("CorrectionId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .HasConstraintName("FK_PunchCorrectionOperationOutcome_Correction");
                 });
 
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchLocation", b =>

@@ -451,7 +451,7 @@ public sealed class TimeTrackingAccessTests
     }
 
     [Fact]
-    public void D56_the_outcome_of_an_operation_of_the_port_goes_by_its_id_with_the_operation_its_hash_and_what_was_decided_never_who()
+    public void D56_the_outcome_of_an_operation_of_the_port_goes_by_its_id_with_the_operation_and_what_was_decided_never_who_nor_the_hash_of_the_request()
     {
         var (operation, correction) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         PunchCorrectionOperationOutcome Outcome(string outcome, Guid? correctionId, string? code, UserId? actor, string kind) => new()
@@ -474,11 +474,16 @@ public sealed class TimeTrackingAccessTests
         // ADR-IMP-014 step 6.2: the correction the port created at the call of a person.
         var created = TimeTrackingAccess.Record(Outcome("Created", correction, null, Actor, "User"));
         created.Id.ShouldBe(Row.ToString("D"));
-        Names(created).ShouldBe(["actorKind", "correctionId", "decidedAt", "objectionOperationId", "outcome", "recordedAt", "rejectionCode", "requestSha256"]);
+        Names(created).ShouldBe(["actorKind", "correctionId", "decidedAt", "objectionOperationId", "outcome", "recordedAt", "rejectionCode"]);
         created.Fields.Count.ShouldBe(
-            typeof(PunchCorrectionOperationOutcome).GetProperties().Length - 5, "every column but the id, the tenant, the titular and the users of the act");
-        (Text(created, "objectionOperationId"), Text(created, "requestSha256"), Text(created, "outcome"), Text(created, "correctionId"), Text(created, "rejectionCode"))
-            .ShouldBe((operation.ToString("D"), Convert.ToHexStringLower(Sha), "Created", correction.ToString("D"), null));
+            typeof(PunchCorrectionOperationOutcome).GetProperties().Length - 6,
+            "every column but the id, the tenant, the titular, the users of the act and the hash of the request");
+        (Text(created, "objectionOperationId"), Text(created, "outcome"), Text(created, "correctionId"), Text(created, "rejectionCode"))
+            .ShouldBe((operation.ToString("D"), "Created", correction.ToString("D"), null));
+
+        // The hash of what the port received is an internal value of the idempotency: a SHA-256 without a key links, so it is never delivered (D56).
+        Values(created).ShouldNotContain(Convert.ToHexStringLower(Sha));
+        Values(created).ShouldNotContain(Convert.ToHexString(Sha));
         (Text(created, "decidedAt"), Text(created, "recordedAt"), Text(created, "actorKind"))
             .ShouldBe(("2027-01-15T15:02:30.125Z", "2027-01-15T15:02:30.125Z", "User"));
         NeverTheActors(created);

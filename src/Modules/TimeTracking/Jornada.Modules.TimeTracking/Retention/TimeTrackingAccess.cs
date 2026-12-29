@@ -267,15 +267,15 @@ internal static class TimeTrackingAccess
 
     /// <summary>
     /// The outcome of an operation of the port of the objection about a correction of the titular (06 ENT-PunchCorrectionOperationOutcome, ADR-IMP-014
-    /// step 6.2), by its id: the operation, the hash of what the port received, whether it created the correction (and which) or refused it (and by which code
-    /// of 07 §1.3), when it decided and when it was saved, and whether a person or the system made the call. Never who (<see cref="DataCategory.Audit"/>).
+    /// step 6.2), by its id: the operation, whether it created the correction (and which) or refused it (and by which code of 07 §1.3), when it decided and
+    /// when it was saved, and whether a person or the system made the call. Never who (<see cref="DataCategory.Audit"/>), nor the hash of what the port
+    /// received (<c>RequestSha256</c>): an internal value of the idempotency, a SHA-256 without a key that links and anonymizes nothing.
     /// </summary>
     public static PersonalDataRecord Record(PunchCorrectionOperationOutcome row)
     {
         ArgumentNullException.ThrowIfNull(row);
         return new PersonalDataRecord(row.Id.ToString("D"), Fields(
             ("objectionOperationId", PersonalDataValue.Id(row.ObjectionOperationId)),
-            ("requestSha256", Hex(row.RequestSha256)),
             ("outcome", PersonalDataValue.Text(row.Outcome)),
             ("correctionId", PersonalDataValue.Id(row.CorrectionId)),
             ("rejectionCode", PersonalDataValue.Text(row.RejectionCode)),

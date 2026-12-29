@@ -22,13 +22,19 @@ internal sealed class PunchCorrectionOperationOutcome : ITenantOwned
     /// <summary>The operation of Attendance (the <c>Id</c> of <c>att.TimesheetObjectionCaseOperation</c>); one outcome per operation and tenant.</summary>
     public Guid ObjectionOperationId { get; set; }
 
-    /// <summary>The SHA-256 of the canonical JCS form of the content the port received.</summary>
+    /// <summary>
+    /// The SHA-256 of the canonical JCS form of the content the port received (versioned and defined in part 28f-2b, with no free text). An internal value
+    /// of the idempotency: the access of the titular does not deliver it.
+    /// </summary>
     public byte[] RequestSha256 { get; set; } = [];
 
     /// <summary><c>Created</c> or <c>Rejected</c> (<see cref="Corrections.CorrectionVocabulary.OperationOutcomes"/>).</summary>
     public string Outcome { get; set; } = string.Empty;
 
-    /// <summary>The correction created; only with <c>Created</c>.</summary>
+    /// <summary>
+    /// The correction created; only with <c>Created</c>. Of the same tenant and worker and carrying this very operation
+    /// (<c>FK_PunchCorrectionOperationOutcome_Correction</c>, composite, written by the migration).
+    /// </summary>
     public Guid? CorrectionId { get; set; }
 
     /// <summary>The code of 07 §1.3 that refused the operation; only with <c>Rejected</c>. No check of the catalogue.</summary>

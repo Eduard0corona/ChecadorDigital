@@ -174,13 +174,15 @@ public sealed partial class ArcoAccessExportTests
         ((string?)hrResolved["ipCommitment"], (string?)hrResolved["reauthAt"], (bool?)hrResolved["actorEvidenceWithheld"]).ShouldBe((null, null, true));
         ((string?)Record(eventStore, time.AnaRejected)["noteId"]).ShouldBe(time.AnaResponse.ToString());
 
-        // The outcome of an operation of the port of the objection about her record (ADR-IMP-014 step 6.2): the operation, the hash of what the port
-        // received, the code that refused it and when; never who called.
+        // The outcome of an operation of the port of the objection about her record (ADR-IMP-014 step 6.2): the operation, the code that refused it and
+        // when; never who called, nor the hash of what the port received (an internal value of the idempotency that links, D56).
         var outcome = Record(Store(timeRecord, "Sql:time.PunchCorrectionOperationOutcome"), time.AnaOutcome);
-        ((string?)outcome["objectionOperationId"], (string?)outcome["requestSha256"], (string?)outcome["outcome"], (string?)outcome["correctionId"])
-            .ShouldBe((time.AnaOperation.ToString(), Sha("op"), "Rejected", null));
+        ((string?)outcome["objectionOperationId"], (string?)outcome["outcome"], (string?)outcome["correctionId"])
+            .ShouldBe((time.AnaOperation.ToString(), "Rejected", null));
         ((string?)outcome["rejectionCode"], (string?)outcome["decidedAt"], (string?)outcome["actorKind"], outcome.Count)
-            .ShouldBe(("CorrectionAlreadyOpen", "2026-09-19T10:00:00.000Z", "User", 8));
+            .ShouldBe(("CorrectionAlreadyOpen", "2026-09-19T10:00:00.000Z", "User", 7));
+        outcome.ContainsKey("requestSha256").ShouldBeFalse();
+        text.ShouldNotContain(Sha("op"), Case.Insensitive, "the hash of the request is never delivered");
 
         // The notes: her own and what the norm addresses to her with their text (D30; RN-160, RN-161, RN-164, RN-187); the comment of the reviewer and the
         // evidence of HR withheld with their mark; never a salt.
