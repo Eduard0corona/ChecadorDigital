@@ -1987,11 +1987,15 @@ export const esMX = {
         running:
           'Tu solicitud todavía se está procesando. Envíala otra vez en unos segundos: es la misma y no se hará dos veces.',
         reading: 'Leyendo el caso como quedó antes de ofrecerte otra acción.',
+        suspended:
+          'Otra lectura negó el acceso. Espera a que este caso se vuelva a leer con tu acceso vigente para enviar otra vez la misma solicitud.',
         notice: {
           assigned: 'Tomaste el caso.',
           resolved: 'Cerraste el caso.',
           applied: 'Tu solicitud anterior ya se había aplicado.',
           reconciled: 'El caso ya muestra el cambio de tu solicitud anterior.',
+          unconfirmed:
+            'Una solicitud anterior sobre este caso quedó sin confirmar cuando se perdió el acceso. Pudo aplicarse o no: revisa el caso como está ahora antes de actuar.',
           conflictOfInterest: 'No puedes tomar ni cerrar el caso de tu propia objeción.',
           stale: 'El caso cambió y ya no permite eso. Te mostramos cómo está ahora.',
           busy: 'Otro cambio de esta semana del trabajador estaba en curso. Intenta de nuevo.',

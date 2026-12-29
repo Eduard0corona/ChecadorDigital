@@ -46,7 +46,7 @@ export function ObjectionCaseActions({
   const counterId = useId();
   const errorId = useId();
   const caseId = summary.objectionCaseId;
-  const { intent, notice, readBefore } = useCaseActivity(client, caseId);
+  const { intent, notice, readBefore, suspended } = useCaseActivity(client, caseId);
   const [explanation, setExplanation] = useState('');
   const [missing, setMissing] = useState(false);
 
@@ -80,7 +80,11 @@ export function ObjectionCaseActions({
 
   const retry = () => {
     const now = activityOf(client, caseId);
-    if (now.intent !== null && now.intent.state !== 'sending') {
+    if (
+      now.intent !== null &&
+      now.intent.state !== 'sending' &&
+      isNewer(client, caseId, now.suspended)
+    ) {
       // The reads are counted again when this answer arrives: nothing is offered from the read shown after the lost answer.
       void send(client, now.intent, onDenied);
     }
@@ -108,6 +112,8 @@ export function ObjectionCaseActions({
     return message;
   }
 
+  // An open intent of a case whose access another refusal put in doubt is not sent again until a newer read of it.
+  const held = !isNewer(client, caseId, suspended);
   const waiting = intent !== null;
   // `readAt` changes with every read, so the panel draws again and asks.
   const stale = readAt >= 0 && !isNewer(client, caseId, readBefore);
@@ -132,7 +138,12 @@ export function ObjectionCaseActions({
               ? t(($) => $.page.objectionCases.actions.running)
               : t(($) => $.page.objectionCases.actions.uncertain)}
           </p>
-          <Button onClick={retry} type="button" variant="outline">
+          {held && (
+            <p className="text-note text-muted-foreground">
+              {t(($) => $.page.objectionCases.actions.suspended)}
+            </p>
+          )}
+          <Button disabled={held} onClick={retry} type="button" variant="outline">
             {t(($) => $.page.objectionCases.actions.retry)}
           </Button>
         </div>

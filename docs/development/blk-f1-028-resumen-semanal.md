@@ -1438,6 +1438,13 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 | Cerrar | mismo | Un caso `InProgress` se cierra como `NoChangeNeeded` con la explicación obligatoria, de 1 a 1,000 caracteres y con un contador. La web no envía un texto vacío ni uno que pase del tope. El panel avisa que el trabajador recibe la explicación cuando pide acceso a sus datos. Cualquier persona de RH a su alcance lo cierra, no solo quien lo tomó, como hace la API. `CorrectionsResolved` no se ofrece: ninguna corrección se liga todavía a un caso (28f-2) y la API responde 409; el panel lo explica. |
 | Una intención por caso | `caseActivity.ts`, `ObjectionCaseActions.tsx` | Recomendación técnica del asistente autorizado por Eduardo `8188444395`. Cada acción congela al empezar su intención: la acción, el cuerpo y la `Idempotency-Key`. La intención vive en un almacén en memoria de la época de sesión (un `WeakMap` por cliente de la época, BLK-F0-010), nunca en almacenamiento persistente ni en logs. Mientras haya una abierta, nada más empieza en ese caso. La comprobación se hace sobre el almacén, no sobre el render, así que un doble clic, Enter o las dos acciones mandan un solo POST. Si la respuesta se pierde (red o 5xx) o la misma llave sigue en curso (`409 Conflict` con `Retry-After`), la intención sigue abierta, con su texto visible y de solo lectura. «Enviar otra vez la misma solicitud» repite exactamente la misma intención y la misma llave. Una lectura más nueva que muestre el efecto cierra una toma sin volver a enviar (el caso es de la persona de la sesión); una lectura que no lo muestra no prueba nada. Un cierre incierto nunca se da por hecho con una lectura: cualquier persona de RH puede cerrar el caso y la lectura no dice quién lo cerró, así que solo lo resuelve la misma solicitud, con la respuesta guardada o un 409 `InvalidStateTransition` (revisión `5086985780`). Un `409 Conflict` sin `Retry-After` indica que la operación ya se aplicó: la web solo vuelve a leer. Un rechazo inequívoco (`TimesheetBusy`, `InvalidStateTransition`, `ConflictOfInterest`, `400`) cierra la intención y permite evaluar de nuevo. Después de una transición la web no ofrece nada hasta tener una lectura más nueva; si esa lectura falla, se queda el resultado confirmado. «Más nueva» se mide en lecturas llegadas (`dataUpdateCount` del detalle), contadas cuando llega la respuesta y no al enviar: una lectura que ya estaba en vuelo puede terminar durante el POST y seguir mostrando el estado anterior, pero la relectura que sigue a la respuesta la cancela, así que solo cuenta una lectura empezada después (revisión `5087028233`). La marca guarda la consulta, el contador y la hora de la última lectura: una consulta nueva (la anterior se recolectó al pasar su `gcTime`), más lecturas en la misma o una lectura que llegó después de un reinicio (la negación de otro caso) cuentan como más nuevas, así que el panel nunca queda bloqueado sin una lectura en curso (revisión `5087110010`). Volver al caso en la misma época encuentra la intención abierta. |
 | Respuestas | mismo, `cases.ts` (`readCasesAgain`, `EXPLANATION_MAX_LENGTH`), `ObjectionCasePage.tsx` | Tras cada respuesta la web vuelve a leer todos los casos que guarda: la lista de cada pestaña y cada detalle. Tras un `403 ConflictOfInterest` también, así que el caso solo sigue a la vista si la nueva lectura lo permite. El estado lo da siempre la API, nunca el panel. Un 401, un 403 (excepto el `ConflictOfInterest`, solo con ese status) o un 404 se tratan como negación: la página deja de mostrar el caso de inmediato y olvida todos los casos que guarda y la intención (`8185955527`, como en §14). El olvido lo hace la misma respuesta (`resetQueries` sobre los casos), aunque la página que envió la acción ya no esté montada: una lista que sigue en pantalla vuelve a leer y muestra la negación. Para volver a actuar hace falta una lectura autorizada nueva. |
+| Olvido ante una negación | `caseActivity.ts` (`forgetOnRefusal`, `useForgetCasesOnDenial`, `ReadMark`) | Seguimiento del asistente autorizado por Eduardo `8189295475`. Hay un solo criterio para una lectura o una transición negadas:
+  - **404 de un caso:** olvida ese caso. Las intenciones abiertas de los demás casos se suspenden: no se reenvían hasta tener una lectura nueva de cada caso.
+  - **Cualquier otra negación (401 o 403, de sesión o de alcance):** olvida la actividad de todos los casos.
+  - **Siempre:** se van las lecturas de casos guardadas.
+  - **Qué queda de un caso olvidado:** solo que una solicitud quedó sin confirmar, sin texto, llave ni avisos. Eso no equivale a una operación no aplicada. Al volver con acceso, la web pide una lectura nueva, muestra un aviso neutral y no reenvía nada ni genera una llave nueva en su lugar.
+  - **Respuestas tardías:** una respuesta que llega después del olvido no escribe nada (cerco por caso y global).
+  - **La marca de lectura** guarda un id opaco de la consulta (`WeakMap`), nunca la consulta ni sus datos. |
 | Aislamiento por caso | `ObjectionCasePage.tsx` | El detalle y el panel llevan `key={caseId}`, así que el texto, la intención y los avisos de un caso A nunca pasan a otro caso B. Una negación tardía lleva el caso de su intención, y la página solo la aplica si es el caso que muestra. |
 | Textos | `packages/i18n/src/es-MX.ts` | `page.objectionCases.actions`. |
 
@@ -1449,7 +1456,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 ### Pruebas
 
-- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (21 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
+- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (23 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
   - tomar un caso abierto con su llave, y la nueva lectura que da «Tú lo atiendes»;
   - tomar el caso de otra persona y cerrarlo con el cuerpo exacto, su llave y «Cerraste el caso»;
   - una explicación vacía que no se envía;
@@ -1469,13 +1476,16 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - un cierre incierto mientras otra persona cierra el caso, que no se da por propio y se resuelve con la misma solicitud (409);
   - la retoma de la intención al salir del caso y volver;
   - el paso de A a B con caché previa y la negación tardía de A, sin trasladar texto ni ocultar B.
+  - una lectura negada con una intención abierta: al volver con acceso solo se avisa que quedó sin confirmar y no se reenvía;
+  - una toma respondida después de que la negación de la lista olvidó los casos, que no escribe nada;
+- `apps/web/src/pages/timesheets/caseActivity.test.ts` (4 pruebas): la marca sin referencia a la consulta; el olvido del texto y la llave ante 403; la suspensión de otro caso ante un 404 hasta una lectura nueva; el cerco de una respuesta tardía.
   - una negación que llega después de salir del caso borra la caché, así que ni la bandeja ni la vuelta al caso lo muestran (revisión `5086945041`).
 
 ### Comandos y evidencia
 
 Con Node 22 (el repositorio pide Node 24):
 - `pnpm --filter @jornada/web typecheck` y `lint`;
-- `vitest run src/pages/timesheets/ src/app` (144 pruebas);
+- `vitest run src/pages/timesheets/ src/app` (150 pruebas);
 - `pnpm --filter @jornada/i18n test`;
 - `pnpm run format:check`;
 - los gates de Python.

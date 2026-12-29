@@ -7,12 +7,10 @@ import {
 } from '@jornada/api-client';
 import {
   useInfiniteQuery,
-  useQueryClient,
   type InfiniteData,
   type Query,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
 
 /** The inbox of the cases of objection (BLK-F1-028 part 28g-2b-2; no UX id yet, `PA-028-52`): its place in "Asistencia" (09 §3.5). */
 export const OBJECTION_CASES_PATH = '/asistencia/casos-objecion';
@@ -108,20 +106,6 @@ const CASES_KEY = '/api/v1/timesheet-objection-cases';
  */
 export const isDenial = (error: ApiProblem | null): boolean =>
   error !== null && (error.status === 401 || error.status === 403 || error.status === 404);
-
-/**
- * When the API refuses a read of the cases, forgets every case the web keeps (the other tabs, the other pages and the details), so neither another
- * tab nor coming back shows what was read before the refusal. The API stays the authority: the web forgets only once it learns of the refusal.
- */
-export function useForgetCasesOnDenial(error: ApiProblem | null): void {
-  const queryClient = useQueryClient();
-  const denied = isDenial(error);
-  useEffect(() => {
-    if (denied) {
-      queryClient.removeQueries({ predicate: isCaseQuery });
-    }
-  }, [denied, queryClient]);
-}
 
 /** Whether a query of the cache is a read of the cases (the list of a tab or a detail). */
 export const isCaseQuery = (query: Query): boolean => {

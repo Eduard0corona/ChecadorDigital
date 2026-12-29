@@ -532,6 +532,69 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)).toHaveLength(2);
   });
 
+  it('forgets an open intent when a read is refused, and back with access shows only that a request was not confirmed, sending nothing again', async () => {
+    let denied = false;
+    const { sent, router } = renderCase({
+      detail: () => (denied ? problem(403, 'Forbidden') : { status: 200, body: detailOf() }),
+      assign: () => problem(502, 'BadGateway'),
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    denied = true;
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
+    await act(() => router.navigate(PATH));
+    expect(
+      await screen.findByText(
+        'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+      ),
+    ).toBeVisible();
+
+    denied = false;
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
+    await act(() => router.navigate(PATH));
+
+    expect(
+      await screen.findByText(/^Una solicitud anterior sobre este caso quedó sin confirmar/),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Enviar otra vez la misma solicitud' })).toBeNull();
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeEnabled();
+    });
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('writes nothing for a take answered after a refusal of the list forgot the cases', async () => {
+    const assign = held();
+    let listDenied = false;
+    const { sent, router } = renderCase({
+      detail: () => ({ status: 200, body: detailOf() }),
+      list: () =>
+        listDenied
+          ? problem(403, 'Forbidden')
+          : { status: 200, body: { items: [summary()], nextCursor: null } },
+      assign: () => assign.promise,
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    listDenied = true;
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByText(
+      'No tienes acceso a esta sección. Si crees que es un error, habla con RH.',
+    );
+    assign.release(transition('InProgress'));
+    listDenied = false;
+    await act(() => router.navigate(PATH));
+
+    expect(
+      await screen.findByText(/^Una solicitud anterior sobre este caso quedó sin confirmar/),
+    ).toBeVisible();
+    expect(screen.queryByText('Tomaste el caso.')).toBeNull();
+    expect(posts(sent)).toHaveLength(1);
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({

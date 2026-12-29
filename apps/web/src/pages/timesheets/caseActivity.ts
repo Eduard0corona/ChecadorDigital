@@ -4,8 +4,8 @@ import {
   timesheetObjectionCasesResolve,
   type ApiProblem,
 } from '@jornada/api-client';
-import type { QueryClient } from '@tanstack/react-query';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
 import { isRetired } from '../../app/protectedCache';
 import { isCaseQuery, isDenial, readCasesAgain } from './cases';
@@ -32,6 +32,7 @@ export type CaseNotice =
         | 'resolved'
         | 'applied'
         | 'reconciled'
+        | 'unconfirmed'
         | 'conflictOfInterest'
         | 'stale'
         | 'busy'
@@ -53,23 +54,33 @@ export interface CaseActivity {
    * so it is already in this mark.
    */
   readBefore: ReadMark | null;
+  /**
+   * Set on an open intent when the access to another case was refused (a 404 of that case, recommendation 8189295475): the intent stays, but it is not
+   * sent again until a read of this case newer than this mark shows the access still holds.
+   */
+  suspended: ReadMark | null;
 }
 
 /**
- * A read of the detail of a case: the query that held it, how many reads it had (`dataUpdateCount`) and when the last one arrived (`dataUpdatedAt`).
- * The count starts again when the query is collected (its `gcTime`) or reset (a refusal of another case), so the mark keeps all three.
+ * A read of the detail of a case: an opaque id of the query that held it (never the query itself, which holds the data of the case, review
+ * 8189295475), how many reads it had (`dataUpdateCount`) and when the last one arrived (`dataUpdatedAt`). The count starts again when the query is
+ * collected (its `gcTime`) or reset (a refusal), so the mark keeps all three.
  */
 export interface ReadMark {
-  query: object | undefined;
+  query: number;
   count: number;
   at: number;
 }
 
-const IDLE: CaseActivity = { intent: null, notice: null, readBefore: null };
+const IDLE: CaseActivity = { intent: null, notice: null, readBefore: null, suspended: null };
 
 interface Store {
   activity: Map<string, CaseActivity>;
   listeners: Set<() => void>;
+  /** Raised on every refusal that forgets everything; an answer that arrives after it belongs to what was forgotten and writes nothing. */
+  all: number;
+  /** Raised on every refusal that forgets one case (a 404 of it). */
+  fence: Map<string, number>;
 }
 
 /**
@@ -81,7 +92,7 @@ const stores = new WeakMap<QueryClient, Store>();
 function storeOf(client: QueryClient): Store {
   let store = stores.get(client);
   if (store === undefined) {
-    store = { activity: new Map(), listeners: new Set() };
+    store = { activity: new Map(), listeners: new Set(), all: 0, fence: new Map() };
     stores.set(client, store);
   }
 
@@ -91,23 +102,31 @@ function storeOf(client: QueryClient): Store {
 export const activityOf = (client: QueryClient, caseId: string): CaseActivity =>
   storeOf(client).activity.get(caseId) ?? IDLE;
 
-function write(client: QueryClient, caseId: string, next: CaseActivity): void {
-  const store = storeOf(client);
-  if (next.intent === null && next.notice === null && next.readBefore === null) {
-    store.activity.delete(caseId);
-  } else {
-    store.activity.set(caseId, next);
-  }
-
+function notify(store: Store): void {
   for (const listener of store.listeners) {
     listener();
   }
 }
 
-/** Forgets the activity of a case: after a refusal of access, which needs a new authorized read before anything else. */
-export const forgetActivity = (client: QueryClient, caseId: string) => {
-  write(client, caseId, IDLE);
-};
+function write(client: QueryClient, caseId: string, next: CaseActivity): void {
+  const store = storeOf(client);
+  if (
+    next.intent === null &&
+    next.notice === null &&
+    next.readBefore === null &&
+    next.suspended === null
+  ) {
+    store.activity.delete(caseId);
+  } else {
+    store.activity.set(caseId, next);
+  }
+
+  notify(store);
+}
+
+/** The fence of a case: an answer that arrives with another one belongs to activity forgotten meanwhile. */
+const fenceOf = (store: Store, caseId: string) =>
+  `${String(store.all)}:${String(store.fence.get(caseId) ?? 0)}`;
 
 /** The activity of a case, kept up to date as answers arrive, even for an intent sent before a remount. */
 export function useCaseActivity(client: QueryClient, caseId: string): CaseActivity {
@@ -130,6 +149,25 @@ const detailQueryOf = (client: QueryClient, caseId: string) =>
     exact: true,
   });
 
+/** Opaque ids of the queries: weakly held, so a mark never keeps a query, nor its data, alive. */
+const queryIds = new WeakMap<object, number>();
+let lastQueryId = 0;
+
+function idOf(query: object | undefined): number {
+  if (query === undefined) {
+    return 0;
+  }
+
+  let id = queryIds.get(query);
+  if (id === undefined) {
+    lastQueryId += 1;
+    id = lastQueryId;
+    queryIds.set(query, id);
+  }
+
+  return id;
+}
+
 /** How many reads of the detail of a case its query holds (`dataUpdateCount`): a change re-renders the panel. */
 export const readsOf = (client: QueryClient, caseId: string): number =>
   detailQueryOf(client, caseId)?.state.dataUpdateCount ?? 0;
@@ -137,7 +175,11 @@ export const readsOf = (client: QueryClient, caseId: string): number =>
 /** The read of the detail of a case the web has now. */
 export function markOf(client: QueryClient, caseId: string): ReadMark {
   const query = detailQueryOf(client, caseId);
-  return { query, count: query?.state.dataUpdateCount ?? 0, at: query?.state.dataUpdatedAt ?? 0 };
+  return {
+    query: idOf(query),
+    count: query?.state.dataUpdateCount ?? 0,
+    at: query?.state.dataUpdatedAt ?? 0,
+  };
 }
 
 /**
@@ -151,7 +193,7 @@ export function isNewer(client: QueryClient, caseId: string, mark: ReadMark | nu
 
   const now = markOf(client, caseId);
   return (
-    now.query !== undefined &&
+    now.query !== 0 &&
     now.count > 0 &&
     (now.query !== mark.query || now.count > mark.count || now.at > mark.at)
   );
@@ -159,7 +201,7 @@ export function isNewer(client: QueryClient, caseId: string, mark: ReadMark | nu
 
 /** Closes an intent whose effect a newer read shows (a reconciliation): nothing is sent again. */
 export const reconcile = (client: QueryClient, caseId: string) => {
-  write(client, caseId, { intent: null, notice: { kind: 'reconciled' }, readBefore: null });
+  write(client, caseId, { ...IDLE, notice: { kind: 'reconciled' } });
 };
 
 /**
@@ -206,8 +248,85 @@ const refusesThePerson = (error: ApiProblem) =>
   isDenial(error) && !(error.status === 403 && error.code === 'ConflictOfInterest');
 
 /**
+ * What a forgotten case keeps: nothing, unless an intent was open. Its text, key and notices go; what stays is only that a request on the case was not
+ * confirmed (recommendation 8189295475): it does not mean it was not applied. Coming back with access needs a new read, and nothing is sent again nor
+ * replaced with a new key.
+ */
+function forgotten(client: QueryClient, caseId: string, activity: CaseActivity): CaseActivity {
+  const unconfirmed = activity.intent !== null || activity.notice?.kind === 'unconfirmed';
+  return unconfirmed
+    ? {
+        intent: null,
+        notice: { kind: 'unconfirmed' },
+        readBefore: markOf(client, caseId),
+        suspended: null,
+      }
+    : IDLE;
+}
+
+/**
+ * The single rule of what the web forgets when the API refuses the person, on a read or on a transition (recommendations 8185955527 and 8189295475).
+ * A 404 of one case forgets that case and suspends the intents open on the others until a new read of each; any other refusal (401, 403: the session
+ * or the scope) forgets the activity of every case. Either way every read of the cases kept goes (`remove` after a read refused on screen, `reset` after
+ * a transition, so a list still on screen reads again), and an answer that arrives after it writes nothing.
+ */
+export function forgetOnRefusal(
+  client: QueryClient,
+  error: ApiProblem,
+  caseId: string | null,
+  queries: 'remove' | 'reset',
+): void {
+  if (!refusesThePerson(error)) {
+    return;
+  }
+
+  const store = storeOf(client);
+  const oneCase = error.status === 404 && caseId !== null ? caseId : null;
+  if (oneCase === null) {
+    store.all += 1;
+  } else {
+    store.fence.set(oneCase, (store.fence.get(oneCase) ?? 0) + 1);
+  }
+
+  for (const [id, activity] of [...store.activity]) {
+    if (oneCase === null || id === oneCase) {
+      const next = forgotten(client, id, activity);
+      if (next === IDLE) {
+        store.activity.delete(id);
+      } else {
+        store.activity.set(id, next);
+      }
+    } else if (activity.intent !== null) {
+      store.activity.set(id, { ...activity, suspended: markOf(client, id) });
+    }
+  }
+
+  notify(store);
+  if (queries === 'reset') {
+    void client.resetQueries({ predicate: isCaseQuery });
+  } else {
+    client.removeQueries({ predicate: isCaseQuery });
+  }
+}
+
+/**
+ * When the API refuses a read of the cases, applies the rule above: the list of a tab has no case (`null`), so its refusal forgets every case. The API
+ * stays the authority: the web forgets only once it learns of the refusal.
+ */
+export function useForgetCasesOnDenial(error: ApiProblem | null, caseId: string | null): void {
+  const client = useQueryClient();
+  const denied = isDenial(error) ? error : null;
+  useEffect(() => {
+    if (denied !== null) {
+      forgetOnRefusal(client, denied, caseId, 'remove');
+    }
+  }, [denied, client, caseId]);
+}
+
+/**
  * Sends an intent and records its outcome in the store of the epoch, whether or not the panel that sent it is still mounted. Nothing runs if the epoch
- * was retired meanwhile (its store and its client are dead). `onDenied` gets the case of the intent, so a late refusal of A never hides B.
+ * was retired meanwhile (its store and its client are dead), and nothing is written if the activity of the case was forgotten meanwhile (its fence
+ * moved). `onDenied` gets the case of the intent, so a late refusal of A never hides B.
  */
 export async function send(
   client: QueryClient,
@@ -215,11 +334,14 @@ export async function send(
   onDenied: (caseId: string, error: ApiProblem) => void,
 ): Promise<void> {
   const { caseId } = intent;
+  const store = storeOf(client);
   write(client, caseId, {
     intent: { ...intent, state: 'sending' },
     notice: null,
     readBefore: markOf(client, caseId),
+    suspended: null,
   });
+  const fence = fenceOf(store, caseId);
   const options = withIdempotencyKey(intent.key);
   try {
     if (intent.action === 'assign') {
@@ -232,13 +354,13 @@ export async function send(
       );
     }
 
-    if (isRetired(client)) {
+    if (isRetired(client) || fenceOf(store, caseId) !== fence) {
       return;
     }
 
     // Counted when the answer arrives, never when it was sent; the re-read below cancels any read still in flight (review 5087028233).
     write(client, caseId, {
-      intent: null,
+      ...IDLE,
       notice: { kind: intent.action === 'assign' ? 'assigned' : 'resolved' },
       readBefore: markOf(client, caseId),
     });
@@ -249,11 +371,17 @@ export async function send(
 
     const error = caught as ApiProblem;
     if (refusesThePerson(error)) {
-      // The web forgets every case it keeps as soon as it learns of the refusal (8185955527), whether or not the page that sent it is still there.
-      forgetActivity(client, caseId);
-      // Reset, not only removed: the data goes at once and a list still on screen reads again, so the refusal shows instead of what was kept.
-      void client.resetQueries({ predicate: isCaseQuery });
-      onDenied(caseId, error);
+      // The web forgets as soon as it learns of the refusal, whether or not the page that sent it is still there; a late one only forgets.
+      const late = fenceOf(store, caseId) !== fence;
+      forgetOnRefusal(client, error, caseId, 'reset');
+      if (!late) {
+        onDenied(caseId, error);
+      }
+
+      return;
+    }
+
+    if (fenceOf(store, caseId) !== fence) {
       return;
     }
 
@@ -261,13 +389,13 @@ export async function send(
     const sameKey = mayHaveArrived(error) ? 'uncertain' : sameKeyConflict(error);
     if (sameKey === 'uncertain' || sameKey === 'running') {
       // The outcome is unknown: the same intent stays open, with its key and its body, until a definite answer or a read that shows its effect.
-      write(client, caseId, { intent: { ...intent, state: sameKey }, notice: null, readBefore });
+      write(client, caseId, { ...IDLE, intent: { ...intent, state: sameKey }, readBefore });
     } else if (sameKey === 'applied') {
       // The server already did it and did not keep its answer: only read again, never ask again.
-      write(client, caseId, { intent: null, notice: { kind: 'applied' }, readBefore });
+      write(client, caseId, { ...IDLE, notice: { kind: 'applied' }, readBefore });
     } else {
       // A definite refusal of the transition: a new evaluation may follow, from a new read.
-      write(client, caseId, { intent: null, notice: noticeOf(error), readBefore });
+      write(client, caseId, { ...IDLE, notice: noticeOf(error), readBefore });
     }
   }
 
