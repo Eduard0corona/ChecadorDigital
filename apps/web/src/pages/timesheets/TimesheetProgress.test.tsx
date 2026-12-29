@@ -172,7 +172,10 @@ describe('The conformity view for HR and managers (no UX id yet, PA-028-60): the
     expect(tile('Conformes')).toHaveTextContent(/Conformes\s*2.*50%\sde 4 respondidos o vencidos/);
     expect(tile('Con objeciones')).toHaveTextContent(/1.*25%\sde 4/);
     expect(tile('Sin respuesta')).toHaveTextContent(/1.*25%\sde 4/);
-    expect(tile('Confirmados en alguna versión')).toHaveTextContent(/3.*75%\sde 4/);
+    // Counted over every summary issued, not over the ones answered or overdue: only its figure, never a rate over them.
+    expect(tile('Confirmados en alguna versión')).toHaveTextContent(
+      /^Confirmados en alguna versión\s*3$/,
+    );
     expect(tile('Días objetados')).toHaveTextContent(/^Días objetados\s*2/);
   });
 

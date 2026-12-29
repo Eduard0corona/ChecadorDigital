@@ -339,8 +339,9 @@ function Progress({
     {
       key: 'anyVersion',
       label: t(($) => $.page.timesheetProgress.counters.anyVersion),
+      // Only the figure: the API counts it over every summary issued, also a week whose last version still waits, so it is not a
+      // part of "respondidos o vencidos" and a rate over them could pass 100 % (MET-046 does not fix its base; review 5080601765).
       value: figure(counts.acknowledgedAnyVersion),
-      detail: rated(counts.acknowledgedAnyVersion),
     },
     {
       key: 'objectedDates',
