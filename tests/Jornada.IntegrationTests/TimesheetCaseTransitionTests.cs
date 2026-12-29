@@ -156,6 +156,14 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         var left = await DetailAsync(world.Hilda, world.Case);
         left["history"]!.AsArray().Select(static step => (string?)step!["actorDisplayName"]).ShouldBe(["Persona de prueba", null, "Persona de prueba"]);
         Same(left["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = null }); // the same rule (5083796656)
+        using (var list = await world.Hilda.GetAsync(new Uri("/api/v1/timesheet-objection-cases", UriKind.Relative), Token))
+        {
+            // The list follows the same rule for its assignee (revisión 5083823389).
+            var page = JsonNode.Parse(await list.Content.ReadAsStringAsync(Token))!;
+            var beto = page["items"]!.AsArray().Single(item => (string?)item!["objectionCaseId"] == world.Case.ToString())!;
+            Same(beto["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = null });
+        }
+
 
         // The retention suppresses the text (as its signed procedure writes it): the close says so, its transition stays.
         await world.ExecuteAsync("UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE SubjectId = @case;", ("@case", world.Case));
@@ -163,6 +171,38 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         Same(suppressed["history"]![2]!["explanation"]!, new JsonObject { ["state"] = "Suppressed", ["text"] = null });
         suppressed["history"]!.AsArray().Count.ShouldBe(3);
         world.NamesNothing(Explanation, OtherExplanation);
+    }
+
+    [Fact]
+    public async Task PA_028_52_the_detail_shows_at_most_100_transitions_the_oldest_first_and_says_when_there_are_more()
+    {
+        await using var world = await World.StartAsync(sql);
+        const string Seed = """
+            DECLARE @i int = 1;
+            WHILE @i <= @n
+            BEGIN
+                INSERT INTO att.AttendanceEvent (Id, TenantId, SubjectType, SubjectId, EmployeeId, EventType, FromStatus, ToStatus, NoteId, RecordedAtUtc,
+                    ActorUserId, ActorKind, OnBehalfOfUserId)
+                VALUES (NEWID(), @tenant, 'TimesheetObjectionCase', @case, @employee, 'Assigned', 'InProgress', 'InProgress', NULL,
+                    DATEADD(minute, @start + @i, '2027-01-19T00:00:00'), @actor, 'User', NULL);
+                SET @i += 1;
+            END;
+            """;
+
+        // Exactly 100: all of them, complete (revisión 5083824986).
+        await world.ExecuteAsync(Seed.Replace("@n", "100", StringComparison.Ordinal).Replace("@start", "0", StringComparison.Ordinal),
+            ("@case", world.Case), ("@employee", world.Beto), ("@actor", world.HildaUser));
+        var hundred = await DetailAsync(world.Hilda, world.Case);
+        (hundred["history"]!.AsArray().Count, (bool)hundred["historyComplete"]!).ShouldBe((100, true));
+
+        // One more, the latest: still the 100 oldest, the last one shown the 100th, and the detail says there are more.
+        await world.ExecuteAsync(Seed.Replace("@n", "1", StringComparison.Ordinal).Replace("@start", "100", StringComparison.Ordinal),
+            ("@case", world.Case), ("@employee", world.Beto), ("@actor", world.HildaUser));
+        var more = await DetailAsync(world.Hilda, world.Case);
+        var history = more["history"]!.AsArray();
+        (history.Count, (bool)more["historyComplete"]!).ShouldBe((100, false));
+        ((string?)history[0]!["recordedAt"], (string?)history[99]!["recordedAt"]).ShouldBe(("2027-01-19T00:01:00.000Z", "2027-01-19T01:40:00.000Z"));
+        world.NamesNothing();
     }
 
     [Fact]

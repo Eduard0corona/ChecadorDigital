@@ -1330,7 +1330,7 @@ Revertir el PR. No hay migración, contrato ni datos: la página solo lee `GET /
 
 ## 13. El detalle del caso con sus transiciones (parte 28g-2b-1)
 
-La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/timesheet-objection-cases/{caseId}`, 28f-1a §8) con sus transiciones, quién actuó y la explicación del cierre, que 28f-1b-2 (§10) ya escribe en `att.AttendanceEvent` y `att.AttendanceNote`. Es la parte de servidor de la bandeja de RH: la web va en **28g-2b-2**. No toca la base, las escrituras, la lista ni el permiso. Aplica la recomendación técnica del asistente autorizado por Eduardo sobre `PA-028-52` (comentario `8178846877` en #581, del 29-dic-2026) como `SUPUESTO`: no es una resolución del dueño ni ratifica una política nueva de visibilidad de datos reales.
+La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/timesheet-objection-cases/{caseId}`, 28f-1a §8) con sus transiciones, quién actuó y la explicación del cierre, que 28f-1b-2 (§10) ya escribe en `att.AttendanceEvent` y `att.AttendanceNote`. Es la parte de servidor de la bandeja de RH: la web va en **28g-2b-2**. No toca la base, las escrituras ni el permiso. En la lista solo cambia el nombre del asignado, que sigue la misma regla que el detalle (revisión `5083823389`). Aplica la recomendación técnica del asistente autorizado por Eduardo sobre `PA-028-52` (comentario `8178846877` en #581, del 29-dic-2026) como `SUPUESTO`: no es una resolución del dueño ni ratifica una política nueva de visibilidad de datos reales.
 
 **Base:** `origin/main` en `549a889f`.
 
@@ -1344,7 +1344,7 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 ### Decisiones y `SUPUESTO:` de la parte
 
 - `SUPUESTO:` (`PA-028-52`, comentario `8178846877`, puntos 1 a 4) **lee el detalle quien ya lo leía:** `Timesheet.Manage` con el cruce de D63 de 28f-1a y el mismo `404` para un caso ausente, ajeno o fuera de alcance. Jefes con `Timesheet.View`, nómina, auditoría y soporte no leen casos. La lista no cambia: no lleva transiciones ni explicaciones.
-- `SUPUESTO:` **un tope de 100 transiciones** con `historyComplete`, en lugar de un cursor: cada transición es una toma o un cierre de una persona de RH. El tope no tiene prueba de integración propia (101 transiciones de un caso); queda para la parte que agregue el cursor. Si un caso llegara a más, el cursor ligado al caso y al alcance se agrega sin romper el contrato.
+- `SUPUESTO:` **un tope de 100 transiciones** con `historyComplete`, en lugar de un cursor: cada transición es una toma o un cierre de una persona de RH. El tope se prueba con 100 y 101 transiciones sembradas (revisión `5083824986`). Si un caso llegara a más, el cursor ligado al caso y al alcance se agrega sin romper el contrato.
 - `PREGUNTA ABIERTA:` **el `userId` del asignado** (`assignedTo.userId`, contrato de 28f-1a) se conserva, aun cuando el asignado salió del tenant y su nombre ya no se muestra (revisión `5083796656`). Quitarlo cambiaría un contrato ya publicado; queda para la ratificación de `PA-028-52`.
 - `SUPUESTO:` **la identidad de quien salió del tenant no se recupera.** Recuperar la identidad histórica de un exmiembro sería un contrato de auditoría aparte, con justificación y ratificación de privacidad, fuera de 28g-2b.
 - El acceso ARCO del trabajador conserva su contrato (`actorWithheld`): esta vista de RH no lo cambia.
@@ -1358,13 +1358,13 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 | `PA-028-52` (comentario `8178846877`), 03 §10, RN-188: las transiciones con quién y cuándo | `HistoryAsync` | `TimesheetCaseTransitionTests.PA_028_52_HR_reads_in_the_detail_who_took_and_closed_the_case_and_its_explanation_until_the_member_leaves_or_the_text_is_suppressed` |
 | Identidad mínima: nombre solo de un miembro vigente, nunca el id | `HistoryAsync` (`TenantMemberStatus.Revoked`) | la misma prueba: Iván sale del tenant y su transición queda sin nombre; el detalle no lleva el id de Hilda |
 | La explicación: de su nota, suprimida o faltante | `Explanation` | `ObjectionCaseExplanationTests` (3 pruebas); la prueba de integración con la nota suprimida |
-| La lista sin transiciones ni explicación; sin datos personales en logs (AI-01 §4 inv. 9) | `SummariesAsync` sin cambios | la misma prueba (`NamesNothing(Explanation)`) |
+| La lista sin transiciones ni explicación; su asignado con la misma regla de nombre; sin datos personales en logs (AI-01 §4 inv. 9) | `SummariesAsync` (`NameOf`) | la misma prueba (`NamesNothing(Explanation)`) |
 | 07 §2.3, SEC-003: el mismo `404` fuera de alcance | `Handle(GetObjectionCaseQuery)` sin cambios | `TimesheetHrReadTests`, `TimesheetCaseTransitionTests.SEC_003_…` |
 
 ### Pruebas
 
 - `tests/Jornada.Modules.Attendance.Tests/Timesheets/ObjectionCaseExplanationTests.cs` (3 pruebas): la explicación de este caso con su texto; una suprimida sin texto; una ausente, de otro caso, de otro trabajador, de otro tipo o sin texto ni supresión es `Missing`.
-- `tests/Jornada.IntegrationTests/TimesheetCaseTransitionTests.cs` (1 prueba nueva): Hilda toma el caso, Iván lo retoma y Hilda lo cierra con su explicación; otro caso del tenant, de otro trabajador, se toma y se cierra con otra explicación y nada de él llega al detalle (revisión `5083799620`); el detalle da las tres transiciones con su nombre y la explicación `Available`; la lista no las trae; Iván sale del tenant y su transición queda sin nombre; la retención suprime el texto y el cierre dice `Suppressed`. **No se corrió aquí:** necesita SQL Server (job de CI); compila.
+- `tests/Jornada.IntegrationTests/TimesheetCaseTransitionTests.cs` (2 pruebas nuevas): el tope con 100 y 101 transiciones sembradas (`historyComplete`, las 100 más antiguas); y Hilda toma el caso, Iván lo retoma y Hilda lo cierra con su explicación; otro caso del tenant, de otro trabajador, se toma y se cierra con otra explicación y nada de él llega al detalle (revisión `5083799620`); el detalle da las tres transiciones con su nombre y la explicación `Available`; la lista no las trae; Iván sale del tenant y su transición queda sin nombre; la retención suprime el texto y el cierre dice `Suppressed`. **No se corrió aquí:** necesita SQL Server (job de CI); compila.
 
 ### Comandos y evidencia
 
@@ -1377,6 +1377,7 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 Solo propuestas; ninguna se hace en este PR.
 
 - **07 API-Timesheets, `GET /timesheet-objection-cases/{caseId}`:** registrar `history` y `historyComplete` con la identidad mínima, los tres estados de la explicación y que la lista no los trae, como contrato ratificado (`PA-028-52`).
+- **07 API-Timesheets, `GET /timesheet-objection-cases` y su detalle:** `assignedTo.displayName` es `null` si el asignado salió del tenant (revisión `5083823389`); antes mandaba su nombre.
 - **08:** la vista de RH del caso muestra el nombre de quien actuó solo mientras es miembro del tenant; la identidad histórica de un exmiembro, si se pide, como contrato de auditoría con justificación.
 
 ### Rollback
