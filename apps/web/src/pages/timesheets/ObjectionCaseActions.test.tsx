@@ -1,6 +1,6 @@
 import type { ObjectionCaseDetail, ObjectionCaseSummary } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -72,7 +72,10 @@ const transition = (status: string, resolutionCode: string | null = null) => ({
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
+
+type Answer = Reply | Promise<Reply>;
 
 interface Sent {
   method: string;
@@ -82,15 +85,17 @@ interface Sent {
 }
 
 interface Api {
-  /** The detail of the case, read again after each transition. */
-  detail: () => Reply;
-  assign?: () => Reply;
-  resolve?: () => Reply;
+  /** The detail of a case, read again after each transition. */
+  detail: (caseId: string) => Answer;
+  assign?: (caseId: string) => Answer;
+  resolve?: (caseId: string) => Answer;
+  /** The list of the cases, for the inbox. */
+  list?: () => Answer;
 }
 
-function renderCase(api: Api) {
+function renderCase(api: Api, path = PATH) {
   const sent: Sent[] = [];
-  vi.stubGlobal('fetch', (url: string, init: RequestInit = {}) => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const parsed = new URL(url, 'https://web.test');
     const method = init.method ?? 'GET';
     sent.push({
@@ -99,37 +104,56 @@ function renderCase(api: Api) {
       key: new Headers(init.headers).get('Idempotency-Key'),
       body: typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
     });
-    const reply = ({ status, body }: Reply) =>
-      Promise.resolve(
-        new Response(body === undefined ? null : JSON.stringify(body), {
-          status,
-          headers:
-            body === undefined
-              ? {}
-              : { 'content-type': status < 400 ? 'application/json' : 'application/problem+json' },
-        }),
-      );
+    const reply = async (answer: Answer) => {
+      const { status, body, headers = {} } = await answer;
+      return new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: {
+          ...headers,
+          ...(body === undefined
+            ? {}
+            : { 'content-type': status < 400 ? 'application/json' : 'application/problem+json' }),
+        },
+      });
+    };
     if (parsed.pathname === '/api/v1/bff/session') {
       return reply({ status: 200, body: hr });
     }
 
-    if (parsed.pathname === `/api/v1/timesheet-objection-cases/${CASE}` && method === 'GET') {
-      return reply(api.detail());
+    if (parsed.pathname === '/api/v1/timesheet-objection-cases') {
+      return reply(api.list?.() ?? { status: 200, body: { items: [], nextCursor: null } });
     }
 
-    if (parsed.pathname === `/api/v1/timesheet-objection-cases/${CASE}/assign` && api.assign) {
-      return reply(api.assign());
+    const match = /^\/api\/v1\/timesheet-objection-cases\/([^/]+)(\/(assign|resolve))?$/.exec(
+      parsed.pathname,
+    );
+    const id = decodeURIComponent(match?.[1] ?? '');
+    if (match !== null && match[3] === undefined && method === 'GET') {
+      return reply(api.detail(id));
     }
 
-    if (parsed.pathname === `/api/v1/timesheet-objection-cases/${CASE}/resolve` && api.resolve) {
-      return reply(api.resolve());
+    if (match?.[3] === 'assign' && api.assign) {
+      return reply(api.assign(id));
+    }
+
+    if (match?.[3] === 'resolve' && api.resolve) {
+      return reply(api.resolve(id));
     }
 
     return reply(problem(404, 'NotFound'));
   });
-  const router = createMemoryRouter(routes, { initialEntries: [PATH] });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return sent;
+  return { sent, router };
+}
+
+/** A reply the test lets go when it wants: a request held in flight. */
+function held(): { promise: Promise<Reply>; release: (reply: Reply) => void } {
+  let release: (reply: Reply) => void = () => undefined;
+  const promise = new Promise<Reply>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
 }
 
 const posts = (sent: Sent[]) => sent.filter((each) => each.method === 'POST');
@@ -143,7 +167,7 @@ afterEach(() => {
 describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', () => {
   it('takes an open case with its Idempotency-Key and shows the case as the API reads it again', async () => {
     let current = detailOf();
-    const sent = renderCase({
+    const { sent } = renderCase({
       detail: () => ({ status: 200, body: current }),
       assign: () => {
         current = detailOf({
@@ -170,7 +194,7 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
       status: 'InProgress',
       assignedTo: { userId: OTHER, displayName: 'Iván Sol' },
     });
-    const sent = renderCase({
+    const { sent } = renderCase({
       detail: () => ({ status: 200, body: current }),
       resolve: () => {
         current = detailOf({
@@ -207,7 +231,7 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
   });
 
   it('does not send a close without an explanation, and offers no close before the case is taken', async () => {
-    const sent = renderCase({
+    const { sent } = renderCase({
       detail: () => ({
         status: 200,
         body: detailOf({
@@ -234,8 +258,8 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)).toEqual([]);
   });
 
-  it('says that nobody acts on the case of their own objection (403 ConflictOfInterest), keeping the case', async () => {
-    renderCase({
+  it('says that nobody acts on the case of their own objection (403 ConflictOfInterest), keeping the case while a new read allows it', async () => {
+    const { sent } = renderCase({
       detail: () => ({ status: 200, body: detailOf() }),
       assign: () => problem(403, 'ConflictOfInterest'),
     });
@@ -245,6 +269,10 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(
       await screen.findByText('No puedes tomar ni cerrar el caso de tu propia objeción.'),
     ).toBeVisible();
+    // The case stays only because the read after the refusal still allows it.
+    await vi.waitFor(() => {
+      expect(reads(sent)).toBe(2);
+    });
     expect(
       screen.getByRole('heading', { level: 1, name: 'Caso de objeción de Beto Ruiz' }),
     ).toBeVisible();
@@ -307,23 +335,237 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     },
   );
 
-  it('keeps the key when an answer is lost, so asking again cannot take the case twice', async () => {
+  it('keeps one intent per case: a double click, Enter and the other action while a request is in flight send one POST', async () => {
+    const assign = held();
+    const { sent } = renderCase({
+      detail: () => ({
+        status: 200,
+        body: detailOf({
+          status: 'InProgress',
+          assignedTo: { userId: OTHER, displayName: 'Iván Sol' },
+        }),
+      }),
+      assign: () => assign.promise,
+      resolve: () => transition('Resolved', 'NoChangeNeeded'),
+    });
+
+    const take = await screen.findByRole('button', { name: 'Tomar el caso' });
+    const textbox = screen.getByRole('textbox', { name: 'Explicación para el trabajador' });
+    await userEvent.type(textbox, 'Sin cambios.');
+    await userEvent.dblClick(take);
+    await userEvent.type(textbox, '{Enter}');
+    const form = textbox.closest('form');
+    if (form === null) {
+      throw new Error('No form.');
+    }
+
+    fireEvent.submit(form);
+
+    expect(posts(sent)).toHaveLength(1);
+    expect(take).toBeDisabled();
+    expect(textbox).toHaveAttribute('readonly');
+    assign.release(transition('InProgress'));
+    expect(await screen.findByText('Tomaste el caso.')).toBeVisible();
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('keeps the same intent after a lost answer (502) and a read that still shows the case open: sending again repeats its text and key', async () => {
     let calls = 0;
-    const sent = renderCase({
-      detail: () => ({ status: 200, body: detailOf() }),
-      assign: () => {
+    const { sent } = renderCase({
+      detail: () => ({
+        status: 200,
+        body: detailOf({
+          status: 'InProgress',
+          assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+        }),
+      }),
+      resolve: () => {
         calls += 1;
-        return calls === 1 ? problem(502, 'BadGateway') : transition('InProgress');
+        return calls === 1 ? problem(502, 'BadGateway') : transition('Resolved', 'NoChangeNeeded');
       },
     });
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
-    expect(await screen.findByText(/^No supimos si se guardó\./)).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Tomar el caso' }));
-    await screen.findByText('Tomaste el caso.');
+    const textbox = await screen.findByRole('textbox', { name: 'Explicación para el trabajador' });
+    await userEvent.type(textbox, 'Coincide con la bitácora.');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+    );
+
+    expect(await screen.findByText(/^No supimos si tu solicitud se guardó\./)).toBeVisible();
+    // The read after the lost answer still shows the case open: that proves nothing, so the intent stays and nothing else can start.
+    await vi.waitFor(() => {
+      expect(reads(sent)).toBe(2);
+    });
+    expect(textbox).toHaveAttribute('readonly');
+    expect(textbox).toHaveValue('Coincide con la bitácora.');
+    expect(
+      screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+    ).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Enviar otra vez la misma solicitud' }),
+    );
+    expect(await screen.findByText('Cerraste el caso.')).toBeVisible();
 
     const [first, second] = posts(sent);
     expect(first?.key).toMatch(UUID);
     expect(second?.key).toBe(first?.key);
+    expect(second?.body).toEqual(first?.body);
+  });
+
+  it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
+    let calls = 0;
+    const { sent } = renderCase({
+      detail: () => ({ status: 200, body: detailOf() }),
+      assign: () => {
+        calls += 1;
+        return calls === 1
+          ? { ...problem(409, 'Conflict'), headers: { 'Retry-After': '1' } }
+          : transition('InProgress');
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    expect(await screen.findByText(/^Tu solicitud todavía se está procesando\./)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Enviar otra vez la misma solicitud' }),
+    );
+    await screen.findByText('Tomaste el caso.');
+
+    const [first, second] = posts(sent);
+    expect(second?.key).toBe(first?.key);
+  });
+
+  it('only reads again when the same key was already applied (409 Conflict without Retry-After), never asks again', async () => {
+    const { sent } = renderCase({
+      detail: () => ({ status: 200, body: detailOf() }),
+      assign: () => problem(409, 'Conflict'),
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+
+    expect(await screen.findByText('Tu solicitud anterior ya se había aplicado.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Enviar otra vez la misma solicitud' })).toBeNull();
+    await vi.waitFor(() => {
+      expect(reads(sent)).toBe(2);
+    });
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('keeps the confirmed result and offers nothing from the old read when the read after a transition fails', async () => {
+    let failing = false;
+    const { sent } = renderCase({
+      detail: () => (failing ? problem(503, 'Unavailable') : { status: 200, body: detailOf() }),
+      assign: () => {
+        failing = true;
+        return transition('InProgress');
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+
+    expect(await screen.findByText('Tomaste el caso.')).toBeVisible();
+    expect(
+      screen.getByText('Leyendo el caso como quedó antes de ofrecerte otra acción.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('closes an intent whose outcome was unknown when a newer read shows its effect, without sending it again', async () => {
+    let current = detailOf({
+      status: 'InProgress',
+      assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+    });
+    const { sent } = renderCase({
+      detail: () => ({ status: 200, body: current }),
+      resolve: () => {
+        current = detailOf({
+          status: 'Resolved',
+          assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+          resolvedAt: '2026-12-16T18:00:00.000Z',
+          resolutionCode: 'NoChangeNeeded',
+        });
+        return problem(504, 'GatewayTimeout');
+      },
+    });
+
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+      'Coincide.',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+    );
+
+    expect(
+      await screen.findByText('El caso ya muestra el cambio de tu solicitud anterior.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Enviar otra vez la misma solicitud' })).toBeNull();
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('finds the open intent again after leaving the case and coming back in the same session', async () => {
+    const { sent, router } = renderCase({
+      detail: () => ({ status: 200, body: detailOf() }),
+      assign: () => problem(502, 'BadGateway'),
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
+    await act(() => router.navigate(PATH));
+
+    expect(await screen.findByText(/^No supimos si tu solicitud se guardó\./)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('keeps the cases apart: going from A to B carries no text, intent or notice of A, and a late refusal of A does not hide B', async () => {
+    const assignA = held();
+    const { router } = renderCase(
+      {
+        detail: (id) => ({
+          status: 200,
+          body:
+            id === 'case-b'
+              ? detailOf({
+                  objectionCaseId: 'case-b',
+                  employee: { employeeId: 'emp-ana', displayName: 'Ana Gil' },
+                  status: 'InProgress',
+                  assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+                })
+              : detailOf({
+                  status: 'InProgress',
+                  assignedTo: { userId: OTHER, displayName: 'Iván Sol' },
+                }),
+        }),
+        assign: () => assignA.promise,
+      },
+      '/asistencia/casos-objecion/case-b',
+    );
+
+    await screen.findByRole('heading', { level: 1, name: 'Caso de objeción de Ana Gil' });
+    await act(() => router.navigate(PATH));
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+      'Texto privado de A.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Tomar el caso' }));
+    await act(() => router.navigate('/asistencia/casos-objecion/case-b'));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Caso de objeción de Ana Gil' }),
+    ).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Explicación para el trabajador' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' })).toBeEnabled();
+    assignA.release(problem(403, 'Forbidden'));
+    await vi.waitFor(() => {
+      expect(screen.queryByText(/^No tienes acceso/)).toBeNull();
+    });
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Caso de objeción de Ana Gil' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Texto privado de A.')).toBeNull();
   });
 });

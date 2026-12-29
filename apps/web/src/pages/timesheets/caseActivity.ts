@@ -1,0 +1,213 @@
+import {
+  timesheetObjectionCasesAssign,
+  timesheetObjectionCasesResolve,
+  type ApiProblem,
+} from '@jornada/api-client';
+import type { QueryClient } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
+import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
+import { isRetired } from '../../app/protectedCache';
+import { isDenial, readCasesAgain } from './cases';
+
+/**
+ * One transition HR asked for on a case, frozen when it starts (recommendation 8188444395 of the authorized assistant): the action, the body and the
+ * `Idempotency-Key`. Asking again while its outcome is unknown sends exactly this, never a new key or another body (07 §1.4).
+ */
+export interface CaseIntent {
+  caseId: string;
+  action: 'assign' | 'resolve';
+  /** The explanation of a close (`NoChangeNeeded`); `null` to take the case. */
+  explanation: string | null;
+  key: string;
+  /** In flight; or sent with no usable answer (the network, a 5xx); or the same key still running on the server (409 `Conflict` with `Retry-After`). */
+  state: 'sending' | 'uncertain' | 'running';
+}
+
+/** What the panel says after the last answer of the API. */
+export type CaseNotice =
+  | {
+      kind:
+        | 'assigned'
+        | 'resolved'
+        | 'applied'
+        | 'reconciled'
+        | 'conflictOfInterest'
+        | 'stale'
+        | 'busy'
+        | 'invalid';
+    }
+  | { kind: 'other'; problem: ApiProblem };
+
+/**
+ * What the web knows of the transitions of one case in this session epoch: the intent still open, if any, the last notice, and, after a transition
+ * the API did, when the case was last read before it: no action is offered from a read as old as that one (a re-read that failed shows the confirmed
+ * result and nothing to act on).
+ */
+export interface CaseActivity {
+  intent: CaseIntent | null;
+  notice: CaseNotice | null;
+  /** `dataUpdatedAt` of the detail when the transition was sent; actions come back once a newer read arrives. */
+  readBefore: number | null;
+}
+
+const IDLE: CaseActivity = { intent: null, notice: null, readBefore: null };
+
+interface Store {
+  activity: Map<string, CaseActivity>;
+  listeners: Set<() => void>;
+}
+
+/**
+ * The activity of the cases, one store per client of a session epoch (BLK-F0-010): in memory only, never in storage nor in a log, forgotten with the
+ * epoch, and shared by every page of the epoch, so coming back to a case (or a remount) finds the intent still open.
+ */
+const stores = new WeakMap<QueryClient, Store>();
+
+function storeOf(client: QueryClient): Store {
+  let store = stores.get(client);
+  if (store === undefined) {
+    store = { activity: new Map(), listeners: new Set() };
+    stores.set(client, store);
+  }
+
+  return store;
+}
+
+export const activityOf = (client: QueryClient, caseId: string): CaseActivity =>
+  storeOf(client).activity.get(caseId) ?? IDLE;
+
+function write(client: QueryClient, caseId: string, next: CaseActivity): void {
+  const store = storeOf(client);
+  if (next.intent === null && next.notice === null && next.readBefore === null) {
+    store.activity.delete(caseId);
+  } else {
+    store.activity.set(caseId, next);
+  }
+
+  for (const listener of store.listeners) {
+    listener();
+  }
+}
+
+/** Forgets the activity of a case: after a refusal of access, which needs a new authorized read before anything else. */
+export const forgetActivity = (client: QueryClient, caseId: string) => {
+  write(client, caseId, IDLE);
+};
+
+/** The activity of a case, kept up to date as answers arrive, even for an intent sent before a remount. */
+export function useCaseActivity(client: QueryClient, caseId: string): CaseActivity {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const store = storeOf(client);
+      store.listeners.add(listener);
+      return () => {
+        store.listeners.delete(listener);
+      };
+    },
+    [client],
+  );
+  return useSyncExternalStore(subscribe, () => activityOf(client, caseId));
+}
+
+/** Closes an intent whose effect a newer read shows (a reconciliation): nothing is sent again. */
+export const reconcile = (client: QueryClient, caseId: string) => {
+  write(client, caseId, { intent: null, notice: { kind: 'reconciled' }, readBefore: null });
+};
+
+/** Whether a read of the case shows that the intent took effect (part of a reconciliation; any other read proves nothing). */
+export function showsEffect(
+  intent: CaseIntent,
+  summary: { status: string; assignedTo: { userId: string | null } | null },
+  me: string,
+): boolean {
+  return intent.action === 'resolve'
+    ? summary.status === 'Resolved'
+    : summary.status === 'InProgress' && summary.assignedTo?.userId === me;
+}
+
+/** How a definite answer that is not a refusal of access reads in the panel. */
+function noticeOf(error: ApiProblem): CaseNotice {
+  if (error.status === 403 && error.code === 'ConflictOfInterest') {
+    return { kind: 'conflictOfInterest' };
+  }
+
+  if (error.status === 409 && error.code === 'TimesheetBusy') {
+    return { kind: 'busy' };
+  }
+
+  if (error.status === 409 && error.code === 'InvalidStateTransition') {
+    return { kind: 'stale' };
+  }
+
+  if (error.status === 400) {
+    return { kind: 'invalid' };
+  }
+
+  return { kind: 'other', problem: error };
+}
+
+/** A refusal of the person (401, 403, 404); only the 403 `ConflictOfInterest` is not, which leaves the case readable if the read allows it. */
+const refusesThePerson = (error: ApiProblem) =>
+  isDenial(error) && !(error.status === 403 && error.code === 'ConflictOfInterest');
+
+/**
+ * Sends an intent and records its outcome in the store of the epoch, whether or not the panel that sent it is still mounted. Nothing runs if the epoch
+ * was retired meanwhile (its store and its client are dead). `onDenied` gets the case of the intent, so a late refusal of A never hides B.
+ */
+export async function send(
+  client: QueryClient,
+  intent: CaseIntent,
+  readBefore: number,
+  onDenied: (caseId: string, error: ApiProblem) => void,
+): Promise<void> {
+  const { caseId } = intent;
+  write(client, caseId, { intent: { ...intent, state: 'sending' }, notice: null, readBefore });
+  const options = withIdempotencyKey(intent.key);
+  try {
+    if (intent.action === 'assign') {
+      await timesheetObjectionCasesAssign(encodeURIComponent(caseId), options);
+    } else {
+      await timesheetObjectionCasesResolve(
+        encodeURIComponent(caseId),
+        { resolutionCode: 'NoChangeNeeded', explanation: intent.explanation },
+        options,
+      );
+    }
+
+    if (isRetired(client)) {
+      return;
+    }
+
+    write(client, caseId, {
+      intent: null,
+      notice: { kind: intent.action === 'assign' ? 'assigned' : 'resolved' },
+      readBefore,
+    });
+  } catch (caught) {
+    if (isRetired(client)) {
+      return;
+    }
+
+    const error = caught as ApiProblem;
+    if (refusesThePerson(error)) {
+      forgetActivity(client, caseId);
+      onDenied(caseId, error);
+      return;
+    }
+
+    const sameKey = mayHaveArrived(error) ? 'uncertain' : sameKeyConflict(error);
+    if (sameKey === 'uncertain' || sameKey === 'running') {
+      // The outcome is unknown: the same intent stays open, with its key and its body, until a definite answer or a read that shows its effect.
+      write(client, caseId, { intent: { ...intent, state: sameKey }, notice: null, readBefore });
+    } else if (sameKey === 'applied') {
+      // The server already did it and did not keep its answer: only read again, never ask again.
+      write(client, caseId, { intent: null, notice: { kind: 'applied' }, readBefore });
+    } else {
+      // A definite refusal of the transition: a new evaluation may follow, from a new read.
+      write(client, caseId, { intent: null, notice: noticeOf(error), readBefore });
+    }
+  }
+
+  // What the transition changed, or what changed meanwhile, comes from the API, never from the panel.
+  await readCasesAgain(client);
+}

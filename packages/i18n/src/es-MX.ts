@@ -1972,8 +1972,6 @@ export const esMX = {
         assign: 'Tomar el caso',
         takeOver: 'Otra persona de RH lo atiende. Si lo tomas, pasa a ti.',
         mine: 'Tú lo atiendes.',
-        assigned: 'Tomaste el caso.',
-        resolved: 'Cerraste el caso.',
         explanation: 'Explicación para el trabajador',
         explanationHint:
           'Di por qué el registro no necesita cambios. El trabajador recibe esta explicación cuando pide acceso a sus datos.',
@@ -1983,15 +1981,20 @@ export const esMX = {
         corrections:
           'Cerrar con correcciones estará disponible cuando las correcciones se puedan ligar al caso.',
         resolve: 'Cerrar sin cambios en el registro',
-        failure: {
+        retry: 'Enviar otra vez la misma solicitud',
+        uncertain:
+          'No supimos si tu solicitud se guardó. Hasta saberlo no puedes hacer otra cosa con este caso: envía otra vez la misma solicitud (no se hará dos veces) o espera a que el caso muestre el cambio.',
+        running:
+          'Tu solicitud todavía se está procesando. Envíala otra vez en unos segundos: es la misma y no se hará dos veces.',
+        reading: 'Leyendo el caso como quedó antes de ofrecerte otra acción.',
+        notice: {
+          assigned: 'Tomaste el caso.',
+          resolved: 'Cerraste el caso.',
+          applied: 'Tu solicitud anterior ya se había aplicado.',
+          reconciled: 'El caso ya muestra el cambio de tu solicitud anterior.',
           conflictOfInterest: 'No puedes tomar ni cerrar el caso de tu propia objeción.',
           stale: 'El caso cambió y ya no permite eso. Te mostramos cómo está ahora.',
           busy: 'Otro cambio de esta semana del trabajador estaba en curso. Intenta de nuevo.',
-          uncertain:
-            'No supimos si se guardó. Te mostramos el caso como está ahora; si hace falta, intenta de nuevo: no se hará dos veces.',
-          running:
-            'Tu solicitud anterior todavía se está procesando. Intenta de nuevo en unos segundos.',
-          applied: 'Tu solicitud anterior ya se aplicó. Te mostramos el caso como está ahora.',
           invalid: 'Revisa la explicación: debe tener texto válido y no más de 1,000 caracteres.',
         },
       },

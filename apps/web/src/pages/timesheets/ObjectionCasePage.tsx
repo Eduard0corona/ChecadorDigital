@@ -70,9 +70,12 @@ export function ObjectionCasePage() {
       ) : detail.isSuccess ? (
         <CaseDetail
           detail={detail.data}
-          onDenied={(denial) => {
-            setRefusal({ caseId, error: denial });
+          key={caseId}
+          onDenied={(deniedCase, denial) => {
+            // A late refusal of another case never hides this one: the page compares the case of the answer with the one it shows.
+            setRefusal({ caseId: deniedCase, error: denial });
           }}
+          readAt={detail.dataUpdatedAt}
         />
       ) : null}
     </section>
@@ -81,10 +84,12 @@ export function ObjectionCasePage() {
 
 function CaseDetail({
   detail,
+  readAt,
   onDenied,
 }: {
   detail: ObjectionCaseDetail;
-  onDenied: (error: ApiProblem) => void;
+  readAt: number;
+  onDenied: (caseId: string, error: ApiProblem) => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -127,7 +132,7 @@ function CaseDetail({
               })}
         </dd>
       </dl>
-      <ObjectionCaseActions onDenied={onDenied} summary={summary} />
+      <ObjectionCaseActions onDenied={onDenied} readAt={readAt} summary={summary} />
       <section aria-labelledby={historyId} className="flex flex-col gap-3">
         <h2 className="text-heading font-semibold" id={historyId}>
           {t(($) => $.page.objectionCases.detail.history)}

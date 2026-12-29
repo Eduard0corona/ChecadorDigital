@@ -1,62 +1,18 @@
-import {
-  timesheetObjectionCasesAssign,
-  timesheetObjectionCasesResolve,
-  type ApiProblem,
-  type ObjectionCaseSummary,
-  type ObjectionCaseTransition,
-} from '@jornada/api-client';
+import type { ApiProblem, ObjectionCaseSummary } from '@jornada/api-client';
 import { Button, ErrorState } from '@jornada/ui-web';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  mayHaveArrived,
-  sameKeyConflict,
-  useIdempotencyKey,
-  withIdempotencyKey,
-} from '../../app/idempotency';
 import { useSession } from '../../app/session';
-import { EXPLANATION_MAX_LENGTH, isDenial, readCasesAgain } from './cases';
-
-/** What the API answered to a transition, as the panel says it; `null` while nothing failed. */
-type Failure =
-  | {
-      kind:
-        'conflictOfInterest' | 'stale' | 'busy' | 'uncertain' | 'running' | 'applied' | 'invalid';
-    }
-  | { kind: 'other'; problem: ApiProblem };
-
-type Action = 'assign' | 'resolve';
-
-/** How the panel reads an error of the API; a refusal of access (401, 403 other than a conflict of interest, 404) goes to the page instead. */
-function failureOf(error: ApiProblem): Failure {
-  if (mayHaveArrived(error)) {
-    return { kind: 'uncertain' };
-  }
-
-  const sameKey = sameKeyConflict(error);
-  if (sameKey !== null) {
-    return { kind: sameKey };
-  }
-
-  if (error.status === 403 && error.code === 'ConflictOfInterest') {
-    return { kind: 'conflictOfInterest' };
-  }
-
-  if (error.status === 409 && error.code === 'TimesheetBusy') {
-    return { kind: 'busy' };
-  }
-
-  if (error.status === 409 && error.code === 'InvalidStateTransition') {
-    return { kind: 'stale' };
-  }
-
-  if (error.status === 400) {
-    return { kind: 'invalid' };
-  }
-
-  return { kind: 'other', problem: error };
-}
+import {
+  activityOf,
+  reconcile,
+  send,
+  showsEffect,
+  useCaseActivity,
+  type CaseIntent,
+} from './caseActivity';
+import { EXPLANATION_MAX_LENGTH } from './cases';
 
 /**
  * Taking and closing a case of objection from its page (BLK-F1-028 part 28g-2b-2b; 07 `POST /timesheet-objection-cases/{caseId}/assign` and `/resolve`,
@@ -64,90 +20,100 @@ function failureOf(error: ApiProblem): Failure {
  * taken as `NoChangeNeeded`, with the explanation the worker receives when they ask for their data. `CorrectionsResolved` is not offered: no correction is
  * linked to a case yet (part 28f-2), and the API answers 409 to it.
  *
- * The API decides who may act and on which state, every time (D63; the lock of the week of the worker, 07 §1.3): the panel shows its answer and reads
- * the case again, never infers the state on its own. A refusal of access goes to the page, which stops showing the case and forgets every case it
- * kept (recommendation 8185955527). An answer that was lost (the network, a 5xx) may have done the transition: the same action keeps its key, so asking
- * again cannot do it twice, and the case is read again so its state shows what happened.
+ * One intent at a time per case (recommendation 8188444395 of the authorized assistant): the action, the body and the key are frozen when it starts,
+ * in the store of the session epoch (`caseActivity.ts`), and nothing else can start until it ends, checked synchronously before anything is sent (a
+ * double click, Enter or both buttons send one request). An answer that was lost or the same key still running keep that intent open: asking again
+ * sends exactly it, and a read that shows its effect closes it; a read that does not show it proves nothing. After a transition the API did, nothing
+ * is offered until a newer read arrives. The API decides who may act and on which state, every time; a refusal of the person goes to the page.
  */
 export function ObjectionCaseActions({
   summary,
+  readAt,
   onDenied,
 }: {
   summary: ObjectionCaseSummary;
-  /** The API refused the person (401, 403, 404): the page hides the case. */
-  onDenied: (error: ApiProblem) => void;
+  /** When the detail shown was read (`dataUpdatedAt`). */
+  readAt: number;
+  /** The API refused the person on a case (401, 403, 404): the page hides it if it is still the case shown. */
+  onDenied: (caseId: string, error: ApiProblem) => void;
 }) {
   const { t } = useTranslation();
   const session = useSession();
-  const queryClient = useQueryClient();
+  const client = useQueryClient();
   const headingId = useId();
   const explanationId = useId();
   const counterId = useId();
   const errorId = useId();
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const [done, setDone] = useState<Action | null>(null);
+  const caseId = summary.objectionCaseId;
+  const { intent, notice, readBefore } = useCaseActivity(client, caseId);
   const [explanation, setExplanation] = useState('');
   const [missing, setMissing] = useState(false);
-  const assignKey = useIdempotencyKey();
-  const resolveKey = useIdempotencyKey();
-  const caseId = summary.objectionCaseId;
 
-  const settle = async (action: Action, error: ApiProblem | null) => {
-    if (error !== null && isDenial(error) && error.code !== 'ConflictOfInterest') {
-      onDenied(error);
+  // A newer read that shows the effect of an intent whose outcome was unknown closes it, without sending anything again.
+  useEffect(() => {
+    const open = activityOf(client, caseId);
+    if (
+      open.intent !== null &&
+      open.intent.state !== 'sending' &&
+      open.readBefore !== null &&
+      readAt > open.readBefore &&
+      showsEffect(open.intent, summary, session.userId)
+    ) {
+      reconcile(client, caseId);
+    }
+  }, [client, caseId, readAt, summary, session.userId]);
+
+  /** Starts an intent, unless one is open or the read is not newer than the last transition: checked on the store, not on a render. */
+  const start = (action: CaseIntent['action'], text: string | null) => {
+    const now = activityOf(client, caseId);
+    if (now.intent !== null || (now.readBefore !== null && readAt <= now.readBefore)) {
       return;
     }
 
-    const next = error === null ? null : failureOf(error);
-    setFailure(next);
-    if (error === null) {
-      (action === 'assign' ? assignKey : resolveKey).reset();
-      setDone(action);
-      if (action === 'resolve') {
-        setExplanation('');
-      }
-    }
+    void send(
+      client,
+      { caseId, action, explanation: text, key: crypto.randomUUID(), state: 'sending' },
+      readAt,
+      onDenied,
+    );
+  };
 
-    // What the transition changed, or what changed meanwhile, comes from the API, never from the panel.
-    if (next?.kind !== 'conflictOfInterest') {
-      await readCasesAgain(queryClient);
+  const retry = () => {
+    const now = activityOf(client, caseId);
+    if (now.intent !== null && now.intent.state !== 'sending' && now.readBefore !== null) {
+      void send(client, now.intent, now.readBefore, onDenied);
     }
   };
 
-  const assign = useMutation<ObjectionCaseTransition, ApiProblem>({
-    mutationFn: () =>
-      timesheetObjectionCasesAssign(
-        encodeURIComponent(caseId),
-        withIdempotencyKey(assignKey({ assign: caseId })),
-      ),
-    onSuccess: () => settle('assign', null),
-    onError: (error) => settle('assign', error),
-  });
-  const resolve = useMutation<ObjectionCaseTransition, ApiProblem, string>({
-    mutationFn: (text) => {
-      const body = { resolutionCode: 'NoChangeNeeded', explanation: text };
-      return timesheetObjectionCasesResolve(
-        encodeURIComponent(caseId),
-        body,
-        withIdempotencyKey(resolveKey({ resolve: caseId, ...body })),
-      );
-    },
-    onSuccess: () => settle('resolve', null),
-    onError: (error) => settle('resolve', error),
-  });
-
-  if (summary.status === 'Resolved') {
-    return done === 'resolve' ? (
-      <p aria-live="polite" className="text-body" role="status">
-        {t(($) => $.page.objectionCases.actions.resolved)}
+  const confirmed =
+    notice?.kind === 'assigned' ||
+    notice?.kind === 'resolved' ||
+    notice?.kind === 'applied' ||
+    notice?.kind === 'reconciled';
+  const message =
+    notice === null ? null : notice.kind === 'other' ? (
+      <ErrorState supportCode={notice.problem.supportCode} />
+    ) : (
+      <p
+        aria-live={confirmed ? 'polite' : undefined}
+        className="text-body"
+        role={confirmed ? 'status' : 'alert'}
+      >
+        {t(($) => $.page.objectionCases.actions.notice[notice.kind])}
       </p>
-    ) : null;
+    );
+
+  if (summary.status === 'Resolved' && intent === null) {
+    return message;
   }
 
-  const busy = assign.isPending || resolve.isPending;
+  const waiting = intent !== null;
+  const stale = readBefore !== null && readAt <= readBefore;
+  const locked = waiting || stale;
   const mine = summary.assignedTo !== null && summary.assignedTo.userId === session.userId;
   const takenByOther = summary.status === 'InProgress' && !mine;
-  const tooLong = explanation.length > EXPLANATION_MAX_LENGTH;
+  const shown = intent?.action === 'resolve' ? (intent.explanation ?? '') : explanation;
+  const tooLong = shown.length > EXPLANATION_MAX_LENGTH;
   return (
     <section
       aria-labelledby={headingId}
@@ -156,19 +122,24 @@ export function ObjectionCaseActions({
       <h2 className="text-heading font-semibold" id={headingId}>
         {t(($) => $.page.objectionCases.actions.title)}
       </h2>
-      {done === 'assign' && failure === null && (
-        <p aria-live="polite" className="text-body" role="status">
-          {t(($) => $.page.objectionCases.actions.assigned)}
+      {message}
+      {intent !== null && intent.state !== 'sending' && (
+        <div className="flex flex-col items-start gap-2" role="alert">
+          <p className="text-body">
+            {intent.state === 'running'
+              ? t(($) => $.page.objectionCases.actions.running)
+              : t(($) => $.page.objectionCases.actions.uncertain)}
+          </p>
+          <Button onClick={retry} type="button" variant="outline">
+            {t(($) => $.page.objectionCases.actions.retry)}
+          </Button>
+        </div>
+      )}
+      {stale && !waiting && (
+        <p className="text-note text-muted-foreground">
+          {t(($) => $.page.objectionCases.actions.reading)}
         </p>
       )}
-      {failure !== null &&
-        (failure.kind === 'other' ? (
-          <ErrorState supportCode={failure.problem.supportCode} />
-        ) : (
-          <p className="text-body" role="alert">
-            {t(($) => $.page.objectionCases.actions.failure[failure.kind])}
-          </p>
-        ))}
       {mine ? (
         <p className="text-body">{t(($) => $.page.objectionCases.actions.mine)}</p>
       ) : (
@@ -177,12 +148,10 @@ export function ObjectionCaseActions({
             <p className="text-body">{t(($) => $.page.objectionCases.actions.takeOver)}</p>
           )}
           <Button
-            aria-busy={assign.isPending}
-            disabled={busy}
+            aria-busy={intent?.action === 'assign' && intent.state === 'sending'}
+            disabled={locked}
             onClick={() => {
-              setFailure(null);
-              setDone(null);
-              assign.mutate();
+              start('assign', null);
             }}
             type="button"
           >
@@ -196,18 +165,20 @@ export function ObjectionCaseActions({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+            if (activityOf(client, caseId).intent !== null) {
+              return;
+            }
+
             if (explanation.trim() === '') {
               setMissing(true);
               return;
             }
 
-            if (tooLong) {
+            if (explanation.length > EXPLANATION_MAX_LENGTH) {
               return;
             }
 
-            setFailure(null);
-            setDone(null);
-            resolve.mutate(explanation);
+            start('resolve', explanation);
           }}
         >
           <label className="font-semibold" htmlFor={explanationId}>
@@ -221,17 +192,17 @@ export function ObjectionCaseActions({
             aria-invalid={missing || tooLong}
             aria-required="true"
             className="min-h-32 rounded-card border border-border bg-background p-2 text-body"
-            disabled={busy}
             id={explanationId}
             onChange={(event) => {
               setExplanation(event.target.value);
               setMissing(false);
             }}
-            value={explanation}
+            readOnly={locked}
+            value={shown}
           />
           <p className="text-note tabular-nums text-muted-foreground" id={counterId}>
             {t(($) => $.page.objectionCases.actions.counter, {
-              count: explanation.length,
+              count: shown.length,
               max: EXPLANATION_MAX_LENGTH.toLocaleString('es-MX'),
             })}
           </p>
@@ -246,7 +217,12 @@ export function ObjectionCaseActions({
             {t(($) => $.page.objectionCases.actions.corrections)}
           </p>
           <div>
-            <Button aria-busy={resolve.isPending} disabled={busy} type="submit" variant="outline">
+            <Button
+              aria-busy={intent?.action === 'resolve' && intent.state === 'sending'}
+              disabled={locked}
+              type="submit"
+              variant="outline"
+            >
               {t(($) => $.page.objectionCases.actions.resolve)}
             </Button>
           </div>
