@@ -81,7 +81,7 @@ internal sealed record ObjectedVersionView(Guid TimesheetId, int Version, string
 
 /// <summary>The person of HR who took a case.</summary>
 /// <param name="UserId">The person.</param>
-/// <param name="DisplayName">Their name; null when they are no longer a member of the tenant.</param>
+/// <param name="DisplayName">Their name; null when they left the tenant (<c>Revoked</c>) or never belonged, as for who acted on the case.</param>
 internal sealed record CaseAssigneeView(Guid UserId, string? DisplayName);
 
 /// <summary>The cases of objection of the workers the caller reaches with <c>Timesheet.Manage</c> (07, "HR, ADM").</summary>
@@ -286,10 +286,17 @@ internal sealed class ObjectionCaseReadHandler(
                 row.ToStatus,
                 TimesheetReads.Text(row.RecordedAtUtc),
                 row.ActorKind,
-                row.ActorUserId is { } actor && actors.TryGetValue(actor, out var member) && member.Status != TenantMemberStatus.Revoked ? member.DisplayName : null,
+                row.ActorUserId is { } actor ? NameOf(actors, actor) : null,
                 row.NoteId is { } noteId ? Explanation(objection, notes.GetValueOrDefault(noteId)) : null)),
         ], complete);
     }
+
+    /// <summary>
+    /// The name of a person of the tenant, the same rule for who took a case and for who acted on it (<c>PA-028-52</c>, revisión <c>5083796656</c>): only
+    /// while they are a member who has not left the tenant; null for one who left (<c>Revoked</c>) or never belonged.
+    /// </summary>
+    private static string? NameOf(IReadOnlyDictionary<UserId, TenantMember> people, UserId user) =>
+        people.TryGetValue(user, out var member) && member.Status != TenantMemberStatus.Revoked ? member.DisplayName : null;
 
     /// <summary>The explanation a close names: its text, that it was suppressed, or that it is missing (absent, or not the explanation of this case).</summary>
     internal static CaseExplanationView Explanation(TimesheetObjectionCaseRecord objection, AttendanceNoteRecord? note)
@@ -340,7 +347,7 @@ internal sealed class ObjectionCaseReadHandler(
                 TimesheetReads.Day(row.WeekStart),
                 JsonSerializer.Deserialize<string[]>(row.ObjectedDatesJson) ?? [],
                 row.Status,
-                row.AssignedToUserId is { } user ? new CaseAssigneeView(user.Value, assignees.TryGetValue(user, out var member) ? member.DisplayName : null) : null,
+                row.AssignedToUserId is { } user ? new CaseAssigneeView(user.Value, NameOf(assignees, user)) : null,
                 TimesheetReads.Text(row.CreatedAtUtc),
                 row.ResolvedAtUtc is { } resolved ? TimesheetReads.Text(resolved) : null,
                 row.ResolutionCode)),

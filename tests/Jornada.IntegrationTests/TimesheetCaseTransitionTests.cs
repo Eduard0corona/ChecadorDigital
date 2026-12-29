@@ -123,6 +123,7 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
 
         // The transitions, the oldest first, with who acted by name and the explanation of the close; the opening comes from the objection (openedAt).
         var detail = await DetailAsync(world.Hilda, world.Case);
+        Same(detail["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = "Persona de prueba" });
         ((string?)detail["case"]!["openedAt"], (bool)detail["historyComplete"]!).ShouldBe(("2027-01-18T06:00:00.000Z", true));
         Same(detail["history"]!, new JsonArray(
             Step((Guid)events[0]["Id"]!, "Assigned", "Open", "InProgress", "2027-01-19T18:31:00.000Z", "Persona de prueba", explanation: null),
@@ -144,6 +145,7 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         await world.Identity.SetMembershipStatusAsync(world.IvanUser, TestDatabase.TenantA.Value, MembershipStatus.Revoked);
         var left = await DetailAsync(world.Hilda, world.Case);
         left["history"]!.AsArray().Select(static step => (string?)step!["actorDisplayName"]).ShouldBe(["Persona de prueba", null, "Persona de prueba"]);
+        Same(left["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = null }); // the same rule (5083796656)
 
         // The retention suppresses the text (as its signed procedure writes it): the close says so, its transition stays.
         await world.ExecuteAsync("UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME();");
