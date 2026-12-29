@@ -1,4 +1,5 @@
 import {
+  getTimesheetObjectionCasesGetQueryKey,
   timesheetObjectionCasesAssign,
   timesheetObjectionCasesResolve,
   type ApiProblem,
@@ -46,7 +47,11 @@ export type CaseNotice =
 export interface CaseActivity {
   intent: CaseIntent | null;
   notice: CaseNotice | null;
-  /** `dataUpdatedAt` of the detail when the transition was sent; actions come back once a newer read arrives. */
+  /**
+   * How many reads of the detail had arrived (`dataUpdateCount`) when the API answered (review 5087028233): a read in flight before the answer can
+   * finish later and still show the state before the transition, but `readCasesAgain` cancels it right after the answer, so only a read counted
+   * after this number started after the answer. Actions come back with it.
+   */
   readBefore: number | null;
 }
 
@@ -109,6 +114,11 @@ export function useCaseActivity(client: QueryClient, caseId: string): CaseActivi
   return useSyncExternalStore(subscribe, () => activityOf(client, caseId));
 }
 
+/** How many reads of the detail of a case have arrived in this epoch (`dataUpdateCount` of its query). */
+export const readsOf = (client: QueryClient, caseId: string): number =>
+  client.getQueryState(getTimesheetObjectionCasesGetQueryKey(encodeURIComponent(caseId)))
+    ?.dataUpdateCount ?? 0;
+
 /** Closes an intent whose effect a newer read shows (a reconciliation): nothing is sent again. */
 export const reconcile = (client: QueryClient, caseId: string) => {
   write(client, caseId, { intent: null, notice: { kind: 'reconciled' }, readBefore: null });
@@ -164,11 +174,14 @@ const refusesThePerson = (error: ApiProblem) =>
 export async function send(
   client: QueryClient,
   intent: CaseIntent,
-  readBefore: number,
   onDenied: (caseId: string, error: ApiProblem) => void,
 ): Promise<void> {
   const { caseId } = intent;
-  write(client, caseId, { intent: { ...intent, state: 'sending' }, notice: null, readBefore });
+  write(client, caseId, {
+    intent: { ...intent, state: 'sending' },
+    notice: null,
+    readBefore: readsOf(client, caseId),
+  });
   const options = withIdempotencyKey(intent.key);
   try {
     if (intent.action === 'assign') {
@@ -185,10 +198,11 @@ export async function send(
       return;
     }
 
+    // Counted when the answer arrives, never when it was sent; the re-read below cancels any read still in flight (review 5087028233).
     write(client, caseId, {
       intent: null,
       notice: { kind: intent.action === 'assign' ? 'assigned' : 'resolved' },
-      readBefore,
+      readBefore: readsOf(client, caseId),
     });
   } catch (caught) {
     if (isRetired(client)) {
@@ -205,6 +219,7 @@ export async function send(
       return;
     }
 
+    const readBefore = readsOf(client, caseId);
     const sameKey = mayHaveArrived(error) ? 'uncertain' : sameKeyConflict(error);
     if (sameKey === 'uncertain' || sameKey === 'running') {
       // The outcome is unknown: the same intent stays open, with its key and its body, until a definite answer or a read that shows its effect.

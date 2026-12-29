@@ -311,7 +311,10 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
         'Otro cambio de esta semana del trabajador estaba en curso. Intenta de nuevo.',
       ),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeEnabled();
+    // A new evaluation is offered once the read after the refusal arrives.
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeEnabled();
+    });
   });
 
   it.each([
@@ -440,6 +443,47 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Tomar el caso' }));
     expect(posts(sent)).toHaveLength(2);
+  });
+
+  it('offers nothing after a transition from a read that was in flight before it and arrived before its answer', async () => {
+    let reads = 0;
+    const slowRead = held();
+    const assign = held();
+    const { sent, router } = renderCase({
+      detail: () => {
+        reads += 1;
+        // The second read (on coming back to the case kept in the cache) is held; the read after the answer fails.
+        return reads === 2
+          ? slowRead.promise
+          : reads === 1
+            ? { status: 200, body: detailOf() }
+            : problem(503, 'Unavailable');
+      },
+      assign: () => assign.promise,
+    });
+
+    await screen.findByRole('button', { name: 'Tomar el caso' });
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
+    await act(() => router.navigate(PATH));
+    await vi.waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Tomar el caso' }));
+    // The read in flight answers before the take: it still shows the case Open, from before the transition.
+    await act(async () => {
+      slowRead.release({ status: 200, body: detailOf() });
+      await Promise.resolve();
+    });
+    assign.release(transition('InProgress'));
+
+    expect(await screen.findByText('Tomaste el caso.')).toBeVisible();
+    await vi.waitFor(() => {
+      expect(reads).toBe(3);
+    });
+    expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Tomar el caso' }));
+    expect(posts(sent)).toHaveLength(1);
   });
 
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {

@@ -32,7 +32,7 @@ export function ObjectionCaseActions({
   onDenied,
 }: {
   summary: ObjectionCaseSummary;
-  /** When the detail shown was read (`dataUpdatedAt`). */
+  /** How many reads of the detail have arrived (`dataUpdateCount`): the read shown is the last of them. */
   readAt: number;
   /** The API refused the person on a case (401, 403, 404): the page hides it if it is still the case shown. */
   onDenied: (caseId: string, error: ApiProblem) => void;
@@ -73,16 +73,15 @@ export function ObjectionCaseActions({
     void send(
       client,
       { caseId, action, explanation: text, key: crypto.randomUUID(), state: 'sending' },
-      readAt,
       onDenied,
     );
   };
 
   const retry = () => {
     const now = activityOf(client, caseId);
-    if (now.intent !== null && now.intent.state !== 'sending' && now.readBefore !== null) {
-      // The read shown may be newer than the first send (the re-read after the lost answer): nothing is offered again until a read newer than it.
-      void send(client, now.intent, Math.max(now.readBefore, readAt), onDenied);
+    if (now.intent !== null && now.intent.state !== 'sending') {
+      // The reads are counted again when this answer arrives: nothing is offered from the read shown after the lost answer.
+      void send(client, now.intent, onDenied);
     }
   };
 

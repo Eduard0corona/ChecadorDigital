@@ -5,6 +5,7 @@ import {
   type ObjectionCaseDetail,
 } from '@jornada/api-client';
 import { EmptyState, formatLocalDate } from '@jornada/ui-web';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, SearchX } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +14,7 @@ import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
 import { ObjectionCaseActions } from './ObjectionCaseActions';
+import { readsOf } from './caseActivity';
 import { caseStamp, caseStatusText, assigneeText } from './ObjectionCasesPage';
 import {
   OBJECTION_CASES_PATH,
@@ -33,8 +35,10 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 export function ObjectionCasePage() {
   const { t } = useTranslation();
   const { caseId = '' } = useParams();
+  const client = useQueryClient();
   const detail = useTimesheetObjectionCasesGet(encodeURIComponent(caseId), {
-    query: { enabled: caseId !== '' },
+    // Every read that arrives re-renders the page, even with the same data: the panel counts reads (`readsOf`), not changes.
+    query: { enabled: caseId !== '', notifyOnChangeProps: 'all' },
   });
   // A transition the API refused to the person (part 28g-2b-2b) hides the case at once, as a read it refused, for this case only.
   const [refusal, setRefusal] = useState<{ caseId: string; error: ApiProblem } | null>(null);
@@ -75,7 +79,7 @@ export function ObjectionCasePage() {
             // A late refusal of another case never hides this one: the page compares the case of the answer with the one it shows.
             setRefusal({ caseId: deniedCase, error: denial });
           }}
-          readAt={detail.dataUpdatedAt}
+          readAt={readsOf(client, caseId)}
         />
       ) : null}
     </section>
