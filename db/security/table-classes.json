@@ -37,6 +37,9 @@
         "ResolutionCode",
         "UpdatedAtUtc",
         "UpdatedByUserId"
+      ],
+      "setOnceColumns": [
+        "ReferenceScanCompletedAtUtc"
       ]
     },
     "att.WorkdayRecord": {
