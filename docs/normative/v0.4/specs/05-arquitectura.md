@@ -648,6 +648,8 @@ Ninguna señal produce sanciones ni descuentos (PRV-022): el estado `UnderReview
 | **API pública** (Fase 2) | `client_credentials` por tenant + alcances (`read:workdays`…) | RF-INT-004 |
 | **SSO** (Fase 2) | Federación OIDC/SAML 2.0 en `Jornada.Identity` por tenant (esquemas dinámicos), descubrimiento por dominio, opción "solo SSO" | SEC-025, RF-INT-006 |
 
+**Época de la sesión en los clientes y vínculo del contexto (`PROPUESTA`, no vinculante; recomendaciones técnicas del asistente autorizado por Eduardo, comentarios 8168195806 del PR #582 y 8170225241 del PR #584).** Hoy la web y la app cierran la frontera entre sesiones cuando observan el cambio: un cliente de consultas por época y el reintento cercado (`docs/development/blk-f0-010-web-base.md` §5b y `docs/development/blk-f0-011-app-movil.md` §2b). La propuesta de 07 §2.1 agrega una referencia opaca de contexto, emitida por el servidor y comprobada en cada petición protegida antes de leer, escribir o reservar la `Idempotency-Key`. En la web acompaña a la cookie y a `X-CSRF`; en la app, al Bearer y a `X-Device-Id`, sin sustituirlos. Pendiente de la decisión del dueño (07 §8, `PREGUNTA ABIERTA Q-05`).
+
 ### 8.3 MFA y reautenticación
 
 - **Obligatoria** (SEC-024) para Jefe, RH, Admin, Nómina, Auditor, DeviceAdmin, `ExecutiveViewer` (D40) y Superadmin: TOTP o **passkeys** (soporte nativo de passkeys en ASP.NET Core Identity de .NET 10). Para jefes que solo usan la app: TOTP o passkey en el mismo navegador del sistema.

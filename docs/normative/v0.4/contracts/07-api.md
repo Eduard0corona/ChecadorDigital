@@ -230,6 +230,32 @@ El WAF limita por IP antes (SEC-055). Planes Empresarial pueden ampliar `tenant-
 
 Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` lo toma solo del token o de la cookie (nunca de cabeceras, ruta o cuerpo).
 
+**Vínculo del contexto de sesión (`PROPUESTA`, no vinculante; recomendaciones técnicas del asistente autorizado por Eduardo: comentario 8168195806 del PR #582 y, para la app, comentario 8170225241 del PR #584; no son resoluciones del dueño; pendiente de su decisión, `PREGUNTA ABIERTA Q-05` de §8).** Los clientes ya cierran la frontera entre sesiones cuando observan un cambio (web: un cliente de consultas por época, #582; app: épocas de la sesión, #584). Este vínculo cubre el intervalo en que otra pestaña o el sistema sustituye la sesión y el cliente aún cree estar en la anterior. Nada de esta sección se implementa ni se exige mientras el dueño no apruebe 07, 05 y 08 con su política de compatibilidad.
+
+- **Referencia de contexto.** `GET /bff/session` (web) y `GET /me/session` (app) devuelven una **referencia opaca de contexto** emitida por el servidor (nombre provisional `contextRef`). No es una credencial nueva: no es token ni cookie, no autentica por sí sola y no sirve fuera de la sesión que la emitió. Identifica la combinación de sesión autenticada real, tenant, sujeto y contexto de autorización o su versión, incluidos los cambios de alcance cuando se puedan acreditar.
+- **En cada petición protegida.** Las lecturas, las escrituras y las reanudaciones (`/sync`, reintentos con la misma `Idempotency-Key`) llevan la referencia de la época del cliente que las originó, en una cabecera (nombre provisional `X-Session-Context`). Antes de leer, de escribir y de consultar o reservar la `Idempotency-Key`, el BFF o la API la comparan con la sesión autenticada real, el tenant, el sujeto y el contexto de autorización vigentes.
+- **Cuándo cambia.** Una autenticación nueva cambia la referencia aunque sea la misma persona en el mismo tenant. También la cambian otro tenant (`/bff/switch-tenant`) y un cambio de roles, permisos o alcance acreditable. Una renovación legítima del mismo contexto (renovación de la cookie del BFF, rotación del `refresh_token` en la app, reautenticación reciente §8.3) **no** la cambia sin necesidad.
+- **Lo que nunca hace.**
+  - El tenant o el usuario de la cabecera nunca son autoridad: `TenantResolutionMiddleware` sigue tomándolos solo del token o de la cookie.
+  - Ni la referencia ni su comparación se escriben en logs, telemetría o bitácora en claro.
+  - La cabecera no sustituye MFA, la reautenticación, `X-CSRF` ni la autorización de cada recurso (§2.2, 05 §8.5).
+  - `Cache-Control: no-store` se mantiene.
+- **Sin coincidencia.** Si la referencia falta (una vez exigida), expiró o no coincide, la respuesta es un error tipado (código provisional `SessionContextMismatch`, `409` o `401` según Q-05), sin datos y sin efecto de negocio: ninguna lectura, escritura, reserva de `Idempotency-Key` ni registro de dominio bajo la sesión vigente. El cliente cierra la época anterior y vuelve a leer la sesión. **Nunca** reenvía automáticamente el cuerpo ni la clave de la sesión A bajo la sesión B. Una operación que el servidor ya admitió bajo A conserva su atribución a A.
+- **Rutas especiales.** `GET /bff/session` y `GET /me/session` son el arranque (_bootstrap_): no exigen la referencia, la emiten. Las rutas públicas (`/verify`, 07 API-PublicVerify), `/bff/login`, `/bff/logout`, las de salud y versión tampoco la exigen. El cliente no crea un ciclo de sesión ni guarda en caché datos de una época sin verificar.
+- **Despliegue.** Coordinado y en fases: primero la emisión de la referencia; luego los clientes que la envían y manejan el error; después la comprobación en modo de observación, sin datos personales; finalmente la exigencia. Una vez exigida, falla cerrada. No queda ninguna excepción permanente para clientes antiguos: la app usa el `426` de la versión mínima (RNF-028).
+- **App (Bearer y dispositivo, comentario 8170225241).** En la app la referencia se liga a su contexto de `Authorization: Bearer` y `X-Device-Id` (y a `device_assertion` en el refresco), no a la cookie ni a `X-CSRF` de la web. El servidor decide la identidad y el permiso, con la transición de versiones de autorización, el error tipado, el rechazo sin efecto y nunca un reenvío bajo otra identidad. El kiosco es otra frontera (identidad del dispositivo) y queda fuera de esta propuesta.
+- **Pruebas de integración propuestas** (sesiones sintéticas, sin credenciales reales, dos pestañas o dos sesiones):
+  - A→B antes de que el cliente vuelva a leer la sesión;
+  - una lectura y una escritura, con su reintento, que llevan el contexto de A;
+  - el mismo usuario y tenant con una autenticación nueva;
+  - un cambio de permisos o de alcance;
+  - una renovación legítima, que conserva la referencia;
+  - la expiración;
+  - `401` y `403`;
+  - una petición ya admitida bajo A frente a una aún no admitida;
+  - ningún efecto ni registro de B por un intento de A;
+  - la app con Bearer y `X-Device-Id`, incluido el refresco con `device_assertion`.
+
 ### 2.2 Roles, permisos y alcance
 
 - **Roles base** de 02 §5.2 → permisos finos de `PermissionMatrix` (05 §8.5), cargados por request desde `org.RoleAssignment` (`HybridCache` 60 s). `Manager` se deriva de `org.ManagerClosure` (directo o cadena completa según política) y `Delegate` de `req.ApprovalDelegation` vigente.
@@ -1943,4 +1969,14 @@ Verificación aplicada a este fragmento (script de CI `tools/openapi/check_fragm
 - ~~`PREGUNTA ABIERTA Q-02:` `EvidenceNotReceived`~~ **Resuelta por D35.**
 - `PREGUNTA ABIERTA Q-03:` ¿La API pública y los webhooks (Fase 2) se ofrecen solo en el plan Empresarial (02 S-01) o también como add-on del Profesional?
 - `PREGUNTA ABIERTA Q-04:` ¿Cuándo se adopta `409 IdempotentRequestAlreadyApplied` (sin `Retry-After`) para una clave `Committed` sin respuesta guardada (`PROPUESTA` de §1.4; PR #54, comentario 8104185021)? Antes de emitirlo, los clientes (web, app y el cliente generado) deben admitir el código nuevo y el legado `Conflict` sin `Retry-After`, con pruebas de despliegue mixto; hasta entonces se responde el `409 Conflict` genérico. Hoy (comentario 8132409218 del PR #562): `409 Conflict` sin `Retry-After` solo para la clave `Committed` sin respuesta guardada, y `409` con `Retry-After` para la clave en curso; se mantienen el `422` del *mismatch* y el `503` de la contención transitoria. La adopción va en un PR transversal de BLK-F0-005, cuando la web, la app, el cliente generado y los demás consumidores admitan ambos códigos y el contrato, el OpenAPI y el catálogo estén versionados y probados; el cliente no repite el efecto y lee el recurso autorizado (en importaciones, `GET /imports/{id}`). Los estados internos 0/1 de 06 ENT-IdempotencyRecord (`InProgress`, con *lease*; `Committed`, marcado en la transacción del comando) se documentan en otro PR de BLK-F0-005, sin cambiar el esquema aquí.
+- `PREGUNTA ABIERTA Q-05:` ¿Se adopta el **vínculo del contexto de sesión** (`PROPUESTA` de §2.1; recomendaciones técnicas del asistente autorizado por Eduardo, comentarios 8168195806 del PR #582 y 8170225241 del PR #584)? Falta decidir:
+  1. El **código y su estado:** `409 SessionContextMismatch` (conflicto con la época del cliente, sin reintento) o `401` con un `WWW-Authenticate` propio, y su lugar en el catálogo de §1.3.
+  2. El **nombre de la cabecera** (`X-Session-Context` provisional) y si va en todas las rutas protegidas o solo en las que leen o escriben datos de negocio.
+  3. La **forma de la referencia:** opaca y firmada por el servidor, o un identificador guardado; su duración (la de la sesión del BFF; en la app, la del `refresh_token` o la de la época); y si incluye una versión del contexto de autorización.
+  4. El **versionado:** qué cambios de alcance se pueden acreditar hoy y cuáles quedan para una versión de autorización que todavía no existe.
+  5. La **compatibilidad:** las fases del despliegue, la duración del modo de observación, el momento de la exigencia, el tratamiento de las versiones antiguas de la app (`426`) y la convivencia con Q-04 (`409 IdempotentRequestAlreadyApplied`).
+  6. La **app:** la referencia en el refresco con `device_assertion` y su relación con la cola sin conexión (`/sync`, BLK-F1-013 y BLK-F1-014). Los sobres capturados conservan su identidad de captura, y la referencia de la época que sincroniza no los reatribuye.
+  7. **Observabilidad sin datos personales:** cómo se cuentan los rechazos sin registrar la referencia.
+
+  Hasta la decisión, los clientes cierran la frontera solo cuando observan el cambio (05 §8.2) y el servidor sigue siendo la autoridad de identidad y permiso.
 
