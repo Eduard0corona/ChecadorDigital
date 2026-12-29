@@ -5,18 +5,21 @@ import { createOidcClient } from './auth/oidc';
 import { Session } from './auth/session';
 import { secureTokenStore } from './auth/tokenStore';
 import type { AppConfig } from './config';
+import { createEpochStore, type EpochStore } from './epochs';
 import { createQueryClient } from './queryClient';
 import { createUpgradeSignal, type UpgradeSignal } from './upgrade';
 
 /**
  * What the screens share: the session and the activation of an account (both null when the build has no configuration), the signal of the mandatory
- * update and the cache.
+ * update, the cache of the screens without a session and the caches of the epochs of the session.
  */
 export interface AppServices {
   session: Session | null;
   activation: ActivationClient | null;
   upgrade: UpgradeSignal;
   queryClient: QueryClient;
+  /** The caches of the epochs of the session (`epochs.ts`): the screens of a session read with the one of its epoch. */
+  epochs: EpochStore;
 }
 
 /**
@@ -26,8 +29,9 @@ export interface AppServices {
 export function createServices(config: AppConfig | null): AppServices {
   const upgrade = createUpgradeSignal();
   const queryClient = createQueryClient(upgrade);
+  const epochs = createEpochStore(() => createQueryClient(upgrade));
   if (config === null) {
-    return { session: null, activation: null, upgrade, queryClient };
+    return { session: null, activation: null, upgrade, queryClient, epochs };
   }
 
   const now = () => Date.now();
@@ -41,5 +45,5 @@ export function createServices(config: AppConfig | null): AppServices {
     }),
   );
   const activation = createActivationClient(config.issuer, (input, init) => fetch(input, init));
-  return { session, activation, upgrade, queryClient };
+  return { session, activation, upgrade, queryClient, epochs };
 }

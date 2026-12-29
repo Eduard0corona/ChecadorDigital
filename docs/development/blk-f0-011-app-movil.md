@@ -58,6 +58,59 @@
 - **Llegan después:** el *refresh* con `device_assertion` y `X-Device-Id` con la vinculación del dispositivo (BLK-F1-011), la `Idempotency-Key` automática con el marcaje móvil (BLK-F1-012), y la URL de la tienda en la pantalla de actualización cuando existan las fichas.
 - **Riesgo a verificar en dispositivo:** la redirección HTTPS dentro de `ASWebAuthenticationSession` depende de la versión de iOS (los *callbacks* HTTPS llegaron en iOS 17.4). En iOS 16.4–17.3 hay que comprobar en el iPhone de referencia que el App Link regresa a la app; si no, el plan B es el esquema propio con PKCE solo para esas versiones, con su `PREGUNTA ABIERTA` al dueño.
 
+## 2b. Épocas de la sesión en la app (corrección posterior)
+
+**Qué cambia.** Antes, la app vaciaba su caché solo al pasar a `signedOut`, y `Session.#set('signedIn')` no avisaba cuando el estado anterior también era `signedIn`. Por eso un inicio de sesión de otra persona o de otro tenant sin pasar por `signedOut` conservaba la caché anterior. Ahora la sesión tiene una **época local observable** y cada época tiene su propia caché:
+
+- **`Session.epoch`** (`src/auth/session.ts`) cambia antes de admitir una autenticación nueva, en `signIn`, apenas llegan los tokens. También cambia cuando la sesión termina (salida o expiración) y cuando el servidor dice otra identidad (`restart`). Avisa a sus oyentes aunque el estado siga en `signedIn`. **No** cambia cuando el token solo rota, ni con un inicio de sesión cancelado. El refresco tardío de una sesión anterior ya lo descartaba `#generation`, y no toca la época nueva.
+- **Una caché por época** (`src/epochs.ts`, `src/queryClient.ts`):
+  - `createEpochStore` da un `QueryClient` nuevo a cada época, nunca el de las pantallas sin sesión, y el mismo mientras dura.
+  - `AppProviders` dibuja las pantallas de una sesión dentro de un `QueryClientProvider` con el cliente de su época y la época como `key`. Otra época es otro árbol, sin el estado de pantalla de la anterior.
+  - Las pantallas sin sesión siguen con el cliente de los servicios.
+- **Al terminar una época**, cuando ya se desmontaron sus pantallas, su cliente se retira (`retireClient`). Es el mismo diseño de la web en #582 (`docs/development/blk-f0-010-web-base.md` §5b):
+  - sus mutaciones pendientes pierden sus callbacks de hook y no se reintentan ni empiezan (`EpochMutationCache.canRun`), y la regla de reintento por omisión tampoco reintenta;
+  - sus lecturas se cancelan y su caché se olvida;
+  - la app no tiene hoy efectos globales (navegación tras `await mutateAsync`, avisos) que cercar; `isRetired(client)` queda para el código que los agregue;
+  - lo que el servidor ya aceptó pertenece a esa época: no se revierte ni se repite.
+- **La identidad la da el servidor** (`IdentityGate` en `src/AppProviders.tsx`):
+  - Las pantallas de una época esperan `GET /me/session` y se atan a la identidad que dice el servidor: tenant, persona, roles y permisos (`identityOf`), nunca datos del teléfono.
+  - Si la misma época lee después otra identidad (un refresco que trae otro tenant o permisos), la frontera se cierra (`restart`: otra época) y se verifica de nuevo.
+  - Si no se puede leer la identidad, no se muestra nada de la sesión, solo el error con su código de soporte, «Reintentar» y «Cerrar sesión».
+  - La actualización obligatoria (426) pasa.
+
+**Por qué.** SEC-003 y AI-01 §4 inv. 9 son invariantes: ningún dato de una persona o un tenant bajo otro, aunque hoy la app no ofrezca cambio de cuenta ni de tenant. Lo pidieron las recomendaciones técnicas del asistente autorizado por Eduardo: comentario `8166798332` (la parte móvil, en este PR aparte) y comentario `8167508930` (cerrar también los reintentos de la época anterior).
+
+**Cola de marcajes sin conexión (D18, RN-007).** En `main` la app todavía no tiene marcaje ni cola: el marcaje en línea llega con BLK-F1-012 y la cola cliente con BLK-F1-014. Nada de este PR descarta ni repite un marcaje. `tokenStore.ts` ya deja anotado que la sincronización en segundo plano de esa cola decidirá su accesibilidad del almacén. Cuando la cola exista, queda para BLK-F1-014:
+
+- que cada marcaje guardado lleve la identidad que dio el servidor al capturarlo (tenant y persona de `GET /me/session`);
+- que solo se sincronice bajo esa misma identidad;
+- que nunca se descarte por un cambio de sesión (D18): se conserva hasta que su dueño vuelva a iniciar sesión, o queda para revisión.
+
+Esa cola no debe vivir en la caché de una época, porque se olvida al retirarse.
+
+**Límites.**
+
+- El teléfono solo cierra la frontera cuando conoce el cambio: un inicio de sesión, una salida, una expiración o una lectura de `GET /me/session` con otra identidad. Una garantía más fuerte requiere el vínculo de sesión del lado del servidor del comentario `8168195806`, que queda como propuesta de contrato y no se implementa aquí.
+- Un cambio de alcance que la sesión no muestra lo revalida el servidor en cada petición.
+- `canRun` es interno de TanStack Query 5 (declarado en sus tipos) y una prueba lo cubre.
+
+**Pruebas.**
+
+- `__tests__/session.test.ts` (+5): otra persona sin pasar por `signedOut` (época nueva, oyentes avisados, sus tokens); un inicio de sesión cancelado conserva época y sesión; la rotación del token conserva la época; un refresco tardío de la sesión anterior no toca la nueva y se revoca; la expiración y `restart` cambian la época. Una prueba existente ahora registra estado y época.
+- `__tests__/app.test.tsx` (+4):
+  - otra persona sin `signedOut`: caché nueva y la anterior retirada y vacía;
+  - la misma persona en otro tenant dentro de la misma época: la frontera se cierra, la época avanza y se verifica de nuevo;
+  - la rotación del token conserva el cliente y no relee;
+  - una lectura pendiente al cerrar sesión: su cliente queda retirado y la respuesta tardía no queda en ninguna caché.
+- `__tests__/epochs.test.ts` (5):
+  - la identidad y su orden;
+  - el almacén y `bind`;
+  - una mutación retirada no llama su `onSuccess` ni escribe;
+  - con el transporte del teléfono y una red simulada, un fallo reintentable detenido, el cambio de época y los temporizadores no sacan otro intento ni de la mutación ni de la lectura.
+- Cada parte se quitó a mano y fallaron pruebas: la época en `signIn` (3), el retiro al cerrar sesión (1), el `restart` del verificador (1), el retiro de callbacks (1), `canRun` (1), y la cancelación con la limpieza (3).
+
+**Rollback:** revertir el PR. No toca datos, contrato ni servidor. Al revertirlo vuelve la caché que solo se vacía al pasar a `signedOut`.
+
 ## 3. Lo que espera al dueño
 
 - **Cuentas**: Apple Developer, Google Play Console y el proyecto de EAS con su *token* (secreto del repositorio para el build `preview`), y el certificado de firma de OTA (la llave privada queda con el dueño).

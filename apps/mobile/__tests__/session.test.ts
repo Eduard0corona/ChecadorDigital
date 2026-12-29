@@ -73,15 +73,16 @@ describe('the session of the app (05 §8.2)', () => {
   it('keeps the refresh token in the store and the access token in memory after the sign-in', async () => {
     const store = memoryStore();
     const session = new Session(fakeOidc(), store, now);
-    const statuses: string[] = [];
-    session.subscribe(() => statuses.push(session.status));
+    const changes: string[] = [];
+    session.subscribe(() => changes.push(`${session.status}:${String(session.epoch)}`));
     await session.start();
 
     await expect(session.signIn()).resolves.toBe(true);
 
     expect(store.value()).toBe('refresh-1');
     await expect(session.accessToken()).resolves.toBe('access-1');
-    expect(statuses).toEqual(['signedOut', 'signedIn']);
+    // The epoch changes before the new authentication is admitted, then the status.
+    expect(changes).toEqual(['signedOut:0', 'signedOut:1', 'signedIn:1']);
   });
 
   it('stays signed out when the person closes the browser', async () => {
@@ -286,6 +287,97 @@ describe('the session of the app (05 §8.2)', () => {
     await session.start();
 
     await expect(session.signIn()).rejects.toThrow(/offline_access/);
+    expect(session.status).toBe('signedOut');
+  });
+});
+
+describe('the epoch of the session (recommendation of the authorized assistant of Eduardo, comment 8166798332)', () => {
+  it('starts another epoch for another sign-in without passing through signedOut, and says so to its listeners', async () => {
+    const oidc = fakeOidc({
+      signIn: jest
+        .fn<OidcClient['signIn']>()
+        .mockResolvedValueOnce(pair(1))
+        .mockResolvedValueOnce(pair(5)),
+    });
+    const session = new Session(oidc, memoryStore(), now);
+    await session.start();
+    await session.signIn();
+    const first = session.epoch;
+    const changes: string[] = [];
+    session.subscribe(() => changes.push(`${session.status}:${String(session.epoch)}`));
+
+    await expect(session.signIn()).resolves.toBe(true);
+
+    expect(session.epoch).toBe(first + 1);
+    expect(changes).toEqual([`signedIn:${String(first + 1)}`]);
+    await expect(session.accessToken()).resolves.toBe('access-5');
+  });
+
+  it('keeps the epoch and the session when a sign-in is cancelled', async () => {
+    const oidc = fakeOidc({
+      signIn: jest
+        .fn<OidcClient['signIn']>()
+        .mockResolvedValueOnce(pair(1))
+        .mockResolvedValueOnce(null),
+    });
+    const session = new Session(oidc, memoryStore(), now);
+    await session.start();
+    await session.signIn();
+    const epoch = session.epoch;
+
+    await expect(session.signIn()).resolves.toBe(false);
+
+    expect(session.epoch).toBe(epoch);
+    expect(session.status).toBe('signedIn');
+    await expect(session.accessToken()).resolves.toBe('access-1');
+  });
+
+  it('keeps the epoch when the token only rotates', async () => {
+    const session = new Session(fakeOidc(), memoryStore('refresh-0'), now);
+    await session.start();
+    const epoch = session.epoch;
+
+    await expect(session.refresh(null)).resolves.toBe('access-2');
+
+    expect(session.epoch).toBe(epoch);
+  });
+
+  it('a refresh of the session before that finishes after another sign-in changes nothing of the new one', async () => {
+    const held = deferred<Tokens>();
+    const oidc = fakeOidc({
+      refresh: jest.fn<OidcClient['refresh']>(() => held.promise),
+      signIn: jest.fn<OidcClient['signIn']>(() => Promise.resolve(pair(7))),
+    });
+    const store = memoryStore('refresh-0');
+    const session = new Session(oidc, store, now);
+    await session.start();
+
+    const late = session.refresh(null);
+    await session.signIn();
+    const epoch = session.epoch;
+    held.resolve(pair(2));
+
+    await expect(late).resolves.toBeNull();
+    expect(session.epoch).toBe(epoch);
+    expect(store.value()).toBe('refresh-7');
+    await expect(session.accessToken()).resolves.toBe('access-7');
+    expect(oidc.revoke).toHaveBeenCalledWith('refresh-2');
+  });
+
+  it('starts another epoch when the session expires, and when the server says another identity', async () => {
+    const oidc = fakeOidc({
+      refresh: jest.fn<OidcClient['refresh']>(() => Promise.reject(new SessionExpiredError())),
+    });
+    const session = new Session(oidc, memoryStore('refresh-0'), now);
+    await session.start();
+    const epoch = session.epoch;
+    session.restart();
+    expect(session.epoch).toBe(epoch + 1);
+    expect(session.status).toBe('signedIn');
+
+    await expect(session.accessToken()).resolves.toBeNull();
+
+    expect(session.epoch).toBe(epoch + 2);
     expect(session.status).toBe('signedOut');
   });
 });
