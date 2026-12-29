@@ -1957,6 +1957,8 @@ export const esMX = {
         back: 'Volver a los casos de objeción',
         title: 'Caso de objeción de {{name}}',
         notFound: 'No encontramos ese caso a tu alcance.',
+        refreshFailed:
+          'No pudimos actualizar el caso. Lo que ves puede estar desactualizado; intenta de nuevo.',
         resolvedAt: 'Cerrado',
         version: 'Versión objetada',
         versionObjected: 'Versión {{version}}, objetada',

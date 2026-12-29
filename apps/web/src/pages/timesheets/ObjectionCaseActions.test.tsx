@@ -751,12 +751,21 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
 
     expect(await screen.findByText('Tomaste el caso.')).toBeVisible();
+    // The read after the take fails for good once its retries end (two, as for every query): the case stays with its confirmed result and a notice.
+    expect(
+      await screen.findByText(
+        'No pudimos actualizar el caso. Lo que ves puede estar desactualizado; intenta de nuevo.',
+        undefined,
+        { timeout: 8000 },
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Tomaste el caso.')).toBeVisible();
     expect(
       screen.getByText('Leyendo el caso como quedó antes de ofrecerte otra acción.'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
     expect(posts(sent)).toHaveLength(1);
-  });
+  }, 15000);
 
   it('closes an uncertain take when a newer read shows the case is the person’s own, without sending it again', async () => {
     let current = detailOf();
