@@ -250,6 +250,10 @@ Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` 
   - A→B antes de que el cliente vuelva a leer la sesión;
   - una lectura y una escritura, con su reintento, que llevan el contexto de A;
   - el mismo usuario y tenant con una autenticación nueva;
+  - un `POST /sync/punches` y un `POST /punches` con sobre firmado cuya referencia falta o no coincide, y que aun así se procesan con su identidad de captura (D18, P-A1);
+  - un `POST /sync/notices` firmado en el mismo caso, que se procesa y evalúa `NotifiedInAdvance` (RN-065);
+  - un `POST /punches` web sin firma de la misma persona y el mismo tenant tras una reautenticación (se procesa), frente al de otra persona u otro tenant (se rechaza sin efecto);
+  - una app N-2 sin la cabecera que entrega su cola por `/sync/*` sin recibir `426` (RNF-028, TST-060);
   - un cambio de permisos o de alcance;
   - una renovación legítima, que conserva la referencia;
   - la expiración;
