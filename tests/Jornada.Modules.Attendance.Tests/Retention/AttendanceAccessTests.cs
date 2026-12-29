@@ -308,7 +308,8 @@ public sealed class AttendanceAccessTests
         record.Id.ShouldBe(Row.ToString("D"));
         Names(record).ShouldBe(["assigneeWithheld", "createdAt", "objectedDates", "resolutionCode", "resolvedAt", "status", "timesheetId", "updatedAt", "weekStart"]);
         record.Fields.Count.ShouldBe(
-            typeof(TimesheetObjectionCaseRecord).GetProperties().Length - 6, "every column but the id, the tenant, the titular, the authors and the version");
+            typeof(TimesheetObjectionCaseRecord).GetProperties().Length - 7,
+            "every column but the id, the tenant, the titular, the authors, the version and the end of the scan of references (a mark of a job, part 28f-2a-1)");
         (Text(record, "timesheetId"), Text(record, "weekStart"), Text(record, "objectedDates"), Text(record, "status"), Text(record, "resolutionCode"))
             .ShouldBe((version.ToString("D"), "2027-01-11", """["2027-01-12"]""", "Resolved", "NoChangeNeeded"));
         (Text(record, "resolvedAt"), Text(record, "createdAt"), Text(record, "updatedAt"))
