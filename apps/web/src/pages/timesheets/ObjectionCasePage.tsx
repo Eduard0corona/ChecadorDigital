@@ -1,23 +1,22 @@
 import {
   useTimesheetObjectionCasesGet,
+  type ApiProblem,
   type CaseTransitionView,
   type ObjectionCaseDetail,
 } from '@jornada/api-client';
-import { EmptyState, formatLocalDate } from '@jornada/ui-web';
+import { Button, EmptyState, formatLocalDate } from '@jornada/ui-web';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, SearchX } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdaysFailure } from '../workdays/MyWorkdayPages';
+import { ObjectionCaseActions } from './ObjectionCaseActions';
+import { readsOf, useForgetCasesOnDenial } from './caseActivity';
 import { caseStamp, caseStatusText, assigneeText } from './ObjectionCasesPage';
-import {
-  OBJECTION_CASES_PATH,
-  explanationStateOf,
-  transitionTypeOf,
-  useForgetCasesOnDenial,
-} from './cases';
+import { OBJECTION_CASES_PATH, explanationStateOf, isDenial, transitionTypeOf } from './cases';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -30,12 +29,24 @@ type Translate = ReturnType<typeof useTranslation>['t'];
  */
 export function ObjectionCasePage() {
   const { t } = useTranslation();
-  const { caseId = '' } = useParams();
+  // One id for the case everywhere (the read, its cache, the panel and the refusals): the address may carry the GUID in capitals, the API answers it
+  // in lower case (review 5087261904).
+  const caseId = (useParams().caseId ?? '').toLowerCase();
+  const client = useQueryClient();
   const detail = useTimesheetObjectionCasesGet(encodeURIComponent(caseId), {
-    query: { enabled: caseId !== '' },
+    // Every read that arrives re-renders the page, even with the same data: the panel counts reads (`readsOf`), not changes.
+    query: { enabled: caseId !== '', notifyOnChangeProps: 'all' },
   });
+  // A transition the API refused to the person (part 28g-2b-2b) hides the case at once, as a read it refused, for this case only.
+  const [refusal, setRefusal] = useState<{ caseId: string; error: ApiProblem } | null>(null);
+  const refused = refusal?.caseId === caseId ? refusal.error : null;
+  // A refusal hides what was read (8185955527); an error of the network or the server keeps the case already allowed, with a notice that it may be out
+  // of date (review 5087461881), as the inbox does.
+  const error =
+    refused ?? (isDenial(detail.error) || detail.data === undefined ? detail.error : null);
+  const outOfDate = error === null && detail.isError;
   // An error comes before any data kept (a refetch that the API refuses hides the case read before), and a refusal forgets every case kept (8185955527).
-  useForgetCasesOnDenial(detail.error);
+  useForgetCasesOnDenial(error, caseId);
   return (
     <section className="flex flex-col gap-4">
       <div>
@@ -47,22 +58,60 @@ export function ObjectionCasePage() {
           {t(($) => $.page.objectionCases.detail.back)}
         </Link>
       </div>
-      {detail.isPending ? (
+      {refused === null && detail.isPending ? (
         <LoadingRows />
-      ) : detail.isError ? (
-        detail.error.status === 404 ? (
+      ) : error !== null ? (
+        error.status === 404 ? (
           <EmptyState icon={SearchX} title={t(($) => $.page.objectionCases.detail.notFound)} />
         ) : (
-          <WorkdaysFailure error={detail.error} onRetry={() => void detail.refetch()} />
+          <WorkdaysFailure
+            error={error}
+            onRetry={() => {
+              setRefusal(null);
+              void detail.refetch();
+            }}
+          />
         )
-      ) : (
-        <CaseDetail detail={detail.data} />
-      )}
+      ) : detail.data !== undefined ? (
+        <>
+          {outOfDate && (
+            <div className="flex flex-col items-start gap-2" role="alert">
+              <p className="text-body text-destructive">
+                {t(($) => $.page.objectionCases.detail.refreshFailed)}
+              </p>
+              <Button onClick={() => void detail.refetch()} type="button" variant="outline">
+                {t(($) => $.state.error.retry)}
+              </Button>
+            </div>
+          )}
+          <CaseDetail
+            caseId={caseId}
+            detail={detail.data}
+            key={caseId}
+            onDenied={(deniedCase, denial) => {
+              // A late refusal of another case never hides this one: the page compares the case of the answer with the one it shows.
+              setRefusal({ caseId: deniedCase, error: denial });
+            }}
+            readAt={readsOf(client, caseId)}
+          />
+        </>
+      ) : null}
     </section>
   );
 }
 
-function CaseDetail({ detail }: { detail: ObjectionCaseDetail }) {
+function CaseDetail({
+  caseId,
+  detail,
+  readAt,
+  onDenied,
+}: {
+  /** The id of the case as the page reads it. */
+  caseId: string;
+  detail: ObjectionCaseDetail;
+  readAt: number;
+  onDenied: (caseId: string, error: ApiProblem) => void;
+}) {
   const { t } = useTranslation();
   const headingId = useId();
   const historyId = useId();
@@ -104,6 +153,7 @@ function CaseDetail({ detail }: { detail: ObjectionCaseDetail }) {
               })}
         </dd>
       </dl>
+      <ObjectionCaseActions caseId={caseId} onDenied={onDenied} readAt={readAt} summary={summary} />
       <section aria-labelledby={historyId} className="flex flex-col gap-3">
         <h2 className="text-heading font-semibold" id={historyId}>
           {t(($) => $.page.objectionCases.detail.history)}

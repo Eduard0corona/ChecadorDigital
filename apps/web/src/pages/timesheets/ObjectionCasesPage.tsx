@@ -17,10 +17,10 @@ import {
   caseTabParams,
   isDenial,
   objectionCasePath,
-  useForgetCasesOnDenial,
   useObjectionCases,
   type CaseTab,
 } from './cases';
+import { useForgetCasesOnDenial } from './caseActivity';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -100,7 +100,7 @@ function CasesPanel({ tab }: { tab: CaseTab }) {
   const { t } = useTranslation();
   const headingId = useId();
   const list = useObjectionCases(caseTabParams(tab));
-  useForgetCasesOnDenial(list.error);
+  useForgetCasesOnDenial(list.error, null);
   // A refusal of the API (401, 403, 404) hides what was read before, even if a refetch or a next page brought it (8185955527); only an error of the
   // network or of the server keeps the pages already allowed.
   const denied = isDenial(list.error);

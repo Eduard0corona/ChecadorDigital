@@ -1957,6 +1957,8 @@ export const esMX = {
         back: 'Volver a los casos de objeción',
         title: 'Caso de objeción de {{name}}',
         notFound: 'No encontramos ese caso a tu alcance.',
+        refreshFailed:
+          'No pudimos actualizar el caso. Lo que ves puede estar desactualizado; intenta de nuevo.',
         resolvedAt: 'Cerrado',
         version: 'Versión objetada',
         versionObjected: 'Versión {{version}}, objetada',
@@ -1966,6 +1968,43 @@ export const esMX = {
         partial:
           'Se muestran las {{count}} acciones más recientes; hay anteriores que no aparecen aquí.',
         noTransitions: 'Nadie de RH ha tomado el caso todavía.',
+      },
+      actions: {
+        title: 'Atender el caso',
+        assign: 'Tomar el caso',
+        takeOver: 'Otra persona de RH lo atiende. Si lo tomas, pasa a ti.',
+        mine: 'Tú lo atiendes.',
+        explanation: 'Explicación para el trabajador',
+        explanationHint:
+          'Di por qué el registro no necesita cambios. El trabajador recibe esta explicación cuando pide acceso a sus datos.',
+        counter: '{{count}} de {{max}} caracteres',
+        missing: 'Escribe la explicación antes de cerrar el caso.',
+        tooLong: 'La explicación tiene más caracteres de los permitidos.',
+        corrections:
+          'Cerrar con correcciones estará disponible cuando las correcciones se puedan ligar al caso.',
+        resolve: 'Cerrar sin cambios en el registro',
+        retry: 'Enviar otra vez la misma solicitud',
+        uncertain:
+          'No supimos si tu solicitud se guardó. Hasta saberlo no puedes hacer otra cosa con este caso: envía otra vez la misma solicitud (no se hará dos veces) o espera a que el caso muestre el cambio.',
+        uncertainResolve:
+          'No supimos si tu cierre se guardó. Para saberlo, envía otra vez la misma solicitud (no se hará dos veces); ver el caso cerrado no lo confirma, porque otra persona de RH pudo cerrarlo. Hasta entonces no puedes hacer otra cosa con este caso.',
+        running:
+          'Tu solicitud todavía se está procesando. Envíala otra vez en unos segundos: es la misma y no se hará dos veces.',
+        reading: 'Leyendo el caso como quedó antes de ofrecerte otra acción.',
+        suspended:
+          'Otra lectura negó el acceso. Espera a que este caso se vuelva a leer con tu acceso vigente para enviar otra vez la misma solicitud.',
+        notice: {
+          assigned: 'Tomaste el caso.',
+          resolved: 'Cerraste el caso.',
+          applied: 'Tu solicitud anterior ya se había aplicado.',
+          reconciled: 'El caso ya muestra el cambio de tu solicitud anterior.',
+          unconfirmed:
+            'Una solicitud anterior sobre este caso quedó sin confirmar cuando se perdió el acceso. Pudo aplicarse o no: revisa el caso como está ahora antes de actuar.',
+          conflictOfInterest: 'No puedes tomar ni cerrar el caso de tu propia objeción.',
+          stale: 'El caso cambió y ya no permite eso. Te mostramos cómo está ahora.',
+          busy: 'Otro cambio de esta semana del trabajador estaba en curso. Intenta de nuevo.',
+          invalid: 'Revisa la explicación: debe tener texto válido y no más de 1,000 caracteres.',
+        },
       },
       transition: {
         Assigned: 'Lo tomó',
