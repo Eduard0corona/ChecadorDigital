@@ -412,6 +412,36 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(second?.body).toEqual(first?.body);
   });
 
+  it('offers nothing after a resend that went through until a read newer than the one shown after the lost answer', async () => {
+    let calls = 0;
+    let reads = 0;
+    const { sent } = renderCase({
+      detail: () => {
+        reads += 1;
+        return reads <= 2 ? { status: 200, body: detailOf() } : problem(503, 'Unavailable');
+      },
+      assign: () => {
+        calls += 1;
+        return calls === 1 ? problem(502, 'BadGateway') : transition('InProgress');
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await screen.findByText(/^No supimos si tu solicitud se guardó\./);
+    await vi.waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Enviar otra vez la misma solicitud' }),
+    );
+
+    expect(await screen.findByText('Tomaste el caso.')).toBeVisible();
+    // The read after the resend failed: the case still shows Open from the read after the lost answer, and nothing is offered from it.
+    expect(screen.getByRole('button', { name: 'Tomar el caso' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Tomar el caso' }));
+    expect(posts(sent)).toHaveLength(2);
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({

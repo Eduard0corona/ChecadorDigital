@@ -81,7 +81,8 @@ export function ObjectionCaseActions({
   const retry = () => {
     const now = activityOf(client, caseId);
     if (now.intent !== null && now.intent.state !== 'sending' && now.readBefore !== null) {
-      void send(client, now.intent, now.readBefore, onDenied);
+      // The read shown may be newer than the first send (the re-read after the lost answer): nothing is offered again until a read newer than it.
+      void send(client, now.intent, Math.max(now.readBefore, readAt), onDenied);
     }
   };
 

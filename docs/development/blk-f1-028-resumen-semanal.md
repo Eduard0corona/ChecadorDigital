@@ -1449,7 +1449,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 ### Pruebas
 
-- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (17 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
+- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (18 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
   - tomar un caso abierto con su llave, y la nueva lectura que da «Tú lo atiendes»;
   - tomar el caso de otra persona y cerrarlo con el cuerpo exacto, su llave y «Cerraste el caso»;
   - una explicación vacía que no se envía;
@@ -1459,6 +1459,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - 403 y 404, que ocultan el caso;
   - con un POST retenido, un doble clic, Enter y la otra acción mandan un solo POST;
   - un 502 seguido de una lectura que aún muestra `InProgress` y el reenvío con el mismo texto y la misma llave;
+  - tras un reenvío que sale bien, nada se ofrece desde la lectura hecha después de la respuesta perdida (revisión `5086984884`);
   - el `409 Conflict` con `Retry-After`, que reenvía la misma llave;
   - el `409 Conflict` sin `Retry-After`, que solo vuelve a leer;
   - un éxito con la lectura posterior fallida (503), que conserva el resultado y no ofrece nada;
@@ -1471,7 +1472,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 Con Node 22 (el repositorio pide Node 24):
 - `pnpm --filter @jornada/web typecheck` y `lint`;
-- `vitest run src/pages/timesheets/ src/app` (140 pruebas);
+- `vitest run src/pages/timesheets/ src/app` (141 pruebas);
 - `pnpm --filter @jornada/i18n test`;
 - `pnpm run format:check`;
 - los gates de Python.
