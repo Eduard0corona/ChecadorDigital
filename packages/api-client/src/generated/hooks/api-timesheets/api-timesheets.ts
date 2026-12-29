@@ -615,8 +615,8 @@ export const getTimesheetObjectionCasesGetUrl = (caseId: string,) => {
 }
 
 /**
- * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
- * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones de RH, de la más antigua a la más reciente (hasta 100; historyComplete es false si hay más): qué pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (null si ya no es miembro de la empresa: «Identidad no disponible») y, en un cierre con explicación, su estado (Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción (openedAt). Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones
  */
 export const timesheetObjectionCasesGet = async (caseId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ObjectionCaseDetail> => {
 
@@ -663,8 +663,8 @@ export type TimesheetObjectionCasesGetQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
- * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones de RH, de la más antigua a la más reciente (hasta 100; historyComplete es false si hay más): qué pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (null si ya no es miembro de la empresa: «Identidad no disponible») y, en un cierre con explicación, su estado (Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción (openedAt). Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones
  */
 export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
  caseId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>> & Pick<
@@ -677,8 +677,8 @@ export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
- * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones de RH, de la más antigua a la más reciente (hasta 100; historyComplete es false si hay más): qué pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (null si ya no es miembro de la empresa: «Identidad no disponible») y, en un cierre con explicación, su estado (Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción (openedAt). Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones
  */
 export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
  caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>> & Pick<
@@ -691,16 +691,16 @@ export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
- * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones de RH, de la más antigua a la más reciente (hasta 100; historyComplete es false si hay más): qué pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (null si ya no es miembro de la empresa: «Identidad no disponible») y, en un cierre con explicación, su estado (Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción (openedAt). Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones
  */
 export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
  caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
- * @summary Un caso de objeción del resumen semanal, con la versión que objeta
+ * El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones de RH, de la más antigua a la más reciente (hasta 100; historyComplete es false si hay más): qué pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (null si ya no es miembro de la empresa: «Identidad no disponible») y, en un cierre con explicación, su estado (Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción (openedAt). Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones
  */
 export function useTimesheetObjectionCasesGet<TData = Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError = ErrorType<ProblemDetails>>(
  caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof timesheetObjectionCasesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}

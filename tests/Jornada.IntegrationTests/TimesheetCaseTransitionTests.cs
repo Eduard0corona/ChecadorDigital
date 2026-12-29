@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -109,6 +110,47 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         (await world.CountAsync("SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(0);
         (await PunchPipelineTests.EventsAsync(world.Database)).ShouldBeEmpty();
         world.NamesNothing(Explanation, "Otra explicación.");
+    }
+
+    [Fact]
+    public async Task PA_028_52_HR_reads_in_the_detail_who_took_and_closed_the_case_and_its_explanation_until_the_member_leaves_or_the_text_is_suppressed()
+    {
+        await using var world = await World.StartAsync(sql);
+        (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Ivan, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Hilda, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        var events = await world.RowsAsync("SELECT Id FROM att.AttendanceEvent ORDER BY RecordedAtUtc;");
+
+        // The transitions, the oldest first, with who acted by name and the explanation of the close; the opening comes from the objection (openedAt).
+        var detail = await DetailAsync(world.Hilda, world.Case);
+        ((string?)detail["case"]!["openedAt"], (bool)detail["historyComplete"]!).ShouldBe(("2027-01-18T06:00:00.000Z", true));
+        Same(detail["history"]!, new JsonArray(
+            Step((Guid)events[0]["Id"]!, "Assigned", "Open", "InProgress", "2027-01-19T18:31:00.000Z", "Persona de prueba", explanation: null),
+            Step((Guid)events[1]["Id"]!, "Assigned", "InProgress", "InProgress", "2027-01-19T18:32:00.000Z", "Persona de prueba", explanation: null),
+            Step((Guid)events[2]["Id"]!, "NoChangeNeeded", "InProgress", "Resolved", "2027-01-19T18:33:00.000Z", "Persona de prueba",
+                new JsonObject { ["state"] = "Available", ["text"] = Explanation })));
+        detail.ToJsonString().ShouldNotContain(world.HildaUser.ToString(), Case.Insensitive, "who acted goes by name, never by the id of their account");
+
+        // The list shows neither the transitions nor the explanation.
+        using (var list = await world.Hilda.GetAsync(new Uri("/api/v1/timesheet-objection-cases", UriKind.Relative), Token))
+        {
+            var page = await list.Content.ReadAsStringAsync(Token);
+            list.StatusCode.ShouldBe(HttpStatusCode.OK, page);
+            page.ShouldNotContain("history");
+            page.ShouldNotContain("vigilancia", Case.Insensitive);
+        }
+
+        // Iván leaves the tenant: his transition stays, without a name ("Identidad no disponible"), and nothing else changes.
+        await world.Identity.SetMembershipStatusAsync(world.IvanUser, TestDatabase.TenantA.Value, MembershipStatus.Revoked);
+        var left = await DetailAsync(world.Hilda, world.Case);
+        left["history"]!.AsArray().Select(static step => (string?)step!["actorDisplayName"]).ShouldBe(["Persona de prueba", null, "Persona de prueba"]);
+
+        // The retention suppresses the text (as its signed procedure writes it): the close says so, its transition stays.
+        await world.ExecuteAsync("UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME();");
+        var suppressed = await DetailAsync(world.Hilda, world.Case);
+        Same(suppressed["history"]![2]!["explanation"]!, new JsonObject { ["state"] = "Suppressed", ["text"] = null });
+        suppressed["history"]!.AsArray().Count.ShouldBe(3);
+        world.NamesNothing(Explanation);
     }
 
     [Fact]
@@ -330,6 +372,27 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
     };
 
     // The time of the n-th request: the clock moves a minute before each one, a repeated one included.
+    private static JsonObject Step(Guid eventId, string type, string from, string to, string at, string? actor, JsonObject? explanation) => new()
+    {
+        ["eventId"] = eventId.ToString(),
+        ["eventType"] = type,
+        ["fromStatus"] = from,
+        ["toStatus"] = to,
+        ["recordedAt"] = at,
+        ["actorKind"] = "User",
+        ["actorDisplayName"] = actor,
+        ["explanation"] = explanation,
+    };
+
+    /// <summary>The detail of a case as <paramref name="client"/> reads it.</summary>
+    private static async Task<JsonObject> DetailAsync(HttpClient client, Guid objectionCase)
+    {
+        using var response = await client.GetAsync(new Uri($"/api/v1/timesheet-objection-cases/{objectionCase}", UriKind.Relative), Token);
+        var text = await response.Content.ReadAsStringAsync(Token);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+        return JsonNode.Parse(text)!.AsObject();
+    }
+
     private static DateTime At(int minutes) => (Now + Duration.FromMinutes(minutes)).ToDateTimeUtc();
 
     private static void Same(JsonNode actual, JsonNode expected) => JsonNode.DeepEquals(actual, expected).ShouldBeTrue(actual.ToJsonString());
