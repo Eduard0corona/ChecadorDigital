@@ -79,6 +79,8 @@ export * from './authorityExportTemplatePage';
 export * from './authorityExportTemplateSummary';
 export * from './bffLoginParams';
 export * from './caseAssigneeView';
+export * from './caseExplanationView';
+export * from './caseTransitionView';
 export * from './chainEntryView';
 export * from './chainHeadView';
 export * from './chainPage';

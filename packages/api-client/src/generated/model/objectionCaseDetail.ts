@@ -5,10 +5,13 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { CaseTransitionView } from './caseTransitionView';
 import type { ObjectedVersionView } from './objectedVersionView';
 import type { ObjectionCaseSummary } from './objectionCaseSummary';
 
 export interface ObjectionCaseDetail {
   case: ObjectionCaseSummary;
   timesheet: ObjectedVersionView;
+  history: CaseTransitionView[];
+  historyComplete: boolean;
 }

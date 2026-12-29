@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -33,6 +35,8 @@ namespace Jornada.IntegrationTests;
 public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
 {
     private const string Explanation = "Los marcajes del martes y del jueves coinciden con la bitácora de vigilancia.";
+
+    private const string OtherExplanation = "El reloj checador estuvo en mantenimiento y los registros manuales coinciden.";
 
     private static readonly DateOnly Monday = new(2027, 1, 11);
 
@@ -109,6 +113,137 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         (await world.CountAsync("SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(0);
         (await PunchPipelineTests.EventsAsync(world.Database)).ShouldBeEmpty();
         world.NamesNothing(Explanation, "Otra explicación.");
+    }
+
+    [Fact]
+    public async Task PA_028_52_HR_reads_in_the_detail_who_took_and_closed_the_case_and_its_explanation_until_the_member_leaves_or_the_text_is_suppressed()
+    {
+        await using var world = await World.StartAsync(sql);
+        (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Ivan, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Hilda, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        var events = await world.RowsAsync("SELECT Id FROM att.AttendanceEvent ORDER BY RecordedAtUtc;");
+
+        // Another case of the tenant, of another worker, taken and closed with its own explanation: none of it reaches the detail of Beto's case (revisión
+        // 5083799620).
+        var other = await world.CaseAsync(world.IvanEmployee, Monday, """["2027-01-13"]""");
+        (await world.SendAsync(world.Hilda, other, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Hilda, other, "resolve", NoChange(OtherExplanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+
+        // And another case of Beto himself, of the week before: the history is of this case too, not only of its worker (revisión 5083856283).
+        var earlier = await world.CaseAsync(world.Beto, Monday.AddDays(-7), """["2027-01-05"]""");
+        (await world.SendAsync(world.Ivan, earlier, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Ivan, earlier, "resolve", NoChange(OtherExplanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.CountsAsync()).ShouldBe((7, 3), "control: the three cases wrote their events and notes");
+
+        // The transitions, the oldest first, with who acted by name and the explanation of the close; the opening comes from the objection (openedAt).
+        var detail = await DetailAsync(world.Hilda, world.Case);
+        Same(detail["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = "Persona de prueba" });
+        ((string?)detail["case"]!["openedAt"], (bool)detail["historyComplete"]!).ShouldBe(("2027-01-18T06:00:00.000Z", true));
+        Same(detail["history"]!, new JsonArray(
+            Step((Guid)events[0]["Id"]!, "Assigned", "Open", "InProgress", "2027-01-19T18:31:00.000Z", "Persona de prueba", explanation: null),
+            Step((Guid)events[1]["Id"]!, "Assigned", "InProgress", "InProgress", "2027-01-19T18:32:00.000Z", "Persona de prueba", explanation: null),
+            Step((Guid)events[2]["Id"]!, "NoChangeNeeded", "InProgress", "Resolved", "2027-01-19T18:33:00.000Z", "Persona de prueba",
+                new JsonObject { ["state"] = "Available", ["text"] = Explanation })));
+        detail.ToJsonString().ShouldNotContain(world.HildaUser.ToString(), Case.Insensitive, "who acted goes by name, never by the id of their account");
+        detail.ToJsonString().ShouldNotContain("mantenimiento", Case.Insensitive, "the explanation of the other case");
+
+        // The list shows neither the transitions nor the explanation.
+        using (var list = await world.Hilda.GetAsync(new Uri("/api/v1/timesheet-objection-cases", UriKind.Relative), Token))
+        {
+            var page = await list.Content.ReadAsStringAsync(Token);
+            list.StatusCode.ShouldBe(HttpStatusCode.OK, page);
+            page.ShouldNotContain("history");
+            page.ShouldNotContain("vigilancia", Case.Insensitive);
+        }
+
+        // Iván leaves the tenant: his transition stays, without a name ("Identidad no disponible"), and nothing else changes.
+        await world.Identity.SetMembershipStatusAsync(world.IvanUser, TestDatabase.TenantA.Value, MembershipStatus.Revoked);
+        var left = await DetailAsync(world.Hilda, world.Case);
+        left["history"]!.AsArray().Select(static step => (string?)step!["actorDisplayName"]).ShouldBe(["Persona de prueba", null, "Persona de prueba"]);
+        Same(left["case"]!["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = null }); // the same rule (5083796656)
+        using (var list = await world.Hilda.GetAsync(new Uri("/api/v1/timesheet-objection-cases", UriKind.Relative), Token))
+        {
+            // The list follows the same rule for its assignee (revisión 5083823389).
+            var page = JsonNode.Parse(await list.Content.ReadAsStringAsync(Token))!;
+            var beto = page["items"]!.AsArray().Single(item => (string?)item!["objectionCaseId"] == world.Case.ToString())!;
+            Same(beto["assignedTo"]!, new JsonObject { ["userId"] = world.IvanUser.ToString(), ["displayName"] = null });
+        }
+
+
+        // The retention suppresses the text (as its signed procedure writes it): the close says so, its transition stays.
+        await world.ExecuteAsync("UPDATE att.AttendanceNote SET Text = NULL, Salt = NULL, SuppressedAtUtc = SYSUTCDATETIME() WHERE SubjectId = @case;", ("@case", world.Case));
+        var suppressed = await DetailAsync(world.Hilda, world.Case);
+        Same(suppressed["history"]![2]!["explanation"]!, new JsonObject { ["state"] = "Suppressed", ["text"] = null });
+        suppressed["history"]!.AsArray().Count.ShouldBe(3);
+        world.NamesNothing(Explanation, OtherExplanation);
+    }
+
+    [Fact]
+    public async Task PA_028_52_the_detail_shows_the_100_most_recent_transitions_with_the_close_and_says_when_earlier_ones_were_left_out()
+    {
+        await using var world = await World.StartAsync(sql);
+
+        // 100 transitions, two by two in the same instant (ties broken by the id, as SQL Server orders it): all of them, complete (8180662061, point 2).
+        await world.ExecuteAsync(
+            """
+            DECLARE @i int = 1;
+            WHILE @i <= 100
+            BEGIN
+                INSERT INTO att.AttendanceEvent (Id, TenantId, SubjectType, SubjectId, EmployeeId, EventType, FromStatus, ToStatus, NoteId, RecordedAtUtc,
+                    ActorUserId, ActorKind, OnBehalfOfUserId)
+                VALUES (NEWID(), @tenant, 'TimesheetObjectionCase', @case, @employee, 'Assigned', 'InProgress', 'InProgress', NULL,
+                    DATEADD(minute, (@i + 1) / 2, '2027-01-19T00:00:00'), @actor, 'User', NULL);
+                SET @i += 1;
+            END;
+            """,
+            ("@case", world.Case), ("@employee", world.Beto), ("@actor", world.HildaUser));
+        var hundred = await DetailAsync(world.Hilda, world.Case);
+        (hundred["history"]!.AsArray().Count, (bool)hundred["historyComplete"]!).ShouldBe((100, true));
+        Ids(hundred).ShouldBe(await world.OrderedEventsAsync(world.Case));
+
+        // HR takes it and closes it with its explanation: 102 transitions, and the detail shows the 100 most recent, the close the last one with its
+        // explanation, and says that earlier ones were left out.
+        (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Hilda, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        var closed = await DetailAsync(world.Hilda, world.Case);
+        var history = closed["history"]!.AsArray();
+        (history.Count, (bool)closed["historyComplete"]!).ShouldBe((100, false));
+        Ids(closed).ShouldBe([.. (await world.OrderedEventsAsync(world.Case)).Skip(2)], "the 100 most recent, the oldest first, in the order of SQL Server");
+        ((string?)history[99]!["eventType"], (string?)history[99]!["explanation"]!["state"], (string?)history[99]!["explanation"]!["text"])
+            .ShouldBe(("NoChangeNeeded", "Available", Explanation));
+        world.NamesNothing(Explanation);
+    }
+
+    [Fact]
+    public async Task PA_028_52_a_close_committed_while_the_detail_is_read_is_either_all_in_the_answer_or_not_at_all()
+    {
+        // The read of the detail asks for the names of the case (between the case and its transitions); there a close of another request commits
+        // (8180662061, point 3). The snapshot keeps the answer of one point in time: the case InProgress without the close.
+        Func<Task>? whileReading = null;
+        await using var world = await World.StartAsync(sql, services =>
+        {
+            var registered = services.Last(static service => service.ServiceType == typeof(ITenantMembers));
+            services.Replace(ServiceDescriptor.Scoped<ITenantMembers>(provider =>
+                new MembersThatAct((ITenantMembers)ActivatorUtilities.CreateInstance(provider, registered.ImplementationType!), () => whileReading)));
+        });
+        (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        whileReading = async () =>
+        {
+            whileReading = null;
+            (await world.SendAsync(world.Ivan, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        };
+
+        var during = await DetailAsync(world.Hilda, world.Case);
+        whileReading.ShouldBeNull("control: the close committed while the detail was read");
+        ((string?)during["case"]!["status"], during["history"]!.AsArray().Count).ShouldBe(("InProgress", 1));
+        during["history"]!.AsArray().ShouldAllBe(step => (string?)step!["toStatus"] == "InProgress");
+
+        // The next read sees the close whole: the case Resolved with its event and its explanation.
+        var after = await DetailAsync(world.Hilda, world.Case);
+        ((string?)after["case"]!["status"], after["history"]!.AsArray().Count, (string?)after["history"]![1]!["explanation"]!["state"])
+            .ShouldBe(("Resolved", 2, "Available"));
+        world.NamesNothing(Explanation);
     }
 
     [Fact]
@@ -330,6 +465,29 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
     };
 
     // The time of the n-th request: the clock moves a minute before each one, a repeated one included.
+    private static JsonObject Step(Guid eventId, string type, string from, string to, string at, string? actor, JsonObject? explanation) => new()
+    {
+        ["eventId"] = eventId.ToString(),
+        ["eventType"] = type,
+        ["fromStatus"] = from,
+        ["toStatus"] = to,
+        ["recordedAt"] = at,
+        ["actorKind"] = "User",
+        ["actorDisplayName"] = actor,
+        ["explanation"] = explanation,
+    };
+
+    private static List<Guid> Ids(JsonObject detail) => [.. detail["history"]!.AsArray().Select(static step => Guid.Parse((string)step!["eventId"]!))];
+
+    /// <summary>The detail of a case as <paramref name="client"/> reads it.</summary>
+    private static async Task<JsonObject> DetailAsync(HttpClient client, Guid objectionCase)
+    {
+        using var response = await client.GetAsync(new Uri($"/api/v1/timesheet-objection-cases/{objectionCase}", UriKind.Relative), Token);
+        var text = await response.Content.ReadAsStringAsync(Token);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+        return JsonNode.Parse(text)!.AsObject();
+    }
+
     private static DateTime At(int minutes) => (Now + Duration.FromMinutes(minutes)).ToDateTimeUtc();
 
     private static void Same(JsonNode actual, JsonNode expected) => JsonNode.DeepEquals(actual, expected).ShouldBeTrue(actual.ToJsonString());
@@ -508,6 +666,10 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
             return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
         }
 
+        /// <summary>The transitions of a case in the order of SQL Server: by when, then by id.</summary>
+        public async Task<List<Guid>> OrderedEventsAsync(Guid objectionCase) =>
+            [.. (await RowsAsync("SELECT Id FROM att.AttendanceEvent WHERE SubjectId = @id ORDER BY RecordedAtUtc, Id;", objectionCase)).Select(static row => (Guid)row["Id"]!)];
+
         public async Task<int> CountAsync(string query)
         {
             await using var connection = await Database.OpenAsync(TestDatabase.TenantA);
@@ -572,5 +734,27 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
             await Api.DisposeAsync();
             await Identity.DisposeAsync();
         }
+    }
+
+    /// <summary>The members of the tenant, running an act of the test once while the read of the detail asks for them.</summary>
+    private sealed class MembersThatAct(ITenantMembers inner, Func<Func<Task>?> act) : ITenantMembers
+    {
+        public ValueTask<TenantMemberStatus> GetStatusAsync(UserId user, CancellationToken cancellationToken) => inner.GetStatusAsync(user, cancellationToken);
+
+        public ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken) => inner.GetEmployeeAsync(user, cancellationToken);
+
+        public ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken) => inner.FindAsync(user, cancellationToken);
+
+        public async ValueTask<IReadOnlyDictionary<UserId, TenantMember>> FindManyAsync(IReadOnlyCollection<UserId> users, CancellationToken cancellationToken)
+        {
+            if (act() is { } run)
+            {
+                await run();
+            }
+
+            return await inner.FindManyAsync(users, cancellationToken);
+        }
+
+        public ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken) => inner.ListAsync(query, cancellationToken);
     }
 }
