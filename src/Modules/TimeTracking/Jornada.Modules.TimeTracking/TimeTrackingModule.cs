@@ -53,8 +53,8 @@ public static class TimeTrackingModule
         services.AddScoped<IApprovalSubjectValidator, CorrectionApprovalValidator>();
 
         // The personal data of the stores of time (BLK-F1-033 parts 33i-1b-1 and 33i-1b-2, D56): one handler per pair category–store of the inventory of
-        // Compliance, which the pipeline and the package of the access resolve: the punch and what surrounds it, the corrections with their events and the
-        // notes (TimeRecord), and the risk signals (RiskSignals). They read only through the context of the module.
+        // Compliance, which the pipeline and the package of the access resolve: the punch and what surrounds it, the corrections with their events, the
+        // outcomes of the operations of the port of the objection (part 28f-2a-3) and the notes (TimeRecord), and the risk signals (RiskSignals). They read only through the context of the module.
         services.AddScoped<IPersonalDataHandler, PunchHandler>();
         services.AddScoped<IPersonalDataHandler, PunchAttemptHandler>();
         services.AddScoped<IPersonalDataHandler, PunchAnnotationHandler>();
@@ -63,6 +63,7 @@ public static class TimeTrackingModule
         services.AddScoped<IPersonalDataHandler, PunchViewHandler>();
         services.AddScoped<IPersonalDataHandler, PunchCorrectionHandler>();
         services.AddScoped<IPersonalDataHandler, PunchCorrectionEventHandler>();
+        services.AddScoped<IPersonalDataHandler, PunchCorrectionOperationOutcomeHandler>();
         services.AddScoped<IPersonalDataHandler, PunchNoteHandler>();
         services.AddScoped<IPersonalDataHandler, RiskSignalHandler>();
 

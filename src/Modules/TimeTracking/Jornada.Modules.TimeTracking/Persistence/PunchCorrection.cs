@@ -60,6 +60,13 @@ internal sealed class PunchCorrection : ITenantOwned
     /// <summary>The objection to the weekly summary it resolves (RN-169, D29); only with the origin <c>Objection</c>.</summary>
     public Guid? ObjectionCaseId { get; set; }
 
+    /// <summary>
+    /// The operation of Attendance that asked for it through the port of the objection (<c>att.TimesheetObjectionCaseOperation</c>, ADR-IMP-014): a retry
+    /// or a reconciliation with the same id finds this correction and never creates another (<c>UQ_PunchCorrection_ObjectionOperation</c>). Only with
+    /// <see cref="ObjectionCaseId"/>, and always with the origin <c>Objection</c> (<c>CK_PunchCorrection_ObjectionOperation</c>); null otherwise.
+    /// </summary>
+    public Guid? ObjectionOperationId { get; set; }
+
     /// <summary>Whether it corrects a closed period (RN-166, BLK-F3-001); false until then.</summary>
     public bool IsExtemporaneous { get; set; }
 

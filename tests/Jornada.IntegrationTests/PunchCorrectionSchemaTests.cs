@@ -10,7 +10,7 @@ namespace Jornada.IntegrationTests;
 /// values, only the statuses its origin reaches, one open correction per punch, and each event the first one of its origin or a transition of RN-187 by
 /// the part that transition asks for.
 /// </summary>
-public sealed class PunchCorrectionSchemaTests(SqlServerFixture sql)
+public sealed partial class PunchCorrectionSchemaTests(SqlServerFixture sql)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

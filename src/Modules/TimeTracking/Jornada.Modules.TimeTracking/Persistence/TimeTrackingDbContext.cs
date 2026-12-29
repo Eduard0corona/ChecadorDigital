@@ -16,7 +16,8 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 /// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path, the rejected submissions,
 /// the notes of the workers about their punches with their text (D30), the changes of the status of a punch after its receipt (RN-180), and the signals of
 /// risk of each punch (06 ENT-RiskSignal, D35), and the corrections of the punches with the events of their lifecycle (06 ENT-PunchCorrection,
-/// ENT-PunchCorrectionEvent; RN-160..167, RN-187).
+/// ENT-PunchCorrectionEvent; RN-160..167, RN-187) and the outcome of each operation of the port of the objection (06 ENT-PunchCorrectionOperationOutcome,
+/// ADR-IMP-014).
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -47,6 +48,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<PunchCorrectionEvent> PunchCorrectionEvents => Set<PunchCorrectionEvent>();
 
+    internal DbSet<PunchCorrectionOperationOutcome> PunchCorrectionOperationOutcomes => Set<PunchCorrectionOperationOutcome>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -65,6 +68,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigureRiskSignal(modelBuilder);
         ConfigurePunchCorrection(modelBuilder);
         ConfigurePunchCorrectionEvent(modelBuilder);
+        ConfigurePunchCorrectionOperationOutcome(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -516,6 +520,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 table.HasCheckConstraint("CK_PunchCorrection_Applied", CorrectionVocabulary.AppliedCheck);
                 table.HasCheckConstraint("CK_PunchCorrection_OriginStatus", CorrectionVocabulary.OriginStatusCheck);
                 table.HasCheckConstraint("CK_PunchCorrection_Objection", CorrectionVocabulary.ObjectionCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_ObjectionOperation", CorrectionVocabulary.ObjectionOperationCheck);
                 table.HasCheckConstraint("CK_PunchCorrection_CreatedPunch", CorrectionVocabulary.CreatedPunchCheck);
                 table.HasCheckConstraint("CK_PunchCorrection_StatusChangedAtUtc", "[StatusChangedAtUtc] >= [ProposedAtUtc]");
                 table.HasCheckConstraint("CK_PunchCorrection_ReasonCode", "DATALENGTH([ReasonCode]) > 0");
@@ -539,6 +544,12 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 .IncludeProperties(static correction => correction.EmployeeId)
                 .HasFilter($"[Status] = '{CorrectionStatus.PendingEmployee}'");
             entity.HasIndex(static correction => correction.ReasonNoteId).HasDatabaseName("UQ_PunchCorrection_ReasonNoteId").IsUnique();
+
+            // ADR-IMP-014: one correction per operation of the port of the objection; a retry with the same id finds it and never creates another.
+            entity.HasIndex(static correction => new { correction.TenantId, correction.ObjectionOperationId })
+                .HasDatabaseName("UQ_PunchCorrection_ObjectionOperation")
+                .IsUnique()
+                .HasFilter("[ObjectionOperationId] IS NOT NULL");
             entity.HasIndex(static correction => correction.CreatedPunchId)
                 .HasDatabaseName("UQ_PunchCorrection_CreatedPunchId")
                 .IsUnique()
@@ -615,6 +626,39 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static correctionEvent => correctionEvent.ContentSha256).HasMaxLength(32).IsFixedLength();
             entity.Property(static correctionEvent => correctionEvent.IpCommitment).HasMaxLength(32).IsFixedLength();
             entity.Property(static correctionEvent => correctionEvent.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-PunchCorrectionOperationOutcome (ADR-IMP-014 step 6.2): append-only, one outcome per operation of the port of the objection, clustered by the
+    // tenant and the operation as 06 writes it (two simultaneous calls: the one that loses reads the outcome of the other). A created correction names its
+    // correction; a rejection its code, with no check of the catalogue (07 §1.3).
+    private static void ConfigurePunchCorrectionOperationOutcome(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchCorrectionOperationOutcome>(entity =>
+        {
+            entity.ToTable("PunchCorrectionOperationOutcome", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchCorrectionOperationOutcome_Outcome", CorrectionVocabulary.OperationOutcomeCheck);
+                table.HasCheckConstraint("CK_PunchCorrectionOperationOutcome_Actor", CorrectionVocabulary.OperationOutcomeActorCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1): EF Core saves without OUTPUT.
+                table.HasTrigger("TR_PunchCorrectionOperationOutcome_AppendOnly");
+            });
+
+            entity.HasKey(static outcome => outcome.Id).IsClustered(false);
+            entity.HasIndex(static outcome => new { outcome.TenantId, outcome.ObjectionOperationId })
+                .HasDatabaseName("UQ_PunchCorrectionOperationOutcome_TenantId_ObjectionOperationId")
+                .IsUnique()
+                .IsClustered();
+            entity.HasOne<PunchCorrection>().WithMany().HasForeignKey(static outcome => outcome.CorrectionId)
+                .HasConstraintName("FK_PunchCorrectionOperationOutcome_Correction")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static outcome => outcome.Id).ValueGeneratedNever();
+            entity.Property(static outcome => outcome.RequestSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static outcome => outcome.Outcome)
+                .HasMaxLength(CorrectionVocabulary.OperationOutcomeMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static outcome => outcome.RejectionCode)
+                .HasMaxLength(CorrectionVocabulary.RejectionCodeMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static outcome => outcome.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

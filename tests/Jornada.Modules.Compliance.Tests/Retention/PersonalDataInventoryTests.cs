@@ -24,7 +24,8 @@ public sealed class PersonalDataInventoryTests
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
 
-    private static readonly string[] CorrectionTimeRecord = ["time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote"];
+    private static readonly string[] CorrectionTimeRecord =
+        ["time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchCorrectionOperationOutcome", "time.PunchNote"];
 
     private static readonly string[] ComplianceTimeRecord = ["compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus"];
 
