@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, type InitialEntry } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { pagesClientOf } from '../../app/protectedCache';
 
 /** A session of the tenant with the permissions given, over the whole tenant. */
 const tenantSession = (permissions: string[]) => ({
@@ -778,7 +779,7 @@ describe('a new rotation (RF-TUR-003)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     // The page opens nothing it does not know: it stays, and the list it links to will be read again.
     expect(router.state.location.pathname).toBe(NEW);
-    const lists = queryClient
+    const lists = pagesClientOf(queryClient)
       .getQueryCache()
       .findAll({ queryKey: getShiftRotationsListQueryKey() });
     expect(lists.length).toBeGreaterThan(0);
@@ -816,7 +817,7 @@ describe('a new rotation (RF-TUR-003)', () => {
     expect(alert).toHaveTextContent('Código: 7F3K-2QXA');
     expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
     // The list, where the person would look for it, will be read again.
-    const lists = queryClient
+    const lists = pagesClientOf(queryClient)
       .getQueryCache()
       .findAll({ queryKey: getShiftRotationsListQueryKey() });
     expect(lists.length).toBeGreaterThan(0);

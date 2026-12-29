@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, type InitialEntry } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { pagesClientOf } from '../../app/protectedCache';
 import { lastDayOf } from './AssignmentsPage';
 
 /** A session of the tenant with the permissions given, over the whole tenant. */
@@ -296,7 +297,7 @@ const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflic
 
 /** Whether every list of assignments in the cache is marked to be read again (none is shown while they are). */
 const listsInvalidated = (queryClient: ReturnType<typeof createQueryClient>) => {
-  const lists = queryClient
+  const lists = pagesClientOf(queryClient)
     .getQueryCache()
     .findAll({ queryKey: getScheduleAssignmentsListQueryKey() });
   return lists.length > 0 && lists.every((query) => query.state.isInvalidated);

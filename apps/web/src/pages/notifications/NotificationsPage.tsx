@@ -10,6 +10,7 @@ import { CheckCheck, Circle, Inbox } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { isRetired } from '../../app/protectedCache';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import {
   DEFAULT_EVENT_ICON,
@@ -98,6 +99,11 @@ export function NotificationsPage() {
         setNotice({ kind: 'openFailed', notification, supportCode: supportCodeOf(error) });
       }
 
+      return;
+    }
+
+    // The mark of another session (its epoch ended while it was saved) leads nowhere under the new one (`app/protectedCache.ts`).
+    if (isRetired(queryClient)) {
       return;
     }
 
