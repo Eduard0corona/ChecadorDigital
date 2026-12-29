@@ -880,23 +880,30 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
 
   it('keeps the cases apart: going from A to B carries no text, intent or notice of A, and a late refusal of A does not hide B', async () => {
     const assignA = held();
+    let readsB = 0;
     const { router } = renderCase(
       {
-        detail: (id) => ({
-          status: 200,
-          body:
-            id === 'case-b'
-              ? detailOf({
-                  objectionCaseId: 'case-b',
-                  employee: { employeeId: 'emp-ana', displayName: 'Ana Gil' },
-                  status: 'InProgress',
-                  assignedTo: { userId: ME, displayName: 'Hilda Paz' },
-                })
-              : detailOf({
-                  status: 'InProgress',
-                  assignedTo: { userId: OTHER, displayName: 'Iván Sol' },
-                }),
-        }),
+        detail: (id) => {
+          if (id === 'case-b') {
+            readsB += 1;
+          }
+
+          return {
+            status: 200,
+            body:
+              id === 'case-b'
+                ? detailOf({
+                    objectionCaseId: 'case-b',
+                    employee: { employeeId: 'emp-ana', displayName: 'Ana Gil' },
+                    status: 'InProgress',
+                    assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+                  })
+                : detailOf({
+                    status: 'InProgress',
+                    assignedTo: { userId: OTHER, displayName: 'Iván Sol' },
+                  }),
+          };
+        },
         assign: () => assignA.promise,
       },
       '/asistencia/casos-objecion/case-b',
@@ -916,13 +923,16 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     ).toBeVisible();
     expect(screen.getByRole('textbox', { name: 'Explicación para el trabajador' })).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' })).toBeEnabled();
+    const readsBeforeRefusal = readsB;
     assignA.release(problem(403, 'Forbidden'));
+    // The refusal of A was processed: it reset the reads of the cases, so B was read again (review 5087382597).
     await vi.waitFor(() => {
-      expect(screen.queryByText(/^No tienes acceso/)).toBeNull();
+      expect(readsB).toBeGreaterThan(readsBeforeRefusal);
     });
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Caso de objeción de Ana Gil' }),
+      await screen.findByRole('heading', { level: 1, name: 'Caso de objeción de Ana Gil' }),
     ).toBeVisible();
+    expect(screen.queryByText(/^No tienes acceso/)).toBeNull();
     expect(screen.queryByText('Texto privado de A.')).toBeNull();
   });
 });
