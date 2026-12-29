@@ -361,6 +361,7 @@ export const esMX = {
     corrections: 'Correcciones y disputas',
     // The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week, for whoever reads them over others.
     timesheetProgress: 'Resúmenes semanales',
+    objectionCases: 'Casos de objeción',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
     reports: 'Reportes',
@@ -1912,6 +1913,73 @@ export const esMX = {
       emptyFiltered: 'Ningún trabajador tiene ese estado esta semana.',
       weekLoading: 'Leyendo en qué día empieza la semana de tu empresa…',
       weekStartFailed: 'No pudimos saber en qué día empieza la semana en tu empresa.',
+    },
+    objectionCases: {
+      title: 'Casos de objeción',
+      intro:
+        'Los casos que abrieron las objeciones de los trabajadores a tu alcance a su resumen semanal, del más reciente al más antiguo. Abre uno para ver quién lo tomó y cómo se cerró.',
+      tabs: {
+        label: 'Casos por estado',
+        waiting: 'Pendientes',
+        resolved: 'Resueltos',
+        all: 'Todos',
+      },
+      empty: {
+        waiting: 'No hay casos pendientes a tu alcance.',
+        resolved: 'No hay casos resueltos a tu alcance.',
+        all: 'No hay casos de objeción a tu alcance.',
+      },
+      status: {
+        Open: 'Abierto',
+        InProgress: 'En atención',
+        Resolved: 'Resuelto',
+        other: 'En otro estado',
+      },
+      unassigned: 'Sin asignar',
+      identityUnavailable: 'Identidad no disponible',
+      stamp: '{{date}} {{time}} ({{offset}})',
+      zone: 'Fechas y horas en la zona {{zone}}, la de referencia: no es necesariamente la zona de cada trabajador. Cada hora lleva su diferencia con UTC.',
+      list: {
+        employee: 'Trabajador',
+        week: 'Semana que empieza',
+        dates: 'Días objetados',
+        status: 'Estado',
+        assignedTo: 'Lo atiende',
+        openedAt: 'Abierto',
+        more: 'Ver más casos',
+        loaded: 'Se muestra {{count}} caso.',
+        loaded_other: 'Se muestran {{count}} casos.',
+        moreFailed: 'No pudimos cargar más casos. Lo que ya ves sigue aquí; intenta de nuevo.',
+        refreshFailed:
+          'No pudimos actualizar los casos. Lo que ves puede estar desactualizado; intenta de nuevo.',
+      },
+      detail: {
+        back: 'Volver a los casos de objeción',
+        title: 'Caso de objeción de {{name}}',
+        notFound: 'No encontramos ese caso a tu alcance.',
+        resolvedAt: 'Cerrado',
+        version: 'Versión objetada',
+        versionObjected: 'Versión {{version}}, objetada',
+        versionSuperseded: 'Versión {{version}}, reemplazada por una versión nueva',
+        history: 'Lo que ha pasado con el caso',
+        opening: 'El caso se abrió con la objeción del trabajador el {{opened}}.',
+        partial:
+          'Se muestran las {{count}} acciones más recientes; hay anteriores que no aparecen aquí.',
+        noTransitions: 'Nadie de RH ha tomado el caso todavía.',
+      },
+      transition: {
+        Assigned: 'Lo tomó',
+        NoChangeNeeded: 'Lo cerró sin cambios en el registro',
+        CorrectionsResolved: 'Lo cerró con correcciones',
+        other: 'Otra acción',
+        actor: 'Quién: {{name}}',
+      },
+      explanation: {
+        label: 'Explicación del cierre',
+        suppressed: 'La explicación se borró al terminar su plazo de conservación.',
+        missing:
+          'La explicación de este cierre no está disponible: los datos están incompletos. Repórtalo a soporte.',
+      },
     },
     reports: {
       title: 'Reportes',
