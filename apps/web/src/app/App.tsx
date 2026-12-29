@@ -42,6 +42,9 @@ import { MyFullPrivacyNoticePage } from '../pages/my/MyFullPrivacyNoticePage';
 import { MyTimesheetPage } from '../pages/my/MyTimesheetPage';
 import { TimesheetProgressPage } from '../pages/timesheets/TimesheetProgressPage';
 import { TIMESHEET_PROGRESS_PATH } from '../pages/timesheets/progress';
+import { ObjectionCasePage } from '../pages/timesheets/ObjectionCasePage';
+import { ObjectionCasesPage } from '../pages/timesheets/ObjectionCasesPage';
+import { OBJECTION_CASES_PATH, OBJECTION_CASES_PERMISSION } from '../pages/timesheets/cases';
 import { MyTimesheetsPage } from '../pages/my/MyTimesheetsPage';
 import { TIMESHEET_VIEW_PERMISSION } from '../pages/my/timesheets';
 import { NotificationsPage } from '../pages/notifications/NotificationsPage';
@@ -190,6 +193,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/asistencia/correcciones': <CorrectionsPage />,
   // The conformity view for HR and managers (no UX id yet, PA-028-60) (BLK-F1-028 part 28g-2a): the conformity of the weekly summaries of a week in the scope of the person.
   [TIMESHEET_PROGRESS_PATH]: <TimesheetProgressPage />,
+  // The inbox of the cases of objection for HR (BLK-F1-028 part 28g-2b-2): by tab, each case opening its page below.
+  [OBJECTION_CASES_PATH]: <ObjectionCasesPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
@@ -254,6 +259,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Approval.Decide">
             <ApprovalStepPage />
+          </RequirePermission>
+        ),
+      },
+      // A case of objection (BLK-F1-028 part 28g-2b-2; 07 GET /timesheet-objection-cases/{caseId}): its id only in the address; the API answers 404 out
+      // of the scope of the person.
+      {
+        path: 'asistencia/casos-objecion/:caseId',
+        element: (
+          <RequirePermission permission={OBJECTION_CASES_PERMISSION}>
+            <ObjectionCasePage />
           </RequirePermission>
         ),
       },
