@@ -1343,7 +1343,7 @@ La parte amplía la lectura del detalle de un caso de objeción (`GET /api/v1/ti
 
 ### Decisiones y `SUPUESTO:` de la parte
 
-- `SUPUESTO:` (`PA-028-52`, comentario `8178846877`, puntos 1 a 4) **lee el detalle quien ya lo leía:** `Timesheet.Manage` con el cruce de D63 de 28f-1a y el mismo `404` para un caso ausente, ajeno o fuera de alcance. Jefes con `Timesheet.View`, nómina, auditoría y soporte no leen casos. La lista no cambia: no lleva transiciones ni explicaciones.
+- `SUPUESTO:` (`PA-028-52`, comentario `8178846877`, puntos 1 a 4) **lee el detalle quien ya lo leía:** `Timesheet.Manage` con el cruce de D63 de 28f-1a y el mismo `404` para un caso ausente, ajeno o fuera de alcance. Jefes con `Timesheet.View`, nómina, auditoría y soporte no leen casos. La lista no lleva transiciones ni explicaciones; solo cambia el nombre del asignado (revisión `5083823389`).
 - `SUPUESTO:` **un tope de 100 transiciones** con `historyComplete`, en lugar de un cursor: cada transición es una toma o un cierre de una persona de RH. El tope se prueba con 100 y 101 transiciones sembradas (revisión `5083824986`). Si un caso llegara a más, el cursor ligado al caso y al alcance se agrega sin romper el contrato.
 - `PREGUNTA ABIERTA:` **el `userId` del asignado** (`assignedTo.userId`, contrato de 28f-1a) se conserva, aun cuando el asignado salió del tenant y su nombre ya no se muestra (revisión `5083796656`). Quitarlo cambiaría un contrato ya publicado; queda para la ratificación de `PA-028-52`.
 - `SUPUESTO:` **la identidad de quien salió del tenant no se recupera.** Recuperar la identidad histórica de un exmiembro sería un contrato de auditoría aparte, con justificación y ratificación de privacidad, fuera de 28g-2b.
