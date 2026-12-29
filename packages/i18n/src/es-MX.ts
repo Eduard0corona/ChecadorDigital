@@ -1967,6 +1967,34 @@ export const esMX = {
           'Se muestran las {{count}} acciones más recientes; hay anteriores que no aparecen aquí.',
         noTransitions: 'Nadie de RH ha tomado el caso todavía.',
       },
+      actions: {
+        title: 'Atender el caso',
+        assign: 'Tomar el caso',
+        takeOver: 'Otra persona de RH lo atiende. Si lo tomas, pasa a ti.',
+        mine: 'Tú lo atiendes.',
+        assigned: 'Tomaste el caso.',
+        resolved: 'Cerraste el caso.',
+        explanation: 'Explicación para el trabajador',
+        explanationHint:
+          'Di por qué el registro no necesita cambios. El trabajador recibe esta explicación cuando pide acceso a sus datos.',
+        counter: '{{count}} de {{max}} caracteres',
+        missing: 'Escribe la explicación antes de cerrar el caso.',
+        tooLong: 'La explicación tiene más caracteres de los permitidos.',
+        corrections:
+          'Cerrar con correcciones estará disponible cuando las correcciones se puedan ligar al caso.',
+        resolve: 'Cerrar sin cambios en el registro',
+        failure: {
+          conflictOfInterest: 'No puedes tomar ni cerrar el caso de tu propia objeción.',
+          stale: 'El caso cambió y ya no permite eso. Te mostramos cómo está ahora.',
+          busy: 'Otro cambio de esta semana del trabajador estaba en curso. Intenta de nuevo.',
+          uncertain:
+            'No supimos si se guardó. Te mostramos el caso como está ahora; si hace falta, intenta de nuevo: no se hará dos veces.',
+          running:
+            'Tu solicitud anterior todavía se está procesando. Intenta de nuevo en unos segundos.',
+          applied: 'Tu solicitud anterior ya se aplicó. Te mostramos el caso como está ahora.',
+          invalid: 'Revisa la explicación: debe tener texto válido y no más de 1,000 caracteres.',
+        },
+      },
       transition: {
         Assigned: 'Lo tomó',
         NoChangeNeeded: 'Lo cerró sin cambios en el registro',
