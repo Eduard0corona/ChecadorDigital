@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
@@ -179,35 +180,70 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task PA_028_52_the_detail_shows_at_most_100_transitions_the_oldest_first_and_says_when_there_are_more()
+    public async Task PA_028_52_the_detail_shows_the_100_most_recent_transitions_with_the_close_and_says_when_earlier_ones_were_left_out()
     {
         await using var world = await World.StartAsync(sql);
-        const string Seed = """
+
+        // 100 transitions, two by two in the same instant (ties broken by the id, as SQL Server orders it): all of them, complete (8180662061, point 2).
+        await world.ExecuteAsync(
+            """
             DECLARE @i int = 1;
-            WHILE @i <= @n
+            WHILE @i <= 100
             BEGIN
                 INSERT INTO att.AttendanceEvent (Id, TenantId, SubjectType, SubjectId, EmployeeId, EventType, FromStatus, ToStatus, NoteId, RecordedAtUtc,
                     ActorUserId, ActorKind, OnBehalfOfUserId)
                 VALUES (NEWID(), @tenant, 'TimesheetObjectionCase', @case, @employee, 'Assigned', 'InProgress', 'InProgress', NULL,
-                    DATEADD(minute, @start + @i, '2027-01-19T00:00:00'), @actor, 'User', NULL);
+                    DATEADD(minute, (@i + 1) / 2, '2027-01-19T00:00:00'), @actor, 'User', NULL);
                 SET @i += 1;
             END;
-            """;
-
-        // Exactly 100: all of them, complete (revisión 5083824986).
-        await world.ExecuteAsync(Seed.Replace("@n", "100", StringComparison.Ordinal).Replace("@start", "0", StringComparison.Ordinal),
+            """,
             ("@case", world.Case), ("@employee", world.Beto), ("@actor", world.HildaUser));
         var hundred = await DetailAsync(world.Hilda, world.Case);
         (hundred["history"]!.AsArray().Count, (bool)hundred["historyComplete"]!).ShouldBe((100, true));
+        Ids(hundred).ShouldBe(await world.OrderedEventsAsync(world.Case));
 
-        // One more, the latest: still the 100 oldest, the last one shown the 100th, and the detail says there are more.
-        await world.ExecuteAsync(Seed.Replace("@n", "1", StringComparison.Ordinal).Replace("@start", "100", StringComparison.Ordinal),
-            ("@case", world.Case), ("@employee", world.Beto), ("@actor", world.HildaUser));
-        var more = await DetailAsync(world.Hilda, world.Case);
-        var history = more["history"]!.AsArray();
-        (history.Count, (bool)more["historyComplete"]!).ShouldBe((100, false));
-        ((string?)history[0]!["recordedAt"], (string?)history[99]!["recordedAt"]).ShouldBe(("2027-01-19T00:01:00.000Z", "2027-01-19T01:40:00.000Z"));
-        world.NamesNothing();
+        // HR takes it and closes it with its explanation: 102 transitions, and the detail shows the 100 most recent, the close the last one with its
+        // explanation, and says that earlier ones were left out.
+        (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Hilda, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        var closed = await DetailAsync(world.Hilda, world.Case);
+        var history = closed["history"]!.AsArray();
+        (history.Count, (bool)closed["historyComplete"]!).ShouldBe((100, false));
+        Ids(closed).ShouldBe([.. (await world.OrderedEventsAsync(world.Case)).Skip(2)], "the 100 most recent, the oldest first, in the order of SQL Server");
+        ((string?)history[99]!["eventType"], (string?)history[99]!["explanation"]!["state"], (string?)history[99]!["explanation"]!["text"])
+            .ShouldBe(("NoChangeNeeded", "Available", Explanation));
+        world.NamesNothing(Explanation);
+    }
+
+    [Fact]
+    public async Task PA_028_52_a_close_committed_while_the_detail_is_read_is_either_all_in_the_answer_or_not_at_all()
+    {
+        // The read of the detail asks for the names of the case (between the case and its transitions); there a close of another request commits
+        // (8180662061, point 3). The snapshot keeps the answer of one point in time: the case InProgress without the close.
+        Func<Task>? whileReading = null;
+        await using var world = await World.StartAsync(sql, services =>
+        {
+            var registered = services.Last(static service => service.ServiceType == typeof(ITenantMembers));
+            services.Replace(ServiceDescriptor.Scoped<ITenantMembers>(provider =>
+                new MembersThatAct((ITenantMembers)ActivatorUtilities.CreateInstance(provider, registered.ImplementationType!), () => whileReading)));
+        });
+        (await world.SendAsync(world.Hilda, world.Case, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        whileReading = async () =>
+        {
+            whileReading = null;
+            (await world.SendAsync(world.Ivan, world.Case, "resolve", NoChange(Explanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        };
+
+        var during = await DetailAsync(world.Hilda, world.Case);
+        whileReading.ShouldBeNull("control: the close committed while the detail was read");
+        ((string?)during["case"]!["status"], during["history"]!.AsArray().Count).ShouldBe(("InProgress", 1));
+        during["history"]!.AsArray().ShouldAllBe(step => (string?)step!["toStatus"] == "InProgress");
+
+        // The next read sees the close whole: the case Resolved with its event and its explanation.
+        var after = await DetailAsync(world.Hilda, world.Case);
+        ((string?)after["case"]!["status"], after["history"]!.AsArray().Count, (string?)after["history"]![1]!["explanation"]!["state"])
+            .ShouldBe(("Resolved", 2, "Available"));
+        world.NamesNothing(Explanation);
     }
 
     [Fact]
@@ -441,6 +477,8 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         ["explanation"] = explanation,
     };
 
+    private static List<Guid> Ids(JsonObject detail) => [.. detail["history"]!.AsArray().Select(static step => Guid.Parse((string)step!["eventId"]!))];
+
     /// <summary>The detail of a case as <paramref name="client"/> reads it.</summary>
     private static async Task<JsonObject> DetailAsync(HttpClient client, Guid objectionCase)
     {
@@ -628,6 +666,10 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
             return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
         }
 
+        /// <summary>The transitions of a case in the order of SQL Server: by when, then by id.</summary>
+        public async Task<List<Guid>> OrderedEventsAsync(Guid objectionCase) =>
+            [.. (await RowsAsync("SELECT Id FROM att.AttendanceEvent WHERE SubjectId = @id ORDER BY RecordedAtUtc, Id;", objectionCase)).Select(static row => (Guid)row["Id"]!)];
+
         public async Task<int> CountAsync(string query)
         {
             await using var connection = await Database.OpenAsync(TestDatabase.TenantA);
@@ -692,5 +734,27 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
             await Api.DisposeAsync();
             await Identity.DisposeAsync();
         }
+    }
+
+    /// <summary>The members of the tenant, running an act of the test once while the read of the detail asks for them.</summary>
+    private sealed class MembersThatAct(ITenantMembers inner, Func<Func<Task>?> act) : ITenantMembers
+    {
+        public ValueTask<TenantMemberStatus> GetStatusAsync(UserId user, CancellationToken cancellationToken) => inner.GetStatusAsync(user, cancellationToken);
+
+        public ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken) => inner.GetEmployeeAsync(user, cancellationToken);
+
+        public ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken) => inner.FindAsync(user, cancellationToken);
+
+        public async ValueTask<IReadOnlyDictionary<UserId, TenantMember>> FindManyAsync(IReadOnlyCollection<UserId> users, CancellationToken cancellationToken)
+        {
+            if (act() is { } run)
+            {
+                await run();
+            }
+
+            return await inner.FindManyAsync(users, cancellationToken);
+        }
+
+        public ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken) => inner.ListAsync(query, cancellationToken);
     }
 }
