@@ -15,6 +15,7 @@ import {
   version,
   worker,
 } from './MyTimesheet.fixtures';
+import { pagesClientOf } from '../../app/protectedCache';
 import type { Answered } from './MyTimesheet.fixtures';
 
 /** UX-024 in the web (BLK-F1-028 part 28g-1): the two answers, their idempotency and one attempt while its outcome is in doubt. */
@@ -417,7 +418,7 @@ describe('UX-024 in the web: the read again settles an answer in doubt (MINOR 50
       await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
       expect(await screen.findByRole('alert')).toBeVisible();
       // The connection comes back (refetchOnReconnect) or anything else reads the version again.
-      await queryClient.invalidateQueries();
+      await pagesClientOf(queryClient).invalidateQueries();
 
       expect(
         await screen.findByText(
@@ -442,7 +443,7 @@ describe('UX-024 in the web: the read again settles an answer in doubt (MINOR 50
 
     await user.click(await screen.findByRole('button', { name: 'Sí, estoy de acuerdo' }));
     expect(await screen.findByRole('alert')).toBeVisible();
-    await queryClient.invalidateQueries();
+    await pagesClientOf(queryClient).invalidateQueries();
 
     expect(await screen.findByRole('link', { name: 'Ver la versión más nueva' })).toHaveAttribute(
       'href',

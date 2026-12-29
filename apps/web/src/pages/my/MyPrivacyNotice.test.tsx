@@ -14,6 +14,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, routes } from '../../app/App';
+import { pagesClientOf } from '../../app/protectedCache';
 
 /** A worker with the role Employee over themselves: they record their punches and read their own privacy notice (Agreement.AcceptOwn). */
 const worker = (
@@ -525,7 +526,9 @@ describe('the privacy notice before any capture in the portal of the worker (UX-
       expect(await screen.findByRole('button', { name: /Registrar entrada/ })).toBeInTheDocument();
 
       await act(async () => {
-        await queryClient.refetchQueries({ queryKey: getMyPrivacyNoticeGetQueryKey() });
+        await pagesClientOf(queryClient).refetchQueries({
+          queryKey: getMyPrivacyNoticeGetQueryKey(),
+        });
       });
       await settle();
 

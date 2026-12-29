@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { pagesClientOf } from '../../app/protectedCache';
 import { PAGE_SIZE } from './paging';
 
 /** A session of the tenant with the permissions given, over the whole tenant (Policy.* are of the tenant, 07 §2.3). */
@@ -1288,7 +1289,9 @@ describe('UX-095, what the API answers to a new template', () => {
     expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
     // The page opens nothing it does not know: it stays, and the list it links to will be read again.
     expect(router.state.location.pathname).toBe('/configuracion/horarios/nuevo');
-    const lists = queryClient.getQueryCache().findAll({ queryKey: getWorkSchedulesListQueryKey() });
+    const lists = pagesClientOf(queryClient)
+      .getQueryCache()
+      .findAll({ queryKey: getWorkSchedulesListQueryKey() });
     expect(lists.length).toBeGreaterThan(0);
     expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
     const [lost, applied] = posts(sent);

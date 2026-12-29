@@ -879,13 +879,18 @@ describe('UX-051, the filter of scope of HR', () => {
         screen.queryByRole('combobox', { name: 'Centro actual del trabajador' }),
       ).not.toBeInTheDocument();
     });
-    expect(cardNames()).toHaveLength(3);
+    // Another authorization context is another epoch of the cache (`app/protectedCache.ts`): the inbox is read again for it.
+    await waitFor(() => {
+      expect(cardNames()).toHaveLength(3);
+    });
 
     // Given back: the filter starts again from the whole scope, not from the site chosen before.
     await changeSession(hr);
     const again = await screen.findByRole('combobox', { name: 'Centro actual del trabajador' });
     expect(again).toHaveValue('');
-    expect(cardNames()).toHaveLength(3);
+    await waitFor(() => {
+      expect(cardNames()).toHaveLength(3);
+    });
   });
 
   it('forgets the site chosen, and the people read, for another tenant or person', async () => {

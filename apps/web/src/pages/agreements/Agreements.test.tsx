@@ -15,6 +15,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { pagesClientOf } from '../../app/protectedCache';
 
 /** A session of the tenant with the permissions given, all held over others. */
 const tenantSession = (permissions: string[]) => ({
@@ -649,7 +650,9 @@ describe('UX-097, the editor of the agreement', () => {
     // Someone else saved, and the page read the agreement again in the background.
     stored[0] = agreement({ draftMarkdown: theirs, etag: '"etag-theirs"' });
     const reads = requests(sent, 'GET', '/api/v1/agreements/a1').length;
-    await act(() => queryClient.invalidateQueries({ queryKey: ['/api/v1/agreements/a1'] }));
+    await act(() =>
+      pagesClientOf(queryClient).invalidateQueries({ queryKey: ['/api/v1/agreements/a1'] }),
+    );
     await waitFor(() => {
       expect(requests(sent, 'GET', '/api/v1/agreements/a1').length).toBeGreaterThan(reads);
     });
