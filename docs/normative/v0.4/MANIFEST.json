@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 219211,
-      "sha256": "f2960eb40861b418febfcd359b2a3477e11931b425b2e50b6a2786a67860317c"
+      "bytes": 219240,
+      "sha256": "fea01cec12043271d337d7c911a15447d54d9f0ff832294bfc6deae01d97b84b"
     },
     {
       "path": "database/06-modelo-de-datos.md",
