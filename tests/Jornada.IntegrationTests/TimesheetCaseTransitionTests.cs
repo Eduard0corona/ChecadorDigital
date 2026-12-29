@@ -124,11 +124,16 @@ public sealed class TimesheetCaseTransitionTests(SqlServerFixture sql)
         var events = await world.RowsAsync("SELECT Id FROM att.AttendanceEvent ORDER BY RecordedAtUtc;");
 
         // Another case of the tenant, of another worker, taken and closed with its own explanation: none of it reaches the detail of Beto's case (revisión
-        // 5083799620: the history is of this case and its worker).
+        // 5083799620).
         var other = await world.CaseAsync(world.IvanEmployee, Monday, """["2027-01-13"]""");
         (await world.SendAsync(world.Hilda, other, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
         (await world.SendAsync(world.Hilda, other, "resolve", NoChange(OtherExplanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
-        (await world.CountsAsync()).ShouldBe((5, 2), "control: both cases wrote their events and notes");
+
+        // And another case of Beto himself, of the week before: the history is of this case too, not only of its worker (revisión 5083856283).
+        var earlier = await world.CaseAsync(world.Beto, Monday.AddDays(-7), """["2027-01-05"]""");
+        (await world.SendAsync(world.Ivan, earlier, "assign", body: null, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.SendAsync(world.Ivan, earlier, "resolve", NoChange(OtherExplanation), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        (await world.CountsAsync()).ShouldBe((7, 3), "control: the three cases wrote their events and notes");
 
         // The transitions, the oldest first, with who acted by name and the explanation of the close; the opening comes from the objection (openedAt).
         var detail = await DetailAsync(world.Hilda, world.Case);
