@@ -27501,8 +27501,8 @@
         "tags": [
           "API-Timesheets"
         ],
-        "summary": "Un caso de objeción del resumen semanal, con la versión que objeta",
-        "description": "El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "summary": "Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones",
+        "description": "El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones más recientes de RH (hasta 100, siempre con el cierre), de la más antigua a la más reciente; historyComplete es false si se omitieron anteriores: qué pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (solo si su membresía está activa o suspendida; si no, null: «Identidad no disponible») y, en un cierre con explicación, su estado (Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción (openedAt). El caso y sus transiciones se leen en una misma instantánea. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
         "operationId": "TimesheetObjectionCases_Get",
         "parameters": [
           {
@@ -32894,6 +32894,80 @@
           }
         }
       },
+      "CaseExplanationView": {
+        "required": [
+          "state",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CaseTransitionView": {
+        "required": [
+          "eventId",
+          "eventType",
+          "fromStatus",
+          "toStatus",
+          "recordedAt",
+          "actorKind",
+          "actorDisplayName",
+          "explanation"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "fromStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "actorKind": {
+            "type": "string"
+          },
+          "actorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "explanation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseExplanationView"
+              }
+            ]
+          }
+        }
+      },
       "ChainEntryView": {
         "required": [
           "seq",
@@ -37497,7 +37571,9 @@
       "ObjectionCaseDetail": {
         "required": [
           "case",
-          "timesheet"
+          "timesheet",
+          "history",
+          "historyComplete"
         ],
         "type": "object",
         "properties": {
@@ -37506,6 +37582,15 @@
           },
           "timesheet": {
             "$ref": "#/components/schemas/ObjectedVersionView"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseTransitionView"
+            }
+          },
+          "historyComplete": {
+            "type": "boolean"
           }
         }
       },

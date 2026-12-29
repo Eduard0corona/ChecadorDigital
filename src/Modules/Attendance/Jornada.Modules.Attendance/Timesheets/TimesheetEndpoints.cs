@@ -137,11 +137,15 @@ internal static class TimesheetEndpoints
             .Produces<ObjectionCasePage>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
         timesheets.MapGet("/timesheet-objection-cases/{caseId:guid}", GetCaseAsync).WithName("TimesheetObjectionCases_Get")
-            .WithSummary("Un caso de objeción del resumen semanal, con la versión que objeta")
+            .WithSummary("Un caso de objeción del resumen semanal, con la versión que objeta y sus transiciones")
             .WithDescription(
                 "El caso (D29) con lo mismo que la lista y la versión objetada como está ahora: su número, su estado (Superseded si un cambio de la "
-                + "semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. Un caso de un trabajador fuera de tu "
-                + "alcance, de otra empresa o que no existe da 404. "
+                + "semana emitió otra), el contentSha256 que el trabajador objetó y la versión que la reemplazó. history son las transiciones más recientes de RH "
+                + "(hasta 100, siempre con el cierre), de la más antigua a la más reciente; historyComplete es false si se omitieron anteriores: qué "
+                + "pasó, el estado anterior y el nuevo, cuándo, el nombre de quien actuó (solo si su membresía está activa o suspendida; si no, null: "
+                + "«Identidad no disponible») y, en un cierre con explicación, su estado "
+                + "(Available con el texto, Suppressed si la retención lo borró, Missing si falta: una inconsistencia). La apertura sale de la objeción "
+                + "(openedAt). El caso y sus transiciones se leen en una misma instantánea. Un caso de un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. "
                 + Quota)
             .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetManage), CaseContract)
             .RequireRateLimiting(RateLimitPolicies.Read)
