@@ -96,23 +96,30 @@ public sealed partial class PunchCorrectionSchemaTests
             (await AppendOnlyTests.ExecuteAsync(connection, OutcomeOf(employee, change))).ShouldBe(1, why);
         }
 
-        // Anything else is refused by a check constraint or a foreign key (547), whoever writes it.
-        var refused = new (string Why, (string Column, string Value)[] Change)[]
+        // Anything else is refused by a check constraint or a foreign key (547), whoever writes it, and by the one that names the rule broken (review
+        // 5088979489): the two mixed shapes point to a correction that carries their operation, so the foreign key holds and only the check can refuse them.
+        var mixed = Guid.CreateVersion7();
+        var other = await ObjectionCorrectionAsync(connection, TestDatabase.TenantA, employee, punch, mixed);
+        const string Shape = "CK_PunchCorrectionOperationOutcome_Outcome";
+        const string Actor = "CK_PunchCorrectionOperationOutcome_Actor";
+        var refused = new (string Why, string Constraint, (string Column, string Value)[] Change)[]
         {
-            ("created without its correction", [("Outcome", "'Created'")]),
-            ("created with a code", [.. Created(correction, Guid.CreateVersion7()), ("RejectionCode", "'CorrectionAlreadyOpen'")]),
-            ("rejected without its code", [("RejectionCode", "NULL")]),
-            ("rejected with a correction", [("CorrectionId", $"'{correction}'")]),
-            ("an outcome outside 06", [("Outcome", "'Pending'")]),
-            ("a correction that does not exist", Created(Guid.CreateVersion7(), Guid.CreateVersion7())),
-            ("the system with a user", [.. SystemCall, ("ActorUserId", "NEWID()")]),
-            ("the system for nobody", [.. SystemCall, ("OnBehalfOfUserId", "NEWID()")]),
-            ("a person always with their user", [("ActorUserId", "NULL")]),
-            ("never a kiosk", [("ActorKind", "'Kiosk'")]),
+            ("created without its correction", Shape, [("Outcome", "'Created'")]),
+            ("created with a code", Shape, [.. Created(other, mixed), ("RejectionCode", "'CorrectionAlreadyOpen'")]),
+            ("rejected without its code", Shape, [("RejectionCode", "NULL")]),
+            ("rejected with a correction", Shape, [("CorrectionId", $"'{other}'"), ("ObjectionOperationId", $"'{mixed}'")]),
+            ("an outcome outside 06", Shape, [("Outcome", "'Pending'")]),
+            ("a correction that does not exist", "FK_PunchCorrectionOperationOutcome_Correction", Created(Guid.CreateVersion7(), Guid.CreateVersion7())),
+            ("the system with a user", Actor, [.. SystemCall, ("ActorUserId", "NEWID()")]),
+            ("the system for nobody", Actor, [.. SystemCall, ("OnBehalfOfUserId", "NEWID()")]),
+            ("a person always with their user", Actor, [("ActorUserId", "NULL")]),
+            ("never a kiosk", Actor, [("ActorKind", "'Kiosk'")]),
         };
-        foreach (var (why, change) in refused)
+        foreach (var (why, constraint, change) in refused)
         {
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, OutcomeOf(employee, change)))).Number.ShouldBe(547, why);
+            var error = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, OutcomeOf(employee, change)));
+            error.Number.ShouldBe(547, why);
+            error.Message.ShouldContain(constraint, Case.Sensitive, why);
         }
 
         // One id, one outcome (two simultaneous calls: the one that loses reads the outcome of the other), whatever the outcome; in each tenant. The
