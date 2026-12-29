@@ -388,6 +388,11 @@ export async function send(
       return;
     }
 
+    // The explanation leaves the store only once the close went through (review 5087311624); a refusal of the close keeps it.
+    if (intent.action === 'resolve') {
+      store.drafts.delete(caseId);
+    }
+
     // Counted when the answer arrives, never when it was sent; the re-read below cancels any read still in flight (review 5087028233).
     write(client, caseId, {
       ...IDLE,
@@ -422,6 +427,10 @@ export async function send(
       write(client, caseId, { ...IDLE, intent: { ...intent, state: sameKey }, readBefore });
     } else if (sameKey === 'applied') {
       // The server already did it and did not keep its answer: only read again, never ask again.
+      if (intent.action === 'resolve') {
+        store.drafts.delete(caseId);
+      }
+
       write(client, caseId, { ...IDLE, notice: { kind: 'applied' }, readBefore });
     } else {
       // A definite refusal of the transition: a new evaluation may follow, from a new read.

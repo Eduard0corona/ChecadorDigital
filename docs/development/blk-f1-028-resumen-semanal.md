@@ -1445,7 +1445,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - **Qué queda de un caso olvidado:** solo que una solicitud quedó sin confirmar, sin texto, llave ni avisos. Eso no equivale a una operación no aplicada. Al volver con acceso, la web pide una lectura nueva, muestra un aviso neutral y no reenvía nada ni genera una llave nueva en su lugar.
   - **Respuestas tardías:** una respuesta que llega después del olvido no escribe nada (cerco por caso y global).
   - **La marca de lectura** guarda un id opaco de la consulta (`WeakMap`), nunca la consulta ni sus datos.
-  - **La explicación que se está escribiendo** vive en el almacén de la época, no en el panel (revisión `5087181436`). Así, si la negación tardía de otro caso reinicia las lecturas y el panel se monta otra vez, el texto no se pierde. Se olvida con el caso cuando se niega su propio acceso, y con todos los casos ante un 401 o un 403. |
+  - **La explicación que se está escribiendo** vive en el almacén de la época, no en el panel (revisión `5087181436`). Así, si la negación tardía de otro caso reinicia las lecturas y el panel se monta otra vez, el texto no se pierde. Sale del almacén solo cuando el cierre se hizo o ya se había aplicado; un rechazo del cierre lo conserva (revisión `5087311624`). Se olvida con el caso cuando se niega su propio acceso, y con todos los casos ante un 401 o un 403. |
 | Aislamiento por caso | `ObjectionCasePage.tsx` | La página normaliza a minúsculas el id del caso que trae la dirección y le pasa al panel ese mismo id; el panel no usa `summary.objectionCaseId`. Así, la lectura, su caché, el panel y las negaciones usan un solo id, aunque la dirección traiga el GUID en mayúsculas (revisión `5087261904`). El detalle y el panel llevan `key={caseId}`, así que el texto, la intención y los avisos de un caso A nunca pasan a otro caso B. Una negación tardía lleva el caso de su intención, y la página solo la aplica si es el caso que muestra. |
 | Textos | `packages/i18n/src/es-MX.ts` | `page.objectionCases.actions`. |
 
@@ -1457,7 +1457,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 ### Pruebas
 
-- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (25 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
+- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (26 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
   - tomar un caso abierto con su llave, y la nueva lectura que da «Tú lo atiendes»;
   - tomar el caso de otra persona y cerrarlo con el cuerpo exacto, su llave y «Cerraste el caso»;
   - una explicación vacía que no se envía;
@@ -1480,6 +1480,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - una lectura negada con una intención abierta: al volver con acceso solo se avisa que quedó sin confirmar y no se reenvía;
   - una toma respondida después de que la negación de la lista olvidó los casos, que no escribe nada;
   - la explicación a medias de B, que sobrevive al reinicio de las lecturas por la negación tardía de A;
+  - la explicación de un cierre rechazado por ahora (409 `TimesheetBusy`), que sigue ahí al salir del caso y volver;
   - el id del caso en mayúsculas en la dirección, que se normaliza a minúsculas en la página y en el panel (revisión `5087261904`);
   - una negación que llega después de salir del caso borra la caché, así que ni la bandeja ni la vuelta al caso lo muestran (revisión `5086945041`).
 - `apps/web/src/pages/timesheets/caseActivity.test.ts` (4 pruebas): la marca sin referencia a la consulta; el olvido del texto y la llave ante 403; la suspensión de otro caso ante un 404 hasta una lectura nueva; el cerco de una respuesta tardía.
@@ -1488,7 +1489,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 Con Node 22 (el repositorio pide Node 24):
 - `pnpm --filter @jornada/web typecheck` y `lint`;
-- `vitest run src/pages/timesheets/ src/app` (152 pruebas);
+- `vitest run src/pages/timesheets/ src/app` (153 pruebas);
 - `pnpm --filter @jornada/i18n test`;
 - `pnpm run format:check`;
 - los gates de Python.

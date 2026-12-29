@@ -666,6 +666,37 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     expect(posts(sent)[0]?.path).toBe(`/api/v1/timesheet-objection-cases/${CASE}/assign`);
   });
 
+  it('keeps the explanation after a close the API refused for now (409 TimesheetBusy), even after leaving the case and coming back', async () => {
+    const { router } = renderCase({
+      detail: () => ({
+        status: 200,
+        body: detailOf({
+          status: 'InProgress',
+          assignedTo: { userId: ME, displayName: 'Hilda Paz' },
+        }),
+      }),
+      resolve: () => problem(409, 'TimesheetBusy'),
+    });
+
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+      'Coincide con la bitácora.',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Cerrar sin cambios en el registro' }),
+    );
+    await screen.findByText(
+      'Otro cambio de esta semana del trabajador estaba en curso. Intenta de nuevo.',
+    );
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
+    await act(() => router.navigate(PATH));
+
+    expect(
+      await screen.findByRole('textbox', { name: 'Explicación para el trabajador' }),
+    ).toHaveValue('Coincide con la bitácora.');
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({

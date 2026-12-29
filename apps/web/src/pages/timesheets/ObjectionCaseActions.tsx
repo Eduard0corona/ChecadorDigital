@@ -196,7 +196,6 @@ export function ObjectionCaseActions({
               return;
             }
 
-            keepDraft(client, caseId, '');
             start('resolve', explanation);
           }}
         >
