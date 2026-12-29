@@ -209,6 +209,13 @@ internal static class PermissionScriptBuilder
             throw new InvalidOperationException($"{rule.Table} has setOnceColumns without a primary key: its trigger could not compare each row with its old value.");
         }
 
+        // The guard pairs each new row with its old one by the key: an update that could change the key would leave rows without a pair and erase a value
+        // written once without the error (review 5088437955), so the key can be neither mutable nor written once.
+        foreach (var column in shape.KeyColumns.Where(column => setOnce.Concat(rule.MutableColumns ?? []).Contains(column, StringComparer.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException($"{rule.Table} has setOnceColumns and lets the application update {column}, a column of its primary key.");
+        }
+
         var join = string.Join(" AND ", shape.KeyColumns.Select(column => $"d.{Quote(column)} = i.{Quote(column)}"));
         var changed = string.Join(
             " OR ",

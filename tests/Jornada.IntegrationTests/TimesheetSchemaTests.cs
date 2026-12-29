@@ -381,6 +381,8 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
             (new TableRule("s.Case", TableClass.Mutable, SetOnceColumns: ["ScannedAtUtc"]), "only a content-immutable table has a trigger to guard it"),
             (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status", "ScannedAtUtc"], SetOnceColumns: ["ScannedAtUtc"]), "both lists"),
             (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["Missing"]), "a column the table does not have"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Id", "Status"], SetOnceColumns: ["ScannedAtUtc"]), "a mutable key leaves rows unpaired"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["Id"]), "the key written once"),
         })
         {
             Should.Throw<InvalidOperationException>(() => PermissionScriptBuilder.Build(new TableClassification([rule]), catalog), reason);
