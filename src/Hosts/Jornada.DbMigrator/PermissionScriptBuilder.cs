@@ -112,6 +112,12 @@ internal static class PermissionScriptBuilder
                         throw new InvalidOperationException($"{rule.Table}: {column} is in both mutableColumns and setOnceColumns.");
                     }
 
+                    // SQL Server changes a rowversion on every update and the application never writes it: it cannot keep a value written once (8192799434).
+                    foreach (var column in setOnce.Where(column => shape.RowVersionColumns.Contains(column, StringComparer.OrdinalIgnoreCase)))
+                    {
+                        throw new InvalidOperationException($"{rule.Table}: {column} is a rowversion column, which cannot be in setOnceColumns.");
+                    }
+
                     sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, INSERT ON {target} TO {AppRole};");
                     sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT UPDATE ({string.Join(", ", mutable.Concat(setOnce).Select(Quote))}) ON {target} TO {AppRole};");
                     sql.AppendLine(Exec(ContentImmutableTrigger(rule, shape, mutable, setOnce, target, contentTrigger)));

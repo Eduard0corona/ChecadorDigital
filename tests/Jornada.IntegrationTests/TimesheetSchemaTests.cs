@@ -325,6 +325,8 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         var timesheet = await AddTimesheetAsync(connection, 1);
         (await AppendOnlyTests.ExecuteAsync(connection, CaseOf(timesheet))).ShouldBe(1);
         var where = $"WHERE TimesheetId = '{timesheet}'";
+        (await ScalarAsync(connection, $"SELECT COUNT(*) FROM att.TimesheetObjectionCase {where} AND ReferenceScanCompletedAtUtc IS NULL;"))
+            .ShouldBe(1, "a case opens unscanned: nothing in this part writes the column (8192799434)");
 
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
         {
@@ -383,6 +385,7 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
             (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["Missing"]), "a column the table does not have"),
             (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Id", "Status"], SetOnceColumns: ["ScannedAtUtc"]), "a mutable key leaves rows unpaired"),
             (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["Id"]), "the key written once"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["RowVersion"]), "SQL Server changes a rowversion"),
         })
         {
             Should.Throw<InvalidOperationException>(() => PermissionScriptBuilder.Build(new TableClassification([rule]), catalog), reason);
