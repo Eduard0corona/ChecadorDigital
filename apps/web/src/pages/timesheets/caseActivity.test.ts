@@ -1,7 +1,15 @@
 import { ApiProblem, getTimesheetObjectionCasesGetQueryKey } from '@jornada/api-client';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activityOf, forgetOnRefusal, isNewer, markOf, send } from './caseActivity';
+import {
+  activityOf,
+  draftOf,
+  forgetOnRefusal,
+  isNewer,
+  keepDraft,
+  markOf,
+  send,
+} from './caseActivity';
 
 const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
 const refusal = (status: number, code: string) =>
@@ -110,5 +118,44 @@ describe('what the web keeps and forgets of the transitions of the cases (recomm
     await sending;
 
     expect(activityOf(client, 'case-c').notice).toEqual({ kind: 'unconfirmed' });
+  });
+
+  it('forgets the explanation being written for a case on a 404 of it, even with no activity, and keeps the one of another case', () => {
+    const client = new QueryClient();
+    keepDraft(client, 'case-d', 'Explicación a medias.');
+    keepDraft(client, 'case-e', 'Otra explicación.');
+
+    forgetOnRefusal(client, refusal(404, 'NotFound'), 'case-d', 'remove');
+
+    expect(draftOf(client, 'case-d')).toBe('');
+    expect(draftOf(client, 'case-e')).toBe('Otra explicación.');
+  });
+
+  it('forgets the explanation of a close the API refused with a 404', async () => {
+    const client = new QueryClient();
+    client.setQueryData(detailKey('case-f'), { case: { objectionCaseId: 'case-f' } });
+    keepDraft(client, 'case-f', 'Texto del cierre.');
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 404, code: 'NotFound', traceId: TRACE }), {
+          status: 404,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+      ),
+    );
+
+    await send(
+      client,
+      {
+        caseId: 'case-f',
+        action: 'resolve',
+        explanation: 'Texto del cierre.',
+        key: 'key-3',
+        state: 'sending',
+      },
+      () => undefined,
+    );
+
+    expect(draftOf(client, 'case-f')).toBe('');
   });
 });

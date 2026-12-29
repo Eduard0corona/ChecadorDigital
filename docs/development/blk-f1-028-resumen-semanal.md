@@ -1486,13 +1486,13 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - la explicación de un cierre rechazado por ahora (409 `TimesheetBusy`), que sigue ahí al salir del caso y volver;
   - el id del caso en mayúsculas en la dirección, que se normaliza a minúsculas en la página y en el panel (revisión `5087261904`);
   - una negación que llega después de salir del caso borra la caché, así que ni la bandeja ni la vuelta al caso lo muestran (revisión `5086945041`).
-- `apps/web/src/pages/timesheets/caseActivity.test.ts` (4 pruebas): la marca sin referencia a la consulta; el olvido del texto y la llave ante 403; la suspensión de otro caso ante un 404 hasta una lectura nueva; el cerco de una respuesta tardía.
+- `apps/web/src/pages/timesheets/caseActivity.test.ts` (6 pruebas): la marca sin referencia a la consulta; el olvido del texto y la llave ante 403; la suspensión de otro caso ante un 404 hasta una lectura nueva; el cerco de una respuesta tardía; el olvido del borrador ante un 404 del caso aunque no tenga actividad y ante un 404 al cierre (revisión `5087560781`).
 
 ### Comandos y evidencia
 
 Con Node 22 (el repositorio pide Node 24):
 - `pnpm --filter @jornada/web typecheck` y `lint`;
-- `vitest run src/pages/timesheets/ src/app` (154 pruebas);
+- `vitest run src/pages/timesheets/ src/app` (156 pruebas);
 - `pnpm --filter @jornada/i18n test`;
 - `pnpm run format:check`;
 - los gates de Python.

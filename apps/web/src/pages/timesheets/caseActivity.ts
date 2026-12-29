@@ -313,13 +313,15 @@ export function forgetOnRefusal(
     store.fence.set(oneCase, (store.fence.get(oneCase) ?? 0) + 1);
   }
 
+  // The explanation being written goes with the access, whether or not the case has any activity (review 5087560781).
   if (oneCase === null) {
     store.drafts.clear();
+  } else {
+    store.drafts.delete(oneCase);
   }
 
   for (const [id, activity] of [...store.activity]) {
     if (oneCase === null || id === oneCase) {
-      store.drafts.delete(id);
       const next = forgotten(client, id, activity);
       if (next === IDLE) {
         store.activity.delete(id);
