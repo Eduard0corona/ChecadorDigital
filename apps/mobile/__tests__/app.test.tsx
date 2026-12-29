@@ -3,10 +3,11 @@ import { createNativeTransport, setApiTransport, type ApiTransport } from '@jorn
 import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactModule from 'react';
+import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import type * as ReactNativeModule from 'react-native';
 import { Linking } from 'react-native';
-import { PaperProvider } from 'react-native-paper';
+import { PaperProvider, Text } from 'react-native-paper';
 import IndexScreen from '../app/index';
 import { AppProviders } from '../src/AppProviders';
 import {
@@ -17,7 +18,8 @@ import {
 import { Session, SessionExpiredError, type OidcClient, type Tokens } from '../src/auth/session';
 import type { TokenStore } from '../src/auth/tokenStore';
 import { i18n } from '../src/i18n';
-import { createQueryClient } from '../src/queryClient';
+import { createEpochStore } from '../src/epochs';
+import { createQueryClient, isRetired } from '../src/queryClient';
 import type { AppServices } from '../src/services';
 import { lightTheme } from '../src/theme';
 import { createUpgradeSignal } from '../src/upgrade';
@@ -153,17 +155,23 @@ function services(options: {
     activation,
     upgrade,
     queryClient: createQueryClient(upgrade),
+    epochs: createEpochStore(() => {
+      const client = createQueryClient(upgrade);
+      caches.push(client);
+      return client;
+    }),
   };
   caches.push(app.queryClient);
   return { app, oidc, api, session, activation };
 }
 
-async function renderApp(app: AppServices) {
+async function renderApp(app: AppServices, extra?: ReactNode) {
   await render(
     <I18nextProvider i18n={i18n}>
       <PaperProvider theme={lightTheme}>
         <AppProviders services={app}>
           <IndexScreen />
+          {extra}
         </AppProviders>
       </PaperProvider>
     </I18nextProvider>,
@@ -186,7 +194,13 @@ describe('the app and its session (BLK-F0-011)', () => {
     const upgrade = createUpgradeSignal();
     const queryClient = createQueryClient(upgrade);
     caches.push(queryClient);
-    await renderApp({ session: null, activation: null, upgrade, queryClient });
+    await renderApp({
+      session: null,
+      activation: null,
+      upgrade,
+      queryClient,
+      epochs: createEpochStore(() => queryClient),
+    });
 
     expect(
       await screen.findByText('Esta versión de la app no tiene configurado su servidor.'),
@@ -604,4 +618,181 @@ describe('UX-001, the QR of the printed sheet (RF-ADM-008; 9j-2)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Escribir el código' }));
     expect(screen.getByLabelText('Código de invitación')).toBeOnTheScreen();
   });
+});
+
+describe('the epochs of the session in the app (recommendation of the authorized assistant of Eduardo, comment 8166798332)', () => {
+  /** `GET /me/session` answers who the Bearer token says: access-1 is Ana of tenant t1, any other is `other`. */
+  const whoever = (other: Partial<typeof sessionBody>) => (_url: string, init: RequestInit) =>
+    Promise.resolve(
+      json(
+        new Headers(init.headers).get('Authorization') === 'Bearer access-1'
+          ? { ...sessionBody, userId: 'ana', tenantId: 't1' }
+          : { ...sessionBody, ...other },
+      ),
+    );
+  const meReads = (api: { mock: { calls: unknown[][] } }) =>
+    api.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/me/session'));
+
+  it('gives another person signed in without passing through signedOut a fresh cache, and retires the one before', async () => {
+    const second: Tokens = {
+      accessToken: 'access-9',
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      refreshToken: 'refresh-9',
+    };
+    const signIn = jest
+      .fn<OidcClient['signIn']>()
+      .mockResolvedValueOnce(tokens)
+      .mockResolvedValueOnce(second);
+    const { app, session } = services({
+      oidc: { signIn },
+      api: whoever({ userId: 'beto', tenantId: 't1' }),
+    });
+    await renderApp(app);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Iniciar sesión' }));
+    await screen.findByText('Tu sesión está activa.');
+    const ana = app.epochs.current();
+
+    await act(() => session.signIn());
+
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    const beto = app.epochs.current();
+    expect(beto).not.toBe(ana);
+    expect(ana !== null && isRetired(ana)).toBe(true);
+    expect(ana?.getQueryCache().getAll()).toHaveLength(0);
+    await waitFor(() => {
+      expect(
+        JSON.stringify(
+          beto
+            ?.getQueryCache()
+            .getAll()
+            .map((query) => query.state.data),
+        ),
+      ).toContain('beto');
+    });
+    expect(
+      JSON.stringify(
+        beto
+          ?.getQueryCache()
+          .getAll()
+          .map((query) => query.state.data),
+      ),
+    ).not.toContain('ana');
+  });
+
+  it('closes the boundary when the same epoch reads another tenant for the same person, and verifies it again', async () => {
+    let tenant = 't1';
+    const { app, api, session } = services({
+      stored: 'refresh-0',
+      api: () => Promise.resolve(json({ ...sessionBody, userId: 'ana', tenantId: tenant })),
+    });
+    await renderApp(app);
+    await screen.findByText('Tu sesión está activa.');
+    const epoch = session.epoch;
+    const first = app.epochs.current();
+    const before = meReads(api).length;
+
+    tenant = 't2';
+    await act(() => first?.invalidateQueries() ?? Promise.resolve());
+
+    await waitFor(() => {
+      expect(session.epoch).toBe(epoch + 1);
+    });
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    expect(app.epochs.current()).not.toBe(first);
+    expect(first !== null && isRetired(first)).toBe(true);
+    expect(meReads(api).length).toBeGreaterThanOrEqual(before + 2);
+  });
+
+  it('keeps the cache of the epoch when the token only rotates', async () => {
+    const { app, api, session } = services({ stored: 'refresh-0' });
+    await renderApp(app);
+    await screen.findByText('Tu sesión está activa.');
+    const client = app.epochs.current();
+    const epoch = session.epoch;
+    const reads = meReads(api).length;
+
+    await act(async () => {
+      await session.refresh('access-1');
+    });
+
+    expect(session.epoch).toBe(epoch);
+    expect(app.epochs.current()).toBe(client);
+    expect(meReads(api)).toHaveLength(reads);
+    expect(client?.getQueryCache().getAll().length).toBeGreaterThan(0);
+  });
+
+  it('forgets a read still pending when the session ends, so its late answer is kept nowhere', async () => {
+    let release: () => void = () => undefined;
+    const { app, session } = services({
+      stored: 'refresh-0',
+      api: () =>
+        new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(json({ ...sessionBody, userId: 'ana' }));
+          };
+        }),
+    });
+    await renderApp(app);
+    await waitFor(() => {
+      expect(app.epochs.current()).not.toBeNull();
+    });
+    const pending = app.epochs.current();
+
+    await act(() => session.signOut());
+    expect(await screen.findByRole('button', { name: 'Iniciar sesión' })).toBeOnTheScreen();
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+
+    expect(pending !== null && isRetired(pending)).toBe(true);
+    expect(pending?.getQueryCache().getAll()).toHaveLength(0);
+    expect(app.queryClient.getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it.each([
+    ['a 403', 403, false],
+    ['a 401 that is not of the token', 401, false],
+    ['a 503', 503, true],
+    ['a 429', 429, true],
+  ])(
+    'after an earlier answer, a later read of /me/session refused with %s shows nothing of the session unless it is transient (comment 8170225241)',
+    async (_case, status, kept) => {
+      let failing = false;
+      const { app } = services({
+        stored: 'refresh-0',
+        api: () =>
+          Promise.resolve(
+            failing
+              ? json(
+                  { status, code: status === 401 ? 'ReauthenticationRequired' : 'Refused' },
+                  status,
+                )
+              : json(sessionBody),
+          ),
+      });
+      await renderApp(app, <Text>Datos de la sesión</Text>);
+      expect(await screen.findByText('Datos de la sesión')).toBeOnTheScreen();
+
+      failing = true;
+      const client = app.epochs.current();
+      await act(() => client?.invalidateQueries() ?? Promise.resolve());
+
+      await waitFor(() => {
+        expect(client?.getQueryState(['/api/v1/me/session'])?.status).toBe('error');
+      });
+      if (kept) {
+        expect(screen.getByText('Datos de la sesión')).toBeOnTheScreen();
+      } else {
+        await waitFor(() => {
+          expect(screen.queryByText('Datos de la sesión')).toBeNull();
+        });
+        expect(
+          screen.getByText(
+            'No pudimos comprobar tu sesión. Revisa tu conexión e intenta de nuevo.',
+          ),
+        ).toBeOnTheScreen();
+      }
+    },
+  );
 });

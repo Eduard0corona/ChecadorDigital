@@ -53,6 +53,10 @@ export class Session {
   #unsaved = false;
   // Changes on every sign-in and sign-out, so a refresh started before one of them knows its result no longer belongs to the session.
   #generation = 0;
+  // The epoch of the session the screens show (recommendation of the authorized assistant of Eduardo, comment 8166798332): it changes before a new
+  // authentication is admitted, when the session ends and when the server says another identity (`restart`), never when the token only rotates. Its
+  // listeners hear it even when the status stays `signedIn` (one person after another without a sign-out in between).
+  #epoch = 0;
   readonly #listeners = new Set<() => void>();
 
   constructor(
@@ -63,6 +67,19 @@ export class Session {
 
   get status(): SessionStatus {
     return this.#status;
+  }
+
+  /** The epoch in force: everything the screens read, cache included, belongs to one epoch. */
+  get epoch(): number {
+    return this.#epoch;
+  }
+
+  /**
+   * Starts another epoch of the same tokens: the server said another identity than the one this epoch began with (`GET /me/session`), so nothing read
+   * before is shown and who the session is gets read again.
+   */
+  restart(): void {
+    this.#nextEpoch();
   }
 
   /** Listens to the changes of `status` (for `useSyncExternalStore`); answers the function that stops listening. */
@@ -100,6 +117,8 @@ export class Session {
     }
 
     this.#generation += 1;
+    // Before the new authentication is admitted: whatever the screens of the session before read is no longer theirs to show.
+    this.#nextEpoch();
     if (!(await this.#accept(tokens, this.#generation))) {
       return false;
     }
@@ -235,6 +254,7 @@ export class Session {
 
   async #end(): Promise<void> {
     this.#generation += 1;
+    this.#nextEpoch();
     this.#access = null;
     this.#refreshToken = null;
     this.#unsaved = false;
@@ -248,12 +268,21 @@ export class Session {
     return expiresAt - EXPIRY_MARGIN_MS > this.now();
   }
 
+  #nextEpoch(): void {
+    this.#epoch += 1;
+    this.#notify();
+  }
+
+  #notify(): void {
+    for (const listener of this.#listeners) {
+      listener();
+    }
+  }
+
   #set(status: SessionStatus): void {
     if (this.#status !== status) {
       this.#status = status;
-      for (const listener of this.#listeners) {
-        listener();
-      }
+      this.#notify();
     }
   }
 }

@@ -229,4 +229,67 @@ describe('the transport of the phone (07 §6, mutator native)', () => {
 
     await expect(apiFetch('/api/v1/me/session')).rejects.toBe(abort);
   });
+
+  it('with an epoch, neither refreshes nor sends again a request whose 401 arrives in another epoch (comment 8170225241)', async () => {
+    let epoch = 1;
+    const fetch = vi.fn(() => {
+      epoch = 2;
+      return Promise.resolve(unauthenticated());
+    });
+    const refresh = vi.fn(() => Promise.resolve('token-of-the-next-session'));
+    useNative({ fetch, refresh, epoch: () => epoch });
+
+    await expect(apiFetch('/api/v1/punches', { method: 'POST', body: '{}' })).rejects.toMatchObject(
+      {
+        status: 401,
+      },
+    );
+    expect(refresh).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('with an epoch, does not send again when the epoch changes during the refresh, nor sends at all when it changed while the token was read', async () => {
+    let epoch = 1;
+    const { calls, fetch } = scriptedFetch(unauthenticated());
+    useNative({
+      fetch,
+      refresh: () => {
+        epoch = 2;
+        return Promise.resolve('token-2');
+      },
+      epoch: () => epoch,
+    });
+    await expect(apiFetch('/api/v1/punches', { method: 'POST', body: '{}' })).rejects.toMatchObject(
+      {
+        status: 401,
+      },
+    );
+    expect(calls).toHaveLength(1);
+
+    const unsent = scriptedFetch(json({}));
+    useNative({
+      fetch: unsent.fetch,
+      accessToken: () => {
+        epoch = 3;
+        return Promise.resolve('token-3');
+      },
+      epoch: () => epoch,
+    });
+    await expect(apiFetch('/api/v1/punches', { method: 'POST', body: '{}' })).rejects.toMatchObject(
+      {
+        name: 'AbortError',
+      },
+    );
+    expect(unsent.calls).toHaveLength(0);
+  });
+
+  it('with an epoch that stays, refreshes once and sends again as without one', async () => {
+    const { calls, fetch } = scriptedFetch(unauthenticated(), json({ outcome: 'Recorded' }, 201));
+    useNative({ fetch, refresh: () => Promise.resolve('token-2'), epoch: () => 7 });
+
+    await expect(apiFetch('/api/v1/punches', { method: 'POST', body: '{}' })).resolves.toEqual({
+      outcome: 'Recorded',
+    });
+    expect(calls).toHaveLength(2);
+  });
 });
