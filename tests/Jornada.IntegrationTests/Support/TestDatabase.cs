@@ -143,7 +143,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule(
             "att.TimesheetObjectionCase",
             TableClass.ContentImmutable,
-            MutableColumns: ["Status", "AssignedToUserId", "ResolvedAtUtc", "ResolutionCode", "UpdatedAtUtc", "UpdatedByUserId"]),
+            MutableColumns: ["Status", "AssignedToUserId", "ResolvedAtUtc", "ResolutionCode", "UpdatedAtUtc", "UpdatedByUserId"],
+            SetOnceColumns: ["ReferenceScanCompletedAtUtc"]),
         new TableRule("att.AttendanceEvent", TableClass.AppendOnly),
         new TableRule("att.AttendanceNote", TableClass.Suppressible),
         new TableRule("rep.DailyEmployeeFact", TableClass.Projection),

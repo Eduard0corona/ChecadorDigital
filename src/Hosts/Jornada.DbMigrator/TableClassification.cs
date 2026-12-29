@@ -28,7 +28,17 @@ public enum TableClass
 /// <param name="RetentionDelete">For an append-only table of limited life (06 §5.1): the retention role may also delete with <c>Jornada.PurgeMode = 'Retention'</c>.</param>
 /// <param name="MutableColumns">For a content-immutable table: the only columns the application may update.</param>
 /// <param name="AppUpdateColumns">For a suppressible table: the columns the application may update (an upload status, say).</param>
-public sealed record TableRule(string Table, TableClass Class, bool RetentionDelete = false, IReadOnlyList<string>? MutableColumns = null, IReadOnlyList<string>? AppUpdateColumns = null);
+/// <param name="SetOnceColumns">
+/// For a content-immutable table: columns written once (06 ENT-TimesheetObjectionCase, BLK-F1-028 part 28f-2): the application may set them while they are
+/// null, and the trigger refuses an update that changes a value already written, back to null included.
+/// </param>
+public sealed record TableRule(
+    string Table,
+    TableClass Class,
+    bool RetentionDelete = false,
+    IReadOnlyList<string>? MutableColumns = null,
+    IReadOnlyList<string>? AppUpdateColumns = null,
+    IReadOnlyList<string>? SetOnceColumns = null);
 
 /// <summary>
 /// The classification of the business tables (06 §5.1), read from <c>db/security/table-classes.json</c> embedded in this assembly. Every table of a business schema

@@ -433,6 +433,10 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("ReferenceScanCompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<string>("ResolutionCode")
                         .HasMaxLength(32)
                         .IsUnicode(false)
