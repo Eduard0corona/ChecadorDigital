@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 209787,
-      "sha256": "27f7408d9b79a0b8c09f5141bdce507cd65e3a95cc18156d768c01b4169af50d"
+      "bytes": 209692,
+      "sha256": "0f01606ccdd8cf5a91e9bf62f9da98637e6d97d912c5810a0385139456de3857"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -188,13 +188,13 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 184825,
-      "sha256": "6d71293509cafbfe8329b2ee2add61afccae6ad967846100dfa654f287e9ff83"
+      "bytes": 184835,
+      "sha256": "094c112d7ddac5e007087183c4166523b9d5db9e94e87e64342a3c32e2d8a3d0"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 129987,
-      "sha256": "fa01607ade02220b5049929456ba0b5eae8e99624d7c66abecbf3ac97f28c4dc"
+      "bytes": 130004,
+      "sha256": "f39e3fa1c3aaa953fe494d80d914f33df7967196baed213f9d0a726efe1b67d4"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
