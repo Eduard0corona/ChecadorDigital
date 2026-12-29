@@ -1444,6 +1444,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - **Siempre:** se van las lecturas de casos guardadas.
   - **Qué queda de un caso olvidado:** solo que una solicitud quedó sin confirmar, sin texto, llave ni avisos. Eso no equivale a una operación no aplicada. Al volver con acceso, la web pide una lectura nueva, muestra un aviso neutral y no reenvía nada ni genera una llave nueva en su lugar.
   - **Respuestas tardías:** una respuesta que llega después del olvido no escribe nada (cerco por caso y global).
+  - **Negación de la propia solicitud:** cuando el 401, 403 o 404 responde a esa misma transición, la API ya dio su respuesta definitiva: no la hizo. Por eso esa intención no queda «sin confirmar» (revisión `5087519540`).
   - **La marca de lectura** guarda un id opaco de la consulta (`WeakMap`), nunca la consulta ni sus datos.
   - **La explicación que se está escribiendo** vive en el almacén de la época, no en el panel (revisión `5087181436`). Así, si la negación tardía de otro caso reinicia las lecturas y el panel se monta otra vez, el texto no se pierde. Sale del almacén solo cuando el cierre se hizo o ya se había aplicado; un rechazo del cierre lo conserva (revisión `5087311624`). Se olvida con el caso cuando se niega su propio acceso, y con todos los casos ante un 401 o un 403. |
 | Lectura fallida del detalle | `ObjectionCasePage.tsx` | Un error de red o del servidor al volver a leer un caso ya permitido no oculta el caso: se queda con un aviso de que puede estar desactualizado y un botón para reintentar, como en la bandeja. Así el resultado confirmado de una transición sigue a la vista y no se ofrece ninguna acción hasta tener una lectura nueva. Solo una negación (401, 403 o 404) o la falta de datos muestran la falla (revisión `5087461881`). |
@@ -1458,7 +1459,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 ### Pruebas
 
-- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (26 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
+- `apps/web/src/pages/timesheets/ObjectionCaseActions.test.tsx` (27 pruebas, Vitest y Testing Library con la app completa y `fetch` sustituido):
   - tomar un caso abierto con su llave, y la nueva lectura que da «Tú lo atiendes»;
   - tomar el caso de otra persona y cerrarlo con el cuerpo exacto, su llave y «Cerraste el caso»;
   - una explicación vacía que no se envía;
@@ -1480,6 +1481,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
   - el paso de A a B con caché previa y la negación tardía de A, sin trasladar texto ni ocultar B.
   - una lectura negada con una intención abierta: al volver con acceso solo se avisa que quedó sin confirmar y no se reenvía;
   - una toma respondida después de que la negación de la lista olvidó los casos, que no escribe nada;
+  - un 404 a la propia toma, que al volver con acceso no deja aviso de solicitud sin confirmar;
   - la explicación a medias de B, que sobrevive al reinicio de las lecturas por la negación tardía de A;
   - la explicación de un cierre rechazado por ahora (409 `TimesheetBusy`), que sigue ahí al salir del caso y volver;
   - el id del caso en mayúsculas en la dirección, que se normaliza a minúsculas en la página y en el panel (revisión `5087261904`);
@@ -1490,7 +1492,7 @@ La parte agrega al detalle de un caso (§14) el panel "Atender el caso". Usa `PO
 
 Con Node 22 (el repositorio pide Node 24):
 - `pnpm --filter @jornada/web typecheck` y `lint`;
-- `vitest run src/pages/timesheets/ src/app` (153 pruebas);
+- `vitest run src/pages/timesheets/ src/app` (154 pruebas);
 - `pnpm --filter @jornada/i18n test`;
 - `pnpm run format:check`;
 - los gates de Python.

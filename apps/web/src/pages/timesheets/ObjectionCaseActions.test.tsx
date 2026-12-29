@@ -699,6 +699,29 @@ describe('taking and closing a case of objection (BLK-F1-028 part 28g-2b-2b)', (
     ).toHaveValue('Coincide con la bitácora.');
   });
 
+  it('leaves nothing "not confirmed" after the API refused the take itself (404), once the access is back', async () => {
+    let denied = false;
+    const { router } = renderCase({
+      detail: () => (denied ? problem(404, 'NotFound') : { status: 200, body: detailOf() }),
+      assign: () => {
+        denied = true;
+        return problem(404, 'NotFound');
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Tomar el caso' }));
+    await screen.findByText('No encontramos ese caso a tu alcance.');
+    denied = false;
+    await act(() => router.navigate('/asistencia/casos-objecion'));
+    await screen.findByRole('heading', { level: 1, name: 'Casos de objeción' });
+    await act(() => router.navigate(PATH));
+
+    expect(await screen.findByRole('button', { name: 'Tomar el caso' })).toBeVisible();
+    expect(
+      screen.queryByText(/^Una solicitud anterior sobre este caso quedó sin confirmar/),
+    ).toBeNull();
+  });
+
   it('keeps the intent while the same key is still running (409 Conflict with Retry-After), and sends it again unchanged', async () => {
     let calls = 0;
     const { sent } = renderCase({

@@ -408,6 +408,11 @@ export async function send(
     if (refusesThePerson(error)) {
       // The web forgets as soon as it learns of the refusal, whether or not the page that sent it is still there; a late one only forgets.
       const late = fenceOf(store, caseId) !== fence;
+      if (!late) {
+        // The refusal answers this very request: it was not done, so nothing about it stays "not confirmed" (review 5087519540).
+        store.activity.delete(caseId);
+      }
+
       forgetOnRefusal(client, error, caseId, 'reset');
       if (!late) {
         onDenied(caseId, error);
