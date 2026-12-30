@@ -232,10 +232,13 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
                 "CK_TimesheetObjectionCase_Assigned", "CK_TimesheetObjectionCase_ObjectedDatesJson",
             ],
             ignoreOrder: true);
-        await ShouldPointToItsVersionAsync(connection, "att.TimesheetObjectionCase", "FK_TimesheetObjectionCase_Timesheet");
+        await ShouldPointToItsVersionAsync(
+            connection, "att.TimesheetObjectionCase", "FK_TimesheetObjectionCase_Timesheet", "UQ_TimesheetObjectionCase_TenantId_EmployeeId_Id NONCLUSTERED unique=1");
         await ShouldHaveItsTriggerAndClassAsync(
             connection, "att.TimesheetObjectionCase", typeof(TimesheetObjectionCaseRecord), "TR_TimesheetObjectionCase_ContentImmutable",
             TableClass.ContentImmutable, "Status", "AssignedToUserId", "ResolvedAtUtc", "ResolutionCode", "UpdatedAtUtc", "UpdatedByUserId");
+        TableClassification.Embedded.Rules["att.TimesheetObjectionCase"].SetOnceColumns.ShouldBe(
+            ["ReferenceScanCompletedAtUtc"], "06: the end of the scan of references is written once, by a job (ADR-IMP-014 point 7.6)");
     }
 
     [Fact]
@@ -312,6 +315,89 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.Timesheet WHERE Status = 'Superseded' AND ChainHeadsJson LIKE N'{\"seq\"%';")).ShouldBe(2);
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.TimesheetObjectionCase WHERE Status = 'Resolved' AND ObjectedDatesJson = N'[\"2027-01-11\"]';"))
             .ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ADR_IMP_014_the_end_of_the_scan_of_references_is_written_once_and_the_trigger_refuses_another_value_or_null_even_to_the_owner()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withAttendance: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        var timesheet = await AddTimesheetAsync(connection, 1);
+        (await AppendOnlyTests.ExecuteAsync(connection, CaseOf(timesheet))).ShouldBe(1);
+        var where = $"WHERE TimesheetId = '{timesheet}'";
+        (await ScalarAsync(connection, $"SELECT COUNT(*) FROM att.TimesheetObjectionCase {where} AND ReferenceScanCompletedAtUtc IS NULL;"))
+            .ShouldBe(1, "a case opens unscanned: nothing in this part writes the column (8192799434)");
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            // The application keeps its GRANT UPDATE on the column: the job writes it while it is null, and writing the same value again changes nothing.
+            (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE att.TimesheetObjectionCase SET ReferenceScanCompletedAtUtc = '2027-01-18T10:00:00' {where};"))
+                .ShouldBe(1, "control: from null to a value");
+            (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE att.TimesheetObjectionCase SET ReferenceScanCompletedAtUtc = '2027-01-18T10:00:00' {where};"))
+                .ShouldBe(1, "the same value is not a change");
+            (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                UPDATE att.TimesheetObjectionCase SET Status = 'InProgress', AssignedToUserId = '{Hr}', UpdatedAtUtc = SYSUTCDATETIME(), UpdatedByUserId = '{Hr}' {where};
+                """)).ShouldBe(1, "control: the status of a scanned case still changes");
+
+            foreach (var value in new[] { "'2027-01-18T11:00:00'", "NULL" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                    connection, $"UPDATE att.TimesheetObjectionCase SET ReferenceScanCompletedAtUtc = {value} {where};"))).Number
+                    .ShouldBe(51002, $"the application cannot write it a second time: {value}");
+            }
+        }
+
+        // The owner of the database has every permission: the trigger still keeps the first value, also when one row of several changes.
+        var other = await AddTimesheetAsync(connection, 2);
+        (await AppendOnlyTests.ExecuteAsync(connection, CaseOf(other))).ShouldBe(1);
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+            connection, "UPDATE att.TimesheetObjectionCase SET ReferenceScanCompletedAtUtc = '2027-01-19T09:00:00';"))).Number
+            .ShouldBe(51002, "one case already scanned stops the whole statement");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.TimesheetObjectionCase WHERE ReferenceScanCompletedAtUtc IS NULL;"))
+            .ShouldBe(1, "the statement rolled back: the other case is still unscanned");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM att.TimesheetObjectionCase WHERE ReferenceScanCompletedAtUtc = '2027-01-18T10:00:00';"))
+            .ShouldBe(1, "the first value stays");
+        (await AppendOnlyTests.ExecuteAsync(
+            connection, $"UPDATE att.TimesheetObjectionCase SET ReferenceScanCompletedAtUtc = '2027-01-19T09:00:00' WHERE TimesheetId = '{other}';"))
+            .ShouldBe(1, "control: the case still unscanned takes its value");
+    }
+
+    [Fact]
+    public void ADR_IMP_014_the_generator_grants_a_column_written_once_guards_it_by_the_key_and_refuses_a_rule_that_cannot_hold()
+    {
+        var shape = new TableShape(["Id", "TenantId", "Status", "ScannedAtUtc", "Body", "RowVersion"], ["Id"], IsHistory: false, ["RowVersion"]);
+        var catalog = new Dictionary<string, TableShape>(StringComparer.OrdinalIgnoreCase) { ["s.Case"] = shape };
+
+        var script = PermissionScriptBuilder.Build(
+            new TableClassification([new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["ScannedAtUtc"])]), catalog);
+        script.ShouldContain("GRANT UPDATE ([Status], [ScannedAtUtc]) ON [s].[Case] TO [jornada_app_role];");
+        script.ShouldContain("UPDATE([Id]) OR UPDATE([TenantId]) OR UPDATE([Body])", Case.Sensitive, "the column written once is not content");
+        script.ShouldNotContain("UPDATE([ScannedAtUtc])");
+        script.ShouldContain("JOIN deleted AS d ON d.[Id] = i.[Id]");
+        script.ShouldContain("(d.[ScannedAtUtc] IS NOT NULL AND (i.[ScannedAtUtc] IS NULL OR i.[ScannedAtUtc] <> d.[ScannedAtUtc]))");
+        PermissionScriptBuilder.Build(new TableClassification([new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"])]), catalog)
+            .ShouldNotContain("THROW 51002", Case.Sensitive, "a table without columns written once keeps the trigger it had");
+
+        foreach (var (rule, reason) in new[]
+        {
+            (new TableRule("s.Case", TableClass.Mutable, SetOnceColumns: ["ScannedAtUtc"]), "only a content-immutable table has a trigger to guard it"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status", "ScannedAtUtc"], SetOnceColumns: ["ScannedAtUtc"]), "both lists"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["Missing"]), "a column the table does not have"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Id", "Status"], SetOnceColumns: ["ScannedAtUtc"]), "a mutable key leaves rows unpaired"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["Id"]), "the key written once"),
+            (new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["RowVersion"]), "SQL Server changes a rowversion"),
+        })
+        {
+            Should.Throw<InvalidOperationException>(() => PermissionScriptBuilder.Build(new TableClassification([rule]), catalog), reason);
+        }
+
+        var keyless = new Dictionary<string, TableShape>(StringComparer.OrdinalIgnoreCase) { ["s.Case"] = shape with { KeyColumns = [] } };
+        Should.Throw<InvalidOperationException>(() => PermissionScriptBuilder.Build(
+            new TableClassification([new TableRule("s.Case", TableClass.ContentImmutable, MutableColumns: ["Status"], SetOnceColumns: ["ScannedAtUtc"])]), keyless))
+            .Message.ShouldContain("primary key");
+        TableClassification.FromJson("""{ "tables": { "s.Case": { "class": "ContentImmutable", "mutableColumns": ["Status"], "setOnceColumns": ["ScannedAtUtc"] } } }""")
+            .Rules["s.Case"].SetOnceColumns.ShouldBe(["ScannedAtUtc"], "table-classes.json names them setOnceColumns");
     }
 
     [Fact]
@@ -577,8 +663,9 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         return $"INSERT INTO {table} ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
     }
 
-    // The foreign key to the version of the same tenant (UQ_Timesheet_TenantId_Id), and the one clustered unique index by tenant and version.
-    private static async Task ShouldPointToItsVersionAsync(SqlConnection connection, string table, string foreignKey)
+    // The foreign key to the version of the same tenant (UQ_Timesheet_TenantId_Id), and the one clustered unique index by tenant and version, beside the
+    // other indexes given (the key of a case by tenant, worker and id that its operations and links reference, part 28f-2a-2).
+    private static async Task ShouldPointToItsVersionAsync(SqlConnection connection, string table, string foreignKey, params string[] others)
     {
         (await NamesAsync(connection, $"""
             SELECT COL_NAME(parent_object_id, parent_column_id) + N'->' + COL_NAME(referenced_object_id, referenced_column_id)
@@ -589,7 +676,7 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         (await NamesAsync(connection, $"""
             SELECT name COLLATE DATABASE_DEFAULT + N' ' + type_desc COLLATE DATABASE_DEFAULT + N' unique=' + CAST(is_unique AS nvarchar(1))
             FROM sys.indexes WHERE object_id = OBJECT_ID(N'{table}') AND name IS NOT NULL;
-            """)).ShouldBe([$"PK_{name} NONCLUSTERED unique=1", $"UQ_{name}_TenantId_TimesheetId CLUSTERED unique=1"], ignoreOrder: true);
+            """)).ShouldBe([$"PK_{name} NONCLUSTERED unique=1", $"UQ_{name}_TenantId_TimesheetId CLUSTERED unique=1", .. others], ignoreOrder: true);
     }
 
     // The trigger of its class is the one its EF configuration declares (so EF saves without OUTPUT), and the class the product deploys is the tests'.
@@ -607,6 +694,7 @@ public sealed class TimesheetSchemaTests(SqlServerFixture sql)
         var tested = TestDatabase.Classification.Rules[table];
         (tested.Class, tested.RetentionDelete).ShouldBe((deployed.Class, deployed.RetentionDelete), $"{table}: the tests build the database with the class of the product");
         (tested.MutableColumns ?? []).ShouldBe(deployed.MutableColumns ?? []);
+        (tested.SetOnceColumns ?? []).ShouldBe(deployed.SetOnceColumns ?? [], $"{table}: the tests build the database with the columns written once of the product");
     }
 
     private static async Task<int> ScalarAsync(SqlConnection connection, string query)

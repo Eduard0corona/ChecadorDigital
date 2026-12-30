@@ -5,7 +5,7 @@ namespace Jornada.Modules.Attendance.Persistence;
 
 /// <summary>
 /// The check constraints of <c>att.AttendanceEvent</c> and <c>att.AttendanceNote</c> (06 ENT-AttendanceEvent, ENT-AttendanceNote; BLK-F1-028 part
-/// 28f-1b-1). The transitions of a case of objection are written from the pure core of part 28a (<see cref="TimesheetObjectionCases"/>), so an event the
+/// 28f-1b-1, widened by part 28f-2a-2). The transitions of a case of objection are written from the pure core of part 28a (<see cref="TimesheetObjectionCases"/>), so an event the
 /// core would not allow cannot be inserted either, whoever writes it.
 /// </summary>
 /// <remarks>
@@ -69,14 +69,23 @@ internal static class AttendanceEventChecks
     public const string ActorCheck = "[ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL";
 
     /// <summary>
+    /// The events of a case that may carry an explanation without needing one: the close as <c>CorrectionsResolved</c>, since BLK-F1-028 part 28f-2a-2
+    /// (<c>PA-028-46</c>, 03 RN-188: every close of a case with a <c>ReferenceReview</c> link documents why its code proceeds). The database cannot see the
+    /// links of the case, so it admits the note on that close and the command decides when it is required.
+    /// </summary>
+    public static IReadOnlyList<string> OptionalNoteEvents { get; } = [nameof(TimesheetCaseResolution.CorrectionsResolved)];
+
+    /// <summary>
     /// <c>CK_AttendanceEvent_Note</c>: the event that closes a case as <c>NoChangeNeeded</c> carries its explanation (<c>PA-028-15</c>: "se exige la
-    /// explicación"), and no other event of a case carries a note (<c>PA-028-40</c>: the note only for <c>NoChangeNeeded</c>).
+    /// explicación"), the close as <c>CorrectionsResolved</c> may carry one (<see cref="OptionalNoteEvents"/>, <c>PA-028-46</c>), and no other event of a case
+    /// carries a note (<c>PA-028-40</c>). Wider than the check of part 28f-1b-1: every row it admitted is still admitted.
     /// </summary>
     public static string NoteCheck { get; } =
         $"[SubjectType] NOT IN ({Quoted(AttendanceVocabulary.AttendanceSubjectTypes)}) "
         + $"OR [EventType] NOT IN ({Quoted(AttendanceVocabulary.AttendanceEventTypes)}) "
         + $"OR ([EventType] IN ({Quoted(NoteEvents)}) AND [NoteId] IS NOT NULL) "
-        + $"OR ([EventType] NOT IN ({Quoted(NoteEvents)}) AND [NoteId] IS NULL)";
+        + $"OR [EventType] IN ({Quoted(OptionalNoteEvents)}) "
+        + $"OR ([EventType] NOT IN ({Quoted([.. NoteEvents, .. OptionalNoteEvents])}) AND [NoteId] IS NULL)";
 
     /// <summary><c>CK_AttendanceNote_Kind</c>.</summary>
     public static string NoteKindCheck { get; } = $"[Kind] IN ({Quoted(AttendanceVocabulary.AttendanceNoteKinds)})";

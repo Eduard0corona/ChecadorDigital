@@ -21,7 +21,7 @@ public sealed class AttendanceEventChecksTests
     }
 
     [Fact]
-    public void PA_028_40_the_events_of_a_case_are_the_transitions_the_core_allows_HR_and_only_NoChangeNeeded_carries_a_note()
+    public void PA_028_40_the_events_of_a_case_are_the_transitions_the_core_allows_HR_NoChangeNeeded_carries_a_note_and_CorrectionsResolved_may()
     {
         // Every pair of a status and an act, asked to the core with HR as the actor: the rows are exactly those it allows.
         List<(string, TimesheetObjectionCaseStatus, TimesheetObjectionCaseStatus, bool)> allowed = [];
@@ -56,7 +56,11 @@ public sealed class AttendanceEventChecksTests
 
         AttendanceVocabulary.AttendanceEventTypes.ShouldBe(["Assigned", "CorrectionsResolved", "NoChangeNeeded"]);
         AttendanceEventChecks.NoteCheck.ShouldContain("([EventType] IN ('NoChangeNeeded') AND [NoteId] IS NOT NULL)");
-        AttendanceEventChecks.NoteCheck.ShouldContain("([EventType] NOT IN ('NoChangeNeeded') AND [NoteId] IS NULL)");
+        AttendanceEventChecks.NoteCheck.ShouldContain(
+            "OR [EventType] IN ('CorrectionsResolved') OR ([EventType] NOT IN ('NoChangeNeeded', 'CorrectionsResolved') AND [NoteId] IS NULL)",
+            Case.Sensitive,
+            "PA-028-46 (part 28f-2a-2): the close as CorrectionsResolved may carry its explanation; the assignment still carries none");
+        AttendanceVocabulary.AttendanceNoteKinds.ShouldBe(["CaseResolution", "OperationReason"], "PA-028-47: the reason of an operation of a case");
         AttendanceEventChecks.TransitionCheck.ShouldContain("[FromStatus] IS NOT NULL AND [FromStatus] IN ('Open', 'InProgress')");
         AttendanceEventChecks.ActorCheck.ShouldBe("[ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL", "D14: no case is taken or closed by silence");
     }

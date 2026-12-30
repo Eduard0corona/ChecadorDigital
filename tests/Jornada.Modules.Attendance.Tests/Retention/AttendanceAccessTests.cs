@@ -308,7 +308,8 @@ public sealed class AttendanceAccessTests
         record.Id.ShouldBe(Row.ToString("D"));
         Names(record).ShouldBe(["assigneeWithheld", "createdAt", "objectedDates", "resolutionCode", "resolvedAt", "status", "timesheetId", "updatedAt", "weekStart"]);
         record.Fields.Count.ShouldBe(
-            typeof(TimesheetObjectionCaseRecord).GetProperties().Length - 6, "every column but the id, the tenant, the titular, the authors and the version");
+            typeof(TimesheetObjectionCaseRecord).GetProperties().Length - 7,
+            "every column but the id, the tenant, the titular, the authors, the version and the end of the scan of references (a mark of a job, part 28f-2a-1)");
         (Text(record, "timesheetId"), Text(record, "weekStart"), Text(record, "objectedDates"), Text(record, "status"), Text(record, "resolutionCode"))
             .ShouldBe((version.ToString("D"), "2027-01-11", """["2027-01-12"]""", "Resolved", "NoChangeNeeded"));
         (Text(record, "resolvedAt"), Text(record, "createdAt"), Text(record, "updatedAt"))
@@ -412,6 +413,117 @@ public sealed class AttendanceAccessTests
         });
         (Text(suppressed, "text"), suppressed.Fields["textWithheld"].Written, Text(suppressed, "commitment"), Text(suppressed, "suppressedAt"))
             .ShouldBe(((string?)null, (object)false, Convert.ToHexStringLower(commitment), "2032-01-23T00:00:00.000Z"), "the commitment stays, and the event");
+    }
+
+    [Fact]
+    public void PA_028_47_the_reason_of_an_operation_of_a_case_goes_with_its_text_whatever_the_status_of_its_operation()
+    {
+        var record = AttendanceAccess.Record(new AttendanceNoteRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            EmployeeId = Worker,
+            Kind = AttendanceVocabulary.OperationReasonNote,
+            SubjectId = Guid.CreateVersion7(),
+            Text = "La salida del martes se registró a las 18:00.",
+            Salt = new byte[32],
+            Commitment = Enumerable.Repeat((byte)0xc3, 32).ToArray(),
+            AuthorUserId = Writer,
+            CreatedAtUtc = new DateTime(2027, 1, 21, 9, 0, 0, DateTimeKind.Utc),
+        });
+
+        (Text(record, "kind"), Text(record, "text"), record.Fields["textWithheld"].Written)
+            .ShouldBe(("OperationReason", "La salida del martes se registró a las 18:00.", (object)false), "D30, PA-028-47: the status alone never withholds the text");
+        Values(record).ShouldNotContain(Writer.Value.ToString("D"));
+        NeverTheTitularNorTheTenant(record);
+    }
+
+    [Fact]
+    public void PRV_018_an_operation_of_a_case_goes_as_its_semantic_projection_never_its_stored_proposal_its_hashes_its_propagation_nor_who_asked_it()
+    {
+        var (objectionCase, note, correction) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000f6"));
+        var key = Enumerable.Repeat((byte)0x1d, 32).ToArray();
+        var request = Enumerable.Repeat((byte)0x2e, 32).ToArray();
+        var record = AttendanceAccess.Record(new TimesheetObjectionCaseOperationRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            CaseId = objectionCase,
+            EmployeeId = Worker,
+            IdempotencyKeySha256 = key,
+            RequestSha256 = request,
+            RequestJson = """{"type":"Invalidate","reasonCode":"WrongPunch","sentinel":"SENTINEL-28f2a2"}""",
+            ReasonNoteId = note,
+            WorkdayDate = new DateOnly(2027, 1, 12),
+            Status = AttendanceVocabulary.OperationConfirmed,
+            CorrectionId = correction,
+            CompletedAtUtc = new DateTime(2027, 1, 21, 9, 0, 1, DateTimeKind.Utc),
+            ReferencePropagatedAtUtc = new DateTime(2027, 1, 21, 9, 5, 0, DateTimeKind.Utc),
+            CreatedAtUtc = new DateTime(2027, 1, 21, 9, 0, 0, DateTimeKind.Utc),
+            CreatedByUserId = hr,
+            UpdatedAtUtc = new DateTime(2027, 1, 21, 9, 0, 1, DateTimeKind.Utc),
+            UpdatedByUserId = hr,
+            RowVersion = [1],
+        });
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(
+            ["caseId", "completedAt", "correctionId", "createdAt", "outcomeCode", "reasonNoteId", "status", "updatedAt", "workdayDate"]);
+        record.Fields.Count.ShouldBe(
+            typeof(TimesheetObjectionCaseOperationRecord).GetProperties().Length - 10,
+            "every column but the id, the tenant, the titular, the stored proposal, the two hashes, the end of the propagation, the authors and the version");
+        (Text(record, "caseId"), Text(record, "reasonNoteId"), Text(record, "workdayDate"), Text(record, "status"))
+            .ShouldBe((objectionCase.ToString("D"), note.ToString("D"), "2027-01-12", "Confirmed"));
+        Values(record).ShouldAllBe(
+            static value => !value.Contains("SENTINEL-28f2a2", StringComparison.Ordinal) && !value.Contains("WrongPunch", StringComparison.Ordinal),
+            "review 8200161085: the stored proposal is not delivered until it is a versioned schema with an allowlist");
+        (Text(record, "correctionId"), Text(record, "outcomeCode"), Text(record, "completedAt"))
+            .ShouldBe((correction.ToString("D"), (string?)null, "2027-01-21T09:00:01.000Z"));
+        Values(record).ShouldNotContain(Convert.ToHexStringLower(key), "an internal value of the idempotency");
+        Values(record).ShouldNotContain(Convert.ToHexStringLower(request));
+        Values(record).ShouldNotContain(hr.Value.ToString("D"), "who asked it is another person (Audit, §2)");
+        NeverTheTitularNorTheTenant(record);
+    }
+
+    [Fact]
+    public void PRV_018_a_link_of_a_case_goes_with_its_kind_role_and_provenance_and_never_with_who_wrote_it()
+    {
+        var (objectionCase, correction, source) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var hr = UserId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000f6"));
+        var record = AttendanceAccess.Record(new TimesheetObjectionCaseLinkRecord
+        {
+            Id = Row,
+            TenantId = Tenant,
+            CaseId = objectionCase,
+            EmployeeId = Worker,
+            LinkKind = AttendanceVocabulary.ReferenceReviewLink,
+            CorrectionId = correction,
+            WorkdayDate = new DateOnly(2027, 1, 12),
+            SourceCaseId = source,
+            Provenance = AttendanceVocabulary.AutoOnOriginConfirmed,
+            ReviewReasonCode = "WorkdayChanged",
+            RecordedAtUtc = new DateTime(2027, 1, 21, 9, 5, 0, 7, DateTimeKind.Utc),
+            ActorUserId = hr,
+            ActorKind = AttendanceVocabulary.UserActor,
+            OnBehalfOfUserId = Writer,
+        });
+
+        record.Id.ShouldBe(Row.ToString("D"));
+        Names(record).ShouldBe(
+        [
+            "actorKind", "caseId", "correctionId", "linkKind", "operationId", "priorCaseId", "provenance", "recordedAt", "reviewReasonCode", "role",
+            "sourceCaseId", "workdayDate",
+        ]);
+        record.Fields.Count.ShouldBe(
+            typeof(TimesheetObjectionCaseLinkRecord).GetProperties().Length - 5, "every column but the id, the tenant, the titular and the two users of [E]");
+        (Text(record, "caseId"), Text(record, "linkKind"), Text(record, "correctionId"), Text(record, "workdayDate"), Text(record, "sourceCaseId"))
+            .ShouldBe((objectionCase.ToString("D"), "ReferenceReview", correction.ToString("D"), "2027-01-12", source.ToString("D")));
+        (Text(record, "provenance"), Text(record, "reviewReasonCode"), Text(record, "role"), Text(record, "recordedAt"), Text(record, "actorKind"))
+            .ShouldBe(("AutoOnOriginConfirmed", "WorkdayChanged", (string?)null, "2027-01-21T09:05:00.007Z", "User"));
+        Values(record).ShouldNotContain(hr.Value.ToString("D"));
+        Values(record).ShouldNotContain(Writer.Value.ToString("D"));
+        NeverTheTitularNorTheTenant(record);
     }
 
     // The canonical UTF-8 of a document of part 28a of the week of 11 January 2027 of the titular, as a version keeps it before compressing it.

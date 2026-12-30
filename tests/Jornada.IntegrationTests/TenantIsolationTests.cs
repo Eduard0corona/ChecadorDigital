@@ -33,13 +33,14 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]", "[time].[RejectedSubmission]",
                 "[time].[PunchNote]", "[time].[PunchAnnotation]", "[time].[PunchStatusChange]", "[time].[PunchNetwork]",
                 "[time].[PunchLocation]", "[time].[RiskSignal]", "[time].[PunchCorrection]", "[time].[PunchCorrectionEvent]",
+                "[time].[PunchCorrectionOperationOutcome]",
                 "[compl].[TimeRecordingAgreement]", "[compl].[TimeRecordingAgreementVersion]", "[compl].[AgreementAcceptance]",
                 "[compl].[EmployeeAgreementStatus]", "[compl].[PrivacyNotice]", "[compl].[PrivacyNoticeVersion]", "[compl].[ConsentEvent]",
                 "[compl].[DpaAcceptance]", "[compl].[LegalHold]", "[compl].[LegalHoldCategory]", "[compl].[RetentionRun]", "[compl].[PurgeLogEntry]",
                 "[compl].[ArcoRequest]", "[compl].[ArcoRequestEvent]", "[compl].[ArcoResolution]", "[compl].[ArcoCommandRun]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions, the notes of the worker and the changes of status (BLK-F1-006), the network of a web punch (BLK-F1-007), its location (BLK-F1-010), its signals (BLK-F1-018), its corrections (BLK-F1-019), the agreement, the privacy notice, the consents and the data processing agreement (BLK-F1-020), the legal holds with their categories, the retention runs and the purge log, and the ARCO requests with their events, resolutions and runs of the tool (BLK-F1-033), and the daily anchors with their roots (BLK-F1-015)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions, the notes of the worker and the changes of status (BLK-F1-006), the network of a web punch (BLK-F1-007), its location (BLK-F1-010), its signals (BLK-F1-018), its corrections (BLK-F1-019) with the outcome of each operation of the port of the objection (BLK-F1-028), the agreement, the privacy notice, the consents and the data processing agreement (BLK-F1-020), the legal holds with their categories, the retention runs and the purge log, and the ARCO requests with their events, resolutions and runs of the tool (BLK-F1-033), and the daily anchors with their roots (BLK-F1-015)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");

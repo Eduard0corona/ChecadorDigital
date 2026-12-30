@@ -37,6 +37,26 @@
         "ResolutionCode",
         "UpdatedAtUtc",
         "UpdatedByUserId"
+      ],
+      "setOnceColumns": [
+        "ReferenceScanCompletedAtUtc"
+      ]
+    },
+    "att.TimesheetObjectionCaseLink": {
+      "class": "AppendOnly"
+    },
+    "att.TimesheetObjectionCaseOperation": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "CorrectionId",
+        "OutcomeCode",
+        "CompletedAtUtc",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ],
+      "setOnceColumns": [
+        "ReferencePropagatedAtUtc"
       ]
     },
     "att.WorkdayRecord": {
@@ -449,6 +469,9 @@
       ]
     },
     "time.PunchCorrectionEvent": {
+      "class": "AppendOnly"
+    },
+    "time.PunchCorrectionOperationOutcome": {
       "class": "AppendOnly"
     },
     "time.PunchLocation": {

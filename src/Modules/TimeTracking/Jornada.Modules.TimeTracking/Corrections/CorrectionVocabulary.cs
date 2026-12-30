@@ -4,9 +4,9 @@ using Jornada.Modules.TimeTracking.Punches;
 namespace Jornada.Modules.TimeTracking.Corrections;
 
 /// <summary>
-/// The check constraints of <c>time.PunchCorrection</c> and <c>time.PunchCorrectionEvent</c>, written from the domain (<see cref="CorrectionShape"/>,
-/// <see cref="CorrectionMachine"/>), so the database and the domain keep the same RN-160 and RN-187: a row the domain refuses cannot be inserted either,
-/// whoever writes it.
+/// The check constraints of <c>time.PunchCorrection</c>, <c>time.PunchCorrectionEvent</c> and <c>time.PunchCorrectionOperationOutcome</c>, written from
+/// the domain (<see cref="CorrectionShape"/>, <see cref="CorrectionMachine"/>), so the database and the domain keep the same RN-160 and RN-187: a row the
+/// domain refuses cannot be inserted either, whoever writes it.
 /// </summary>
 internal static class CorrectionVocabulary
 {
@@ -72,6 +72,44 @@ internal static class CorrectionVocabulary
     /// <summary><c>CK_PunchCorrection_Objection</c>: the corrections of an objection, and only they, carry its case (RN-169, D29).</summary>
     public static string ObjectionCheck { get; } =
         $"([Origin] = '{CorrectionOrigin.Objection}' AND [ObjectionCaseId] IS NOT NULL) OR ([Origin] <> '{CorrectionOrigin.Objection}' AND [ObjectionCaseId] IS NULL)";
+
+    /// <summary>
+    /// <c>CK_PunchCorrection_ObjectionOperation</c> (ADR-IMP-014): the operation of the port of the objection only with its case, and every correction of an
+    /// objection enters through the port with its operation. Beside <see cref="ObjectionCheck"/>, so the operation is also only of an objection.
+    /// </summary>
+    public static string ObjectionOperationCheck { get; } =
+        $"([ObjectionOperationId] IS NULL OR [ObjectionCaseId] IS NOT NULL) AND ([Origin] <> '{CorrectionOrigin.Objection}' OR [ObjectionOperationId] IS NOT NULL)";
+
+    /// <summary>06 ENT-PunchCorrectionOperationOutcome <c>Outcome</c>: the port created the correction.</summary>
+    public const string CreatedOutcome = "Created";
+
+    /// <summary>06 ENT-PunchCorrectionOperationOutcome <c>Outcome</c>: the port refused it by a rule of RN-160…RN-166.</summary>
+    public const string RejectedOutcome = "Rejected";
+
+    /// <summary>06 ENT-PunchCorrectionOperationOutcome <c>Outcome</c>.</summary>
+    public static IReadOnlyList<string> OperationOutcomes { get; } = [CreatedOutcome, RejectedOutcome];
+
+    /// <summary>The length of 06 ENT-PunchCorrectionOperationOutcome <c>Outcome</c>.</summary>
+    public const int OperationOutcomeMaxLength = 16;
+
+    /// <summary>The length of 06 ENT-PunchCorrectionOperationOutcome <c>RejectionCode</c>: a code of 07 §1.3, with no check of the catalogue.</summary>
+    public const int RejectionCodeMaxLength = 48;
+
+    /// <summary>
+    /// <c>CK_PunchCorrectionOperationOutcome_Outcome</c> (06): a created correction names its correction and no code; a rejection names its code and no
+    /// correction. Nothing else is an outcome.
+    /// </summary>
+    public static string OperationOutcomeCheck { get; } =
+        $"([Outcome] = '{CreatedOutcome}' AND [CorrectionId] IS NOT NULL AND [RejectionCode] IS NULL) OR "
+        + $"([Outcome] = '{RejectedOutcome}' AND [CorrectionId] IS NULL AND [RejectionCode] IS NOT NULL)";
+
+    /// <summary>
+    /// <c>CK_PunchCorrectionOperationOutcome_Actor</c>, the block <c>[E]</c> of 06 §1.4: the port decides for a person (their call through Attendance) or
+    /// for the system (a reconciliation), the system only as the system and a person always with their user.
+    /// </summary>
+    public static string OperationOutcomeActorCheck { get; } =
+        $"([ActorKind] = '{SystemActor}' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL) OR "
+        + $"([ActorKind] = '{PunchVocabulary.UserActor}' AND [ActorUserId] IS NOT NULL)";
 
     /// <summary>
     /// <c>CK_PunchCorrectionEvent_Transition</c>: the first event of each origin (<see cref="CorrectionMachine.Start"/>, by its proposer) or a row of RN-187

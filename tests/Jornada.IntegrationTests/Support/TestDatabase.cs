@@ -135,6 +135,7 @@ public sealed class TestDatabase : IAsyncDisposable
             TableClass.ContentImmutable,
             MutableColumns: ["Status", "StatusChangedAtUtc", "ResponseDueAtUtc", "AppliedAtUtc", "CreatedPunchId"]),
         new TableRule("time.PunchCorrectionEvent", TableClass.AppendOnly),
+        new TableRule("time.PunchCorrectionOperationOutcome", TableClass.AppendOnly),
         new TableRule("att.WorkdayRecord", TableClass.Projection),
         new TableRule("att.RecalcQueue", TableClass.Projection),
         new TableRule("att.MissingPunch", TableClass.Projection),
@@ -143,7 +144,14 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule(
             "att.TimesheetObjectionCase",
             TableClass.ContentImmutable,
-            MutableColumns: ["Status", "AssignedToUserId", "ResolvedAtUtc", "ResolutionCode", "UpdatedAtUtc", "UpdatedByUserId"]),
+            MutableColumns: ["Status", "AssignedToUserId", "ResolvedAtUtc", "ResolutionCode", "UpdatedAtUtc", "UpdatedByUserId"],
+            SetOnceColumns: ["ReferenceScanCompletedAtUtc"]),
+        new TableRule(
+            "att.TimesheetObjectionCaseOperation",
+            TableClass.ContentImmutable,
+            MutableColumns: ["Status", "CorrectionId", "OutcomeCode", "CompletedAtUtc", "UpdatedAtUtc", "UpdatedByUserId"],
+            SetOnceColumns: ["ReferencePropagatedAtUtc"]),
+        new TableRule("att.TimesheetObjectionCaseLink", TableClass.AppendOnly),
         new TableRule("att.AttendanceEvent", TableClass.AppendOnly),
         new TableRule("att.AttendanceNote", TableClass.Suppressible),
         new TableRule("rep.DailyEmployeeFact", TableClass.Projection),
@@ -423,8 +431,9 @@ public sealed class TestDatabase : IAsyncDisposable
     /// that worker rejected for its key (<c>time.RejectedSubmission</c>), a note of the worker about the punch (<c>time.PunchNote</c> and its
     /// <c>time.PunchAnnotation</c>), a change of its status by the system (<c>time.PunchStatusChange</c>), the network it came from
     /// (<c>time.PunchNetwork</c>, BLK-F1-007), its encrypted location (<c>time.PunchLocation</c>, BLK-F1-010), a signal of its path
-    /// (<c>time.RiskSignal</c>, BLK-F1-018), and a proposal of HR to invalidate it that waits for the worker, with its reason and its first event
-    /// (<c>time.PunchCorrection</c>, <c>time.PunchCorrectionEvent</c>, BLK-F1-019).
+    /// (<c>time.RiskSignal</c>, BLK-F1-018), a proposal of HR to invalidate it that waits for the worker, with its reason and its first event
+    /// (<c>time.PunchCorrection</c>, <c>time.PunchCorrectionEvent</c>, BLK-F1-019), and an operation of the port of the objection about the worker refused
+    /// because that correction is open (<c>time.PunchCorrectionOperationOutcome</c>, BLK-F1-028 part 28f-2a-3).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -470,6 +479,9 @@ public sealed class TestDatabase : IAsyncDisposable
             INSERT INTO [time].PunchCorrectionEvent (Id, TenantId, CorrectionId, EmployeeId, EventType, ToStatus, ActorRole, ContentSha256, LedgerSeq, RecordedAtUtc,
                 ActorUserId, ActorKind)
             VALUES (NEWID(), @tenant, @correction, @employee, 'Proposed', 'PendingEmployee', 'Proposer', @content, 5, @now, @employee, 'User');
+            INSERT INTO [time].PunchCorrectionOperationOutcome (Id, TenantId, EmployeeId, ObjectionOperationId, RequestSha256, Outcome, RejectionCode, DecidedAtUtc,
+                RecordedAtUtc, ActorKind)
+            VALUES (NEWID(), @tenant, @employee, NEWID(), CRYPT_GEN_RANDOM(32), 'Rejected', 'CorrectionAlreadyOpen', @now, @now, 'System');
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);

@@ -27,12 +27,13 @@ public sealed class TimeTrackingHandlersTests
 
     private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b004"));
 
-    // The rows of the chain of the worker (06 §5.1 AppendOnly, 06 §5.3) and the corrections whose content it holds (ContentImmutable): no measure of
-    // retention changes them.
+    // The rows of the chain of the worker (06 §5.1 AppendOnly, 06 §5.3), the corrections whose content it holds (ContentImmutable) and the append-only
+    // outcomes of the operations of the port of the objection that follow them (06 §8, PunchCorrection*; part 28f-2a-3): no measure of retention changes
+    // them.
     private static readonly string[] Chained =
     [
         "TimeRecord time.Punch", "TimeRecord time.PunchAttempt", "TimeRecord time.PunchAnnotation", "TimeRecord time.PunchStatusChange",
-        "TimeRecord time.PunchCorrection", "TimeRecord time.PunchCorrectionEvent",
+        "TimeRecord time.PunchCorrection", "TimeRecord time.PunchCorrectionEvent", "TimeRecord time.PunchCorrectionOperationOutcome",
     ];
 
     // Only the retention role suppresses or deletes them (06 §5.1 Suppressible, and the deletion of the signals of 06 ENT-RiskSignal): the privileged path.
@@ -259,7 +260,7 @@ public sealed class TimeTrackingHandlersTests
     [
         new PunchHandler(context), new PunchAttemptHandler(context), new PunchAnnotationHandler(context), new PunchStatusChangeHandler(context),
         new EmployeePunchStateHandler(context), new PunchViewHandler(context), new PunchCorrectionHandler(context), new PunchCorrectionEventHandler(context),
-        new PunchNoteHandler(context), new RiskSignalHandler(context),
+        new PunchCorrectionOperationOutcomeHandler(context), new PunchNoteHandler(context), new RiskSignalHandler(context),
         new PunchLocationHandler(context, new RefusingEncryptor(), Suppression()), new PunchNetworkHandler(context, Suppression()),
         new RejectedSubmissionHandler(context),
     ];

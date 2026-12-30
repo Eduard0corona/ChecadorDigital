@@ -18,7 +18,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("time")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -543,6 +543,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.Property<Guid?>("ObjectionCaseId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ObjectionOperationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -630,6 +633,11 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.HasIndex("TargetPunchId");
 
+                    b.HasIndex("TenantId", "ObjectionOperationId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrection_ObjectionOperation")
+                        .HasFilter("[ObjectionOperationId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "ResponseDueAtUtc")
                         .HasDatabaseName("IX_PunchCorrection_PendingEmployeeDue")
                         .HasFilter("[Status] = 'PendingEmployee'");
@@ -640,6 +648,10 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_PunchCorrection_OpenPerPunch")
                         .HasFilter("[Status] IN ('PendingEmployee', 'PendingApproval') AND [TargetPunchId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "EmployeeId", "Id", "ObjectionOperationId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrection_TenantId_EmployeeId_Id_ObjectionOperationId");
 
                     b.HasIndex("TenantId", "EmployeeId", "WorkdayDate", "Id")
                         .IsUnique()
@@ -658,6 +670,8 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                             t.HasCheckConstraint("CK_PunchCorrection_Kind", "[Kind] IN ('AddPunch', 'ChangeTime', 'ChangeType', 'InvalidatePunch', 'ReassignWorkdayDate')");
 
                             t.HasCheckConstraint("CK_PunchCorrection_Objection", "([Origin] = 'Objection' AND [ObjectionCaseId] IS NOT NULL) OR ([Origin] <> 'Objection' AND [ObjectionCaseId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_ObjectionOperation", "([ObjectionOperationId] IS NULL OR [ObjectionCaseId] IS NOT NULL) AND ([Origin] <> 'Objection' OR [ObjectionOperationId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_PunchCorrection_Origin", "[Origin] IN ('Employee', 'Manager', 'Hr', 'Objection')");
 
@@ -807,6 +821,85 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_PunchCorrectionEvent_Transition", "([FromStatus] IS NULL AND [EventType] = 'Requested' AND [ToStatus] = 'PendingApproval' AND [ActorRole] = 'Proposer') OR ([FromStatus] IS NULL AND [EventType] = 'CounterProposed' AND [ToStatus] = 'PendingApproval' AND [ActorRole] = 'Proposer') OR ([FromStatus] IS NULL AND [EventType] = 'Proposed' AND [ToStatus] = 'PendingEmployee' AND [ActorRole] = 'Proposer') OR ([FromStatus] IS NULL AND [EventType] = 'CounterProposed' AND [ToStatus] = 'PendingEmployee' AND [ActorRole] = 'Proposer') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'ApprovedAsIs' AND [ToStatus] = 'Accepted' AND [ActorRole] = 'Approver') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'ApprovedWithChanges' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Approver') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'Rejected' AND [ToStatus] = 'Rejected' AND [ActorRole] = 'Approver') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Accepted' AND [ToStatus] = 'Accepted' AND [ActorRole] = 'AffectedEmployee') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Rejected' AND [ToStatus] = 'Rejected' AND [ActorRole] = 'AffectedEmployee') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'NoResponse' AND [ToStatus] = 'NoResponse' AND [ActorRole] = 'System') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Proposer') OR ([FromStatus] = 'Rejected' AND [EventType] = 'EmployerResolved' AND [ToStatus] = 'EmployerResolved' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'NoResponse' AND [EventType] = 'EmployerResolved' AND [ToStatus] = 'EmployerResolved' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'Rejected' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'NoResponse' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Proposer') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr')");
                         });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionOperationOutcome", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CorrectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("DecidedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ObjectionOperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("RejectionCode")
+                        .HasMaxLength(48)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(48)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ObjectionOperationId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrectionOperationOutcome_TenantId_ObjectionOperationId");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "ObjectionOperationId"));
+
+                    b.ToTable("PunchCorrectionOperationOutcome", "time", t =>
+                        {
+                            t.HasTrigger("TR_PunchCorrectionOperationOutcome_AppendOnly");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionOperationOutcome_Actor", "([ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL) OR ([ActorKind] = 'User' AND [ActorUserId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionOperationOutcome_Outcome", "([Outcome] = 'Created' AND [CorrectionId] IS NOT NULL AND [RejectionCode] IS NULL) OR ([Outcome] = 'Rejected' AND [CorrectionId] IS NULL AND [RejectionCode] IS NOT NULL)");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchLocation", b =>

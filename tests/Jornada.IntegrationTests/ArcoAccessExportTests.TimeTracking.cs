@@ -12,8 +12,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The access of the punches of a worker and what surrounds them (BLK-F1-033 parts 33i-1b-1 and 33i-1b-2; D56; 08 §4.10: the record of the workday
 /// "Procede: extracto JSON + PDF con folios y hashes"): <c>time.Punch</c>, <c>time.PunchAttempt</c>, <c>time.PunchAnnotation</c>,
-/// <c>time.PunchStatusChange</c>, <c>time.EmployeePunchState</c>, <c>time.PunchView</c>, <c>time.PunchCorrection</c>, <c>time.PunchCorrectionEvent</c> and
-/// <c>time.PunchNote</c> of <c>TimeRecord</c>, and <c>time.RiskSignal</c> of <c>RiskSignals</c>, in the package <c>jornada-arco-access/v1</c>, each with the
+/// <c>time.PunchStatusChange</c>, <c>time.EmployeePunchState</c>, <c>time.PunchView</c>, <c>time.PunchCorrection</c>, <c>time.PunchCorrectionEvent</c>,
+/// <c>time.PunchCorrectionOperationOutcome</c> (BLK-F1-028 part 28f-2a-3) and <c>time.PunchNote</c> of <c>TimeRecord</c>, and <c>time.RiskSignal</c> of <c>RiskSignals</c>, in the package <c>jornada-arco-access/v1</c>, each with the
 /// records of its titular and nothing else: a punch under review or invalidated as any other (D18), the time of each and of each correction with the
 /// evidence of that time (RN-007), the corrections of her record whoever proposed them with their life (one accepted with her evidence, one resolved by HR
 /// without her agreement, her counterproposal), the text of her notes and of what the norm addresses to her, and of each risk signal only the category of
@@ -26,13 +26,16 @@ public sealed partial class ArcoAccessExportTests
     private static readonly string[] PunchStores =
     [
         "Sql:time.EmployeePunchState", "Sql:time.Punch", "Sql:time.PunchAnnotation", "Sql:time.PunchAttempt", "Sql:time.PunchCorrection",
-        "Sql:time.PunchCorrectionEvent", "Sql:time.PunchNote", "Sql:time.PunchStatusChange", "Sql:time.PunchView",
+        "Sql:time.PunchCorrectionEvent", "Sql:time.PunchCorrectionOperationOutcome", "Sql:time.PunchNote", "Sql:time.PunchStatusChange", "Sql:time.PunchView",
     ];
 
-    // The rows of the chain of the worker (06 §5.1 AppendOnly, 06 §5.3) and the corrections whose content it holds (ContentImmutable), whose dissociation
-    // does not apply.
+    // The rows of the chain of the worker (06 §5.1 AppendOnly, 06 §5.3), the corrections whose content it holds (ContentImmutable) and the append-only
+    // outcomes of the operations of the port of the objection that follow them (06 §8, PunchCorrection*), whose dissociation does not apply.
     private static readonly string[] ChainedStores =
-        ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.PunchCorrection", "time.PunchCorrectionEvent"];
+    [
+        "time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.PunchCorrection", "time.PunchCorrectionEvent",
+        "time.PunchCorrectionOperationOutcome",
+    ];
 
     // The record of the workday and the risk signals (whose category 08 §4.10 has no row for: the matrix only delivers it), in the order of the categories.
     private const string TimeAndSignalsResolution =
@@ -50,20 +53,21 @@ public sealed partial class ArcoAccessExportTests
 
         var job = await AccessExportAsync(database, request, sha);
         (job.Status, job.ErrorCode, job.RowCount).ShouldBe(
-            (nameof(ExportJobStatus.Completed), null, 34),
-            "4 punches, an attempt, an annotation, 3 changes, her state, 4 views, 3 corrections, 7 events, 8 notes and 2 signals");
+            (nameof(ExportJobStatus.Completed), null, 35),
+            "4 punches, an attempt, an annotation, 3 changes, her state, 4 views, 3 corrections, 7 events, an outcome of the port, 8 notes and 2 signals");
         var bytes = world.Blobs.Read((await FilesAsync(database, job.Id)).Single().BlobPath, "application/json");
         var text = Encoding.UTF8.GetString(bytes);
         var package = JsonNode.Parse(bytes)!.AsObject();
         Categories(package).ShouldBe(["RiskSignals", "TimeRecord"]);
         var timeRecord = Category(package, "TimeRecord")["stores"]!.AsArray();
 
-        // The nine stores of time delivered, in ordinal order, each with the digest of the keys of its records.
+        // The ten stores of time delivered, in ordinal order, each with the digest of the keys of its records.
         timeRecord.Select(static store => (string?)store!["store"]).Where(static name => PunchStores.Contains(name)).ShouldBe(PunchStores);
         PunchStores.Select(name => $"{name}|{(string?)Store(timeRecord, name)["status"]}|{(int?)Store(timeRecord, name)["items"]}").ShouldBe(
         [
             "Sql:time.EmployeePunchState|Delivered|1", "Sql:time.Punch|Delivered|4", "Sql:time.PunchAnnotation|Delivered|1", "Sql:time.PunchAttempt|Delivered|1",
-            "Sql:time.PunchCorrection|Delivered|3", "Sql:time.PunchCorrectionEvent|Delivered|7", "Sql:time.PunchNote|Delivered|8",
+            "Sql:time.PunchCorrection|Delivered|3", "Sql:time.PunchCorrectionEvent|Delivered|7", "Sql:time.PunchCorrectionOperationOutcome|Delivered|1",
+            "Sql:time.PunchNote|Delivered|8",
             "Sql:time.PunchStatusChange|Delivered|3", "Sql:time.PunchView|Delivered|4",
         ]);
         var punches = new[] { time.AnaValid, time.AnaReview, time.AnaInvalidated, time.AnaCorrected }.Select(static id => $"{id:D}").ToArray();
@@ -79,6 +83,7 @@ public sealed partial class ArcoAccessExportTests
         var events = new[] { time.AnaProposed, time.AnaAccepted, time.ResolvedProposed, time.AnaRejected, time.AnaCounterProposed, time.CounterRejected, time.HrResolved }
             .Select(static id => $"{id:D}").ToArray();
         ((string?)Store(timeRecord, "Sql:time.PunchCorrectionEvent")["itemsSha256"]).ShouldBe(Digest(events));
+        ((string?)Store(timeRecord, "Sql:time.PunchCorrectionOperationOutcome")["itemsSha256"]).ShouldBe(Digest($"{time.AnaOutcome:D}"));
         var notes = new[] { time.AnaNote, time.ReviewerNote, time.AnaCorrectionReason, time.ResolvedReason, time.AnaResponse, time.CounterReason, time.HrJustification, time.HrEvidence }
             .Select(static id => $"{id:D}").ToArray();
         ((string?)Store(timeRecord, "Sql:time.PunchNote")["itemsSha256"]).ShouldBe(Digest(notes));
@@ -169,6 +174,16 @@ public sealed partial class ArcoAccessExportTests
         ((string?)hrResolved["ipCommitment"], (string?)hrResolved["reauthAt"], (bool?)hrResolved["actorEvidenceWithheld"]).ShouldBe((null, null, true));
         ((string?)Record(eventStore, time.AnaRejected)["noteId"]).ShouldBe(time.AnaResponse.ToString());
 
+        // The outcome of an operation of the port of the objection about her record (ADR-IMP-014 step 6.2): the operation, the code that refused it and
+        // when; never who called, nor the hash of what the port received (an internal value of the idempotency that links, D56).
+        var outcome = Record(Store(timeRecord, "Sql:time.PunchCorrectionOperationOutcome"), time.AnaOutcome);
+        ((string?)outcome["objectionOperationId"], (string?)outcome["outcome"], (string?)outcome["correctionId"])
+            .ShouldBe((time.AnaOperation.ToString(), "Rejected", null));
+        ((string?)outcome["rejectionCode"], (string?)outcome["decidedAt"], (string?)outcome["actorKind"], outcome.Count)
+            .ShouldBe(("CorrectionAlreadyOpen", "2026-09-19T10:00:00.000Z", "User", 7));
+        outcome.ContainsKey("requestSha256").ShouldBeFalse();
+        text.ShouldNotContain(Sha("op"), Case.Insensitive, "the hash of the request is never delivered");
+
         // The notes: her own and what the norm addresses to her with their text (D30; RN-160, RN-161, RN-164, RN-187); the comment of the reviewer and the
         // evidence of HR withheld with their mark; never a salt.
         var noteStore = Store(timeRecord, "Sql:time.PunchNote");
@@ -201,7 +216,8 @@ public sealed partial class ArcoAccessExportTests
         foreach (var other in new[]
         {
             time.BrunoPunch, time.BrunoAttempt, time.BrunoAnnotation, time.BrunoNote, time.BrunoCorrection, time.BrunoReason, time.BrunoEvent, time.BrunoSignal,
-            time.PunchInB, time.AttemptInB, time.NoteInB, time.CorrectionInB, time.ReasonInB, time.EventInB, time.SignalInB, org.Bruno, org.Hr, org.AnaUser,
+            time.BrunoOutcome, time.PunchInB, time.AttemptInB, time.NoteInB, time.CorrectionInB, time.ReasonInB, time.EventInB, time.SignalInB, time.OutcomeInB,
+            org.Bruno, org.Hr, org.AnaUser,
         })
         {
             text.ShouldNotContain(other.ToString(), Case.Insensitive);
@@ -217,7 +233,7 @@ public sealed partial class ArcoAccessExportTests
         }
 
         (await RowsAsync(database, "SELECT DataCategory, IsDryRun, ItemCount FROM compl.ArcoCommandRun ORDER BY DataCategory;"))
-            .ShouldBe(["RiskSignals|False|2", "TimeRecord|False|32"]);
+            .ShouldBe(["RiskSignals|False|2", "TimeRecord|False|33"]);
 
         // Nothing of Ana reaches a log: not her id, her punches, her folio, her corrections, her notes.
         var logs = world.Logs.Text();
@@ -332,7 +348,7 @@ public sealed partial class ArcoAccessExportTests
         // The access is no erasure: it delivers what the hold keeps.
         var (request, sha) = await AnsweredRequestAsync(database, org.Ana, 1, TimeAndSignalsResolution);
         var job = await AccessExportAsync(database, request, sha);
-        (job.Status, job.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), 34));
+        (job.Status, job.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), 35));
 
         (await PunchSnapshotAsync(database)).ShouldBe(before, "nothing of time changed, in A or in B");
         (await RowsAsync(database, "SELECT COUNT(*) FROM compl.PurgeLogEntry;")).ShouldBe(["0"]);
@@ -351,7 +367,7 @@ public sealed partial class ArcoAccessExportTests
             foreach (var table in new[]
             {
                 "Punch", "PunchAttempt", "PunchAnnotation", "PunchStatusChange", "EmployeePunchState", "PunchView", "PunchNote", "PunchCorrection",
-                "PunchCorrectionEvent", "RiskSignal",
+                "PunchCorrectionEvent", "PunchCorrectionOperationOutcome", "RiskSignal",
             })
             {
                 var read = await RowsAsync(database, $"SELECT * FROM [time].{table} ORDER BY 1, 2, 3;", tenant);
@@ -449,6 +465,9 @@ public sealed partial class ArcoAccessExportTests
                    {Event(time.HrResolved, time.AnaResolved, org.Ana, "EmployerResolved", "Rejected", "EmployerResolved", "Hr", "c1", 16, "2026-09-20T16:00:00", org.Hr,
                        evidence: "NULL, HASHBYTES('SHA2_256', 'hr-ip'), '2026-09-20T15:58:00'", note: time.HrJustification, evidenceNote: time.HrEvidence)},
                    {Event(time.BrunoEvent, time.BrunoCorrection, org.Bruno, "Proposed", null, "PendingEmployee", "Proposer", "cb", 3, "2026-09-18T10:00:00", org.Hr)};
+            {OutcomeInsert}
+            VALUES {Outcome(time.AnaOutcome, org.Ana, time.AnaOperation, "op", "2026-09-19T10:00:00", org.Hr)},
+                   {Outcome(time.BrunoOutcome, org.Bruno, Guid.CreateVersion7(), "op-bruno", "2026-09-19T10:00:00", org.Hr)};
             {SignalInsert}
             VALUES {Signal(time.AnaSignal, time.AnaReview, org.Ana, "ForeignSite", "Medium", 30, null, "2026-09-16T22:00:00")},
                    {Signal(time.AnaAsyncSignal, time.AnaValid, org.Ana, "ClockSkewExceeded", "High", 60, 18, "2026-09-16T14:30:00", SkewDetail)},
@@ -473,6 +492,7 @@ public sealed partial class ArcoAccessExportTests
                     '2026-09-18T10:00:00', '2026-09-23T10:00:00', NULL, NULL);
             {EventInsert}
             VALUES {Event(time.EventInB, time.CorrectionInB, org.Ana, "Proposed", null, "PendingEmployee", "Proposer", "cbt", 4, "2026-09-18T10:00:00", org.Hr)};
+            {OutcomeInsert} VALUES {Outcome(time.OutcomeInB, org.Ana, time.AnaOperation, "op-b", "2026-09-19T10:00:00", org.Hr)};
             {SignalInsert} VALUES {Signal(time.SignalInB, time.PunchInB, org.Ana, "NewDevice", "Low", 10, null, "2026-09-16T14:00:00")};
             """);
     }
@@ -521,6 +541,17 @@ public sealed partial class ArcoAccessExportTests
         INSERT INTO [time].PunchCorrectionEvent (Id, TenantId, CorrectionId, EmployeeId, EventType, FromStatus, ToStatus, ActorRole, ContentSha256, DeviceId,
             IpCommitment, ReauthAtUtc, NoteId, EvidenceAttachmentId, EvidenceNoteId, LedgerSeq, RecordedAtUtc, ActorUserId, ActorKind, OnBehalfOfUserId)
         """;
+
+    private const string OutcomeInsert = """
+        INSERT INTO [time].PunchCorrectionOperationOutcome (Id, TenantId, EmployeeId, ObjectionOperationId, RequestSha256, Outcome, CorrectionId, RejectionCode,
+            DecidedAtUtc, RecordedAtUtc, ActorUserId, ActorKind, OnBehalfOfUserId)
+        """;
+
+    // An operation of the port of the objection refused because the punch already had an open correction (ADR-IMP-014 step 6.2), at the call of a person,
+    // with the hash of the content the port received.
+    private static string Outcome(Guid id, Guid worker, Guid operation, string request, string at, Guid actor) =>
+        $"('{id}', @tenant, '{worker}', '{operation}', HASHBYTES('SHA2_256', '{request}'), 'Rejected', NULL, 'CorrectionAlreadyOpen', '{at}', '{at}', '{actor}', "
+        + "'User', NULL)";
 
     private const string SignalInsert = """
         INSERT INTO [time].RiskSignal (Id, TenantId, PunchId, EmployeeId, SignalCode, Severity, Weight, DetectedBy, DetailJson, LedgerSeq, RecordedAtUtc,
@@ -675,5 +706,13 @@ public sealed partial class ArcoAccessExportTests
         public Guid EventInB { get; } = Guid.CreateVersion7();
 
         public Guid SignalInB { get; } = Guid.CreateVersion7();
+
+        public Guid AnaOperation { get; } = Guid.CreateVersion7();
+
+        public Guid AnaOutcome { get; } = Guid.CreateVersion7();
+
+        public Guid BrunoOutcome { get; } = Guid.CreateVersion7();
+
+        public Guid OutcomeInB { get; } = Guid.CreateVersion7();
     }
 }

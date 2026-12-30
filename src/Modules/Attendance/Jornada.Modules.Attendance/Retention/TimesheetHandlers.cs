@@ -95,3 +95,57 @@ internal sealed class TimesheetObjectionCaseHandler(AttendanceDbContext context)
         return [.. rows.Select(AttendanceAccess.Record)];
     }
 }
+
+/// <summary>
+/// <c>TimeRecord</c> in <c>att.TimesheetObjectionCaseOperation</c>: the corrections asked through the port for the cases of the objections of the worker
+/// (06 ENT-TimesheetObjectionCaseOperation; ADR-IMP-014 step 6), in any status, in the order they were created (BLK-F1-028 part 28f-2a-2), with the
+/// reason by the id of its note (<see cref="AttendanceAccess.Record(TimesheetObjectionCaseOperationRecord)"/>).
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (part 28f-2a-2): as the case it belongs to (06 §8 R-LAB, <c>Timesheet*</c>), an operation is not a row of the chain and holds ids,
+/// dates, codes and the proposal without free text (its reason is a note of <c>att.AttendanceNote</c>, suppressed with it), so the dissociation by term
+/// keeps its pseudonymous row and touches nothing, the suppression does not apply (part of the record) and nothing is erased, so no legal hold is asked.
+/// </remarks>
+internal sealed class TimesheetObjectionCaseOperationHandler(AttendanceDbContext context) : AttendanceStoreHandler(context)
+{
+    /// <inheritdoc />
+    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("att.TimesheetObjectionCaseOperation");
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(EmployeeId worker, CancellationToken cancellationToken)
+    {
+        var rows = await Context.ObjectionCaseOperations.AsNoTracking()
+            .Where(row => row.EmployeeId == worker)
+            .OrderBy(static row => row.CreatedAtUtc)
+            .ThenBy(static row => row.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. rows.Select(AttendanceAccess.Record)];
+    }
+}
+
+/// <summary>
+/// <c>TimeRecord</c> in <c>att.TimesheetObjectionCaseLink</c>: the links of the cases of the objections of the worker with their earlier cases and their
+/// corrections, and the reviews for HR (06 ENT-TimesheetObjectionCaseLink; ADR-IMP-014 point 7), in the order they were recorded (BLK-F1-028 part 28f-2a-2).
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (part 28f-2a-2): append-only (06 §5.1) and with no free text (ids, a date and codes of closed catalogues), R-LAB as the case (06 §8,
+/// <c>Timesheet*</c>): the dissociation by term keeps its pseudonymous row and touches nothing, the suppression does not apply and nothing is erased.
+/// </remarks>
+internal sealed class TimesheetObjectionCaseLinkHandler(AttendanceDbContext context) : AttendanceStoreHandler(context)
+{
+    /// <inheritdoc />
+    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("att.TimesheetObjectionCaseLink");
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(EmployeeId worker, CancellationToken cancellationToken)
+    {
+        var rows = await Context.ObjectionCaseLinks.AsNoTracking()
+            .Where(row => row.EmployeeId == worker)
+            .OrderBy(static row => row.RecordedAtUtc)
+            .ThenBy(static row => row.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. rows.Select(AttendanceAccess.Record)];
+    }
+}

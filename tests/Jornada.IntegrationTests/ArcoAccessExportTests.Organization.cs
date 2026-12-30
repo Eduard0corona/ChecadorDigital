@@ -64,7 +64,7 @@ public sealed partial class ArcoAccessExportTests
         {
             var name = (string)store!["store"]!;
             if (name.StartsWith("Sql:org.", StringComparison.Ordinal) || name.StartsWith("Sql:sched.", StringComparison.Ordinal) || DerivedStores.Contains(name)
-                || TimesheetStores.Contains(name) || AttendanceEventStores.Contains(name) || PunchStores.Contains(name)
+                || TimesheetStores.Contains(name) || AttendanceEventStores.Contains(name) || OperationStores.Contains(name) || PunchStores.Contains(name)
                 || name.StartsWith("Sql:compl.", StringComparison.Ordinal))
             {
                 ((string?)store["status"]).ShouldBe("Delivered", name);
