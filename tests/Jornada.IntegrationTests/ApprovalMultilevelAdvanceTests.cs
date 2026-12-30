@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.SharedKernel;
@@ -162,6 +163,44 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         decided.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
         (await StepsAsync(identity.Database, correction)).Select(static row => row["Status"]).ShouldBe(["Approved", "Approved"]);
         Read<ApprovalDecidedV1>((await EventsAsync(identity.Database)).Skip(events).Single()).Final.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SUPUESTO_210_a_frozen_named_approver_who_decided_level_1_or_is_no_longer_active_passes_level_2_to_HR_of_the_scope()
+    {
+        // Review 5101436136: the handler hands Revalidate whoever decided the earlier levels, the decider included, and the status of the named user.
+        await using var setup = await CorrectionAsync();
+        var (identity, api, clock, _, correction, stepId, _, _) = setup;
+        var (adminUser, admin) = await AdminAsync(identity, api);
+
+        // (1) Level 2 frozen for the same HR person who decides level 1, with require_distinct_approvers true: level 2 goes to HR of the scope.
+        await FreezeAsync(identity.Database, TestDatabase.TenantA, stepId, TwoLevels(Hr, Named(adminUser), distinct: true));
+        clock.Now = Decided;
+        (await ApprovalDecisionTests.DecideAsync(admin, stepId, "approve", [], Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.OK);
+        Pick((await StepsAsync(identity.Database, correction))[^1], "Level", "Status", "AssigneeKind", "AssigneeUserId", "AssigneeEmployeeId")
+            .ShouldBe([(byte)2, "Pending", "HrOfScope", null, null], "never the person who decided level 1");
+
+        // (2) Control of the same shape: level 2 frozen for another HR person, active, opens for them; then (3) the same, suspended, goes to HR.
+        await using var second = await CorrectionAsync();
+        var (identity2, api2, clock2, _, correction2, stepId2, _, _) = second;
+        var (_, deciderClient) = await AdminAsync(identity2, api2);
+        var (namedUser, _) = await AdminAsync(identity2, api2);
+        await FreezeAsync(identity2.Database, TestDatabase.TenantA, stepId2, TwoLevels(Hr, Named(namedUser), distinct: true));
+        clock2.Now = Decided;
+        (await ApprovalDecisionTests.DecideAsync(deciderClient, stepId2, "approve", [], Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.OK);
+        Pick((await StepsAsync(identity2.Database, correction2))[^1], "Level", "AssigneeKind", "AssigneeUserId")
+            .ShouldBe([(byte)2, "SpecificUser", namedUser], "the frozen approver, active and distinct");
+
+        await using var third = await CorrectionAsync();
+        var (identity3, api3, clock3, _, correction3, stepId3, _, _) = third;
+        var (_, deciderClient3) = await AdminAsync(identity3, api3);
+        var (goneUser, _) = await AdminAsync(identity3, api3);
+        await FreezeAsync(identity3.Database, TestDatabase.TenantA, stepId3, TwoLevels(Hr, Named(goneUser), distinct: true));
+        await identity3.SetMembershipStatusAsync(goneUser, TestDatabase.TenantA.Value, MembershipStatus.Suspended);
+        clock3.Now = Decided;
+        (await ApprovalDecisionTests.DecideAsync(deciderClient3, stepId3, "approve", [], Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.OK);
+        Pick((await StepsAsync(identity3.Database, correction3))[^1], "Level", "AssigneeKind", "AssigneeUserId")
+            .ShouldBe([(byte)2, "HrOfScope", null], "a named user no longer active never receives the step");
     }
 
     private static readonly Level Hr = new("HrOfScope", "HrOfScope", null, null);
