@@ -85,8 +85,10 @@ internal static class ApprovalRouteBackfill
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        // 06: the steps of a req.Request (SubjectModule = Requests) never get an instance (their route is Request.RouteSnapshotJson); the frontier is
+        // explicit here, even while CK_ApprovalStep_SubjectModule does not admit that module yet (recommendation 8218383289).
         var subjects = await context.ApprovalSteps.AsNoTracking()
-            .Where(static step => step.Status == RequestsVocabulary.Pending && step.FlowInstanceId == null)
+            .Where(static step => step.Status == RequestsVocabulary.Pending && step.FlowInstanceId == null && step.SubjectModule != RequestModule)
             .OrderBy(static step => step.Id)
             .Select(static step => new { step.SubjectType, step.SubjectId })
             .ToListAsync(cancellationToken)
@@ -114,7 +116,8 @@ internal static class ApprovalRouteBackfill
         RequestsDbContext context, string subjectType, Guid subjectId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var pending = await context.ApprovalSteps
-            .Where(step => step.SubjectType == subjectType && step.SubjectId == subjectId && step.Status == RequestsVocabulary.Pending && step.FlowInstanceId == null)
+            .Where(step => step.SubjectType == subjectType && step.SubjectId == subjectId && step.Status == RequestsVocabulary.Pending && step.FlowInstanceId == null
+                && step.SubjectModule != RequestModule)
             .OrderBy(static step => step.Level)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -122,6 +125,16 @@ internal static class ApprovalRouteBackfill
         {
             return ApprovalRouteBackfillResult.None;
         }
+
+        // Before writing anything, in both branches (recommendation 8218383289): one module, one known kind of the port and one worker for the pending
+        // steps of the subject; incoherent data fails closed and the run stops without choosing.
+        var first = pending[0];
+        if (pending.Any(step => !string.Equals(step.SubjectModule, first.SubjectModule, StringComparison.Ordinal) || step.SubjectEmployeeId != first.SubjectEmployeeId))
+        {
+            throw new InvalidOperationException("The pending steps of a subject belong to one module and one worker.");
+        }
+
+        _ = KindOf(first.SubjectModule, first.SubjectType);
 
         var flows = await context.ApprovalRouteSnapshots.AsNoTracking()
             .Where(snapshot => snapshot.SubjectType == subjectType && snapshot.SubjectId == subjectId)
@@ -150,11 +163,6 @@ internal static class ApprovalRouteBackfill
     private static void Opening(RequestsDbContext context, List<ApprovalStep> pending, DateTimeOffset now)
     {
         var first = pending[0];
-        if (pending.Any(step => !string.Equals(step.SubjectModule, first.SubjectModule, StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException("The steps of a subject belong to one module.");
-        }
-
         var flow = Guid.CreateVersion7(now);
         context.ApprovalRouteSnapshots.Add(new ApprovalRouteSnapshotRecord
         {
@@ -163,7 +171,7 @@ internal static class ApprovalRouteBackfill
             SubjectType = first.SubjectType,
             SubjectId = first.SubjectId,
             FlowInstanceId = flow,
-            SubjectKind = KindOf(first.SubjectType).ToString(),
+            SubjectKind = KindOf(first.SubjectModule, first.SubjectType).ToString(),
             Revision = 0,
             Cause = RequestsVocabulary.SnapshotBackfilled,
             RouteJson = FrozenRouteJson.Backfilled([.. pending.Select(static step => (step.Level, PendingStepRoutes.Undelegated(step)))]),
@@ -182,6 +190,13 @@ internal static class ApprovalRouteBackfill
     {
         var current = await RouteRevisions.CurrentRowAsync(context, flow, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("An instance has its revision 0.");
+        if (!string.Equals(current.SubjectModule, step.SubjectModule, StringComparison.Ordinal)
+            || !string.Equals(current.SubjectType, step.SubjectType, StringComparison.Ordinal)
+            || current.SubjectId != step.SubjectId)
+        {
+            throw new InvalidOperationException("The instance and the step name the same subject.");
+        }
+
         var revision = current.Revision + 1;
         context.ApprovalRouteSnapshots.Add(new ApprovalRouteSnapshotRecord
         {
@@ -203,9 +218,13 @@ internal static class ApprovalRouteBackfill
         step.RouteRevision = revision;
     }
 
-    // The kind of the route of a subject type of the port (ADR-020: ApprovalRoute.Agrees); a type this version does not know fails closed.
-    private static RouteSubjectKind KindOf(string subjectType) =>
-        Enum.TryParse<ApprovalSubjectType>(subjectType, out var type) && type == ApprovalSubjectType.PunchCorrection
+    // The module of the steps of a req.Request, which 06 leaves out of the backfill.
+    private const string RequestModule = "Requests";
+
+    // The kind of the route of a pair of module and type of the port (ADR-020: ApprovalRoute.Agrees); a pair this version does not know fails closed.
+    private static RouteSubjectKind KindOf(string subjectModule, string subjectType) =>
+        Enum.TryParse<ApprovalSubjectModule>(subjectModule, out var module) && module == ApprovalSubjectModule.TimeTracking
+            && Enum.TryParse<ApprovalSubjectType>(subjectType, out var type) && type == ApprovalSubjectType.PunchCorrection
             ? RouteSubjectKinds.From(ApprovalSubjectKind.PunchCorrection)
-            : throw new InvalidOperationException("A subject type of the port this version does not know.");
+            : throw new InvalidOperationException("A subject of the port this version does not know.");
 }
