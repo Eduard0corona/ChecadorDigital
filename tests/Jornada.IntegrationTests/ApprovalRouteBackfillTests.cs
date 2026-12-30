@@ -151,6 +151,26 @@ public sealed class ApprovalRouteBackfillTests(SqlServerFixture sql)
         Pick(await StepAsync(database, b, step), "FlowInstanceId", "RouteRevision").ShouldBe([flow, 1]);
     }
 
+    [Fact]
+    public async Task RN_205_a_subject_with_two_instances_fails_closed_without_choosing_one_and_writes_nothing()
+    {
+        // SUPUESTO 204 (review 5097134325): a reconstruction never picks one of two instances of a subject; the run stops before writing.
+        await using var database = await TestDatabase.CreateAsync(sql, withPlatform: true, withRequests: true);
+        await TestDatabase.AddTenantAsync(database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        var a = TestDatabase.TenantA;
+        var subject = Guid.CreateVersion7();
+        var first = await OpeningAsync(database, a, subject, Route("DirectManager", Former));
+        var second = await OpeningAsync(database, a, subject, Route("DirectManager", Boss));
+        await StepAsync(database, a, subject, "Superseded", "DirectManager", Former, first, 0);
+        await StepAsync(database, a, subject, "Superseded", "DirectManager", Boss, second, 0);
+        var step = await StepAsync(database, a, subject, "Pending", "HrOfScope", null);
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(() => RequestsModule.BackfillApprovalRoutesAsync(database.ConnectionString, [a], Token));
+        refused.Message.ShouldNotContain(subject.ToString(), Case.Insensitive, "no id in the message");
+        (await SnapshotsAsync(database, a)).Count.ShouldBe(2, "only the two openings");
+        Pick(await StepAsync(database, a, step), "FlowInstanceId", "RouteRevision").ShouldBe([null, null]);
+    }
+
     /// <summary>The canonical text of a frozen route of a correction of 4i-1 whose level 1 the key gives to the direct manager, resolved as given.</summary>
     private static string Route(string assignee, Guid? employee, bool reconstructedMark = false) =>
         $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"{{{assignee}}}","employeeId":{{{(employee is { } id ? $"\"{id:D}\"" : "null")}}},"userId":null}],"escalation":{{{Escalation}}},"optionalLevelsDeferred":true{{{(reconstructedMark ? ",\"reconstructed\":true" : "")}}}}""";
