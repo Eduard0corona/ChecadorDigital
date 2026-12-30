@@ -66,8 +66,8 @@ internal static class RequestsAccess
     /// <summary>
     /// A step of the approval of a subject of the titular (06 ENT-ApprovalStep), by its id, whatever its status: its subject, who asked for it when it was
     /// the titular, its level, the kind of who decides it, its status and when it is due, how many times it escalated, when it was decided, the note of its
-    /// comment and when it was created and changed. Who asked, when it was someone else, who decides and who decided it, its card and its changes are
-    /// withheld, each with its mark.
+    /// comment, the instance and the revision of its frozen route (BLK-F2-004 part 4i-1; null in a step of 19h) and when it was created and changed. Who
+    /// asked, when it was someone else, who decides and who decided it, its card and its changes are withheld, each with its mark.
     /// </summary>
     /// <param name="row">The step.</param>
     /// <param name="requestedByTitular">Whether a user of the titular asked for it.</param>
@@ -92,6 +92,8 @@ internal static class RequestsAccess
             ("changesWithheld", PersonalDataValue.Boolean(row.DecisionPayloadJson is not null)),
             ("summaryWithheld", PersonalDataValue.Boolean(!string.IsNullOrEmpty(row.SummaryJson))),
             ("noteId", PersonalDataValue.Id(row.NoteId)),
+            ("flowInstanceId", PersonalDataValue.Id(row.FlowInstanceId)),
+            ("routeRevision", row.RouteRevision is { } revision ? PersonalDataValue.WholeNumber(revision) : PersonalDataValue.Null),
             ("createdAt", Utc(row.CreatedAtUtc)),
             ("updatedAt", Utc(row.UpdatedAtUtc))));
     }
@@ -187,6 +189,34 @@ internal static class RequestsAccess
             ("approvalStepId", PersonalDataValue.Id(row.ApprovalStepId)),
             ("escalationLevel", PersonalDataValue.WholeNumber(row.EscalationLevel)),
             ("escalatedToWithheld", PersonalDataValue.Boolean(row.EscalatedToEmployeeId is not null || row.EscalatedToUserId is not null)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind)),
+            ("actorWithheld", PersonalDataValue.Boolean(row.ActorUserId is not null || row.OnBehalfOfUserId is not null))));
+    }
+
+    /// <summary>
+    /// A frozen route of a subject of the titular (06 ENT-ApprovalRouteSnapshot; BLK-F2-004 part 4i-1), by its id: its subject, its instance, its kind, the
+    /// version of the route it came from, its revision and cause with the date of the cause, when the system recorded it and the type of its actor. The route
+    /// itself names who decides each level (RN-200), so it is withheld whole, as the route of a request is; the steps of its subject say how it travelled.
+    /// The message of the cause is a technical id of another module, withheld with its mark.
+    /// </summary>
+    /// <param name="row">The frozen route.</param>
+    public static PersonalDataRecord Record(ApprovalRouteSnapshotRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("subjectModule", PersonalDataValue.Text(row.SubjectModule)),
+            ("subjectType", PersonalDataValue.Text(row.SubjectType)),
+            ("subjectId", PersonalDataValue.Id(row.SubjectId)),
+            ("flowInstanceId", PersonalDataValue.Id(row.FlowInstanceId)),
+            ("subjectKind", PersonalDataValue.Text(row.SubjectKind)),
+            ("approvalRouteId", PersonalDataValue.Id(row.ApprovalRouteId)),
+            ("routeVersion", row.RouteVersion is { } version ? PersonalDataValue.WholeNumber(version) : PersonalDataValue.Null),
+            ("revision", PersonalDataValue.WholeNumber(row.Revision)),
+            ("cause", PersonalDataValue.Text(row.Cause)),
+            ("causeEffectiveDate", PersonalDataValue.Date(row.CauseEffectiveDate is { } date ? LocalDate.FromDateOnly(date) : null)),
+            ("causeMessageWithheld", PersonalDataValue.Boolean(row.CauseMessageId is not null)),
+            ("routeWithheld", PersonalDataValue.Boolean(true)),
             ("recordedAt", Utc(row.RecordedAtUtc)),
             ("actorKind", PersonalDataValue.Text(row.ActorKind)),
             ("actorWithheld", PersonalDataValue.Boolean(row.ActorUserId is not null || row.OnBehalfOfUserId is not null))));

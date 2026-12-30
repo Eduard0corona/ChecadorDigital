@@ -66,6 +66,15 @@ internal sealed class ApprovalStep : ITenantOwned
     /// <summary>The summary for the card of the inbox, from the provider of the subject (<c>IApprovalSubjectProvider</c>): ids, enumerations, dates.</summary>
     public string SummaryJson { get; set; } = "";
 
+    /// <summary>
+    /// The instance of the flow of a subject of the port whose frozen route (<c>req.ApprovalRouteSnapshot</c>) opened the step; null in a step of 19h, of a
+    /// <c>req.Request</c>, and while routes are not frozen (BLK-F2-004 part 4i-1, columns of expansion of 06 ENT-ApprovalStep).
+    /// </summary>
+    public Guid? FlowInstanceId { get; set; }
+
+    /// <summary>The revision of that frozen route the step belongs to; null exactly when <see cref="FlowInstanceId"/> is.</summary>
+    public int? RouteRevision { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public UserId? CreatedByUserId { get; set; }

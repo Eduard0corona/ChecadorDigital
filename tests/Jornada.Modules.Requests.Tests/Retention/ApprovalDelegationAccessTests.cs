@@ -237,6 +237,48 @@ public sealed class ApprovalDelegationAccessTests
         ActorKind = "System",
     };
 
+    [Fact]
+    public void PRV_018_a_frozen_route_delivers_its_subject_instance_version_revision_and_cause_and_withholds_the_route_that_names_the_approvers()
+    {
+        // BLK-F2-004 part 4i-1: every column but the id, the tenant, the route itself, the message of its cause and the users of its actor, which are marks.
+        string[] excluded =
+        [
+            nameof(ApprovalRouteSnapshotRecord.Id), nameof(ApprovalRouteSnapshotRecord.TenantId), nameof(ApprovalRouteSnapshotRecord.RouteJson),
+            nameof(ApprovalRouteSnapshotRecord.CauseMessageId), nameof(ApprovalRouteSnapshotRecord.ActorUserId), nameof(ApprovalRouteSnapshotRecord.OnBehalfOfUserId),
+        ];
+        var snapshot = new ApprovalRouteSnapshotRecord
+        {
+            Id = Guid.Parse("0199c000-0000-7000-8000-000000000f11"),
+            TenantId = Tenant,
+            SubjectModule = "TimeTracking",
+            SubjectType = "PunchCorrection",
+            SubjectId = Guid.Parse("0199c000-0000-7000-8000-000000000f12"),
+            FlowInstanceId = Guid.Parse("0199c000-0000-7000-8000-000000000f13"),
+            SubjectKind = "PunchCorrection",
+            ApprovalRouteId = Guid.Parse("0199c000-0000-7000-8000-000000000f14"),
+            RouteVersion = 3,
+            Cause = "Opened",
+            RouteJson = $$"""{"levels":[{"level":1,"route":"DirectManager","assignee":"DirectManager","employeeId":"{{ManagerAbove.Value:D}}","userId":null}]}""",
+            RecordedAtUtc = new DateTime(2027, 5, 6, 15, 0, 0, 125, DateTimeKind.Utc),
+            ActorKind = "System",
+        };
+
+        var record = RequestsAccess.Record(snapshot);
+
+        record.Id.ShouldBe(snapshot.Id.ToString("D"));
+        Names(record).ShouldBe(
+        [
+            "subjectModule", "subjectType", "subjectId", "flowInstanceId", "subjectKind", "approvalRouteId", "routeVersion", "revision", "cause",
+            "causeEffectiveDate", "causeMessageWithheld", "routeWithheld", "recordedAt", "actorKind", "actorWithheld",
+        ]);
+        record.Fields.Count.ShouldBe(typeof(ApprovalRouteSnapshotRecord).GetProperties().Length - excluded.Length + 3, "every column but the excluded ones, plus three marks");
+        (Text(record, "flowInstanceId"), Number(record, "routeVersion"), Number(record, "revision"), Text(record, "cause"))
+            .ShouldBe(("0199c000-0000-7000-8000-000000000f13", 3L, 0L, "Opened"));
+        (Text(record, "causeEffectiveDate"), Flag(record, "causeMessageWithheld"), Flag(record, "routeWithheld")).ShouldBe((null, false, true));
+        (Text(record, "recordedAt"), Text(record, "actorKind"), Flag(record, "actorWithheld")).ShouldBe(("2027-05-06T15:00:00.125Z", "System", false));
+        Never(record, Tenant.Value, ManagerAbove.Value);
+    }
+
     // None of the ids appears in any value of the record.
     private static void Never(PersonalDataRecord record, params Guid[] ids)
     {

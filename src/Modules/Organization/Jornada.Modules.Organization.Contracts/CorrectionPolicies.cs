@@ -13,15 +13,23 @@ namespace Jornada.Modules.Organization.Contracts;
 /// <c>Correction.employee_request_approver</c> (RN-161): <c>direct_manager</c> (by default) or <c>hr_of_scope</c>, who approves a request of the worker.
 /// </param>
 /// <param name="ReauthOnAccept"><c>Correction.reauth_on_accept</c> (RN-161; false by default): accepting needs a recent authentication.</param>
+/// <param name="EmployeeRequestApproverValueId">
+/// The <c>org.PolicyValue</c> that sets <paramref name="EmployeeRequestApprover"/> (06 ENT-PolicyValue), or null when the default of 03 §12.3 applies: the
+/// version of the policy the frozen route of a correction keeps (RN-161, RN-200; BLK-F2-004 part 4i-1, resolution of the owner on <c>PA-F2-004-43</c>).
+/// </param>
 public sealed record CorrectionPolicies(
     bool ManagerCanPropose,
     int EmployeeResponseDays,
     IReadOnlyList<int> RemindersDaysBefore,
     int EmployeeRequestWindowDays,
     string EmployeeRequestApprover,
-    bool ReauthOnAccept)
+    bool ReauthOnAccept,
+    Guid? EmployeeRequestApproverValueId = null)
 {
-    /// <summary>Two values are the same when every key is, the days of the reminders in their order.</summary>
+    /// <summary>
+    /// Two values are the same when every key is, the days of the reminders in their order. <see cref="EmployeeRequestApproverValueId"/> says where a value
+    /// comes from, not what it is, so it does not count.
+    /// </summary>
     public bool Equals(CorrectionPolicies? other) =>
         other is not null
         && ManagerCanPropose == other.ManagerCanPropose

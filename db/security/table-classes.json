@@ -374,6 +374,9 @@
         "UpdatedByUserId"
       ]
     },
+    "req.ApprovalRouteSnapshot": {
+      "class": "AppendOnly"
+    },
     "req.ApprovalStep": {
       "class": "Mutable"
     },

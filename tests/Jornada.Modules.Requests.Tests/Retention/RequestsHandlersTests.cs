@@ -35,13 +35,15 @@ public sealed class RequestsHandlersTests
 
     private const string Events = "Requests req.RequestEvent";
 
+    private const string Snapshots = "Requests req.ApprovalRouteSnapshot";
+
     private static readonly TenantId Tenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000a034"));
 
     private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b034"));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Pairs => [Steps, Notes, Delegations, Escalations, Requests, Events];
+    public static TheoryData<string> Pairs => [Steps, Notes, Delegations, Escalations, Requests, Events, Snapshots];
 
     [Fact]
     public void D56_requests_has_one_handler_per_pair_of_the_inventory_each_rectified_by_an_event_of_correction()
@@ -49,14 +51,14 @@ public sealed class RequestsHandlersTests
         using var context = Context();
         var handlers = Handlers(context, new Accounts(null));
 
-        handlers.Select(static handler => Pair(handler)).ShouldBe([Steps, Notes, Delegations, Escalations, Requests, Events], ignoreOrder: true);
+        handlers.Select(static handler => Pair(handler)).ShouldBe([Steps, Notes, Delegations, Escalations, Requests, Events, Snapshots], ignoreOrder: true);
         handlers.ShouldAllBe(
             static handler => handler.Rectification == PersonalDataRectification.ByCorrectionEvent,
             "08 §4.10, Solicitudes: what affects a closed record, by correction (D14)");
     }
 
     [Fact]
-    public void D56_the_module_registers_the_six_handlers_and_the_accounts_of_the_workers()
+    public void D56_the_module_registers_the_seven_handlers_and_the_accounts_of_the_workers()
     {
         var services = new ServiceCollection().AddRequestsModule();
 
@@ -64,7 +66,7 @@ public sealed class RequestsHandlersTests
             .ShouldBe(
                 [
                     typeof(ApprovalStepHandler), typeof(RequestNoteHandler), typeof(ApprovalDelegationHandler), typeof(ApprovalEscalationHandler),
-                    typeof(RequestHandler), typeof(RequestEventHandler),
+                    typeof(RequestHandler), typeof(RequestEventHandler), typeof(ApprovalRouteSnapshotHandler),
                 ],
                 ignoreOrder: true);
         services.Where(static d => d.ServiceType == typeof(IPersonalDataHandler)).ShouldAllBe(static d => d.Lifetime == ServiceLifetime.Scoped);
@@ -143,7 +145,7 @@ public sealed class RequestsHandlersTests
         using var context = Context(probe);
         var subject = PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7()));
 
-        foreach (var pair in new[] { Steps, Notes, Delegations, Escalations, Requests, Events })
+        foreach (var pair in new[] { Steps, Notes, Delegations, Escalations, Requests, Events, Snapshots })
         {
             foreach (var (dryRun, held) in new[] { (true, false), (false, false), (false, true) })
             {
@@ -211,6 +213,7 @@ public sealed class RequestsHandlersTests
         [
             new ApprovalStepHandler(context, accounts), new RequestNoteHandler(context, accounts), new ApprovalDelegationHandler(context, accounts),
             new ApprovalEscalationHandler(context, accounts), new RequestHandler(context, accounts), new RequestEventHandler(context, accounts),
+            new ApprovalRouteSnapshotHandler(context, accounts),
         ];
 
     private static PersonalDataContext Personal(PersonalDataSubject subject, ILegalHoldFilter holds) => new(Tenant, Guid.CreateVersion7(), subject, false, holds);

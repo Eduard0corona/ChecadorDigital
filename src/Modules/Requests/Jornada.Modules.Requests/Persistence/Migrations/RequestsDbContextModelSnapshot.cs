@@ -270,6 +270,129 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalRouteSnapshotRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovalRouteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateOnly?>("CauseEffectiveDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("CauseMessageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FlowInstanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RouteJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("RouteVersion")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SubjectKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SubjectModule")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SubjectType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "FlowInstanceId", "Revision")
+                        .HasName("UQ_ApprovalRouteSnapshot_TenantId_FlowInstanceId_Revision");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "FlowInstanceId", "Revision"));
+
+                    b.HasIndex(new[] { "TenantId", "SubjectType", "SubjectId" }, "IX_ApprovalRouteSnapshot_Subject");
+
+                    b.HasIndex(new[] { "TenantId", "FlowInstanceId", "CauseMessageId" }, "UQ_ApprovalRouteSnapshot_CauseMessage")
+                        .IsUnique()
+                        .HasFilter("[CauseMessageId] IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "FlowInstanceId" }, "UQ_ApprovalRouteSnapshot_Opening")
+                        .IsUnique()
+                        .HasFilter("[Revision] = 0");
+
+                    b.ToTable("ApprovalRouteSnapshot", "req", t =>
+                        {
+                            t.HasTrigger("TR_ApprovalRouteSnapshot_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_Actor", "[ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_Cause", "[Cause] IN ('Opened', 'Backfilled', 'ManagerChanged', 'BackfilledReassignment')");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_CauseColumns", "([Cause] IN ('Opened','Backfilled','BackfilledReassignment') AND [CauseMessageId] IS NULL AND [CauseEffectiveDate] IS NULL) OR ([Cause] = 'ManagerChanged' AND [CauseMessageId] IS NOT NULL AND [CauseEffectiveDate] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_Revision", "[Revision] >= 0");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_Route", "([ApprovalRouteId] IS NULL AND [RouteVersion] IS NULL) OR ([ApprovalRouteId] IS NOT NULL AND [RouteVersion] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_RouteJson", "ISJSON([RouteJson], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_SubjectKind", "[SubjectKind] IN ('LateArrivalPermission', 'EarlyDeparture', 'HourlyLeave', 'Vacation', 'Leave', 'MedicalLeave', 'Overtime', 'PunchCorrection', 'OvertimeRatification', 'Justification', 'WorkModeException', 'BusinessTrip')");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_SubjectModule", "[SubjectModule] IN ('TimeTracking')");
+
+                            t.HasCheckConstraint("CK_ApprovalRouteSnapshot_SubjectType", "[SubjectType] IN ('PunchCorrection')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalStep", b =>
                 {
                     b.Property<Guid>("Id")
@@ -319,6 +442,9 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValue((byte)0);
 
+                    b.Property<Guid?>("FlowInstanceId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<byte>("Level")
                         .HasColumnType("tinyint");
 
@@ -327,6 +453,9 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
 
                     b.Property<Guid>("RequesterUserId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("RouteRevision")
+                        .HasColumnType("int");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -382,6 +511,8 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                     b.HasAlternateKey("TenantId", "Id")
                         .HasName("UQ_ApprovalStep_TenantId_Id");
 
+                    b.HasIndex("TenantId", "FlowInstanceId", "RouteRevision");
+
                     b.HasIndex(new[] { "TenantId", "AssigneeEmployeeId", "DueAtUtc" }, "IX_ApprovalStep_AssigneeEmployee")
                         .HasFilter("[Status] = 'Pending'");
 
@@ -403,6 +534,8 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                             t.HasCheckConstraint("CK_ApprovalStep_Decision", "([Status] = 'Pending' AND [DecidedByUserId] IS NULL AND [DecidedAtUtc] IS NULL) OR ([Status] IN ('Approved', 'Rejected') AND [DecidedByUserId] IS NOT NULL AND [DecidedAtUtc] IS NOT NULL) OR [Status] NOT IN ('Pending', 'Approved', 'Rejected')");
 
                             t.HasCheckConstraint("CK_ApprovalStep_DecisionPayloadJson", "[DecisionPayloadJson] IS NULL OR ISJSON([DecisionPayloadJson]) = 1");
+
+                            t.HasCheckConstraint("CK_ApprovalStep_FlowInstance", "([FlowInstanceId] IS NULL AND [RouteRevision] IS NULL) OR ([FlowInstanceId] IS NOT NULL AND [RouteRevision] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ApprovalStep_Level", "[Level] >= 1");
 
@@ -729,6 +862,16 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_ApprovalEscalation_ApprovalStep");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.ApprovalStep", b =>
+                {
+                    b.HasOne("Jornada.Modules.Requests.Persistence.ApprovalRouteSnapshotRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "FlowInstanceId", "RouteRevision")
+                        .HasPrincipalKey("TenantId", "FlowInstanceId", "Revision")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ApprovalStep_ApprovalRouteSnapshot");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Requests.Persistence.RequestEventRecord", b =>

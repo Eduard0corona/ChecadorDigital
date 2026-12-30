@@ -153,3 +153,42 @@ internal sealed class RequestNoteHandler(RequestsDbContext context, IEmployeeAcc
         ];
     }
 }
+
+/// <summary>
+/// <c>Requests</c> in <c>req.ApprovalRouteSnapshot</c> (BLK-F2-004 part 4i-1): the frozen routes of the subjects of the worker, in the order they were
+/// recorded, without the route itself (<see cref="RequestsAccess.Record(ApprovalRouteSnapshotRecord)"/>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>SUPUESTO</c> (part 4i-1): the titular of a frozen route is the worker of its subject, as the titular of a step is (part 33i-1e-2b). The row does not
+/// keep the worker (06 names no such column), so it is found through the steps of its instance, which the same transaction writes; the approvers it names
+/// are not its titulars, as the approver of a step is not.
+/// </para>
+/// <para>
+/// <c>SUPUESTO</c> (part 4i-1): a frozen route is append-only (06 §5.1) and holds only ids and enumerations: no operation changes it, and it is kept as the
+/// step (<see cref="PseudonymousRequestsStoreHandler"/>).
+/// </para>
+/// </remarks>
+internal sealed class ApprovalRouteSnapshotHandler(RequestsDbContext context, IEmployeeAccounts accounts) : PseudonymousRequestsStoreHandler(context, accounts)
+{
+    /// <inheritdoc />
+    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("req.ApprovalRouteSnapshot");
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(
+        EmployeeId worker, IReadOnlyCollection<UserId> users, CancellationToken cancellationToken)
+    {
+        // Through the steps of the instance and their tenant, as the foreign key of the step (FK_ApprovalStep_ApprovalRouteSnapshot); both sides under the
+        // filter of EF Core and the row-level security of req.
+        var instances = Context.ApprovalSteps.AsNoTracking()
+            .Where(step => step.SubjectEmployeeId == worker && step.FlowInstanceId != null)
+            .Select(static step => step.FlowInstanceId);
+        var rows = await Context.ApprovalRouteSnapshots.AsNoTracking()
+            .Where(snapshot => instances.Contains((Guid?)snapshot.FlowInstanceId))
+            .OrderBy(static snapshot => snapshot.RecordedAtUtc)
+            .ThenBy(static snapshot => snapshot.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. rows.Select(static row => RequestsAccess.Record(row))];
+    }
+}

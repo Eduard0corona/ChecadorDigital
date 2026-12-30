@@ -1,0 +1,135 @@
+using System.Collections.Frozen;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace Jornada.Modules.Requests.Domain.Approvals;
+
+/// <summary>
+/// What a reference to a key of a policy said when the route was frozen (RN-161, RN-200; resolution of the owner on <c>PA-F2-004-43</c>): the key, the
+/// <c>org.PolicyValue</c> that applied (null for the default of 03 §12.3) and its value (null when the worker had no placement that day, so no value
+/// applied and 19h sends the subject to HR of the scope).
+/// </summary>
+/// <param name="Key">The key (<see cref="RouteRules.CorrectionApproverPolicy"/>).</param>
+/// <param name="ValueId">The value of the tenant that applied, or null for the default.</param>
+/// <param name="Value">The value, or null without one.</param>
+internal sealed record PolicyReferenceValue(string Key, Guid? ValueId, string? Value);
+
+/// <summary>
+/// The freezing of a route before the cutover of 19h to 4i (06 ENT-ApprovalRoute, «Corte de 19h a 4i»; RN-200, RN-204; BLK-F2-004 part 4i-1). Pure.
+/// </summary>
+internal static class RouteFreezing
+{
+    private static readonly IReadOnlyDictionary<string, decimal> NoFacts = FrozenDictionary<string, decimal>.Empty;
+
+    /// <summary>
+    /// The route of <paramref name="route"/> frozen with its mandatory levels only (06: "antes de la marca, 4i congela cada ruta solo con sus niveles
+    /// obligatorios"): the first ones of the closed set of its kind (<see cref="RouteRules.MandatoryLevels"/>), which have no condition, so no fact of the
+    /// subject decides anything; an optional level a tenant configured is kept in its version and not applied.
+    /// </summary>
+    /// <param name="route">The version of the route in force on the date of creation of the subject.</param>
+    /// <param name="policyApprover">What the key of a <see cref="LevelAssignee.PolicyReference"/> level says, resolved by the caller; null without one.</param>
+    /// <param name="context">The worker, the requester, the chart and the policy of distinct approvers.</param>
+    /// <exception cref="ArgumentException">The route does not start with the mandatory levels of its kind.</exception>
+    public static FrozenRoute BeforeCutover(RouteConfiguration route, ApproverSpec? policyApprover, RouteContext context)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(context);
+        var mandatory = RouteRules.MandatoryLevels(route.Kind);
+        if (route.Levels.Count < mandatory.Count || route.Levels.Take(mandatory.Count).Zip(mandatory).Any(static pair => !Same(pair.First, pair.Second)))
+        {
+            // Fail closed: a version saved by the API or the seed always starts with them (RouteRules.Validate); anything else was written by nobody.
+            throw new ArgumentException("A route starts with the mandatory levels of its kind, unconditional.", nameof(route));
+        }
+
+        var definition = (route with { Levels = [.. route.Levels.Take(mandatory.Count)] }).ToDefinition(policyApprover);
+        return ApprovalRoutes.Freeze(definition, NoFacts, context);
+    }
+
+    private static bool Same(ConfiguredLevel level, ConfiguredLevel mandatory) =>
+        level.Level == mandatory.Level && level.Assignee == mandatory.Assignee && level.User == mandatory.User
+        && string.Equals(level.Policy, mandatory.Policy, StringComparison.Ordinal) && level.When is null;
+}
+
+/// <summary>
+/// The canonical text of a frozen route (06 ENT-ApprovalRouteSnapshot <c>RouteJson</c>, the same shape <c>Request.RouteSnapshotJson</c> will take; BLK-F2-004
+/// part 4i-1, <c>SUPUESTO</c> 189 of the note): one text for each value, without spaces, with the properties in this order.
+/// </summary>
+/// <remarks>
+/// <c>{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},
+/// "assignee":"DirectManager","employeeId":"…","userId":null}],"escalation":{…EscalationJson…},"optionalLevelsDeferred":true}</c>. <c>route</c> is what the
+/// level says after its reference is resolved (what RN-205 resolves again), <c>assignee</c>, <c>employeeId</c> and <c>userId</c> who it was resolved to
+/// (HR of the scope with neither id), <c>policy</c> only on the level that refers to a key, and <c>escalation</c> the canonical text of
+/// <see cref="RouteJson.WriteEscalation"/>. Only ids and enumerations: never a name nor free text.
+/// </remarks>
+internal static class FrozenRouteJson
+{
+    /// <summary>The canonical text of <paramref name="frozen"/>.</summary>
+    /// <param name="frozen">The frozen route.</param>
+    /// <param name="referenceLevel">The level of <paramref name="frozen"/> that refers to a key of a policy, or null.</param>
+    /// <param name="reference">What the key said; required with <paramref name="referenceLevel"/>, and only with it.</param>
+    /// <param name="optionalLevelsDeferred">True before the cutover: the optional levels were not applied (06 «Corte de 19h a 4i»).</param>
+    /// <exception cref="ArgumentException">A reference without its level or a level without its reference.</exception>
+    public static string Write(FrozenRoute frozen, byte? referenceLevel, PolicyReferenceValue? reference, bool optionalLevelsDeferred)
+    {
+        ArgumentNullException.ThrowIfNull(frozen);
+        if (referenceLevel.HasValue != reference is not null || (referenceLevel is { } at && frozen.Levels.All(level => level.Level != at)))
+        {
+            throw new ArgumentException("A reference to a policy names its level of the frozen route.", nameof(reference));
+        }
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("levels");
+            foreach (var level in frozen.Levels)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("level", level.Level);
+                writer.WriteString("route", level.Spec.Kind.ToString());
+                if (level.Spec.SpecificUser?.User is { } named)
+                {
+                    writer.WriteString("routeUserId", Id(named.Value));
+                }
+
+                if (level.Level == referenceLevel)
+                {
+                    writer.WriteStartObject("policy");
+                    writer.WriteString("key", reference!.Key);
+                    Nullable(writer, "valueId", reference.ValueId is { } valueId ? Id(valueId) : null);
+                    Nullable(writer, "value", reference.Value);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteString("assignee", level.Assignment.Kind.ToString());
+                var person = level.Assignment.Kind == ApproverKind.HrOfScope ? null : level.Assignment.Approver;
+                Nullable(writer, "employeeId", person?.Employee is { } employee ? Id(employee.Value) : null);
+                Nullable(writer, "userId", person?.User is { } user ? Id(user.Value) : null);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("escalation");
+            writer.WriteRawValue(RouteJson.WriteEscalation(frozen.Escalation), skipInputValidation: true);
+            writer.WriteBoolean("optionalLevelsDeferred", optionalLevelsDeferred);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string Id(Guid id) => id.ToString("D", CultureInfo.InvariantCulture);
+
+    private static void Nullable(Utf8JsonWriter writer, string name, string? value)
+    {
+        if (value is null)
+        {
+            writer.WriteNull(name);
+        }
+        else
+        {
+            writer.WriteString(name, value);
+        }
+    }
+}
