@@ -248,13 +248,7 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         await using (var holder = await identity.Database.OpenAsync(TestDatabase.TenantA))
         {
             await using var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
-            await using (var take = holder.CreateCommand())
-            {
-                take.Transaction = transaction;
-                take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
-                take.Parameters.AddWithValue("@resource", RequestsLocks.Subject(TestDatabase.TenantA, "PunchCorrection", correction));
-                ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
-            }
+            await HoldAsync(holder, transaction, correction);
 
             decision = ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", [], Guid.NewGuid(), ifMatch: null);
             await RequestEndpointsTests.WaitUntilBlockedAsync(identity.Database, holder, decision);
@@ -294,6 +288,61 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         var published2 = (await EventsAsync(identity2.Database)).Skip(events2).ToList();
         published2.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)]);
         Read<ApprovalDecidedV1>(published2[0]).Final.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SUPUESTO_213_a_step_out_of_reach_or_unknown_is_404_without_waiting_for_the_lock_and_one_that_leaves_the_reach_meanwhile_is_404_without_effects()
+    {
+        // Recommendation of the authorized assistant, comment 8231126871: the reach admits a decision before the lock (404 at once, while another connection
+        // still holds it), and is checked again once the step is read under the lock. The authorized decision does wait for it: test (6).
+        await using var setup = await CorrectionAsync();
+        var (identity, api, clock, _, correction, stepId, _, manager) = setup;
+        var (other, _) = await WorkerAsync(identity, api);
+        using var outsider = (await ApprovalDecisionTests.ManagerAsync(identity, api, other)).Client;
+        clock.Now = Decided;
+        var events = (await EventsAsync(identity.Database)).Count;
+        var notes = await NotesAsync(identity.Database);
+        var entries = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count;
+
+        await using (var holder = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
+            await HoldAsync(holder, transaction, correction);
+
+            // A step of the tenant out of the reach of the caller (the manager of another worker) and an id that does not exist: the same 404, both well
+            // before the 10 s the lock would make them wait, while it is still held.
+            var foreign = ApprovalDecisionTests.DecideAsync(outsider, stepId, "approve", [], Guid.NewGuid(), ifMatch: null);
+            (await Task.WhenAny(foreign, Task.Delay(TimeSpan.FromSeconds(5), Token))).ShouldBe(foreign, "a step out of reach never waits for the lock");
+            var unknown = ApprovalDecisionTests.DecideAsync(outsider, Guid.CreateVersion7(), "approve", [], Guid.NewGuid(), ifMatch: null);
+            (await Task.WhenAny(unknown, Task.Delay(TimeSpan.FromSeconds(5), Token))).ShouldBe(unknown, "an unknown id never waits for the lock");
+            (await HeldApplicationLocksAsync(identity.Database)).ShouldBe(1, "the lock was still held when both answered");
+            var (foreignStatus, foreignProblem, _) = await foreign;
+            var (unknownStatus, unknownProblem, _) = await unknown;
+            foreignStatus.ShouldBe(HttpStatusCode.NotFound, foreignProblem.ToJsonString());
+            unknownStatus.ShouldBe(HttpStatusCode.NotFound, unknownProblem.ToJsonString());
+            ((string?)foreignProblem["code"], (string?)foreignProblem["detail"]).ShouldBe(((string?)unknownProblem["code"], (string?)unknownProblem["detail"]), "the same answer");
+
+            // The authorized manager is admitted and waits; meanwhile the step leaves their reach (reassigned to HR of the scope, as A-4 would under the
+            // lock) and the lock is released: read again, the step is no longer theirs, so 404 with nothing written.
+            var waiting = ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", new JsonObject { ["comment"] = "Procede." }, Guid.NewGuid(), ifMatch: null);
+            await RequestEndpointsTests.WaitUntilBlockedAsync(identity.Database, holder, waiting);
+            await using (var move = holder.CreateCommand())
+            {
+                move.Transaction = transaction;
+                move.CommandText = "UPDATE req.ApprovalStep SET AssigneeKind = 'HrOfScope', AssigneeEmployeeId = NULL WHERE Id = @id AND Status = 'Pending';";
+                move.Parameters.AddWithValue("@id", stepId);
+                (await move.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+            }
+
+            await transaction.CommitAsync(Token);
+            var (status, problem, _) = await waiting;
+            status.ShouldBe(HttpStatusCode.NotFound, problem.ToJsonString());
+        }
+
+        Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Status", "AssigneeKind", "DecidedByUserId").ShouldBe(["Pending", "HrOfScope", null]);
+        (await EventsAsync(identity.Database)).Count.ShouldBe(events);
+        (await NotesAsync(identity.Database)).ShouldBe(notes);
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count.ShouldBe(entries);
     }
 
     [Fact]
@@ -413,6 +462,25 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@json", $$"""{"levels":[{"level":1,"assignee":"DirectManager","employeeId":"{{boss:D}}","userId":null}],"backfilled":true}""");
         command.Parameters.AddWithValue("@step", step);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(2, "the step of 19h was still pending and without an instance");
+    }
+
+    // The lock of the subject of the correction, taken by another connection until its transaction ends (as the backfill or a reassignment holds it).
+    private static async Task HoldAsync(SqlConnection holder, SqlTransaction transaction, Guid correction)
+    {
+        await using var take = holder.CreateCommand();
+        take.Transaction = transaction;
+        take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+        take.Parameters.AddWithValue("@resource", RequestsLocks.Subject(TestDatabase.TenantA, "PunchCorrection", correction));
+        ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+    }
+
+    // How many application locks (sp_getapplock) are granted in the database of the test.
+    private static async Task<int> HeldApplicationLocksAsync(TestDatabase database)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE request_status = 'GRANT' AND resource_type = 'APPLICATION' AND resource_database_id = DB_ID();";
+        return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
     // How many sessions of the database of the test wait on an application lock (sp_getapplock).

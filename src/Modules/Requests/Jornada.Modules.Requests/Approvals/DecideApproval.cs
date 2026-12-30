@@ -109,8 +109,9 @@ internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand
 /// over the levels of the current revision: a rejection or the approval of the last level is final; any other approval is not (<c>Final = false</c>) and
 /// opens, in the same transaction and under the lock of the subject, the step of the next level for the approver the frozen route keeps, checked again
 /// (<see cref="FrozenRouteAdvance"/>), with <see cref="ApprovalStepOpenedV1"/>. Every step, with or without an instance, is decided under the lock of its
-/// subject and read again under it before any check; the history of an instance and its frozen <c>require_distinct_approvers</c> are accredited before
-/// anything is written, or the decision fails closed (recommendation of the authorized assistant, comment 8230320059).
+/// subject, once admitted by its reach (a step out of it is 404 at once, without waiting), and read again under it before any check, its reach included;
+/// the history of an instance and its frozen <c>require_distinct_approvers</c> are accredited before anything is written, or the decision fails closed
+/// (recommendations of the authorized assistant, comments 8230320059 and 8231126871).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -161,23 +162,27 @@ internal sealed class DecideApprovalHandler(
     public async Task<Result<ApprovalDecisionView>> Handle(DecideApprovalCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        // Admission (comment 8231126871): a step that does not exist or is out of the reach of the person is 404 at once, without waiting for the lock of
+        // its subject; this is not the authorization, which is checked again under the lock.
         var step = await context.ApprovalSteps.SingleOrDefaultAsync(row => row.Id == command.StepId, cancellationToken).ConfigureAwait(false);
-        if (step is null)
+        if (step is null || !await ReachesAsync(command, step, cancellationToken).ConfigureAwait(false))
         {
             return NotFound();
         }
 
         // Part 4i-3a (recommendation of the authorized assistant, comment 8230320059): every step is decided under the lock of its subject, with or without
         // an instance, as every other writer of its steps (SUPUESTO 199), and read again under it before any check: the backfill (part 4i-2b) may have put a
-        // step of 19h in an instance meanwhile, and its decision may open the next level in this transaction. Every check runs on what is read again.
+        // step of 19h in an instance meanwhile, a reassignment or a change of manager may have moved it, and its decision may open the next level in this
+        // transaction. Every check runs on what is read again: a step that is gone or no longer in the reach of the person is 404, with nothing written.
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A step is of one tenant: the command runs with its tenant in scope.");
         if (!await RequestsLocks.AcquireAsync(context, RequestsLocks.Subject(tenant, step.SubjectType, step.SubjectId), cancellationToken).ConfigureAwait(false))
         {
             throw new InvalidOperationException("The lock of the subject was not granted.");
         }
 
-        await context.Entry(step).ReloadAsync(cancellationToken).ConfigureAwait(false);
-        if (!await ReachesAsync(command, step, cancellationToken).ConfigureAwait(false))
+        var entry = context.Entry(step);
+        await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
+        if (entry.State == EntityState.Detached || !await ReachesAsync(command, step, cancellationToken).ConfigureAwait(false))
         {
             return NotFound();
         }
