@@ -271,6 +271,9 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         await ApprovalInboxTests.SendAsync(worker, Open(ready, ana), TestDatabase.TenantB);
         await DispatchAsync(worker);
         (await SnapshotsAsync(identity.Database), await ApprovalInboxTests.CountAsync(identity.Database)).ShouldBe((1, 1));
+        var stillPending = await PendingAsync(identity.Database);
+        stillPending.Count.ShouldBe(1, "the repeated commands of Ana (in A and in B) were processed, not failed: only Bruno's waits");
+        stillPending.ShouldAllBe(static pending => pending.LastError == "System.InvalidOperationException");
         (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
 
         // The access of Ana delivers her frozen route, without the route; Bruno has none.
