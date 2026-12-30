@@ -277,6 +277,38 @@ public sealed class ApprovalDelegationAccessTests
         (Text(record, "causeEffectiveDate"), Flag(record, "causeMessageWithheld"), Flag(record, "routeWithheld")).ShouldBe((null, false, true));
         (Text(record, "recordedAt"), Text(record, "actorKind"), Flag(record, "actorWithheld")).ShouldBe(("2027-05-06T15:00:00.125Z", "System", false));
         Never(record, Tenant.Value, ManagerAbove.Value);
+
+        // Review 5093276755: a later revision with the columns of its cause and users of its actor. CK_ApprovalRouteSnapshot_Actor rejects those users in
+        // the database today; the access withholds them all the same (defence in depth), and the message of the cause too, and delivers only its date.
+        var causeMessage = Guid.Parse("0199c000-0000-7000-8000-000000000f15");
+        var revised = new ApprovalRouteSnapshotRecord
+        {
+            Id = Guid.Parse("0199c000-0000-7000-8000-000000000f16"),
+            TenantId = Tenant,
+            SubjectModule = snapshot.SubjectModule,
+            SubjectType = snapshot.SubjectType,
+            SubjectId = snapshot.SubjectId,
+            FlowInstanceId = snapshot.FlowInstanceId,
+            SubjectKind = snapshot.SubjectKind,
+            ApprovalRouteId = snapshot.ApprovalRouteId,
+            RouteVersion = snapshot.RouteVersion,
+            Revision = 1,
+            Cause = "ManagerChanged",
+            CauseMessageId = causeMessage,
+            CauseEffectiveDate = new DateOnly(2027, 5, 7),
+            ActorUserId = Hr,
+            OnBehalfOfUserId = BrunoUser,
+            RouteJson = snapshot.RouteJson,
+            RecordedAtUtc = new DateTime(2027, 5, 7, 16, 0, 0, DateTimeKind.Utc),
+            ActorKind = "System",
+        };
+
+        var later = RequestsAccess.Record(revised);
+
+        (Number(later, "revision"), Text(later, "cause")).ShouldBe((1L, "ManagerChanged"));
+        (Text(later, "causeEffectiveDate"), Flag(later, "causeMessageWithheld"), Flag(later, "routeWithheld")).ShouldBe(("2027-05-07", true, true));
+        Flag(later, "actorWithheld").ShouldBe(true);
+        Never(later, Tenant.Value, ManagerAbove.Value, causeMessage, Hr.Value, BrunoUser.Value);
     }
 
     [Fact]
