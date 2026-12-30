@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Outbox;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
@@ -25,7 +26,9 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
     private static readonly Instant Nine = Instant.FromUtc(2027, 1, 15, 15, 0);
     private static readonly Instant Evening = Instant.FromUtc(2027, 1, 16, 2, 0);
     private static readonly Instant Changed = Instant.FromUtc(2027, 1, 16, 18, 0);
-    private static readonly Instant Late = Instant.FromUtc(2027, 1, 17, 5, 0);
+    // The 17th at 19:00 in Mexico City: a local day that is neither the effective date of the change before (the 16th) nor the day in UTC (the 18th), and
+    // before the step is due (comment 8212077361).
+    private static readonly Instant Late = Instant.FromUtc(2027, 1, 18, 1, 0);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -76,7 +79,7 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         (await ForeignStepsAsync(identity.Database, foreign)).ShouldBe([("Pending", "HrOfScope")]);
 
         // The superseded step decides for nobody; a reassignment of the current one appends the revision 2, with the id of the step it supersedes and the
-        // date of the reassignment in the zone of the tenant (the 16th, though it is the 17th in UTC).
+        // date of the reassignment in the zone of the tenant (the 17th, though it is the 18th in UTC and the change before took effect on the 16th).
         (await ApprovalDecisionTests.DecideAsync(admin, stepId, "approve", [], Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.Conflict);
         clock.Now = Late;
         var replacementId = (Guid)replacement["Id"]!;
@@ -87,7 +90,7 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         Pick(steps[^1], "Status", "AssigneeKind", "FlowInstanceId", "RouteRevision").ShouldBe(["Pending", "HrOfScope", flow, 2]);
         revisions = await SnapshotsAsync(identity.Database, TestDatabase.TenantA, flow);
         Pick(revisions[^1], "Revision", "Cause", "CauseMessageId", "CauseEffectiveDate", "ActorKind", "ActorUserId")
-            .ShouldBe([2, "ManagerChanged", replacementId, new DateTime(2027, 1, 16), "System", null]);
+            .ShouldBe([2, "ManagerChanged", replacementId, new DateTime(2027, 1, 17), "System", null]);
         revisions[^1]["RouteJson"].ShouldBe(Route("HrOfScope", null));
 
         // The same ManagerChangedV1 again, after its inbox forgot it (7 days): the state alone would give the step to the manager again; its revision says
@@ -183,6 +186,49 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         (await CountAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task PA_F2_004_65_a_first_ManagerChangedV1_whose_id_is_the_id_of_a_step_of_the_tenant_fails_closed_and_the_id_of_a_step_of_another_tenant_does_not()
+    {
+        // Recommendation of the authorized assistant (comment 8212077361): the origin is checked before a first cause of an event is taken, not only on a
+        // repetition. A message whose id is the id of a step of the tenant moves nothing and writes nothing; the same event under an id that only tenant B
+        // gives a step is authentic for A (B is never read) and is delivered.
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var (_, former, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        var plain = await CopyAsync(identity.Database, stepId, "Level = 1");
+        var plainStep = (Guid)(await StepsAsync(identity.Database, plain)).ShouldHaveSingleItem()["Id"]!;
+        var flow = await FreezeAsync(identity.Database, TestDatabase.TenantA, stepId, Route("DirectManager", former));
+        var foreign = await ForeignStepAsync(identity.Database, employee);
+
+        clock.Now = Changed;
+        using var admin = await AdminAsync(identity, api);
+        var (_, successor, _) = await AssignAsync(identity, api, admin, employee, "2027-01-16");
+        var message = (await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ManagerChangedV1)).MessageId;
+        await RenameAsync(identity.Database, message, plainStep);
+        var audit = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count;
+
+        await DispatchAsync(identity.Database, clock);
+        var failed = (await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ManagerChangedV1));
+        (failed.ProcessedAtUtc, failed.LastError is null).ShouldBe((null, false), "the delivery fails and is retried");
+        Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Status", "AssigneeEmployeeId", "RouteRevision").ShouldBe(["Pending", former, 0]);
+        Pick((await StepsAsync(identity.Database, plain)).ShouldHaveSingleItem(), "Status", "AssigneeEmployeeId").ShouldBe(["Pending", former], "its transaction rolls back");
+        (await CountAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(1, "only the opening");
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count.ShouldBe(audit);
+
+        // The same event under the id of the step of tenant B: an authentic first cause for A, delivered with its revision 1.
+        await RenameAsync(identity.Database, plainStep, foreign);
+        await DeliverAsync(identity.Database, clock);
+        var revisions = await SnapshotsAsync(identity.Database, TestDatabase.TenantA, flow);
+        Pick(revisions.Single(static row => (int)row["Revision"]! == 1), "Cause", "CauseMessageId").ShouldBe(["ManagerChanged", foreign]);
+        Pick((await StepsAsync(identity.Database, correction))[^1], "Status", "AssigneeEmployeeId", "RouteRevision").ShouldBe(["Pending", successor, 1]);
+    }
+
     /// <summary>The canonical text of a frozen route of a correction whose level 1 the key gives to the direct manager, resolved as given.</summary>
     private static string Route(string assignee, Guid? employee) =>
         $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"{{{assignee}}}","employeeId":{{{(employee is { } id ? $"\"{id:D}\"" : "null")}}},"userId":null}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null},"optionalLevelsDeferred":true}""";
@@ -249,6 +295,30 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM req.ApprovalRouteSnapshot;";
         return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    // The pending event under another id, available again (as the owner): the id a producer could have given it.
+    private static async Task RenameAsync(TestDatabase database, Guid message, Guid id)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE outbox.OutboxMessage SET MessageId = @id, Attempts = 0, AvailableAtUtc = SYSUTCDATETIME(), LastError = NULL
+            WHERE MessageId = @message AND ProcessedAtUtc IS NULL;
+            """;
+        command.Parameters.AddWithValue("@message", message);
+        command.Parameters.AddWithValue("@id", id);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    // The outbox dispatched once over every message available, without asserting how each delivery ended.
+    private static async Task DispatchAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
+    {
+        await using var worker = ApprovalInboxTests.Worker(database, clock);
+        var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
+        while (await dispatcher.DispatchBatchAsync(Token) > 0)
+        {
+        }
     }
 
     // The message delivered again, as the outbox may after its inbox forgot it: its rows of outbox.InboxMessage go and it waits again (as the owner).

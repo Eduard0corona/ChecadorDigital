@@ -35,21 +35,19 @@ internal static class RouteRevisions
     /// <summary>
     /// Whether a <c>ManagerChangedV1</c> already made a revision of <paramref name="flow"/>: a repetition (<c>SUPUESTO</c> 201). The id of a step of the
     /// tenant is never a <c>MessageId</c> (<c>SUPUESTO</c> 197: a reassignment uses the id of the step it supersedes), so a message whose id is the id of a
-    /// step collides with the evidence of a reassignment and fails closed instead of being taken for a repetition (recommendation of the authorized
-    /// assistant, comment 8211473331).
+    /// step has an origin that cannot be told apart and fails closed, on its first delivery as on a repetition: it neither writes a revision nor counts as
+    /// a repetition (recommendations of the authorized assistant, comments 8211473331 and 8212077361). A step of another tenant is never read.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The id of the message is the id of a step: the origins of the evidence collide.</exception>
+    /// <exception cref="InvalidOperationException">The id of the message is the id of a step of the tenant: the origins of the evidence collide.</exception>
     public static async Task<bool> RepeatedAsync(RequestsDbContext context, Guid flow, Guid message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!await SeenAsync(context, flow, message, cancellationToken).ConfigureAwait(false))
+        if (await context.ApprovalSteps.AnyAsync(step => step.Id == message, cancellationToken).ConfigureAwait(false))
         {
-            return false;
+            throw new InvalidOperationException("The id of a message is the id of a step: the origin of the evidence cannot be told apart.");
         }
 
-        return await context.ApprovalSteps.AnyAsync(step => step.Id == message, cancellationToken).ConfigureAwait(false)
-            ? throw new InvalidOperationException("The evidence of a revision names a step and a message at once.")
-            : true;
+        return await SeenAsync(context, flow, message, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The current revision of <paramref name="flow"/> (the greatest committed), or null when the instance has none.</summary>
