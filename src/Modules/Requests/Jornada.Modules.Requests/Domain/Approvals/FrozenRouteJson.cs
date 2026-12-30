@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Jornada.Modules.Requests.Domain.Approvals;
 
@@ -117,6 +118,38 @@ internal static class FrozenRouteJson
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    /// <summary>
+    /// The canonical text of the next revision of a frozen route after a resolution again of RN-205 (06 ENT-ApprovalRouteSnapshot, "copia sin cambios los
+    /// niveles ya decididos [...] y solo resuelve otra vez los pendientes"; BLK-F2-004 part 4i-2a, <c>SUPUESTO</c> 198 of the note): the text of the
+    /// revision before, with only <c>assignee</c>, <c>employeeId</c> and <c>userId</c> of <paramref name="level"/> changed to <paramref name="next"/>. What
+    /// the level says (<c>route</c>, <c>routeUserId</c>, <c>policy</c>), the other levels, the rule of escalation and <c>optionalLevelsDeferred</c> stay as
+    /// they were, in the same order, so the text is the one <see cref="Write"/> gives for the same route with that approver. Pure.
+    /// </summary>
+    /// <param name="routeJson">The canonical text of the current revision (<see cref="Write"/>).</param>
+    /// <param name="level">The level of the pending step that is replaced.</param>
+    /// <param name="next">Who the new step waits for; a frozen route never keeps a delegation.</param>
+    /// <exception cref="ArgumentException">A text that is not a frozen route, or one without <paramref name="level"/> (it fails closed).</exception>
+    public static string Reassign(string routeJson, byte level, Assignment next)
+    {
+        ArgumentNullException.ThrowIfNull(routeJson);
+        ArgumentNullException.ThrowIfNull(next);
+        var root = JsonNode.Parse(routeJson) as JsonObject ?? throw new ArgumentException("A frozen route is an object.", nameof(routeJson));
+        var matches = (root["levels"] as JsonArray)?.OfType<JsonObject>()
+            .Where(node => node["level"] is JsonValue value && value.TryGetValue<int>(out var number) && number == level)
+            .Take(2)
+            .ToList();
+        if (matches is not [var target])
+        {
+            throw new ArgumentException("The frozen route has the level of the step once.", nameof(level));
+        }
+
+        var person = next.Kind == ApproverKind.HrOfScope ? null : next.Approver;
+        target["assignee"] = next.Kind.ToString();
+        target["employeeId"] = person?.Employee is { } employee ? Id(employee.Value) : null;
+        target["userId"] = person?.User is { } user ? Id(user.Value) : null;
+        return root.ToJsonString();
     }
 
     private static string Id(Guid id) => id.ToString("D", CultureInfo.InvariantCulture);

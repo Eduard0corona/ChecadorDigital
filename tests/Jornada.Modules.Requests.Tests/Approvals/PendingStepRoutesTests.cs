@@ -120,9 +120,11 @@ public sealed class PendingStepRoutesTests
         var consumer = new ManagerChangedConsumer(dispatcher);
         var day = new LocalDate(2027, 5, 10);
 
-        await consumer.HandleAsync(new ManagerChangedV1(W, day, [ManagerAssignmentField.ManagerEmployeeId]), Context(), TestContext.Current.CancellationToken);
+        var context = Context();
+        await consumer.HandleAsync(new ManagerChangedV1(W, day, [ManagerAssignmentField.ManagerEmployeeId]), context, TestContext.Current.CancellationToken);
 
-        dispatcher.Sent.ShouldBe([new RerouteAfterManagerChangeCommand(W, day)]);
+        // With the MessageId of the delivery: the CauseMessageId of the revisions it appends (part 4i-2a).
+        dispatcher.Sent.ShouldBe([new RerouteAfterManagerChangeCommand(W, day, context.MessageId)]);
     }
 
     [Fact]
