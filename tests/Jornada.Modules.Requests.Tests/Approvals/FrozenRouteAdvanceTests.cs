@@ -2,6 +2,7 @@ using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Requests.Approvals;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Domain.Approvals;
+using Jornada.SharedKernel;
 using static Jornada.Modules.Requests.Tests.Approvals.Fixtures;
 
 namespace Jornada.Modules.Requests.Tests.Approvals;
@@ -113,19 +114,157 @@ public sealed class FrozenRouteAdvanceTests
         var opened = FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true, new DistinctApproversValue(ValueId, false, false));
         opened.ShouldBe(
             """{"levels":[{"level":1,"route":"DirectManager","assignee":"DirectManager","employeeId":"00000000-0000-7000-8000-000000000002","userId":null},{"level":2,"route":"SpecificUser","routeUserId":"00000000-0000-7000-9000-000000000007","assignee":"SpecificUser","employeeId":"00000000-0000-7000-8000-000000000007","userId":"00000000-0000-7000-9000-000000000007"}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":[],"leadBeforeStart":null},"optionalLevelsDeferred":true,"distinctApprovers":{"key":"Approval.require_distinct_approvers","valueId":"0199c000-0000-7000-8000-0000000004a2","value":false,"provisional":false}}""");
-        FrozenRouteJson.RequireDistinctApprovers(opened).ShouldBeFalse();
+        FrozenRouteJson.RequireDistinctApprovers(opened, rootBackfilled: false, []).ShouldBeFalse("an explicit false is legitimate");
 
-        // A revision keeps it (RN-205 copies the text), so every resolution of the instance reads the same value.
-        FrozenRouteJson.RequireDistinctApprovers(FrozenRouteJson.Reassign(opened, 1, Manager(G))).ShouldBeFalse();
+        // A revision keeps it (RN-205 and the backfill copy the text, never the revision 0), so every resolution of the instance reads the same value.
+        FrozenRouteJson.RequireDistinctApprovers(opened, rootBackfilled: false, [FrozenRouteJson.Reassign(opened, 1, Manager(G))]).ShouldBeFalse();
+        FrozenRouteJson.RequireDistinctApprovers(opened, rootBackfilled: false, [FrozenRouteJson.Reconstruct(opened, 2, Assignment.Hr)]).ShouldBeFalse();
 
         var provisional = FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true, new DistinctApproversValue(null, true, true));
         provisional.ShouldEndWith(""","distinctApprovers":{"key":"Approval.require_distinct_approvers","valueId":null,"value":true,"provisional":true}}""");
-        FrozenRouteJson.RequireDistinctApprovers(provisional).ShouldBeTrue();
+        FrozenRouteJson.RequireDistinctApprovers(provisional, rootBackfilled: false, []).ShouldBeTrue();
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true, new DistinctApproversValue(null, false, true)));
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true, new DistinctApproversValue(ValueId, true, true)));
 
-        // A text without it (before part 4i-3a, or Backfilled) reads the strictest value; a malformed one fails closed.
-        FrozenRouteJson.RequireDistinctApprovers(FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true)).ShouldBeTrue();
-        FrozenRouteJson.RequireDistinctApprovers(FrozenRouteJson.Backfilled([(1, Manager(M))])).ShouldBeTrue();
-        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(opened.Replace("\"value\":false", "\"value\":\"false\"", StringComparison.Ordinal)));
-        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers("""{"levels":[],"distinctApprovers":true}"""));
+        // A Backfilled revision 0 reads the strictest value without it; a malformed one fails closed.
+        FrozenRouteJson.RequireDistinctApprovers(FrozenRouteJson.Backfilled([(1, Manager(M))]), rootBackfilled: true, []).ShouldBeTrue();
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(opened.Replace("\"value\":false", "\"value\":\"false\"", StringComparison.Ordinal), false, []));
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers("""{"levels":[],"distinctApprovers":true}""", false, []));
     }
+
+    [Fact]
+    public void SUPUESTO_216_the_frozen_require_distinct_approvers_is_accredited_whole_from_the_revision_0_and_every_later_revision_keeps_it()
+    {
+        // Recommendation of the authorized assistant, comment 8230320059. Controls: an explicit false, a provisional true, a default true without valueId.
+        var opened = FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true, new DistinctApproversValue(ValueId, false, false));
+        FrozenRouteJson.RequireDistinctApprovers(opened, false, []).ShouldBeFalse();
+        var byDefault = FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true, new DistinctApproversValue(null, true, false));
+        FrozenRouteJson.RequireDistinctApprovers(byDefault, false, []).ShouldBeTrue();
+
+        // A revision 0 Opened without the property fails closed (no environment froze routes before part 4i-3a); a Backfilled one reads true, and only
+        // with its mark; a Backfilled one never carries it (the backfill never writes it), and an Opened one never carries the mark.
+        var legacy = FrozenRouteJson.Write(TwoLevels, null, null, optionalLevelsDeferred: true);
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(legacy, false, []));
+        var backfilled = FrozenRouteJson.Backfilled([(1, Manager(M))]);
+        FrozenRouteJson.RequireDistinctApprovers(backfilled, true, []).ShouldBeTrue();
+        FrozenRouteJson.RequireDistinctApprovers(backfilled, true, [FrozenRouteJson.Reconstruct(backfilled, 1, Manager(G))]).ShouldBeTrue("control: a later revision without it");
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(backfilled, false, []), "the mark of the backfill on an Opened revision 0");
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(legacy, true, []), "a Backfilled revision 0 without its mark");
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(
+            backfilled.Replace("\"backfilled\":true", "\"backfilled\":true,\"distinctApprovers\":" + Distinct("null", "true", "false"), StringComparison.Ordinal), true, []));
+
+        // Malformed: each rule of the shape, with the same text otherwise as the control.
+        string With(string distinct) => opened[..opened.IndexOf(",\"distinctApprovers\"", StringComparison.Ordinal)] + ",\"distinctApprovers\":" + distinct + "}";
+        FrozenRouteJson.RequireDistinctApprovers(With(Distinct($"\"{ValueId:D}\"", "false", "false")), false, []).ShouldBeFalse("control of the same shape");
+        string[] malformed =
+        [
+            "true",
+            "{}",
+            Distinct("null", "true", "false")[..^1] + ",\"extra\":1}",
+            """{"key":"Approval.require_distinct_approvers","valueId":null,"value":true}""",
+            """{"key":"Approval.require_distinct_approvers","value":true,"provisional":false,"other":null}""",
+            Distinct("null", "true", "false").Replace("Approval.require_distinct_approvers", "approval.require_distinct_approvers", StringComparison.Ordinal),
+            Distinct("null", "true", "false").Replace("\"Approval.require_distinct_approvers\"", "1", StringComparison.Ordinal),
+            Distinct("\"not-an-id\"", "false", "false"),
+            Distinct($"\"{ValueId:N}\"", "false", "false"),
+            Distinct("1", "false", "false"),
+            Distinct("null", "\"true\"", "false"),
+            Distinct("null", "1", "false"),
+            Distinct("null", "true", "null"),
+            Distinct("null", "false", "true"),
+            Distinct($"\"{ValueId:D}\"", "true", "true"),
+        ];
+        foreach (var distinct in malformed)
+        {
+            Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(With(distinct), false, []), distinct);
+        }
+
+        // A later revision with another value or another provenance than the revision 0, or without it, fails closed; the identical object passes.
+        var reassigned = FrozenRouteJson.Reassign(opened, 1, Manager(G));
+        FrozenRouteJson.RequireDistinctApprovers(opened, false, [reassigned, FrozenRouteJson.Reassign(reassigned, 2, Assignment.Hr)]).ShouldBeFalse();
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(opened, false, [reassigned.Replace("\"value\":false", "\"value\":true", StringComparison.Ordinal)]));
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(opened, false, [reassigned.Replace($"\"{ValueId:D}\"", "null", StringComparison.Ordinal)]));
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(opened, false, [FrozenRouteJson.Reassign(legacy, 1, Manager(G))]));
+        Should.Throw<ArgumentException>(() => FrozenRouteJson.RequireDistinctApprovers(backfilled, true, [FrozenRouteJson.Reconstruct(backfilled, 1, Manager(G))[..^1] + "," + "\"distinctApprovers\":" + Distinct("null", "true", "false") + "}"]));
+
+        // The value is read from the revision 0, never from the current revision: a later revision never turns it off.
+        FrozenRouteJson.RequireDistinctApprovers(byDefault, false, [FrozenRouteJson.Reassign(byDefault, 1, Manager(G))]).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void SUPUESTO_214_an_approver_known_only_by_their_record_abstains_to_HR_when_an_earlier_decider_has_no_record_that_resolves_today()
+    {
+        // Recommendation of the authorized assistant, comment 8230320059: the record of today only adds a conflict, it never proves two people different.
+        var unresolved = new Party(User(9), null);
+        FrozenRouteAdvance.Revalidate(Manager(G), Conflicts, [unresolved], requireDistinctApprovers: true, approverActive: true).ShouldBe(Assignment.Hr);
+
+        // Controls of the same shape: the earlier decider with a record of today that is another one keeps the frozen manager; without
+        // require_distinct_approvers nothing is compared; an approver named by their user is told apart by the user kept with the decision.
+        FrozenRouteAdvance.Revalidate(Manager(G), Conflicts, [Person(K)], requireDistinctApprovers: true, approverActive: true).ShouldBe(Manager(G));
+        FrozenRouteAdvance.Revalidate(Manager(G), Conflicts, [unresolved], requireDistinctApprovers: false, approverActive: true).ShouldBe(Manager(G));
+        var named = new Assignment(ApproverKind.SpecificUser, S);
+        FrozenRouteAdvance.Revalidate(named, Conflicts, [unresolved], requireDistinctApprovers: true, approverActive: true).ShouldBe(named);
+        FrozenRouteAdvance.Revalidate(named, Conflicts, [new Party(S.User, null)], requireDistinctApprovers: true, approverActive: true).ShouldBe(Assignment.Hr);
+    }
+
+    [Fact]
+    public void SUPUESTO_215_the_history_of_the_instance_is_accredited_before_deciding_and_an_approval_is_never_inferred()
+    {
+        // Recommendation of the authorized assistant, comment 8230320059. Control: level 1 approved by K, a replacement of RN-205 superseded, level 2 pending.
+        var level2 = Step(2, InstanceStepStatus.Pending);
+        var approved = Step(1, InstanceStepStatus.Approved, User(6));
+        var superseded = Step(1, InstanceStepStatus.Superseded);
+        FrozenRouteAdvance.AccreditHistory(level2, [superseded, approved, level2], 2).ShouldBe([User(6)]);
+        var first = Step(1, InstanceStepStatus.Pending);
+        FrozenRouteAdvance.AccreditHistory(first, [superseded, first], 2).ShouldBeEmpty();
+        var level3 = Step(3, InstanceStepStatus.Pending);
+        FrozenRouteAdvance.AccreditHistory(level3, [Step(2, InstanceStepStatus.Approved, User(6)), approved, level3], 3).ShouldBe([User(6), User(6)], "in order of level");
+
+        IReadOnlyCollection<InstanceStep>[] broken =
+        [
+            [level2],
+            [superseded, level2],
+            [approved with { SubjectEmployeeId = K }, level2],
+            [approved with { RequesterUserId = User(8) }, level2],
+            [approved with { SubjectId = Guid.CreateVersion7() }, level2],
+            [approved with { SubjectType = "Other" }, level2],
+            [approved with { SubjectModule = "Other" }, level2],
+            [approved, Step(1, InstanceStepStatus.Rejected, User(8)), level2],
+            [approved, Step(1, InstanceStepStatus.Cancelled), level2],
+            [approved, Step(1, InstanceStepStatus.Approved, User(8)), level2],
+            [approved with { DecidedBy = null }, level2],
+            [approved with { DecidedAtUtc = null }, level2],
+            [approved, Step(2, InstanceStepStatus.Approved, User(8)), level2],
+            [approved, Step(3, InstanceStepStatus.Approved, User(8)), level2],
+            [approved, Step(1, InstanceStepStatus.Pending), level2],
+            [approved],
+            [approved, level2, level2],
+        ];
+        foreach (var instance in broken)
+        {
+            var refusal = Should.Throw<InvalidOperationException>(() => FrozenRouteAdvance.AccreditHistory(level2, instance, 2));
+            refusal.Message.ShouldNotContain(level2.Id.ToString(), Case.Insensitive, "the message names no id");
+        }
+
+        Should.Throw<InvalidOperationException>(() => FrozenRouteAdvance.AccreditHistory(level2, [approved, level2], 1), "a level the revision does not have");
+        Should.Throw<InvalidOperationException>(() => FrozenRouteAdvance.AccreditHistory(level2 with { Status = InstanceStepStatus.Approved }, [approved, level2], 2));
+    }
+
+    private static readonly Guid Subject = Guid.Parse("0199c000-0000-7000-8000-0000000004a3");
+
+    private static InstanceStep Step(byte level, InstanceStepStatus status, UserId? decidedBy = null) => new(
+        Guid.CreateVersion7(),
+        "TimeTracking",
+        "PunchCorrection",
+        Subject,
+        W,
+        User(1),
+        level,
+        status,
+        decidedBy,
+        decidedBy is null ? null : new DateTime(2027, 1, 16, 3, 30, 0, DateTimeKind.Utc));
+
+    // The "distinctApprovers" object with its key and the given valueId, value and provisional, as JSON texts.
+    private static string Distinct(string valueId, string value, string provisional) =>
+        $$"""{"key":"Approval.require_distinct_approvers","valueId":{{valueId}},"value":{{value}},"provisional":{{provisional}}}""";
 }

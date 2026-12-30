@@ -3,7 +3,10 @@ using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Persistence;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -78,6 +81,12 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         await DeliverAsync(identity.Database, clock);
         (await EventsAsync(identity.Database)).Skip(events).ShouldAllBe(static message => message.ProcessedAtUtc != null && message.LastError == null);
 
+        // Review 5101453147: the correction was not applied after level 1 (it still waits for approval, no answer of the approver, no new event of it).
+        var correctionEvents = (await ApprovalApplicationTests.StepsAsync(identity.Database, correction)).Count;
+        Pick(await PunchCorrectionAsync(identity.Database, correction), "Status", "AppliedAtUtc").ShouldBe(["PendingApproval", null]);
+        (await ApprovalApplicationTests.StepsAsync(identity.Database, correction)).ShouldNotContain(static row => (string?)row["EventType"] == "ApprovedAsIs");
+        (await EventsAsync(identity.Database)).ShouldNotContain(static message => message.Type == nameof(CorrectionRespondedV1));
+
         // The approval of the last level ends the flow: final, and nothing more opens.
         var (last, lastView, _) = await ApprovalDecisionTests.DecideAsync(admin, next, "approve", [], Guid.NewGuid(), ifMatch: null);
         last.ShouldBe(HttpStatusCode.OK, lastView.ToJsonString());
@@ -85,6 +94,27 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         published = (await EventsAsync(identity.Database)).Skip(events + 2).ToList();
         published.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)]);
         (Read<ApprovalDecidedV1>(published[0]).StepId, Read<ApprovalDecidedV1>(published[0]).Final).ShouldBe((next, true));
+
+        // Review 5101453147: delivered, the final decision applies the correction exactly once, as an acceptance by the approver of the last level.
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        Pick(await PunchCorrectionAsync(identity.Database, correction), "Status").ShouldBe(["Accepted"]);
+        var applied = await ApprovalApplicationTests.StepsAsync(identity.Database, correction);
+        applied.Count.ShouldBe(correctionEvents + 1);
+        applied.Where(static row => (string?)row["EventType"] == "ApprovedAsIs").ShouldHaveSingleItem()["ActorUserId"].ShouldBe(adminUser);
+        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(CorrectionRespondedV1)).ShouldBe(1);
+        var chain = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count;
+
+        // The same final decision delivered again (the inbox of TimeTracking receives it once more): still applied once.
+        var again = Read<ApprovalDecidedV1>(published[0]);
+        await using (var worker = ApprovalInboxTests.Worker(identity.Database, clock))
+        {
+            await ApprovalInboxTests.SendAsync(worker, again);
+        }
+
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        (await ApprovalApplicationTests.StepsAsync(identity.Database, correction)).Count.ShouldBe(applied.Count);
+        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(CorrectionRespondedV1)).ShouldBe(1);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(chain);
 
         // The step of 19h, without an instance, is untouched by it; tenant B neither.
         Pick((await StepsAsync(identity.Database, plain)).ShouldHaveSingleItem(), "Status", "FlowInstanceId").ShouldBe(["Pending", null]);
@@ -203,6 +233,211 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
             .ShouldBe([(byte)2, "HrOfScope", null], "a named user no longer active never receives the step");
     }
 
+    [Fact]
+    public async Task SUPUESTO_213_a_step_the_backfill_puts_in_an_instance_while_it_is_being_decided_is_decided_under_the_lock_as_a_step_of_that_instance()
+    {
+        // Recommendation of the authorized assistant, comment 8230320059: every step is decided under the lock of its subject, read again under it. Another
+        // connection holds the lock (as the backfill does), the decision waits for it, and meanwhile the step of 19h is put in a Backfilled instance of one
+        // level, as part 4i-2b writes it; once committed, the decision reads the step again and follows its instance: the only level, so it is final.
+        await using var setup = await CorrectionAsync();
+        var (identity, _, clock, _, correction, stepId, boss, manager) = setup;
+        var events = (await EventsAsync(identity.Database)).Count;
+        clock.Now = Decided;
+        var flow = Guid.CreateVersion7();
+        Task<(HttpStatusCode Status, JsonObject Body, string? ETag)> decision;
+        await using (var holder = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
+            await using (var take = holder.CreateCommand())
+            {
+                take.Transaction = transaction;
+                take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+                take.Parameters.AddWithValue("@resource", RequestsLocks.Subject(TestDatabase.TenantA, "PunchCorrection", correction));
+                ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+            }
+
+            decision = ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", [], Guid.NewGuid(), ifMatch: null);
+            await RequestEndpointsTests.WaitUntilBlockedAsync(identity.Database, holder, decision);
+            (await WaitingApplicationLocksAsync(identity.Database)).ShouldBe(1, "the decision waits on the lock of the subject, before reading anything else");
+            Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Status", "FlowInstanceId").ShouldBe(["Pending", null]);
+
+            await BackfillAsync(holder, transaction, stepId, flow, boss);
+            await transaction.CommitAsync(Token);
+        }
+
+        var (status, view, _) = await decision;
+        status.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
+        Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Status", "FlowInstanceId", "RouteRevision").ShouldBe(["Approved", flow, 0]);
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantA, flow)).Select(static row => row["Cause"]).ShouldBe(["Backfilled"]);
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)], "the last level of its instance opens nothing");
+        (Read<ApprovalDecidedV1>(published[0]).StepId, Read<ApprovalDecidedV1>(published[0]).Final).ShouldBe((stepId, true));
+        var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Single(static entry => entry.Action == "ApprovalApproved");
+        JsonNode.Parse(audited.ScopeJson!)!.AsObject().ContainsKey("nextStepId").ShouldBeFalse();
+
+        // Control of the same shape, without the race: the step put in the same kind of instance before it is decided decides the same way, at once.
+        await using var calm = await CorrectionAsync();
+        var (identity2, _, clock2, _, correction2, stepId2, boss2, manager2) = calm;
+        var flow2 = Guid.CreateVersion7();
+        await using (var connection = await identity2.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(Token);
+            await BackfillAsync(connection, transaction, stepId2, flow2, boss2);
+            await transaction.CommitAsync(Token);
+        }
+
+        var events2 = (await EventsAsync(identity2.Database)).Count;
+        clock2.Now = Decided;
+        var (status2, view2, _) = await ApprovalDecisionTests.DecideAsync(manager2, stepId2, "approve", [], Guid.NewGuid(), ifMatch: null);
+        status2.ShouldBe(HttpStatusCode.OK, view2.ToJsonString());
+        Pick((await StepsAsync(identity2.Database, correction2)).ShouldHaveSingleItem(), "Status", "FlowInstanceId", "RouteRevision").ShouldBe(["Approved", flow2, 0]);
+        var published2 = (await EventsAsync(identity2.Database)).Skip(events2).ToList();
+        published2.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)]);
+        Read<ApprovalDecidedV1>(published2[0]).Final.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SUPUESTO_215_a_history_of_the_instance_that_cannot_be_accredited_fails_closed_without_writing_and_a_coherent_one_decides()
+    {
+        // Recommendation of the authorized assistant, comment 8230320059: under the lock and before writing, every step of the instance is of the same
+        // holder, each earlier level has exactly one approval with who and when, and the instance has not ended. Level 2 (HR) is the pending step.
+        var other = Guid.CreateVersion7();
+
+        // Control: level 1 approved once by another user, of the same holder; the last level decides and ends the flow.
+        await using (var setup = await LevelTwoAsync())
+        {
+            await ApprovedAsync(setup, "Approved", other);
+            var (identity, _, _, _, correction, stepId, _, _) = setup.Setup;
+            var (status, view, _) = await ApprovalDecisionTests.DecideAsync(setup.Admin, stepId, "approve", [], Guid.NewGuid(), ifMatch: null);
+            status.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
+            (await StatusAsync(identity.Database, stepId)).ShouldBe("Approved");
+            var final = Read<ApprovalDecidedV1>((await EventsAsync(identity.Database)).Last(static message => message.Type == nameof(ApprovalDecidedV1)));
+            (final.StepId, final.Final).ShouldBe((stepId, true));
+            (await StepsAsync(identity.Database, correction)).Count.ShouldBe(2, "nothing more opens");
+        }
+
+        // (1) The last level pending without the approval of level 1.
+        await RefusedAsync(static _ => Task.CompletedTask);
+
+        // (2) A step of the instance of another holder (the employee record of the boss), approved at level 1.
+        await RefusedAsync(setup => ApprovedAsync(setup, "Approved", other, holder: setup.Setup.Boss));
+
+        // (3) A rejection already in the instance, beside an approval of level 1.
+        await RefusedAsync(async setup =>
+        {
+            await ApprovedAsync(setup, "Approved", other);
+            await ApprovedAsync(setup, "Rejected", Guid.CreateVersion7());
+        });
+
+        // (4) Two approvals of level 1: whose decision it was cannot be told.
+        await RefusedAsync(async setup =>
+        {
+            await ApprovedAsync(setup, "Approved", other);
+            await ApprovedAsync(setup, "Approved", Guid.CreateVersion7());
+        });
+    }
+
+    // The decision of level 2 after arrange: 500 InternalError without naming the instance, the step still pending, and no event, note nor entry.
+    private async Task RefusedAsync(Func<LevelTwo, Task> arrange)
+    {
+        await using var setup = await LevelTwoAsync();
+        await arrange(setup);
+        var (identity, _, _, _, _, stepId, _, _) = setup.Setup;
+        var events = (await EventsAsync(identity.Database)).Count;
+        var notes = await NotesAsync(identity.Database);
+        var entries = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count;
+
+        var (status, view, _) = await ApprovalDecisionTests.DecideAsync(
+            setup.Admin, stepId, "approve", new JsonObject { ["comment"] = "Procede." }, Guid.NewGuid(), ifMatch: null);
+        status.ShouldBe(HttpStatusCode.InternalServerError, view.ToJsonString());
+        ((string?)view["code"]).ShouldBe("InternalError");
+        view.ToJsonString().ShouldNotContain(setup.Flow.ToString(), Case.Insensitive, "the answer never names the instance");
+        (await StatusAsync(identity.Database, stepId)).ShouldBe("Pending");
+        (await EventsAsync(identity.Database)).Count.ShouldBe(events);
+        (await NotesAsync(identity.Database)).ShouldBe(notes);
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count.ShouldBe(entries);
+    }
+
+    // A correction whose step is the pending level 2 (HR) of an instance of two levels, and an administrator who is HR of its scope.
+    private async Task<LevelTwo> LevelTwoAsync()
+    {
+        var setup = await CorrectionAsync();
+        var (_, admin) = await AdminAsync(setup.Identity, setup.Api);
+        var flow = await FreezeAsync(setup.Identity.Database, TestDatabase.TenantA, setup.StepId, TwoLevels(Manager(setup.Boss), Hr));
+        await using (var connection = await setup.Identity.Database.OpenAsync(TestDatabase.TenantA))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE req.ApprovalStep SET Level = 2, AssigneeKind = 'HrOfScope', AssigneeEmployeeId = NULL WHERE Id = @id;";
+            command.Parameters.AddWithValue("@id", setup.StepId);
+            (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        setup.Clock.Now = Decided;
+        return new LevelTwo(setup, admin, flow);
+    }
+
+    // A decided step of level 1 in the instance of the pending step, of its holder or of the one given, decided by the user given half an hour before.
+    private static async Task ApprovedAsync(LevelTwo setup, string status, Guid decidedBy, Guid? holder = null)
+    {
+        await using var connection = await setup.Setup.Identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO req.ApprovalStep (Id, TenantId, SubjectModule, SubjectType, SubjectId, SubjectEmployeeId, RequesterUserId, Level, AssigneeKind,
+                Status, DueAtUtc, EscalationLevel, DecidedByUserId, DecidedAtUtc, SummaryJson, FlowInstanceId, RouteRevision)
+            SELECT @id, TenantId, SubjectModule, SubjectType, SubjectId, COALESCE(@holder, SubjectEmployeeId), RequesterUserId, 1, 'HrOfScope',
+                @status, DueAtUtc, 0, @user, '2027-01-16T03:00:00', SummaryJson, FlowInstanceId, RouteRevision
+            FROM req.ApprovalStep WHERE Id = @step;
+            """;
+        command.Parameters.AddWithValue("@id", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@holder", (object?)holder ?? DBNull.Value).SqlDbType = System.Data.SqlDbType.UniqueIdentifier;
+        command.Parameters.AddWithValue("@status", status);
+        command.Parameters.AddWithValue("@user", decidedBy);
+        command.Parameters.AddWithValue("@step", setup.Setup.StepId);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    // The revision 0 Backfilled of one level for the pending step of 19h, and the step in it, in the transaction given (as part 4i-2b writes them).
+    private static async Task BackfillAsync(SqlConnection connection, SqlTransaction transaction, Guid step, Guid flow, Guid boss)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO req.ApprovalRouteSnapshot (Id, TenantId, SubjectModule, SubjectType, SubjectId, FlowInstanceId, SubjectKind, Revision, Cause, RouteJson,
+                RecordedAtUtc, ActorKind)
+            SELECT @id, TenantId, SubjectModule, SubjectType, SubjectId, @flow, 'PunchCorrection', 0, 'Backfilled', @json, SYSUTCDATETIME(), 'System'
+            FROM req.ApprovalStep WHERE Id = @step AND Status = 'Pending' AND FlowInstanceId IS NULL;
+            UPDATE req.ApprovalStep SET FlowInstanceId = @flow, RouteRevision = 0 WHERE Id = @step AND Status = 'Pending' AND FlowInstanceId IS NULL;
+            """;
+        command.Parameters.AddWithValue("@id", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@flow", flow);
+        command.Parameters.AddWithValue("@json", $$"""{"levels":[{"level":1,"assignee":"DirectManager","employeeId":"{{boss:D}}","userId":null}],"backfilled":true}""");
+        command.Parameters.AddWithValue("@step", step);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(2, "the step of 19h was still pending and without an instance");
+    }
+
+    // How many sessions of the database of the test wait on an application lock (sp_getapplock).
+    private static async Task<int> WaitingApplicationLocksAsync(TestDatabase database)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE request_status = 'WAIT' AND resource_type = 'APPLICATION' AND resource_database_id = DB_ID();";
+        return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    private static async Task<string?> StatusAsync(TestDatabase database, Guid step) =>
+        (string?)(await RowAsync(database, "SELECT Status FROM req.ApprovalStep WHERE Id = @id;", step))["Status"];
+
+    private static async Task<Dictionary<string, object?>> PunchCorrectionAsync(TestDatabase database, Guid correction) =>
+        await RowAsync(database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction);
+
+    private static async Task<int> NotesAsync(TestDatabase database)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM req.RequestNote;";
+        return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
+
     private static readonly Level Hr = new("HrOfScope", "HrOfScope", null, null);
 
     private static Level Manager(Guid employee) => new("DirectManager", "DirectManager", employee, null);
@@ -210,7 +445,8 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
     private static Level Named(Guid user) => new("SpecificUser", "SpecificUser", null, user);
 
     // The canonical text of a frozen route of two levels (FrozenRouteJson.Write): each level with what it says (an intention of HR from the key, the direct
-    // manager or a named user) and who it was resolved to; with require_distinct_approvers frozen when given (part 4i-3a), or without it (read as true).
+    // manager or a named user) and who it was resolved to; with require_distinct_approvers frozen as OpenApprovalConsumer writes it (part 4i-3a): with its
+    // provenance when given, or the default of the catalogue (true, without valueId). A revision 0 Opened without it fails closed (SUPUESTO 216).
     private static string TwoLevels(Level level1, Level level2, bool? distinct = null)
     {
         static string Id(Guid? id) => id is { } value ? $"\"{value:D}\"" : "null";
@@ -219,9 +455,8 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
             + (level.Route == "SpecificUser" ? $",\"routeUserId\":{Id(level.User)}" : string.Empty)
             + (level.Route == "HrOfScope" ? ",\"policy\":{\"key\":\"Correction.employee_request_approver\",\"valueId\":null,\"value\":\"hr_of_scope\"}" : string.Empty)
             + $",\"assignee\":\"{level.Assignee}\",\"employeeId\":{Id(level.Employee)},\"userId\":{Id(level.User)}}}";
-        var distinctApprovers = distinct is { } value
-            ? $",\"distinctApprovers\":{{\"key\":\"Approval.require_distinct_approvers\",\"valueId\":{Id(Guid.CreateVersion7())},\"value\":{(value ? "true" : "false")},\"provisional\":false}}"
-            : string.Empty;
+        var distinctApprovers =
+            $",\"distinctApprovers\":{{\"key\":\"Approval.require_distinct_approvers\",\"valueId\":{Id(distinct is null ? null : Guid.CreateVersion7())},\"value\":{(distinct ?? true ? "true" : "false")},\"provisional\":false}}";
         return $"{{\"levels\":[{Text(1, level1)},{Text(2, level2)}],"
             + "\"escalation\":{\"mode\":\"Escalation\",\"window\":\"PT48H\",\"clock\":\"Business\",\"destinations\":[\"HrOfScope\"],\"leadBeforeStart\":null},"
             + $"\"optionalLevelsDeferred\":true{distinctApprovers}}}";
@@ -242,6 +477,16 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
         return new Setup(identity, api, clock, employee, correction, stepId, boss, manager);
+    }
+
+    /// <summary>A correction whose pending step is level 2 of an instance of two levels, with an administrator (HR of its scope).</summary>
+    private sealed record LevelTwo(Setup Setup, HttpClient Admin, Guid Flow) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Admin.Dispose();
+            await Setup.DisposeAsync();
+        }
     }
 
     /// <summary>What a level of the frozen route says (<c>route</c>) and who it was resolved to.</summary>
