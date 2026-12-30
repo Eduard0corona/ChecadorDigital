@@ -45,8 +45,8 @@ public sealed partial class NotificationCatalogTests
             }
         }
 
-        // N-07, N-08, N-10, both N-12, N-14 and N-25 have push and e-mail (fallback); N-09 and N-29 have e-mail only.
-        checkedTemplates.ShouldBe(16);
+        // N-07, N-08, N-10, both N-12, N-14, N-24 and N-25 have push and e-mail (fallback); N-09, N-29 and N-35 have e-mail only.
+        checkedTemplates.ShouldBe(19);
     }
 
     [Theory]
@@ -100,8 +100,10 @@ public sealed partial class NotificationCatalogTests
     [InlineData(nameof(NotificationEventCode.PunchInvalidated), "N-12", false, "Push, InApp", "Tu registro fue revisado")]
     [InlineData(nameof(NotificationEventCode.MissingPunchDetected), "N-14", false, "Push, InApp", "Te falta un registro")]
     [InlineData(nameof(NotificationEventCode.MissingPunchEscalated), "N-14", false, "InApp", "Registro faltante sin corregir")]
+    [InlineData(nameof(NotificationEventCode.TimesheetReady), "N-24", true, "Push, InApp", "Tu resumen semanal está listo")]
     [InlineData(nameof(NotificationEventCode.AgreementPending), "N-25", true, "Push, InApp", "Tu empresa tiene un documento para ti")]
     [InlineData(nameof(NotificationEventCode.ExportReady), "N-29", false, "InApp, Email", "Tu archivo está listo")]
+    [InlineData(nameof(NotificationEventCode.TimesheetObjectionCaseOpened), "N-35", true, "InApp, Email", "Tienes un caso nuevo por revisar")]
     public void Each_event_has_the_channels_the_mandatory_flag_and_the_generic_text_of_09(
         string eventCode, string catalogId, bool mandatory, string channels, string genericText)
     {
@@ -140,7 +142,7 @@ public sealed partial class NotificationCatalogTests
         // invalidated N-12 (RF-MAR-012 CA2, PA-027-20) is an event of its own after the validated one: the same row and recipient, another text.
         NotificationCatalog.All.Select(static definition => definition.Code).ShouldBe(Enum.GetValues<NotificationEventCode>());
         NotificationCatalog.All.Select(static definition => definition.CatalogId)
-            .ShouldBe(["N-07", "N-08", "N-09", "N-10", "N-12", "N-12", "N-14", "N-14", "N-25", "N-29"]);
+            .ShouldBe(["N-07", "N-08", "N-09", "N-10", "N-12", "N-12", "N-14", "N-14", "N-24", "N-25", "N-29", "N-35"]);
         NotificationCatalog.All.Select(static definition => definition.EventCode).ShouldBeUnique();
     }
 
@@ -252,6 +254,36 @@ public sealed partial class NotificationCatalogTests
     {
         // A kind whose generation does not exist yet has no text: the values refuse it instead of writing a notice the catalog cannot say.
         Should.Throw<ArgumentException>(() => NotificationCatalog.ExportReady.NewValues().Choice("tipo_archivo", kind));
+    }
+
+    [Fact]
+    public void N24_and_N35_name_the_week_only_in_app_and_their_push_and_email_are_generic()
+    {
+        // BLK-F1-028 part 28h-1: the first and the last date of the week the event carries, with their weekday; never the term, a name or the objected dates.
+        var weekStart = new LocalDate(2026, 11, 2);
+        TemplateValues Week(NotificationEventDefinition definition) =>
+            definition.NewValues().Date("semana_inicio", weekStart).Date("semana_fin", weekStart.PlusDays(6)).Url("enlace", NotificationLink);
+
+        var ready = NotificationCatalog.TimesheetReady;
+        ready.Render(NotificationChannel.InApp, Week(ready)).ShouldBe(new RenderedMessage(
+            "Resumen semanal listo",
+            "Tu resumen de la semana del lun 02/11 al dom 08/11 está listo. Revísalo y responde si estás de acuerdo; el plazo para responder está en el detalle."));
+        ready.Render(NotificationChannel.Push, Week(ready)).ShouldBe(new RenderedMessage("Jornada", "Tu resumen semanal está listo"));
+
+        var opened = NotificationCatalog.TimesheetObjectionCaseOpened;
+        opened.Render(NotificationChannel.InApp, Week(opened)).ShouldBe(new RenderedMessage(
+            "Caso de objeción por revisar",
+            "Una persona a tu cargo objetó días de su resumen de la semana del lun 02/11 al dom 08/11. Revisa el caso para resolverlo."));
+        opened.TemplateFor(NotificationChannel.Push).ShouldBeNull("09 §7.2 N-35: in-app and e-mail, no push");
+
+        foreach (var definition in new[] { ready, opened })
+        {
+            definition.Variables.Where(static v => v.Name != "enlace").Select(static v => (v.Name, v.Classification))
+                .ShouldBe([("semana_inicio", VariableClassification.Personal), ("semana_fin", VariableClassification.Personal)], ignoreOrder: true);
+            var email = definition.Render(NotificationChannel.Email, Week(definition));
+            (email.Title + email.Body).ShouldNotContain("02/11");
+            (email.Title + email.Body).ShouldNotContain("08/11");
+        }
     }
 
     private static RenderedMessage Render(NotificationEventDefinition definition, Action<TemplateValues> set)

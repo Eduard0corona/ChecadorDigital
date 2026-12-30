@@ -702,6 +702,10 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
         public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
             EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The access never looks for recipients to notify.");
+
+        public ValueTask<ObjectionCaseHrRecipients> ListObjectionCaseHrAsync(
+            EmployeeId employee, LocalDate weekStart, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The access never looks for recipients to notify.");
     }
 
     /// <summary>The generations Reporting enqueues in Hangfire, recorded: the test runs them itself.</summary>

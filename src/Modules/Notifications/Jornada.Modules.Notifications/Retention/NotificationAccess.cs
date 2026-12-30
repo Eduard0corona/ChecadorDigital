@@ -48,6 +48,10 @@ internal static class NotificationAccess
         [NotificationEventCode.MissingPunchEscalated] = false,
         [NotificationEventCode.AgreementPending] = true,
         [NotificationEventCode.ExportReady] = true,
+
+        // The weekly summary of the titular (N-24), and to HR the case of objection of a worker (N-35; BLK-F1-028 part 28h-1).
+        [NotificationEventCode.TimesheetReady] = true,
+        [NotificationEventCode.TimesheetObjectionCaseOpened] = false,
     }.ToFrozenDictionary();
 
     /// <summary>The id of the item of a delivery, as its outcome digests it (<c>PA-021-18</c> c).</summary>

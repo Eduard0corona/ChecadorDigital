@@ -99,6 +99,11 @@ public static class NotificationsModule
         services.AddIntegrationEventConsumer<MissingPunchDetectedV1, MissingPunchDetectedConsumer>();
         services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementPublishedConsumer>();
 
+        // The weekly summary (BLK-F1-028 part 28h-1): N-24 to the worker when a version is issued, and N-35 to HR of the scope when an objection opens its
+        // case, with the recipients of Organization (Attendance removed both declarations without consumer, ADR-IMP-008).
+        services.AddIntegrationEventConsumer<TimesheetIssuedV1, TimesheetIssuedConsumer>();
+        services.AddIntegrationEventConsumer<TimesheetObjectionCaseOpenedV1, TimesheetObjectionCaseOpenedConsumer>();
+
         // The notice of an escalated missing punch by web (RN-025, D59; part 21g-1): its delivery, which the reconciliation of part 21g-2 calls too, revalidates
         // the occurrence with Attendance (IAttendanceQueries), so the worker that consumes it also adds the module Attendance.
         services.TryAddScoped<IEscalationNoticeDelivery, EscalationNoticeDelivery>();

@@ -30,7 +30,10 @@ public sealed class NotificationAccessTests
     {
         NotificationAccess.AboutTheRecipient.Keys.ShouldBe(Enum.GetValues<NotificationEventCode>(), ignoreOrder: true, "a new event is classified before it is delivered");
         NotificationAccess.AboutTheRecipient.Where(static entry => !entry.Value).Select(static entry => entry.Key)
-            .ShouldBe([NotificationEventCode.CorrectionResponded, NotificationEventCode.MissingPunchEscalated], ignoreOrder: true, "N-09 and the escalated N-14");
+            .ShouldBe(
+                [NotificationEventCode.CorrectionResponded, NotificationEventCode.MissingPunchEscalated, NotificationEventCode.TimesheetObjectionCaseOpened],
+                ignoreOrder: true,
+                "N-09, the escalated N-14 and N-35 (the case of objection of a worker, to HR)");
         NotificationAccess.IsAboutTheRecipient(nameof(NotificationEventCode.CorrectionProposed)).ShouldBeTrue();
         NotificationAccess.IsAboutTheRecipient(nameof(NotificationEventCode.CorrectionResponded)).ShouldBeFalse();
         NotificationAccess.IsAboutTheRecipient("ShiftSwapped").ShouldBeFalse("an event of a later version is withheld until it is classified");

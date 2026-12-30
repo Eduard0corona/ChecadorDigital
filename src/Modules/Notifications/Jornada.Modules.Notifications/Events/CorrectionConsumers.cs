@@ -100,12 +100,19 @@ internal enum NotCreatedReason
 {
     /// <summary>
     /// The person cannot read it: not a worker of the tenant, their data blocked or dissociated, or without an active account
-    /// (<see cref="IRecipientQueries.FindWorkerAsync"/>); for N-25, no worker in force at the employer can (<see cref="IRecipientQueries.ListWorkersOfEmployerAsync"/>).
+    /// (<see cref="IRecipientQueries.FindWorkerAsync"/>); for N-25, no worker in force at the employer can (<see cref="IRecipientQueries.ListWorkersOfEmployerAsync"/>);
+    /// for N-35, no user of HR of the scope of the worker in that week (<see cref="IRecipientQueries.ListObjectionCaseHrAsync"/>).
     /// </summary>
     NoRecipient,
 
     /// <summary>The worker was never placed on a work site, so a date of theirs has no zone to be written in.</summary>
     NoTimeZone,
+
+    /// <summary>
+    /// The event lacks an id its notice needs (an empty id: a defect of its producer, never a fact of anyone), so nothing is written and nobody is asked for
+    /// (BLK-F1-028 part 28h-1).
+    /// </summary>
+    MalformedEvent,
 }
 
 /// <summary>The logs of the consumers of the events of F1: the event and the reason, never the person, the subject or a value of the payload.</summary>
