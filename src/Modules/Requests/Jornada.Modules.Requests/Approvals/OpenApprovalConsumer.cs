@@ -197,13 +197,14 @@ internal sealed partial class OpenApprovalConsumer(
         }
 
         // The requester decides nothing of their own (RN-201 (1)); require_distinct_approvers of the worker on the date of the route (RN-201 (3), part
-        // 4i-2b), which with one level has nobody to compare with yet.
+        // 4i-2b), which with one level has nobody to compare with yet. Part 4i-3a freezes it with its provenance in the revision 0, so every later
+        // resolution of the instance reads it from there and never the policy of the day (SUPUESTO 209).
         var conflicts = new ConflictSet(employee, new Party(open.RequesterUserId, null));
         var chart = policyApprover?.Kind == ApproverKind.HrOfScope ? new OrgChart(new Dictionary<EmployeeId, EmployeeId>())
             : await ChartAsync(employee, conflicts, eventContext.OccurredAt, cancellationToken).ConfigureAwait(false);
-        var distinct = ApprovalRoute.RequireDistinctApprovers(
+        var distinct = ApprovalRoute.DistinctApprovers(
             await organization.GetApprovalPoliciesAsync(employee, createdOn, cancellationToken).ConfigureAwait(false));
-        var frozen = RouteFreezing.BeforeCutover(stored.Route, policyApprover, new RouteContext(conflicts, chart, distinct));
+        var frozen = RouteFreezing.BeforeCutover(stored.Route, policyApprover, new RouteContext(conflicts, chart, distinct.Value));
         if (frozen.Levels.Count != 1 || frozen.Escalation.Mode != EscalationMode.Escalation)
         {
             throw new InvalidOperationException("Before the cutover a flow opens with one level and a rule of escalation (06); the delivery is retried.");
@@ -223,7 +224,7 @@ internal sealed partial class OpenApprovalConsumer(
             RouteVersion = stored.Version,
             Revision = 0,
             Cause = RequestsVocabulary.SnapshotOpened,
-            RouteJson = FrozenRouteJson.Write(frozen, referenceLevel?.Level, reference, optionalLevelsDeferred: true),
+            RouteJson = FrozenRouteJson.Write(frozen, referenceLevel?.Level, reference, optionalLevelsDeferred: true, distinct),
             RecordedAtUtc = now.UtcDateTime,
             ActorKind = RequestsVocabulary.SystemActor,
         });

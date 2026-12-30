@@ -8,8 +8,10 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
@@ -52,6 +54,10 @@ internal sealed record ApprovalDecisionView(
 /// <param name="Comment">The comment; mandatory to reject.</param>
 /// <param name="Changes">The <c>changes</c> of an approval; never in a rejection.</param>
 /// <param name="IfMatch">The <c>etag</c> the person read in the inbox, if they send it (07 §1.6); null to decide on the version in force.</param>
+/// <param name="SecondFactor">
+/// Whether the session passed a second factor (<see cref="PermissionReach.PassedSecondFactor"/>): which roles count when the scope is resolved again under
+/// the lock (SEC-024), as the endpoint counted them.
+/// </param>
 internal sealed record DecideApprovalCommand(
     UserId Person,
     EmployeeScope Scope,
@@ -59,7 +65,8 @@ internal sealed record DecideApprovalCommand(
     ApprovalDecision Decision,
     string? Comment,
     JsonElement? Changes,
-    string? IfMatch)
+    string? IfMatch,
+    bool SecondFactor = false)
     : ICommand<ApprovalDecisionView>;
 
 /// <summary>The shape of the body; the messages are in es-MX and never repeat what was sent.</summary>
@@ -103,7 +110,14 @@ internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand
 /// (RN-201: 403 <c>ConflictOfInterest</c>).
 /// The module of the subject checks first that it still waits and that the <c>changes</c> are valid (<see cref="IApprovalSubjectValidator"/>). Then, in one
 /// transaction: the step <c>Approved</c> or <c>Rejected</c> with who, when, the <c>changes</c> and the comment (<c>req.RequestNote</c>, apart, with its
-/// commitment), <see cref="ApprovalDecidedV1"/> for the module of the subject (final: one level) and the entry of the audit log, last.
+/// commitment), <see cref="ApprovalDecidedV1"/> for the module of the subject and the entry of the audit log, last. A step without an instance is the only
+/// level of its route (19h): its decision is final. A step of an instance of a frozen route (part 4i-3a) follows <see cref="ApprovalChain.AfterDecision"/>
+/// over the levels of the current revision: a rejection or the approval of the last level is final; any other approval is not (<c>Final = false</c>) and
+/// opens, in the same transaction and under the lock of the subject, the step of the next level for the approver the frozen route keeps, checked again
+/// (<see cref="FrozenRouteAdvance"/>), with <see cref="ApprovalStepOpenedV1"/>. Every step, with or without an instance, is decided under the lock of its
+/// subject, once admitted by its reach (a step out of it is 404 at once, without waiting), and read again under it before any check, its reach included;
+/// the history of an instance and its frozen <c>require_distinct_approvers</c> are accredited before anything is written, or the decision fails closed
+/// (recommendations of the authorized assistant, comments 8230320059 and 8231126871).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -120,7 +134,10 @@ internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand
 /// </remarks>
 internal sealed class DecideApprovalHandler(
     RequestsDbContext context,
+    ITenantContext tenantContext,
     ITenantMembers members,
+    IPersonAccess people,
+    IManagerReachPolicy reachPolicy,
     IEmployeeScopeFilter scopeFilter,
     IEnumerable<IApprovalSubjectValidator> validators,
     IOutbox outbox,
@@ -153,13 +170,59 @@ internal sealed class DecideApprovalHandler(
     public async Task<Result<ApprovalDecisionView>> Handle(DecideApprovalCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        // Admission (comment 8231126871): a step that does not exist or is out of the reach of the person is 404 at once, without waiting for the lock of
+        // its subject; this is not the authorization, which is checked again under the lock.
         var step = await context.ApprovalSteps.SingleOrDefaultAsync(row => row.Id == command.StepId, cancellationToken).ConfigureAwait(false);
         if (step is null || !await ReachesAsync(command, step, cancellationToken).ConfigureAwait(false))
         {
-            return Error.NotFound(ErrorCodes.NotFound, "No hay un paso de aprobación con ese id a tu alcance.");
+            return NotFound();
         }
 
-        var decider = await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false);
+        // Part 4i-3a (recommendation of the authorized assistant, comment 8230320059): every step is decided under the lock of its subject, with or without
+        // an instance, as every other writer of its steps (SUPUESTO 199), and read again under it before any check: the backfill (part 4i-2b) may have put a
+        // step of 19h in an instance meanwhile, a reassignment or a change of manager may have moved it, and its decision may open the next level in this
+        // transaction. Every check runs on what is read again: a step that is gone or no longer in the reach of the person is 404, with nothing written.
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A step is of one tenant: the command runs with its tenant in scope.");
+        if (!await RequestsLocks.AcquireAsync(context, RequestsLocks.Subject(tenant, step.SubjectType, step.SubjectId), cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The lock of the subject was not granted.");
+        }
+
+        var entry = context.Entry(step);
+        await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
+
+        // SUPUESTO 213 (recommendation of the authorized assistant, comment 8231894039): the authority of the person is resolved again under the lock from
+        // the source in force, never from the scope the endpoint resolved before the wait: their membership, their roles of today (IPersonAccess, without
+        // the cache of a minute of the roles of a request) and the scope of Approval.Decide they give, with the rules of the matrix (PermissionReach, the
+        // same the endpoint applies), counted with the second factor of the session. A membership that is no longer active, or no role that holds the
+        // permission, is 403; a step that is gone or out of the scope of today, 404; nothing is written in any case.
+        // The same answer for both causes (technical answer of the authorized assistant, comment 8232652069): 403 to a token still valid, never 401, and
+        // a body that tells neither the state of the membership nor which permission is missing.
+        var access = await people.ReadAsync(command.Person, cancellationToken).ConfigureAwait(false);
+        if (access.Status != TenantMemberStatus.Active)
+        {
+            return CannotDecide();
+        }
+
+        var (current, held) = await PermissionReach.ResolveAsync(
+            PermissionReach.Counting(access.Roles, command.SecondFactor),
+            Permissions.ApprovalDecide,
+            PermissionCondition.None,
+            audience: null,
+            _ => ValueTask.FromResult(access.Employee),
+            reachPolicy.GetAsync,
+            cancellationToken).ConfigureAwait(false);
+        if (!held)
+        {
+            return CannotDecide();
+        }
+
+        if (entry.State == EntityState.Detached || !await ReachesAsync(command with { Scope = current }, step, cancellationToken).ConfigureAwait(false))
+        {
+            return NotFound();
+        }
+
+        var decider = access.Employee;
         if (decider == step.SubjectEmployeeId)
         {
             return Error.Forbidden(ConflictOfInterest, "Nadie decide sobre su propio registro: otra persona debe resolver esta solicitud.");
@@ -172,10 +235,34 @@ internal sealed class DecideApprovalHandler(
 
         // PA-F2-004-46 (part 4i-2a): a step of an instance decides only while it belongs to the current revision of its route; a screen read before a
         // resolution again of RN-205 never authorizes the former approver. The same answer as a superseded step, without saying which revision is current.
-        if (step.FlowInstanceId is { } flow
-            && !RouteRevisions.IsCurrent(step.RouteRevision, await RouteRevisions.CurrentAsync(context, flow, cancellationToken).ConfigureAwait(false)))
+        var route = step.FlowInstanceId is { } flow ? await RouteRevisions.CurrentRowAsync(context, flow, cancellationToken).ConfigureAwait(false) : null;
+        if (step.FlowInstanceId is not null && !RouteRevisions.IsCurrent(step.RouteRevision, route?.Revision))
         {
             return AlreadyResolved();
+        }
+
+        // Part 4i-3a: RN-201 (3) with require_distinct_approvers frozen in the revision 0 of the instance (SUPUESTO 209 and 216), never the policy of the day,
+        // and whoever decided an earlier level, as the accredited history of the instance says (SUPUESTO 215): they do not decide this one, whatever part
+        // they play (HR of the scope too). A history that cannot be accredited fails closed before anything is written.
+        var me = new Party(command.Person, decider);
+        var levelCount = route is null ? 1 : FrozenRouteAdvance.LevelCount(route.RouteJson);
+        IReadOnlyList<Party> earlier = route is null ? [] : await EarlierDecidersAsync(step, levelCount, cancellationToken).ConfigureAwait(false);
+        var distinct = route is not null && await RequireDistinctApproversAsync(route.FlowInstanceId, cancellationToken).ConfigureAwait(false);
+        if (distinct && earlier.Any(person => person.IsSameAs(me)))
+        {
+            return Error.Forbidden(ConflictOfInterest, "Ya decidiste un nivel anterior de esta solicitud: otra persona debe resolver este.");
+        }
+
+        // RN-204 (part 4i-3a): what the decision does to the chain of the frozen route; a step without an instance is its only level (19h).
+        var outcome = route is null
+            ? new ChainOutcome(command.Decision, null)
+            : ApprovalChain.AfterDecision(step.Level, levelCount, command.Decision);
+
+        // SUPUESTO 212: the changes of an approval go to the module only with the final decision (ApprovalDecidedV1.Final), so an intermediate level that
+        // approved with changes would lose them; until the counterproposal freezes the route again (RN-204, part 4i-3b) only the last level approves with them.
+        if (!outcome.Final && command.Changes is { ValueKind: JsonValueKind.Object })
+        {
+            return Error.InvalidField(ChangesField, ErrorCodes.ValidationFailed, "Solo el último nivel de la ruta puede aprobar con otro valor.");
         }
 
         if (command.IfMatch is not null && !Matches(command.IfMatch, step.RowVersion))
@@ -226,19 +313,36 @@ internal sealed class DecideApprovalHandler(
             return AlreadyResolved();
         }
 
-        outbox.Add(new ApprovalDecidedV1(step.Id, type, step.SubjectId, command.Decision, Final: true, step.DecisionPayloadJson, command.Person, decider, decidedAt));
+        // RN-204 (part 4i-3a): an approval that is not of the last level opens the next one in this transaction, with the same instance and revision.
+        var opened = outcome.NextLevel is { } next
+            ? await OpenNextAsync(step, route!.RouteJson, next, [.. earlier, me], distinct, decidedAt, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        outbox.Add(new ApprovalDecidedV1(
+            step.Id, type, step.SubjectId, command.Decision, outcome.Final, step.DecisionPayloadJson, command.Person, decider, decidedAt));
+        if (opened is not null)
+        {
+            outbox.Add(new ApprovalStepOpenedV1(opened.Id, type, opened.SubjectId, opened.AssigneeUserId, opened.Level));
+        }
 
         // IAuditTrail: last. The comment stays in its note, never in the audit log (free text); the changes are ids, codes and times of the subject.
+        var scope = new JsonObject
+        {
+            ["subjectType"] = step.SubjectType,
+            ["subjectId"] = step.SubjectId.ToString("D"),
+            ["employeeId"] = step.SubjectEmployeeId.Value.ToString("D"),
+            ["withChanges"] = changes is not null,
+        };
+        if (opened is not null)
+        {
+            // Part 4i-3a: the step of the next level this decision opened, only an id.
+            scope["nextStepId"] = opened.Id.ToString("D");
+        }
+
         await audit.RecordAsync(
             new AuditRecord(command.Decision == ApprovalDecision.Approved ? ApprovedAction : RejectedAction, nameof(ApprovalStep), step.Id.ToString("D"))
             {
-                Scope = new JsonObject
-                {
-                    ["subjectType"] = step.SubjectType,
-                    ["subjectId"] = step.SubjectId.ToString("D"),
-                    ["employeeId"] = step.SubjectEmployeeId.Value.ToString("D"),
-                    ["withChanges"] = changes is not null,
-                },
+                Scope = scope,
                 Changes = [AuditChange.Plain("Status", from, step.Status)],
             },
             cancellationToken).ConfigureAwait(false);
@@ -247,9 +351,112 @@ internal sealed class DecideApprovalHandler(
             step.Id, step.SubjectType, step.SubjectId, step.Status, InstantText.Format(decidedAt), changes is not null, EntityTags.Format(step.RowVersion));
     }
 
+    // Who decided the earlier levels of the instance of the step, from its history accredited under the lock (SUPUESTO 215: FrozenRouteAdvance.AccreditHistory,
+    // which fails closed), each with their employee record of today when they have one: the user kept with the decision is the link that proves who
+    // decided; the record of today only adds a conflict, so a manager named by their record is the same person as the user who decided with it.
+    private async Task<IReadOnlyList<Party>> EarlierDecidersAsync(ApprovalStep step, int levelCount, CancellationToken cancellationToken)
+    {
+        var rows = await context.ApprovalSteps.AsNoTracking()
+            .Where(row => row.FlowInstanceId == step.FlowInstanceId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var users = FrozenRouteAdvance.AccreditHistory(Accredited(step), [.. rows.Select(Accredited)], levelCount);
+        List<Party> deciders = [];
+        foreach (var user in users.Distinct())
+        {
+            deciders.Add(new Party(user, await members.GetEmployeeAsync(user, cancellationToken).ConfigureAwait(false)));
+        }
+
+        return deciders;
+    }
+
+    // A step as its history is accredited; a status this version does not know fails closed.
+    private static InstanceStep Accredited(ApprovalStep row) => new(
+        row.Id,
+        row.SubjectModule,
+        row.SubjectType,
+        row.SubjectId,
+        row.SubjectEmployeeId,
+        row.RequesterUserId,
+        row.Level,
+        Enum.TryParse<InstanceStepStatus>(row.Status, ignoreCase: false, out var status) && Enum.IsDefined(status) && !int.TryParse(row.Status, out _)
+            ? status
+            : throw new InvalidOperationException("A step of an instance has a status this version knows."),
+        row.DecidedByUserId,
+        row.DecidedAtUtc);
+
+    // SUPUESTO 216 (comment 8230320059): require_distinct_approvers of the instance, read from its revision 0 and checked against every later revision
+    // (FrozenRouteJson.RequireDistinctApprovers); any other shape fails closed.
+    private async Task<bool> RequireDistinctApproversAsync(Guid flow, CancellationToken cancellationToken)
+    {
+        var revisions = await context.ApprovalRouteSnapshots.AsNoTracking()
+            .Where(snapshot => snapshot.FlowInstanceId == flow)
+            .OrderBy(static snapshot => snapshot.Revision)
+            .Select(static snapshot => new { snapshot.Revision, snapshot.Cause, snapshot.RouteJson })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (revisions is not [{ Revision: 0 } root, ..]
+            || root.Cause is not (RequestsVocabulary.SnapshotOpened or RequestsVocabulary.SnapshotBackfilled))
+        {
+            throw new InvalidOperationException("An instance has its revision 0, Opened or Backfilled.");
+        }
+
+        try
+        {
+            return FrozenRouteJson.RequireDistinctApprovers(
+                root.RouteJson, root.Cause == RequestsVocabulary.SnapshotBackfilled, [.. revisions.Skip(1).Select(static revision => revision.RouteJson)]);
+        }
+        catch (Exception exception) when (exception is ArgumentException or JsonException)
+        {
+            throw new InvalidOperationException("The frozen require_distinct_approvers of the instance cannot be accredited.", exception);
+        }
+    }
+
+    /// <summary>
+    /// Opens the step of <paramref name="level"/> of the instance of <paramref name="decided"/> (RN-204; part 4i-3a, <c>SUPUESTO</c> 210): its approver is
+    /// the one the current revision of the frozen route keeps, checked again (<see cref="FrozenRouteAdvance"/>), with the same instance, revision, subject,
+    /// worker, requester and card; it escalates as the steps of 19h (<see cref="ApprovalRoute.DecisionWindow"/> from now) until part 4j reads the frozen
+    /// rule, so it never has a null <c>DueAtUtc</c>. The decided step is already saved: the filtered unique index keeps one pending step per subject.
+    /// </summary>
+    private async Task<ApprovalStep> OpenNextAsync(
+        ApprovalStep decided, string routeJson, byte level, IReadOnlyList<Party> deciders, bool distinct, Instant now, CancellationToken cancellationToken)
+    {
+        var frozen = FrozenRouteAdvance.FrozenApprover(routeJson, level);
+        var active = frozen.Approver?.User is not { } user
+            || await members.GetStatusAsync(user, cancellationToken).ConfigureAwait(false) == TenantMemberStatus.Active;
+        var conflicts = new ConflictSet(decided.SubjectEmployeeId, new Party(decided.RequesterUserId, null));
+        var assignment = FrozenRouteAdvance.Revalidate(frozen, conflicts, deciders, distinct, active);
+        var opened = new ApprovalStep
+        {
+            Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
+            SubjectModule = decided.SubjectModule,
+            SubjectType = decided.SubjectType,
+            SubjectId = decided.SubjectId,
+            SubjectEmployeeId = decided.SubjectEmployeeId,
+            RequesterUserId = decided.RequesterUserId,
+            Level = level,
+            AssigneeKind = assignment.Kind.ToString(),
+            AssigneeEmployeeId = assignment.Kind == ApproverKind.HrOfScope ? null : assignment.Approver?.Employee,
+            AssigneeUserId = assignment.Kind == ApproverKind.SpecificUser ? assignment.Approver?.User : null,
+            Status = RequestsVocabulary.Pending,
+            DueAtUtc = (now + ApprovalRoute.DecisionWindow).ToDateTimeUtc(),
+            SummaryJson = decided.SummaryJson,
+            FlowInstanceId = decided.FlowInstanceId,
+            RouteRevision = decided.RouteRevision,
+        };
+        context.ApprovalSteps.Add(opened);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return opened;
+    }
+
+    // A membership that is no longer active and a permission that is no longer held answer alike (SUPUESTO 213).
+    private static Error CannotDecide() => Error.Forbidden(ErrorCodes.Forbidden, "No puedes decidir esta aprobación.");
+
     // RFC 9110 §13.1.1: If-Match uses the strong comparison, and only a tag of ours names a version (EntityTags.Parse).
     private static bool Matches(string ifMatch, byte[] version) =>
         EntityTags.Parse(ifMatch) is { } expected && expected.AsSpan().SequenceEqual(version);
+
+    private static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "No hay un paso de aprobación con ese id a tu alcance.");
 
     private static Error AlreadyResolved() =>
         Error.Conflict(RequestAlreadyResolved, "Esta solicitud ya se resolvió o ya no espera una decisión.");

@@ -27,13 +27,12 @@ internal static class ApprovalPolicyValues
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(placement);
 
-        // A value is checked against the kind of its key when it is saved (5d-1): a flag.
-        return new ApprovalPolicies(PolicyResolution.Resolve(
-                candidates.TryGetValue(RequireDistinctApprovers.Key.ToString(), out var found) ? found : [],
-                placement,
-                day,
-                EffectivePolicyValue.FromDefault(RequireDistinctApprovers.Default!.Value))
-            .Value
-            .GetBoolean());
+        // A value is checked against the kind of its key when it is saved (5d-1): a flag. Its org.PolicyValue goes with it (part 4i-3a).
+        var effective = PolicyResolution.Resolve(
+            candidates.TryGetValue(RequireDistinctApprovers.Key.ToString(), out var found) ? found : [],
+            placement,
+            day,
+            EffectivePolicyValue.FromDefault(RequireDistinctApprovers.Default!.Value));
+        return new ApprovalPolicies(effective.Value.GetBoolean(), effective.ValueId);
     }
 }

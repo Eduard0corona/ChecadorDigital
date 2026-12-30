@@ -17,6 +17,21 @@ namespace Jornada.Modules.Requests.Domain.Approvals;
 internal sealed record PolicyReferenceValue(string Key, Guid? ValueId, string? Value);
 
 /// <summary>
+/// What <c>Approval.require_distinct_approvers</c> said for the worker when the instance was opened (RN-201 (3), RN-220; BLK-F2-004 part 4i-3a, recommendation
+/// of the authorized assistant, comment 8218383289; <c>SUPUESTO</c> 209 of the note): its value, the <c>org.PolicyValue</c> it came from (null for the
+/// default of 03 §12.3) and whether it is provisional (the worker had no placement on the date of the route, so the strictest reading, true, was taken).
+/// Every resolution of the instance reads it from its frozen route, never from the policy of the day.
+/// </summary>
+/// <param name="ValueId">The value of the tenant that applied, or null for the default or without a placement.</param>
+/// <param name="Value">Whether the same person may not decide two levels.</param>
+/// <param name="Provisional">True when the worker had no placement: the value is the strictest reading, not the one of their policy.</param>
+internal sealed record DistinctApproversValue(Guid? ValueId, bool Value, bool Provisional)
+{
+    /// <summary>The key of 03 §12.3.</summary>
+    public const string Key = "Approval.require_distinct_approvers";
+}
+
+/// <summary>
 /// The freezing of a route before the cutover of 19h to 4i (06 ENT-ApprovalRoute, «Corte de 19h a 4i»; RN-200, RN-204; BLK-F2-004 part 4i-1). Pure.
 /// </summary>
 internal static class RouteFreezing
@@ -71,18 +86,32 @@ internal static class FrozenRouteJson
     /// <summary>The mark of a revision a backfill reconstructed for a reassignment of 19h (06: <c>"reconstructed": true</c>).</summary>
     public const string ReconstructedMark = "reconstructed";
 
+    /// <summary>The property of <c>Approval.require_distinct_approvers</c> frozen with the instance (part 4i-3a, <c>SUPUESTO</c> 209).</summary>
+    public const string DistinctApproversProperty = "distinctApprovers";
+
     /// <summary>The canonical text of <paramref name="frozen"/>.</summary>
     /// <param name="frozen">The frozen route.</param>
     /// <param name="referenceLevel">The level of <paramref name="frozen"/> that refers to a key of a policy, or null.</param>
     /// <param name="reference">What the key said; required with <paramref name="referenceLevel"/>, and only with it.</param>
     /// <param name="optionalLevelsDeferred">True before the cutover: the optional levels were not applied (06 «Corte de 19h a 4i»).</param>
-    /// <exception cref="ArgumentException">A reference without its level or a level without its reference.</exception>
-    public static string Write(FrozenRoute frozen, byte? referenceLevel, PolicyReferenceValue? reference, bool optionalLevelsDeferred)
+    /// <param name="distinctApprovers">
+    /// <c>Approval.require_distinct_approvers</c> of the instance (part 4i-3a), written last as <c>"distinctApprovers"</c>; null leaves it out (the texts
+    /// only for the texts of the tests of earlier parts: a revision 0 <c>Opened</c> without it fails closed when decided, <see cref="RequireDistinctApprovers"/>).
+    /// </param>
+    /// <exception cref="ArgumentException">A reference without its level, a level without its reference, or a provisional value that is not true without a valueId.</exception>
+    public static string Write(
+        FrozenRoute frozen, byte? referenceLevel, PolicyReferenceValue? reference, bool optionalLevelsDeferred, DistinctApproversValue? distinctApprovers = null)
     {
         ArgumentNullException.ThrowIfNull(frozen);
         if (referenceLevel.HasValue != reference is not null || (referenceLevel is { } at && frozen.Levels.All(level => level.Level != at)))
         {
             throw new ArgumentException("A reference to a policy names its level of the frozen route.", nameof(reference));
+        }
+
+        if (distinctApprovers is { Provisional: true } && (!distinctApprovers.Value || distinctApprovers.ValueId is not null))
+        {
+            // Part 4i-3a (comment 8230320059): the shape RequireDistinctApprovers accredits; ApprovalRoute.DistinctApprovers never gives another one.
+            throw new ArgumentException("A provisional require_distinct_approvers is true without a valueId.", nameof(distinctApprovers));
         }
 
         using var stream = new MemoryStream();
@@ -120,10 +149,99 @@ internal static class FrozenRouteJson
             writer.WritePropertyName("escalation");
             writer.WriteRawValue(RouteJson.WriteEscalation(frozen.Escalation), skipInputValidation: true);
             writer.WriteBoolean("optionalLevelsDeferred", optionalLevelsDeferred);
+            if (distinctApprovers is not null)
+            {
+                writer.WriteStartObject(DistinctApproversProperty);
+                writer.WriteString("key", DistinctApproversValue.Key);
+                Nullable(writer, "valueId", distinctApprovers.ValueId is { } valueId ? Id(valueId) : null);
+                writer.WriteBoolean("value", distinctApprovers.Value);
+                writer.WriteBoolean("provisional", distinctApprovers.Provisional);
+                writer.WriteEndObject();
+            }
+
             writer.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    /// <summary>
+    /// <c>Approval.require_distinct_approvers</c> of an instance, as its frozen route keeps it (part 4i-3a, <c>SUPUESTO</c> 209 and 216 of the note;
+    /// recommendation of the authorized assistant, comment 8230320059): always read from the revision 0, never from a later one, and accredited whole. The
+    /// <c>"distinctApprovers"</c> of the revision 0 is an object with exactly <c>key</c> (<see cref="DistinctApproversValue.Key"/>), <c>valueId</c> (null or
+    /// an id), <c>value</c> and <c>provisional</c> (booleans), where a provisional value is <c>true</c> without <c>valueId</c> and a value with
+    /// <c>valueId</c> is not provisional; every later revision carries the identical object (the same value and provenance) or, when the revision 0 has
+    /// none, none. Only a revision 0 <c>Backfilled</c> (the accredited shape of the backfill, with its mark) may lack it, and then it reads <c>true</c>, the
+    /// strictest reading (RN-201 (3)); a revision 0 <c>Opened</c> without it, or a <c>Backfilled</c> one with it, fails closed (no environment turned
+    /// <c>Approvals:FreezeRoutes</c> on before part 4i-3a, and the backfill never writes it). Pure.
+    /// </summary>
+    /// <param name="rootJson">The canonical text of the revision 0 of the instance.</param>
+    /// <param name="rootBackfilled">Whether the revision 0 is <c>Backfilled</c> (otherwise <c>Opened</c>).</param>
+    /// <param name="laterRevisions">The canonical texts of every later revision of the instance.</param>
+    /// <exception cref="ArgumentException">Any shape other than the accredited ones (it fails closed).</exception>
+    public static bool RequireDistinctApprovers(string rootJson, bool rootBackfilled, IEnumerable<string> laterRevisions)
+    {
+        ArgumentNullException.ThrowIfNull(laterRevisions);
+        var root = Root(rootJson);
+        var marked = root.TryGetPropertyValue(BackfilledMark, out var mark) && mark is JsonValue flag && flag.GetValueKind() == JsonValueKind.True;
+        if (marked != rootBackfilled || (!marked && root.ContainsKey(BackfilledMark)))
+        {
+            throw new ArgumentException("The revision 0 of an instance carries the mark of the backfill exactly when it is Backfilled.", nameof(rootJson));
+        }
+
+        var frozen = DistinctApproversOf(root);
+        if (frozen is null != rootBackfilled)
+        {
+            throw new ArgumentException("Only a revision 0 Backfilled lacks the frozen require_distinct_approvers, and it never carries it.", nameof(rootJson));
+        }
+
+        if (laterRevisions.Any(text => DistinctApproversOf(Root(text)) != frozen))
+        {
+            throw new ArgumentException("Every revision of an instance keeps the require_distinct_approvers of its revision 0.", nameof(laterRevisions));
+        }
+
+        return frozen?.Value ?? true;
+    }
+
+    // The "distinctApprovers" of a frozen route, accredited whole, or null without it.
+    private static DistinctApproversValue? DistinctApproversOf(JsonObject root)
+    {
+        if (!root.TryGetPropertyValue(DistinctApproversProperty, out var node))
+        {
+            return null;
+        }
+
+        if (node is not JsonObject distinct || distinct.Count != 4
+            || distinct["key"] is not JsonValue key || key.GetValueKind() != JsonValueKind.String
+            || !string.Equals(key.GetValue<string>(), DistinctApproversValue.Key, StringComparison.Ordinal)
+            || !distinct.TryGetPropertyValue("valueId", out var valueIdNode)
+            || Boolean(distinct["value"]) is not { } value
+            || Boolean(distinct["provisional"]) is not { } provisional)
+        {
+            throw new ArgumentException("The frozen require_distinct_approvers has exactly its key, valueId, boolean value and boolean provisional.");
+        }
+
+        Guid? valueId = valueIdNode switch
+        {
+            null => null,
+            JsonValue text when text.GetValueKind() == JsonValueKind.String && Guid.TryParseExact(text.GetValue<string>(), "D", out var id) => id,
+            _ => throw new ArgumentException("The valueId of the frozen require_distinct_approvers is an id or null."),
+        };
+        if (provisional && (!value || valueId is not null))
+        {
+            throw new ArgumentException("A provisional require_distinct_approvers is true without a valueId, and one with a valueId is not provisional.");
+        }
+
+        return new DistinctApproversValue(valueId, value, provisional);
+    }
+
+    private static bool? Boolean(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() is JsonValueKind.True or JsonValueKind.False ? value.GetValue<bool>() : null;
+
+    private static JsonObject Root(string routeJson)
+    {
+        ArgumentNullException.ThrowIfNull(routeJson);
+        return JsonNode.Parse(routeJson) as JsonObject ?? throw new ArgumentException("A frozen route is an object.", nameof(routeJson));
     }
 
     /// <summary>

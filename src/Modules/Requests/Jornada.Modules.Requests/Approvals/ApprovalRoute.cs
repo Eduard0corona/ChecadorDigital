@@ -1,5 +1,6 @@
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.SharedKernel;
 using NodaTime;
@@ -32,6 +33,15 @@ internal static class ApprovalRoute
     /// 207 of the note: never a second approval by the same person for want of a placement).
     /// </summary>
     public static bool RequireDistinctApprovers(ApprovalPolicies? policies) => policies?.RequireDistinctApprovers ?? true;
+
+    /// <summary>
+    /// <c>Approval.require_distinct_approvers</c> of the worker with its provenance, as the frozen route of an instance keeps it (part 4i-3a, <c>SUPUESTO</c>
+    /// 209 of the note; recommendation of the authorized assistant, comment 8218383289): the value and its <c>org.PolicyValue</c>, or, without a placement,
+    /// true marked provisional (the same reading as <see cref="RequireDistinctApprovers"/>, never an authorization).
+    /// </summary>
+    public static DistinctApproversValue DistinctApprovers(ApprovalPolicies? policies) =>
+        policies is null ? new DistinctApproversValue(null, true, Provisional: true)
+            : new DistinctApproversValue(policies.RequireDistinctApproversValueId, policies.RequireDistinctApprovers, Provisional: false);
 
     /// <summary>
     /// The subject types the port admits and the module and kind each comes with (ADR-020): a message whose fields do not agree is of a sender this
