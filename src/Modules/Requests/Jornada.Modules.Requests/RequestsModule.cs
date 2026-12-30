@@ -10,6 +10,7 @@ using Jornada.Modules.Requests.Retention;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Requests;
 
@@ -45,6 +46,7 @@ public static class RequestsModule
         services.AddScoped<IPersonalDataHandler, ApprovalEscalationHandler>();
         services.AddScoped<IPersonalDataHandler, RequestHandler>();
         services.AddScoped<IPersonalDataHandler, RequestEventHandler>();
+        services.AddScoped<IPersonalDataHandler, ApprovalRouteSnapshotHandler>();
 
         // The routes of approval (BLK-F2-004 part 4h-1): their seed and the route that applies to a worker, for /approval-routes (4h-2a) and the port (4i).
         services.AddScoped<ApprovalRouteCatalog>();
@@ -72,6 +74,9 @@ public static class RequestsModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
+
+        // Whether the opening freezes the route of the subject (part 4i-1): off by default, from the section Approvals of the host.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<ApprovalFlowOptions>, ApprovalFlowOptionsSetup>());
         services.AddIntegrationEventConsumer<CancelApprovalV1, CancelApprovalConsumer>();
         services.AddIntegrationEventConsumer<ManagerChangedV1, ManagerChangedConsumer>();
         services.AddIntegrationEventConsumer<TenantCreatedV1, TenantCreatedConsumer>();

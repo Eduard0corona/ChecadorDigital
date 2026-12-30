@@ -294,6 +294,10 @@ internal static class PersonalDataInventory
         // Requests before the first subtype (BLK-F2-005) writes a request of real data (D56; SUPUESTO 72 of the note of BLK-F2-004).
         Handled(DataCategory.Requests, "req.Request", "req.RequestEvent");
 
+        // The frozen routes of the subjects of the port (BLK-F2-004 part 4i-1; 06 ENT-ApprovalRouteSnapshot, «Solicitudes e incidencias»), with their handler,
+        // registered by Requests in the same part that creates the table, before any environment turns on the freezing (D56).
+        Handled(DataCategory.Requests, "req.ApprovalRouteSnapshot");
+
         // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
 

@@ -71,6 +71,7 @@ public sealed class PersonalDataInventoryTests
                 "Requests Sql:req.ApprovalEscalation Handled",
                 "Requests Sql:req.Request Handled",
                 "Requests Sql:req.RequestEvent Handled",
+                "Requests Sql:req.ApprovalRouteSnapshot Handled",
             ],
             ignoreOrder: true,
             "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1; the weekly summary of Attendance, BLK-F1-028 part 28c, and its events and notes, part 28f-1b-1), TimeTracking (parts 33i-1b-1, 33i-1b-2 and 33g-1e), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4) register their handlers yet; the rest in 33i-1 and 33g-1");

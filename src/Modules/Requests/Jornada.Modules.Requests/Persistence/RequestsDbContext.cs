@@ -15,6 +15,12 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 {
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 
+    /// <summary>
+    /// The unique key of <c>req.ApprovalRouteSnapshot</c> over its tenant, subject, instance and revision: the target of the reference of a step and of the
+    /// reference of each revision to the opening of its instance (part 4i-1).
+    /// </summary>
+    internal const string SubjectRevisionKey = "UQ_ApprovalRouteSnapshot_Subject_FlowInstanceId_Revision";
+
     internal DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
 
     internal DbSet<RequestNote> RequestNotes => Set<RequestNote>();
@@ -29,6 +35,8 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 
     internal DbSet<ApprovalRouteRecord> ApprovalRoutes => Set<ApprovalRouteRecord>();
 
+    internal DbSet<ApprovalRouteSnapshotRecord> ApprovalRouteSnapshots => Set<ApprovalRouteSnapshotRecord>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -41,7 +49,76 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
         ConfigureRequest(modelBuilder);
         ConfigureRequestEvent(modelBuilder);
         ConfigureApprovalRoute(modelBuilder);
+        ConfigureApprovalRouteSnapshot(modelBuilder);
     }
+
+    // 06 ENT-ApprovalRouteSnapshot (part 4i-1): the frozen route of each instance of a flow of the port, append-only. The CHECKs are the ones 06 writes (the
+    // version of the route with both columns or neither, the four causes, the columns of the cause by Cause and never by Revision) and the block [E] of a
+    // system actor; the unique indexes are the three of 06, the first one also the key the steps refer to with their tenant.
+    private static void ConfigureApprovalRouteSnapshot(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ApprovalRouteSnapshotRecord>(entity =>
+        {
+            entity.ToTable("ApprovalRouteSnapshot", static table =>
+            {
+                table.HasCheckConstraint("CK_ApprovalRouteSnapshot_SubjectModule", $"[SubjectModule] IN ({Quoted(RequestsVocabulary.SubjectModules)})");
+                table.HasCheckConstraint("CK_ApprovalRouteSnapshot_SubjectType", $"[SubjectType] IN ({Quoted(RequestsVocabulary.SubjectTypes)})");
+                table.HasCheckConstraint("CK_ApprovalRouteSnapshot_SubjectKind", $"[SubjectKind] IN ({Quoted(RequestsVocabulary.RouteSubjectKinds)})");
+                table.HasCheckConstraint("CK_ApprovalRouteSnapshot_Revision", "[Revision] >= 0");
+                table.HasCheckConstraint("CK_ApprovalRouteSnapshot_Cause", $"[Cause] IN ({Quoted(RequestsVocabulary.SnapshotCauses)})");
+                table.HasCheckConstraint(
+                    "CK_ApprovalRouteSnapshot_Route",
+                    "([ApprovalRouteId] IS NULL AND [RouteVersion] IS NULL) OR ([ApprovalRouteId] IS NOT NULL AND [RouteVersion] IS NOT NULL)");
+                table.HasCheckConstraint(
+                    "CK_ApprovalRouteSnapshot_CauseColumns",
+                    "([Cause] IN ('Opened','Backfilled','BackfilledReassignment') AND [CauseMessageId] IS NULL AND [CauseEffectiveDate] IS NULL)"
+                    + " OR ([Cause] = 'ManagerChanged' AND [CauseMessageId] IS NOT NULL AND [CauseEffectiveDate] IS NOT NULL)");
+                table.HasCheckConstraint("CK_ApprovalRouteSnapshot_RouteJson", "ISJSON([RouteJson], OBJECT) = 1");
+                table.HasCheckConstraint(
+                    "CK_ApprovalRouteSnapshot_Actor",
+                    $"[ActorKind] = '{RequestsVocabulary.SystemActor}' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL");
+
+                // The protection of an append-only table (db/security, 06 §5.1): EF Core saves without OUTPUT.
+                table.HasTrigger("TR_ApprovalRouteSnapshot_AppendOnly");
+            });
+
+            entity.HasKey(static snapshot => snapshot.Id).IsClustered(false);
+            entity.Property(static snapshot => snapshot.Id).ValueGeneratedNever();
+            entity.HasAlternateKey(static snapshot => new { snapshot.TenantId, snapshot.FlowInstanceId, snapshot.Revision })
+                .HasName("UQ_ApprovalRouteSnapshot_TenantId_FlowInstanceId_Revision")
+                .IsClustered();
+
+            // The key a step refers to (FK_ApprovalStep_ApprovalRouteSnapshot) and the one the revisions of an instance refer to
+            // (FK_ApprovalRouteSnapshot_Opening, written by the migration): the instance and the revision with their exact subject (recommendation of the
+            // authorized assistant, comment 8205878449). Unique already by its tenant, instance and revision; all its columns are required, so it is a key.
+            // The migration adds the persisted computed column OpeningRevision (always 0) and FK_ApprovalRouteSnapshot_Opening, from (TenantId,
+            // SubjectModule, SubjectType, SubjectId, FlowInstanceId, OpeningRevision) to this key: every revision names the revision 0 of its instance with
+            // the same subject (the opening names itself), so the subject of an instance never changes across its revisions. Neither is in the model: EF
+            // never writes the column, and a self reference of a row to itself is not something EF orders.
+            entity.HasAlternateKey(static snapshot => new
+            {
+                snapshot.TenantId,
+                snapshot.SubjectModule,
+                snapshot.SubjectType,
+                snapshot.SubjectId,
+                snapshot.FlowInstanceId,
+                snapshot.Revision,
+            })
+                .HasName(SubjectRevisionKey);
+            entity.HasIndex(static snapshot => new { snapshot.TenantId, snapshot.FlowInstanceId }, "UQ_ApprovalRouteSnapshot_Opening")
+                .IsUnique()
+                .HasFilter("[Revision] = 0");
+            entity.HasIndex(static snapshot => new { snapshot.TenantId, snapshot.FlowInstanceId, snapshot.CauseMessageId }, "UQ_ApprovalRouteSnapshot_CauseMessage")
+                .IsUnique()
+                .HasFilter("[CauseMessageId] IS NOT NULL");
+            entity.HasIndex(static snapshot => new { snapshot.TenantId, snapshot.SubjectType, snapshot.SubjectId }, "IX_ApprovalRouteSnapshot_Subject");
+
+            entity.Property(static snapshot => snapshot.SubjectModule).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static snapshot => snapshot.SubjectType).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static snapshot => snapshot.SubjectKind).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static snapshot => snapshot.Cause).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static snapshot => snapshot.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static snapshot => snapshot.RouteJson).IsRequired();
+        });
 
     // 06 ENT-ApprovalRoute (part 4h-1): versions of a route by kind and scope, content-immutable as org.PolicyValue. The CHECKs keep each row one version of a
     // known kind at a known scope, with its levels as a non-empty array of objects and its escalation as an object; the canonical texts are RouteJson's.
@@ -118,6 +195,11 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
                     + $" OR [Status] NOT IN ('{RequestsVocabulary.Pending}', '{RequestsVocabulary.Approved}', '{RequestsVocabulary.Rejected}')");
                 table.HasCheckConstraint("CK_ApprovalStep_SummaryJson", "ISJSON([SummaryJson]) = 1");
                 table.HasCheckConstraint("CK_ApprovalStep_DecisionPayloadJson", "[DecisionPayloadJson] IS NULL OR ISJSON([DecisionPayloadJson]) = 1");
+
+                // Part 4i-1: the instance and the revision of the frozen route of the step, both or neither (SUPUESTO 188 of the note).
+                table.HasCheckConstraint(
+                    "CK_ApprovalStep_FlowInstance",
+                    "([FlowInstanceId] IS NULL AND [RouteRevision] IS NULL) OR ([FlowInstanceId] IS NOT NULL AND [RouteRevision] IS NOT NULL)");
             });
 
             entity.HasKey(static step => step.Id);
@@ -135,6 +217,28 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
             entity.HasIndex(static step => new { step.TenantId, step.SubjectType, step.SubjectId }, "UQ_ApprovalStep_PendingPerSubject")
                 .IsUnique()
                 .HasFilter($"[Status] = '{RequestsVocabulary.Pending}'");
+
+            // Part 4i-1 (06 ENT-ApprovalStep): the frozen route of the step, of its own tenant and of its very subject, as the escalations refer to the step
+            // (a foreign key is checked without row-level security). With the subject in the key, a step never hangs from the instance of another subject of
+            // its tenant, so the access of its worker never reaches the route of someone else (recommendation of the authorized assistant, comment
+            // 8205878449). A step without an instance has no reference: SQL Server does not check a key with a null column.
+            entity.HasIndex(
+                static step => new { step.TenantId, step.SubjectModule, step.SubjectType, step.SubjectId, step.FlowInstanceId, step.RouteRevision },
+                "IX_ApprovalStep_RouteSnapshot");
+            entity.HasOne<ApprovalRouteSnapshotRecord>()
+                .WithMany()
+                .HasForeignKey(static step => new { step.TenantId, step.SubjectModule, step.SubjectType, step.SubjectId, step.FlowInstanceId, step.RouteRevision })
+                .HasPrincipalKey(static snapshot => new
+                {
+                    snapshot.TenantId,
+                    snapshot.SubjectModule,
+                    snapshot.SubjectType,
+                    snapshot.SubjectId,
+                    snapshot.FlowInstanceId,
+                    snapshot.Revision,
+                })
+                .HasConstraintName("FK_ApprovalStep_ApprovalRouteSnapshot")
+                .OnDelete(DeleteBehavior.NoAction);
 
             entity.Property(static step => step.SubjectModule).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static step => step.SubjectType).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);

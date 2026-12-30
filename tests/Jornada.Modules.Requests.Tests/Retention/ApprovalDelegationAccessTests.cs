@@ -237,6 +237,107 @@ public sealed class ApprovalDelegationAccessTests
         ActorKind = "System",
     };
 
+    [Fact]
+    public void PRV_018_a_frozen_route_delivers_its_subject_instance_version_revision_and_cause_and_withholds_the_route_that_names_the_approvers()
+    {
+        // BLK-F2-004 part 4i-1: every column but the id, the tenant, the route itself, the message of its cause and the users of its actor, which are marks.
+        string[] excluded =
+        [
+            nameof(ApprovalRouteSnapshotRecord.Id), nameof(ApprovalRouteSnapshotRecord.TenantId), nameof(ApprovalRouteSnapshotRecord.RouteJson),
+            nameof(ApprovalRouteSnapshotRecord.CauseMessageId), nameof(ApprovalRouteSnapshotRecord.ActorUserId), nameof(ApprovalRouteSnapshotRecord.OnBehalfOfUserId),
+        ];
+        var snapshot = new ApprovalRouteSnapshotRecord
+        {
+            Id = Guid.Parse("0199c000-0000-7000-8000-000000000f11"),
+            TenantId = Tenant,
+            SubjectModule = "TimeTracking",
+            SubjectType = "PunchCorrection",
+            SubjectId = Guid.Parse("0199c000-0000-7000-8000-000000000f12"),
+            FlowInstanceId = Guid.Parse("0199c000-0000-7000-8000-000000000f13"),
+            SubjectKind = "PunchCorrection",
+            ApprovalRouteId = Guid.Parse("0199c000-0000-7000-8000-000000000f14"),
+            RouteVersion = 3,
+            Cause = "Opened",
+            RouteJson = $$"""{"levels":[{"level":1,"route":"DirectManager","assignee":"DirectManager","employeeId":"{{ManagerAbove.Value:D}}","userId":null}]}""",
+            RecordedAtUtc = new DateTime(2027, 5, 6, 15, 0, 0, 125, DateTimeKind.Utc),
+            ActorKind = "System",
+        };
+
+        var record = RequestsAccess.Record(snapshot);
+
+        record.Id.ShouldBe(snapshot.Id.ToString("D"));
+        Names(record).ShouldBe(
+        [
+            "subjectModule", "subjectType", "subjectId", "flowInstanceId", "subjectKind", "approvalRouteId", "routeVersion", "revision", "cause",
+            "causeEffectiveDate", "causeMessageWithheld", "routeWithheld", "recordedAt", "actorKind", "actorWithheld",
+        ]);
+        record.Fields.Count.ShouldBe(typeof(ApprovalRouteSnapshotRecord).GetProperties().Length - excluded.Length + 3, "every column but the excluded ones, plus three marks");
+        (Text(record, "flowInstanceId"), Number(record, "routeVersion"), Number(record, "revision"), Text(record, "cause"))
+            .ShouldBe(("0199c000-0000-7000-8000-000000000f13", 3L, 0L, "Opened"));
+        (Text(record, "causeEffectiveDate"), Flag(record, "causeMessageWithheld"), Flag(record, "routeWithheld")).ShouldBe((null, false, true));
+        (Text(record, "recordedAt"), Text(record, "actorKind"), Flag(record, "actorWithheld")).ShouldBe(("2027-05-06T15:00:00.125Z", "System", false));
+        Never(record, Tenant.Value, ManagerAbove.Value);
+
+        // Review 5093276755: a later revision with the columns of its cause and users of its actor. CK_ApprovalRouteSnapshot_Actor rejects those users in
+        // the database today; the access withholds them all the same (defence in depth), and the message of the cause too, and delivers only its date.
+        var causeMessage = Guid.Parse("0199c000-0000-7000-8000-000000000f15");
+        var revised = new ApprovalRouteSnapshotRecord
+        {
+            Id = Guid.Parse("0199c000-0000-7000-8000-000000000f16"),
+            TenantId = Tenant,
+            SubjectModule = snapshot.SubjectModule,
+            SubjectType = snapshot.SubjectType,
+            SubjectId = snapshot.SubjectId,
+            FlowInstanceId = snapshot.FlowInstanceId,
+            SubjectKind = snapshot.SubjectKind,
+            ApprovalRouteId = snapshot.ApprovalRouteId,
+            RouteVersion = snapshot.RouteVersion,
+            Revision = 1,
+            Cause = "ManagerChanged",
+            CauseMessageId = causeMessage,
+            CauseEffectiveDate = new DateOnly(2027, 5, 7),
+            ActorUserId = Hr,
+            OnBehalfOfUserId = BrunoUser,
+            RouteJson = snapshot.RouteJson,
+            RecordedAtUtc = new DateTime(2027, 5, 7, 16, 0, 0, DateTimeKind.Utc),
+            ActorKind = "System",
+        };
+
+        var later = RequestsAccess.Record(revised);
+
+        (Number(later, "revision"), Text(later, "cause")).ShouldBe((1L, "ManagerChanged"));
+        (Text(later, "causeEffectiveDate"), Flag(later, "causeMessageWithheld"), Flag(later, "routeWithheld")).ShouldBe(("2027-05-07", true, true));
+        Flag(later, "actorWithheld").ShouldBe(true);
+        Never(later, Tenant.Value, ManagerAbove.Value, causeMessage, Hr.Value, BrunoUser.Value);
+    }
+
+    [Fact]
+    public void PRV_018_SEC_002_the_access_to_frozen_routes_delivers_an_instance_only_when_its_steps_are_of_the_titular_and_its_revisions_of_their_subject()
+    {
+        // Recommendation of the authorized assistant (comment 8205878449): the instance alone is not trusted; a disagreement is not left out in silence.
+        var first = Guid.Parse("0199c000-0000-7000-8000-000000000f21");
+        var second = Guid.Parse("0199c000-0000-7000-8000-000000000f22");
+        var mine = new ApprovalRouteSnapshotHandler.InstanceSubject("TimeTracking", "PunchCorrection", Guid.Parse("0199c000-0000-7000-8000-000000000f23"));
+        var hers = mine with { Id = Guid.Parse("0199c000-0000-7000-8000-000000000f24") };
+        ApprovalRouteSnapshotHandler.InstanceRow Step(Guid flow, ApprovalRouteSnapshotHandler.InstanceSubject subject, EmployeeId employee) => new(flow, subject, employee);
+        ApprovalRouteSnapshotHandler.InstanceRow Revision(Guid flow, ApprovalRouteSnapshotHandler.InstanceSubject subject) => new(flow, subject, null);
+
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(first, mine, Ana)], [Revision(first, mine), Revision(first, mine)])
+            .ShouldBeTrue("control: two steps and two revisions of the instance, all of Ana's subject");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(second, hers, Ana)], [Revision(first, mine), Revision(second, hers)])
+            .ShouldBeTrue("control: two instances, each of its own subject");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana)], [Revision(first, mine), Revision(first, hers)])
+            .ShouldBeFalse("a revision of the instance with another subject of the tenant");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(first, hers, Ana)], [Revision(first, mine)])
+            .ShouldBeFalse("two subjects in one instance");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(first, mine, Bruno)], [Revision(first, mine)])
+            .ShouldBeFalse("a step of the instance of another worker");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana)], [Revision(second, hers)])
+            .ShouldBeFalse("a revision of an instance without a step of the titular");
+        mine.ShouldNotBe(mine with { Module = "Requests" }, "the module is part of the subject");
+        mine.ShouldNotBe(mine with { Type = "Request" }, "and the type too");
+    }
+
     // None of the ids appears in any value of the record.
     private static void Never(PersonalDataRecord record, params Guid[] ids)
     {

@@ -117,4 +117,19 @@ internal static class RequestsVocabulary
 
     /// <summary>06 ENT-ApprovalRoute <c>ScopeType</c> vc(16) (<see cref="RouteScopeType"/>).</summary>
     public static IReadOnlyList<string> RouteScopeTypes { get; } = Enum.GetNames<RouteScopeType>();
+
+    /// <summary>The revision 0 of an instance opened with a route (06 ENT-ApprovalRouteSnapshot <c>Cause</c>; BLK-F2-004 part 4i-1).</summary>
+    public const string SnapshotOpened = "Opened";
+
+    /// <summary>The revision 0 of a flow of 19h in course when 4i is deployed, without a route.</summary>
+    public const string SnapshotBackfilled = "Backfilled";
+
+    /// <summary>A resolution again of RN-205, with its message and its effective date.</summary>
+    public const string SnapshotManagerChanged = "ManagerChanged";
+
+    /// <summary>A revision the backfill of 4i rebuilds for a reassignment made by an instance of 19h.</summary>
+    public const string SnapshotBackfilledReassignment = "BackfilledReassignment";
+
+    /// <summary>06 ENT-ApprovalRouteSnapshot <c>Cause</c> vc(24): the four values of 06, although part 4i-1 writes only <see cref="SnapshotOpened"/>.</summary>
+    public static IReadOnlyList<string> SnapshotCauses { get; } = [SnapshotOpened, SnapshotBackfilled, SnapshotManagerChanged, SnapshotBackfilledReassignment];
 }

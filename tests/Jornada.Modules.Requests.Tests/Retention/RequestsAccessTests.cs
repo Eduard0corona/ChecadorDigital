@@ -61,7 +61,8 @@ public sealed class RequestsAccessTests
         Names(record).ShouldBe(
         [
             "subjectModule", "subjectType", "subjectId", "requesterUserId", "requesterWithheld", "level", "assigneeKind", "assigneeWithheld", "status", "dueAt",
-            "escalationLevel", "decidedAt", "decidedByWithheld", "changesWithheld", "summaryWithheld", "noteId", "createdAt", "updatedAt",
+            "escalationLevel", "decidedAt", "decidedByWithheld", "changesWithheld", "summaryWithheld", "noteId", "flowInstanceId", "routeRevision", "createdAt",
+            "updatedAt",
         ]);
         record.Fields.Count.ShouldBe(
             typeof(ApprovalStep).GetProperties().Length - StepExcluded.Length + StepMarks.Length,

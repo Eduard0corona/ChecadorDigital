@@ -87,7 +87,8 @@ public sealed partial class ArcoAccessExportTests
     private static readonly string[] StepFields =
     [
         "subjectModule", "subjectType", "subjectId", "requesterUserId", "requesterWithheld", "level", "assigneeKind", "assigneeWithheld", "status", "dueAt",
-        "escalationLevel", "decidedAt", "decidedByWithheld", "changesWithheld", "summaryWithheld", "noteId", "createdAt", "updatedAt",
+        "escalationLevel", "decidedAt", "decidedByWithheld", "changesWithheld", "summaryWithheld", "noteId", "flowInstanceId", "routeRevision", "createdAt",
+            "updatedAt",
     ];
 
     private static readonly string[] NoteFields = ["kind", "subjectId", "commitment", "text", "textWithheld", "createdAt", "retainUntil", "suppressedAt"];

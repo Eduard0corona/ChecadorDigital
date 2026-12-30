@@ -153,3 +153,97 @@ internal sealed class RequestNoteHandler(RequestsDbContext context, IEmployeeAcc
         ];
     }
 }
+
+/// <summary>
+/// <c>Requests</c> in <c>req.ApprovalRouteSnapshot</c> (BLK-F2-004 part 4i-1): the frozen routes of the subjects of the worker, in the order they were
+/// recorded, without the route itself (<see cref="RequestsAccess.Record(ApprovalRouteSnapshotRecord)"/>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>SUPUESTO</c> (part 4i-1): the titular of a frozen route is the worker of its subject, as the titular of a step is (part 33i-1e-2b). The row does not
+/// keep the worker (06 names no such column), so it is found through the steps of its instance, which the same transaction writes; the approvers it names
+/// are not its titulars, as the approver of a step is not.
+/// </para>
+/// <para>
+/// <c>SUPUESTO</c> (part 4i-1): a frozen route is append-only (06 §5.1) and holds only ids and enumerations: no operation changes it, and it is kept as the
+/// step (<see cref="PseudonymousRequestsStoreHandler"/>).
+/// </para>
+/// <para>
+/// The access does not trust the instance alone, nor the row-level security (recommendation of the authorized assistant, comment 8205878449): every step
+/// of an instance of the worker must be of the worker and of one subject, and every revision of the instance of that subject (<see cref="Coherent"/>).
+/// The keys of the table keep it so (<c>FK_ApprovalStep_ApprovalRouteSnapshot</c> and <c>FK_ApprovalRouteSnapshot_Opening</c>, with the subject); if a row
+/// ever disagrees, the access fails closed and delivers nothing of the store, instead of leaving out the rows that disagree as if it were complete, and
+/// says only that (never an id nor the route).
+/// </para>
+/// </remarks>
+internal sealed class ApprovalRouteSnapshotHandler(RequestsDbContext context, IEmployeeAccounts accounts) : PseudonymousRequestsStoreHandler(context, accounts)
+{
+    /// <inheritdoc />
+    public override PersonalDataStore Store { get; } = PersonalDataStore.Table("req.ApprovalRouteSnapshot");
+
+    /// <summary>
+    /// Whether the steps and the revisions of the instances of a worker agree: each instance has steps of the worker only and of one subject, and each of
+    /// its revisions is of that subject.
+    /// </summary>
+    /// <param name="worker">The titular.</param>
+    /// <param name="steps">Every step of those instances, of whoever they are.</param>
+    /// <param name="snapshots">Every revision of those instances.</param>
+    internal static bool Coherent(EmployeeId worker, IReadOnlyCollection<InstanceRow> steps, IReadOnlyCollection<InstanceRow> snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(snapshots);
+        if (steps.Any(step => step.Employee != worker))
+        {
+            return false;
+        }
+
+        var subjects = steps.GroupBy(static step => step.FlowInstanceId).ToDictionary(static group => group.Key, static group => group.Select(static step => step.Subject).Distinct().ToList());
+        return subjects.Values.All(static found => found.Count == 1)
+            && snapshots.All(snapshot => subjects.TryGetValue(snapshot.FlowInstanceId, out var found) && found[0] == snapshot.Subject);
+    }
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(
+        EmployeeId worker, IReadOnlyCollection<UserId> users, CancellationToken cancellationToken)
+    {
+        // Through the steps of the instance and their tenant, as the foreign key of the step (FK_ApprovalStep_ApprovalRouteSnapshot); both sides under the
+        // filter of EF Core and the row-level security of req.
+        var mine = await Context.ApprovalSteps.AsNoTracking()
+            .Where(step => step.SubjectEmployeeId == worker && step.FlowInstanceId != null)
+            .Select(static step => step.FlowInstanceId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (mine.Count == 0)
+        {
+            return [];
+        }
+
+        var steps = await Context.ApprovalSteps.AsNoTracking()
+            .Where(step => step.FlowInstanceId != null && mine.Contains(step.FlowInstanceId.Value))
+            .Select(static step => new InstanceRow(step.FlowInstanceId!.Value, new InstanceSubject(step.SubjectModule, step.SubjectType, step.SubjectId), step.SubjectEmployeeId))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var rows = await Context.ApprovalRouteSnapshots.AsNoTracking()
+            .Where(snapshot => mine.Contains(snapshot.FlowInstanceId))
+            .OrderBy(static snapshot => snapshot.RecordedAtUtc)
+            .ThenBy(static snapshot => snapshot.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var revisions = rows.Select(static row => new InstanceRow(row.FlowInstanceId, new InstanceSubject(row.SubjectModule, row.SubjectType, row.SubjectId), null)).ToList();
+        if (!Coherent(worker, steps, revisions))
+        {
+            throw new InvalidOperationException(
+                "An instance of a frozen route of the worker has a step of another worker or of another subject, or a revision of another subject: nothing of "
+                + "req.ApprovalRouteSnapshot is delivered.");
+        }
+
+        return [.. rows.Select(static row => RequestsAccess.Record(row))];
+    }
+
+    /// <summary>The subject of a step or of a revision.</summary>
+    internal sealed record InstanceSubject(string Module, string Type, Guid Id);
+
+    /// <summary>A step (with its worker) or a revision (without one) of an instance.</summary>
+    internal sealed record InstanceRow(Guid FlowInstanceId, InstanceSubject Subject, EmployeeId? Employee);
+}

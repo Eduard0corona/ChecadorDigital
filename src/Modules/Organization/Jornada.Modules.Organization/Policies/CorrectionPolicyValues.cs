@@ -37,12 +37,13 @@ internal static class CorrectionPolicyValues
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(placement);
-        JsonElement Value(PolicyDefinition definition) => PolicyResolution.Resolve(
-                candidates.TryGetValue(definition.Key.ToString(), out var found) ? found : [],
-                placement,
-                day,
-                EffectivePolicyValue.FromDefault(definition.Default!.Value))
-            .Value;
+        EffectivePolicyValue Effective(PolicyDefinition definition) => PolicyResolution.Resolve(
+            candidates.TryGetValue(definition.Key.ToString(), out var found) ? found : [],
+            placement,
+            day,
+            EffectivePolicyValue.FromDefault(definition.Default!.Value));
+        JsonElement Value(PolicyDefinition definition) => Effective(definition).Value;
+        var approver = Effective(EmployeeRequestApprover);
 
         // A value is checked against the kind of its key when it is saved (5d-1): a flag, a whole number in its range, a list of distinct days or a choice.
         return new CorrectionPolicies(
@@ -50,8 +51,9 @@ internal static class CorrectionPolicyValues
             Value(EmployeeResponseDays).GetInt32(),
             [.. Value(RemindersDaysBefore).EnumerateArray().Select(static day => day.GetInt32())],
             Value(EmployeeRequestWindowDays).GetInt32(),
-            Value(EmployeeRequestApprover).GetString()!,
-            Value(ReauthOnAccept).GetBoolean());
+            approver.Value.GetString()!,
+            Value(ReauthOnAccept).GetBoolean(),
+            approver.ValueId);
     }
 
     private static PolicyDefinition Definition(string name) =>
