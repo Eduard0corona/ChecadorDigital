@@ -105,7 +105,10 @@ public sealed class TimesheetNotificationsTests(SqlServerFixture sql)
         var atSur = new TimesheetObjectionCaseOpenedV1(Guid.CreateVersion7(), Guid.CreateVersion7(), beto, WeekAtSur);
         var ofHugo = new TimesheetObjectionCaseOpenedV1(Guid.CreateVersion7(), Guid.CreateVersion7(), EmployeeId.From(world.Hugo.Employee), WeekAtSur);
 
-        await PublishAsync(worker, TestDatabase.TenantA, [atNorte, atSur, ofHugo]);
+        // A week that crosses the transfer (10/11 to 16/11): only its last day is at Sur, so a query that looked at one date only (the first) would miss it.
+        var acrossTransfer = new TimesheetObjectionCaseOpenedV1(Guid.CreateVersion7(), Guid.CreateVersion7(), beto, new LocalDate(2026, 11, 10));
+
+        await PublishAsync(worker, TestDatabase.TenantA, [atNorte, atSur, ofHugo, acrossTransfer]);
         await DispatchAsync(worker, database);
 
         var rows = await NotificationsAsync(database, TestDatabase.TenantA);
@@ -114,6 +117,11 @@ public sealed class TimesheetNotificationsTests(SqlServerFixture sql)
         // D63 DD-1: HR of Norte no longer reaches Beto today, and HR of Sur did not reach him in the week at Norte; the tenant and the employer reach both.
         RecipientsOf(atNorte.ObjectionCaseId).ShouldBe([world.Elena.User, world.Eva.User], ignoreOrder: true);
         RecipientsOf(atSur.ObjectionCaseId).ShouldBe([world.Sara.User, world.Elena.User, world.Eva.User], ignoreOrder: true);
+
+        // Any date of the week counts (D63 DD-1): HR of Sur reaches Beto today and on 16/11, though the first day was at Norte; HR of Norte reached the
+        // first six days but not today, so it is left out.
+        RecipientsOf(acrossTransfer.ObjectionCaseId).ShouldBe([world.Sara.User, world.Elena.User, world.Eva.User], ignoreOrder: true);
+        RecipientsOf(acrossTransfer.ObjectionCaseId).ShouldNotContain(world.Hugo.User);
 
         // The case of a person of HR reaches the others of their scope, never themselves (the conflict of interest of 28a).
         RecipientsOf(ofHugo.ObjectionCaseId).ShouldBe([world.Elena.User, world.Eva.User], ignoreOrder: true);
