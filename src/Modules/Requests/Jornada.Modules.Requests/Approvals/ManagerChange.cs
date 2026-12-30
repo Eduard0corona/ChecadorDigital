@@ -122,7 +122,7 @@ internal sealed class RerouteAfterManagerChangeHandler(
                     cancellationToken)
                 .ConfigureAwait(false);
             if (step is null
-                || (step.FlowInstanceId is { } flow && await RouteRevisions.SeenAsync(context, flow, command.MessageId, cancellationToken).ConfigureAwait(false))
+                || (step.FlowInstanceId is { } flow && await RouteRevisions.RepeatedAsync(context, flow, command.MessageId, cancellationToken).ConfigureAwait(false))
                 || PendingStepRoutes.AfterManagerChange(step, policies?.EmployeeRequestApprover, chart) is not { } next)
             {
                 continue;

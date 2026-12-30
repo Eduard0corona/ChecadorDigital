@@ -147,6 +147,42 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         // A step of 19h, without an instance, decides without comparing revisions: ApprovalDecisionTests, unchanged.
     }
 
+    [Fact]
+    public async Task PA_F2_004_65_a_reassignment_whose_step_already_names_a_revision_of_its_instance_fails_closed_without_writing()
+    {
+        // Recommendation of the authorized assistant (comment 8211473331): the id of the step a reassignment supersedes is not a MessageId, and an evidence
+        // that already names it (a collision of origins, a forged shape) fails closed instead of making a second revision or moving the step.
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var (_, boss, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        var flow = await FreezeAsync(identity.Database, TestDatabase.TenantA, stepId, Route("DirectManager", boss));
+        await RevisionAsync(identity.Database, TestDatabase.TenantA, flow, 1, cause: stepId);
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE req.ApprovalStep SET RouteRevision = 1 WHERE Id = @id;";
+            command.Parameters.AddWithValue("@id", stepId);
+            (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        using var admin = await AdminAsync(identity, api);
+        var (status, view, _, _) = await ApprovalReassignTests.ReassignAsync(
+            admin, stepId, new JsonObject { ["assignee"] = "HrOfScope", ["reasonCode"] = "ApproverUnavailable" }, Guid.NewGuid(), ifMatch: null);
+        status.ShouldBe(HttpStatusCode.InternalServerError, view.ToJsonString());
+        view.ToJsonString().ShouldNotContain(stepId.ToString(), Case.Insensitive, "the answer never names the step");
+
+        // Nothing written: the step still waits for the manager in the revision 1, and the instance keeps its two rows.
+        var step = (await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem();
+        Pick(step, "Status", "AssigneeKind", "AssigneeEmployeeId", "RouteRevision").ShouldBe(["Pending", "DirectManager", boss, 1]);
+        (await CountAsync(identity.Database, TestDatabase.TenantA)).ShouldBe(2);
+    }
+
     /// <summary>The canonical text of a frozen route of a correction whose level 1 the key gives to the direct manager, resolved as given.</summary>
     private static string Route(string assignee, Guid? employee) =>
         $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"{{{assignee}}}","employeeId":{{{(employee is { } id ? $"\"{id:D}\"" : "null")}}},"userId":null}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null},"optionalLevelsDeferred":true}""";
@@ -173,8 +209,8 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         return instance;
     }
 
-    // A revision ManagerChanged of the instance, copied from its opening, with a message of its own.
-    private static async Task RevisionAsync(TestDatabase database, TenantId tenant, Guid flow, int revision)
+    // A revision ManagerChanged of the instance, copied from its opening, with a message of its own (or the cause given).
+    private static async Task RevisionAsync(TestDatabase database, TenantId tenant, Guid flow, int revision, Guid? cause = null)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -182,9 +218,10 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
             INSERT INTO req.ApprovalRouteSnapshot (Id, TenantId, SubjectModule, SubjectType, SubjectId, FlowInstanceId, SubjectKind, ApprovalRouteId, RouteVersion,
                 Revision, Cause, CauseMessageId, CauseEffectiveDate, RouteJson, RecordedAtUtc, ActorKind)
             SELECT NEWID(), TenantId, SubjectModule, SubjectType, SubjectId, FlowInstanceId, SubjectKind, ApprovalRouteId, RouteVersion, @revision, 'ManagerChanged',
-                NEWID(), '2027-01-16', RouteJson, SYSUTCDATETIME(), 'System'
+                COALESCE(@cause, NEWID()), '2027-01-16', RouteJson, SYSUTCDATETIME(), 'System'
             FROM req.ApprovalRouteSnapshot WHERE FlowInstanceId = @flow AND Revision = 0;
             """;
+        command.Parameters.AddWithValue("@cause", (object?)cause ?? DBNull.Value).SqlDbType = System.Data.SqlDbType.UniqueIdentifier;
         command.Parameters.AddWithValue("@flow", flow);
         command.Parameters.AddWithValue("@revision", revision);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);

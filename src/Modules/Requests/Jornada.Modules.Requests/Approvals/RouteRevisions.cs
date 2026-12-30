@@ -32,6 +32,26 @@ internal static class RouteRevisions
         return context.ApprovalRouteSnapshots.AnyAsync(snapshot => snapshot.FlowInstanceId == flow && snapshot.CauseMessageId == cause, cancellationToken);
     }
 
+    /// <summary>
+    /// Whether a <c>ManagerChangedV1</c> already made a revision of <paramref name="flow"/>: a repetition (<c>SUPUESTO</c> 201). The id of a step of the
+    /// tenant is never a <c>MessageId</c> (<c>SUPUESTO</c> 197: a reassignment uses the id of the step it supersedes), so a message whose id is the id of a
+    /// step collides with the evidence of a reassignment and fails closed instead of being taken for a repetition (recommendation of the authorized
+    /// assistant, comment 8211473331).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The id of the message is the id of a step: the origins of the evidence collide.</exception>
+    public static async Task<bool> RepeatedAsync(RequestsDbContext context, Guid flow, Guid message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!await SeenAsync(context, flow, message, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        return await context.ApprovalSteps.AnyAsync(step => step.Id == message, cancellationToken).ConfigureAwait(false)
+            ? throw new InvalidOperationException("The evidence of a revision names a step and a message at once.")
+            : true;
+    }
+
     /// <summary>The current revision of <paramref name="flow"/> (the greatest committed), or null when the instance has none.</summary>
     public static Task<int?> CurrentAsync(RequestsDbContext context, Guid flow, CancellationToken cancellationToken)
     {
@@ -52,7 +72,7 @@ internal static class RouteRevisions
     /// one with the level of the step resolved again to <paramref name="next"/> (<see cref="FrozenRouteJson.Reassign"/>), and returns its number. The row is
     /// added to the context and saved with the step that refers to it. The caller holds the lock of the subject and read <paramref name="step"/> under it.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The instance has no revision, or the step is not of the current one (it fails closed).</exception>
+    /// <exception cref="InvalidOperationException">The instance has no revision, the step is not of the current one, or the cause already made a revision (it fails closed).</exception>
     public static async Task<int> AppendAsync(
         RequestsDbContext context, ApprovalStep step, Assignment next, RouteRevisionCause cause, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -71,6 +91,13 @@ internal static class RouteRevisions
         {
             // Never written: the revision that came after it superseded it in its transaction.
             throw new InvalidOperationException("Only a pending step of the current revision of its instance is replaced.");
+        }
+
+        // The cause never made a revision of the instance before (the filtered unique index would refuse it at the save): a reassignment whose step id
+        // already names one, or any other incoherence of origins, fails closed here without writing (comment 8211473331).
+        if (await SeenAsync(context, flow, cause.MessageId, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The cause of the revision already made a revision of the instance.");
         }
 
         var revision = current.Revision + 1;
