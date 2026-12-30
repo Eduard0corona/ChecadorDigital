@@ -7,6 +7,7 @@ using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.Modules.Requests.Requests;
 using Jornada.Modules.Requests.Retention;
+using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -97,6 +98,21 @@ public static class RequestsModule
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         return RequestsDatabase.MigrateAsync(connectionString, cancellationToken);
+    }
+
+    /// <summary>
+    /// The backfill of the frozen routes of the flows that 19h opened or reassigned (06 ENT-ApprovalStep, «Flujos en curso al desplegar 4i»; BLK-F2-004 part
+    /// 4i-2b), tenant by tenant: only <c>Jornada.DbMigrator</c> calls it, and only when <c>Approvals:BackfillRoutes</c> is true. Idempotent.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="tenants">The tenants of <c>plat.Tenant</c>.</param>
+    /// <param name="cancellationToken">Cancels the run between subjects.</param>
+    /// <returns>How many instances it opened and how many revisions it reconstructed: (0, 0) once nothing is pending.</returns>
+    public static async Task<(int Backfilled, int Reconstructed)> BackfillApprovalRoutesAsync(
+        string connectionString, IEnumerable<TenantId> tenants, CancellationToken cancellationToken)
+    {
+        var result = await ApprovalRouteBackfill.RunAsync(connectionString, tenants, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        return (result.Backfilled, result.Reconstructed);
     }
 
     /// <summary>

@@ -53,6 +53,16 @@ public interface IOrganizationQueries
     ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The values of the <c>Approval</c> policies of <paramref name="employee"/> on <paramref name="day"/> (RN-201, RN-220, RN-222; BLK-F2-004 part 4i-2b):
+    /// each one at the levels where the worker is that date, as <see cref="GetCorrectionPoliciesAsync"/>, or the default of 03 §12.3. Null when the worker
+    /// is not placed that date.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="day">The date the route of the approval is resolved on.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<ApprovalPolicies?> GetApprovalPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The values of the three keys of the weekly summary of <paramref name="employee"/> on <paramref name="day"/> (RN-169, RN-220, RN-222; BLK-F1-028 part
     /// 28d-1): each one at the levels where the worker is that date, as <see cref="GetCorrectionPoliciesAsync"/>, or the default of 03 §12.3. Null when the
     /// worker is not placed that date.

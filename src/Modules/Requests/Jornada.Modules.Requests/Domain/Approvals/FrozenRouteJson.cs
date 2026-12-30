@@ -65,6 +65,12 @@ internal static class RouteFreezing
 /// </remarks>
 internal static class FrozenRouteJson
 {
+    /// <summary>The mark of a revision 0 built from the steps of a flow of 19h (06: <c>"backfilled": true</c>).</summary>
+    public const string BackfilledMark = "backfilled";
+
+    /// <summary>The mark of a revision a backfill reconstructed for a reassignment of 19h (06: <c>"reconstructed": true</c>).</summary>
+    public const string ReconstructedMark = "reconstructed";
+
     /// <summary>The canonical text of <paramref name="frozen"/>.</summary>
     /// <param name="frozen">The frozen route.</param>
     /// <param name="referenceLevel">The level of <paramref name="frozen"/> that refers to a key of a policy, or null.</param>
@@ -149,6 +155,64 @@ internal static class FrozenRouteJson
         target["assignee"] = next.Kind.ToString();
         target["employeeId"] = person?.Employee is { } employee ? Id(employee.Value) : null;
         target["userId"] = person?.User is { } user ? Id(user.Value) : null;
+
+        // A revision ManagerChanged is observed, never reconstructed (part 4i-2b, SUPUESTO 205): the mark of a reconstruction says how its own row was made.
+        root.Remove(ReconstructedMark);
+        return root.ToJsonString();
+    }
+
+    /// <summary>
+    /// The canonical text of the revision 0 <c>Backfilled</c> of a flow that 19h opened (06 ENT-ApprovalStep, «Flujos en curso al desplegar 4i»; BLK-F2-004
+    /// part 4i-2b, <c>SUPUESTO</c> 203 of the note): built only from the pending steps that already exist, each level with its <c>assignee</c>,
+    /// <c>employeeId</c> and <c>userId</c>, and <c>"backfilled":true</c>; no <c>route</c> (the configured route of then is not reconstructed), no rule of
+    /// escalation and no <c>policy</c> (06: "sin <c>Id</c> de <c>org.PolicyValue</c> ni valor"). Pure.
+    /// </summary>
+    /// <remarks><c>{"levels":[{"level":1,"assignee":"DirectManager","employeeId":"…","userId":null}],"backfilled":true}</c>.</remarks>
+    /// <param name="levels">Each level with who its step waits for, without its delegation; at least one, each level once.</param>
+    /// <exception cref="ArgumentException">No level, or a level twice.</exception>
+    public static string Backfilled(IReadOnlyList<(byte Level, Assignment Assignment)> levels)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        if (levels.Count == 0 || levels.Select(static level => level.Level).Distinct().Count() != levels.Count)
+        {
+            throw new ArgumentException("A backfilled route has each level of its pending steps once.", nameof(levels));
+        }
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("levels");
+            foreach (var (level, assignment) in levels.OrderBy(static level => level.Level))
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("level", level);
+                writer.WriteString("assignee", assignment.Kind.ToString());
+                var person = assignment.Kind == ApproverKind.HrOfScope ? null : assignment.Approver;
+                Nullable(writer, "employeeId", person?.Employee is { } employee ? Id(employee.Value) : null);
+                Nullable(writer, "userId", person?.User is { } user ? Id(user.Value) : null);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteBoolean(BackfilledMark, true);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    /// <summary>
+    /// The canonical text of a revision <c>BackfilledReassignment</c> (06 ENT-ApprovalStep, «La ruta congelada se conserva»; BLK-F2-004 part 4i-2b): the
+    /// text of the revision before copied whole, with only the approver of <paramref name="level"/> changed to <paramref name="next"/> (as
+    /// <see cref="Reassign"/>), and <c>"reconstructed":true</c> last. The rule of escalation, the reference to the policy, the other levels and
+    /// <c>"backfilled"</c> stay as they were: a revision before without a rule (a <c>Backfilled</c> one) stays without it. Pure.
+    /// </summary>
+    /// <exception cref="ArgumentException">A text that is not a frozen route, or one without <paramref name="level"/> (it fails closed).</exception>
+    public static string Reconstruct(string routeJson, byte level, Assignment next)
+    {
+        var root = (JsonObject)JsonNode.Parse(Reassign(routeJson, level, next))!;
+        root[ReconstructedMark] = true;
         return root.ToJsonString();
     }
 

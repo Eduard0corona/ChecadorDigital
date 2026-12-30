@@ -40,7 +40,10 @@ internal static class ApprovalPreviewAssumptions
     /// <summary>Delegations are not applied (RN-202): the approver shown is the holder.</summary>
     public const string DelegationsNotApplied = "DelegationsNotApplied";
 
-    /// <summary><c>RequireDistinctApprovers</c> takes the value of the catalogue, provisional until the opening of a flow reads it (part 4i).</summary>
+    /// <summary>
+    /// <c>RequireDistinctApprovers</c> takes the value of the catalogue because Organization does not place the worker today (part 4i-2b: otherwise it is
+    /// the value of the policy of the worker, <c>SUPUESTO</c> 207).
+    /// </summary>
     public const string DistinctApproversProvisional = "DistinctApproversProvisional";
 
     /// <summary><c>appliesAfterCutover</c> does not assert that the optional level is already active.</summary>
@@ -59,7 +62,10 @@ internal static class ApprovalPreviewAssumptions
         "de la organización, así que esta vista no es la configuración definitiva.");
 
     /// <summary>The assumptions of a route resolved with <paramref name="levels"/>; none without a route.</summary>
-    public static IReadOnlyList<ApprovalPreviewAssumption> Of(IReadOnlyList<ApprovalPreviewLevel> levels, bool appliesAfterCutover)
+    /// <param name="levels">The levels resolved.</param>
+    /// <param name="appliesAfterCutover">Whether an optional level applies only after the cutover.</param>
+    /// <param name="distinctProvisional">Whether <c>require_distinct_approvers</c> is the default of the catalogue, not a value of the worker.</param>
+    public static IReadOnlyList<ApprovalPreviewAssumption> Of(IReadOnlyList<ApprovalPreviewLevel> levels, bool appliesAfterCutover, bool distinctProvisional)
     {
         ArgumentNullException.ThrowIfNull(levels);
         List<ApprovalPreviewAssumption> assumptions = [];
@@ -78,9 +84,13 @@ internal static class ApprovalPreviewAssumptions
         }
 
         assumptions.Add(new(DelegationsNotApplied, "Las delegaciones no se aplican: se muestra a quien resuelve el nivel, no a quien lo suple."));
-        assumptions.Add(new(
-            DistinctApproversProvisional,
-            "Se supone que cada nivel lo resuelve una persona distinta; es un valor provisional mientras la política no se lea al abrir una solicitud."));
+        if (distinctProvisional)
+        {
+            assumptions.Add(new(
+                DistinctApproversProvisional,
+                "Se supone que cada nivel lo resuelve una persona distinta: hoy no se puede leer la política del trabajador, así que el valor es provisional."));
+        }
+
         if (appliesAfterCutover)
         {
             assumptions.Add(new(
@@ -154,8 +164,9 @@ internal sealed class GetApprovalPreviewValidator : IValidator<GetApprovalPrevie
 /// <c>SUPUESTO</c> (161 to 163 of the note; resolution of <c>PA-F2-004-56</c>): the requester is the worker; a conditional level is shown with its
 /// threshold and resolved as if it applied (<c>assumedToApply</c>; the facts of a request that does not exist are unknown, and
 /// <see cref="RouteThreshold.HoldsFor"/> gives the level when the fact is missing, never as a zero); the
-/// reference of <c>PunchCorrection</c> reads <c>Correction.employee_request_approver</c> of today, as 19h; <c>require_distinct_approvers</c> is taken as
-/// <c>true</c>, the value of the catalogue, until part 4i reads it from <c>Organization.Contracts</c>; delegations are not applied (part 4c-2).
+/// reference of <c>PunchCorrection</c> reads <c>Correction.employee_request_approver</c> of today, as 19h; <c>require_distinct_approvers</c> is the value of
+/// the worker today from <c>Organization.Contracts</c> (part 4i-2b), or <c>true</c>, said as provisional, when the worker is not placed; delegations are not
+/// applied (part 4c-2).
 /// </remarks>
 internal sealed class GetApprovalPreviewHandler(
     IOrganizationQueries organization,
@@ -214,7 +225,8 @@ internal sealed class GetApprovalPreviewHandler(
         }
 
         var chart = await ChartAsync(worker, now, levels.Count + 2, cancellationToken).ConfigureAwait(false);
-        var context = new RouteContext(new ConflictSet(worker, Party.OfEmployee(worker)), chart, RequireDistinctApprovers: true);
+        var approval = await organization.GetApprovalPoliciesAsync(worker, today, cancellationToken).ConfigureAwait(false);
+        var context = new RouteContext(new ConflictSet(worker, Party.OfEmployee(worker)), chart, ApprovalRoute.RequireDistinctApprovers(approval));
         var frozen = ApprovalRoutes.Freeze(new RouteDefinition(levels, definition.Escalation), NoFacts, context);
 
         var employees = frozen.Levels
@@ -233,7 +245,7 @@ internal sealed class GetApprovalPreviewHandler(
             [.. route.Levels.Zip(frozen.Levels, (configured, resolved) => new ApprovalPreviewLevel(ApprovalRouteRules.Wire(configured), configured.When is not null, Approver(resolved.Assignment)))];
         return new ApprovalPreviewView(
             Potential: true,
-            [.. pending, .. ApprovalPreviewAssumptions.Of(preview, after)],
+            [.. pending, .. ApprovalPreviewAssumptions.Of(preview, after, distinctProvisional: approval is null)],
             query.EmployeeId,
             kind.ToString(),
             date,
