@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 128806,
-      "sha256": "59f1a4aeb49d59efad3faac539f314307f206e710f82db59b7f5979ec48192a0"
+      "bytes": 129009,
+      "sha256": "4d7a558b1b8a840393d59f665cf4c1380e0eb8cadfaf81b31dd5f07be2791f3c"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 207003,
-      "sha256": "4136d73ee1316eae60a75fffdcf886d02ace2e5f9fdba6374a6666b59bee090b"
+      "bytes": 207079,
+      "sha256": "ee854047e55b41dc8f7b4cd30a31b5ecfbe7997c88a58bd9de30d70a838f326f"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 408670,
-      "sha256": "d66c906c4d4433c9c7199a815fe6e1cba3b1c1cb867fdea8c1ed39d412d6e47c"
+      "bytes": 409725,
+      "sha256": "350666d20314bd99fc05715083e4191d297649f3ff2b2d57c50d19df053eff6b"
     },
     {
       "path": "decision-log.md",
