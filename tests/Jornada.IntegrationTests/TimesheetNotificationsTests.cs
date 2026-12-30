@@ -174,7 +174,7 @@ public sealed class TimesheetNotificationsTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task N24_a_worker_who_cannot_read_it_gets_nothing_and_the_message_is_processed()
+    public async Task N24_a_worker_who_cannot_read_it_gets_nothing_and_N35_skips_blocked_data_but_not_a_suspended_account()
     {
         await using var database = await DatabaseAsync();
         var world = await TenantAWorldAsync(database);
@@ -195,16 +195,24 @@ public sealed class TimesheetNotificationsTests(SqlServerFixture sql)
         // The preferences of RF-NOT-004 do not exist yet (BLK-F2-007; N-24 is mandatory): whoever cannot read it is the worker whose data is blocked
         // (PRV-023) or whose account is suspended. Neither gets N-24, and the case of the blocked worker notifies no HR either (as the escalated N-14).
         var ciroCase = new TimesheetObjectionCaseOpenedV1(Guid.CreateVersion7(), Guid.CreateVersion7(), EmployeeId.From(world.Ciro.Employee), WeekAtNorte);
+        var dinaCase = new TimesheetObjectionCaseOpenedV1(Guid.CreateVersion7(), Guid.CreateVersion7(), EmployeeId.From(world.Dina.Employee), WeekAtNorte);
         await PublishAsync(worker, TestDatabase.TenantA,
         [
             new TimesheetIssuedV1(Guid.CreateVersion7(), EmployeeId.From(world.Ciro.Employee), WeekAtNorte),
             new TimesheetIssuedV1(Guid.CreateVersion7(), EmployeeId.From(world.Dina.Employee), WeekAtNorte),
             ciroCase,
+            dinaCase,
         ]);
         await DispatchAsync(worker, database);
 
-        (await NotificationsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty(
-            "a blocked worker is out of every ordinary use (PRV-023), also as the subject of a notice to HR, and a suspended account reads nothing");
+        // A suspended account is not blocked data (PRV-024): Dina reads no N-24, but her case is valid and her data are in use, so HR who reach her attend
+        // it (recomendación técnica del asistente autorizado por Eduardo, comentario 8205607110). Blocked Ciro gets nothing and notifies no one.
+        var rows = await NotificationsAsync(database, TestDatabase.TenantA);
+        rows.ShouldNotContain(static row => row.EventCode == "TimesheetReady", "a blocked worker and a suspended account read no N-24");
+        rows.ShouldNotContain(row => row.SubjectId == ciroCase.ObjectionCaseId, "a blocked worker is out of every ordinary use (PRV-023), also as the subject of a notice to HR");
+        rows.Where(row => row.SubjectId == dinaCase.ObjectionCaseId).Select(static row => row.RecipientUserId)
+            .ShouldBe([world.Hugo.User, world.Elena.User, world.Eva.User], ignoreOrder: true, "HR of Norte, of the tenant and of Alfa reach Dina today and in the week of the case");
+        rows.ShouldNotContain(row => row.RecipientUserId == world.Dina.User);
     }
 
     private static void ShouldNameNoOne(NotificationRow row, InAppText text, Guid employee)
