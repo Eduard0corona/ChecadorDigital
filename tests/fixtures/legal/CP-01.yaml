@@ -13,7 +13,10 @@ schedule:
     breaks: [{ start: "01:00", end: "01:30", countsAsWork: true }]
 punches:
   - { type: ClockIn,    local: "2027-01-18T21:55" }
-  - { type: BreakStart, local: "2027-01-19T01:00" }
+  # SUPUESTO (BLK-F1-016, alineación con RN-026 «Pausa sin clasificar», parte 16a): la comida de 01:00 se marca como `Meal`. 03 §15 no escribe el tipo
+  # del `BreakStart`, pero espera «comida computable» y, con salida libre, `W_d` 415: solo la comida marcada con su tipo da eso; sin tipo ni se acredita
+  # ni se descuenta (RN-026).
+  - { type: BreakStart, local: "2027-01-19T01:00", breakType: Meal }
   - { type: BreakEnd,   local: "2027-01-19T01:30" }
   - { type: ClockOut,   local: "2027-01-19T05:20" }
 expect:

@@ -244,6 +244,59 @@ public sealed class WorkdayViewsTests
     }
 
     [Fact]
+    public void RN_026_the_breaks_without_their_type_and_the_breaks_pending_them_are_read_back_apart_from_the_view_and_a_row_written_before_has_none()
+    {
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var rest = new PlannedBreak(BreakKind.Rest, new Interval(At($"{Monday}T14:30"), At($"{Monday}T14:45")), Duration.FromMinutes(15), true, false);
+        var meal = new PlannedBreak(BreakKind.Meal, new Interval(At($"{Monday}T14:00"), At($"{Monday}T15:00")), Duration.FromMinutes(30), false, false);
+        var days = Week(Monday, Monday);
+        days[1] = Plain(Day(Monday), MexicoCity, shift) with { PlannedBreaks = [rest, meal] };
+        var entry = In($"{Monday}T09:00");
+        var untyped = BreakStart($"{Monday}T14:20") with { BreakType = null };
+        var back = BreakEnd($"{Monday}T14:40") with { At = At($"{Monday}T14:40") + Duration.FromSeconds(30) };
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(days, Later, entry, untyped, back, exit).ShouldHaveSingleItem());
+
+        var unclassified = WorkdayViews.UnclassifiedOf(record).ShouldNotBeNull();
+
+        unclassified.Breaks.ShouldBe([new WorkdayUnclassifiedBreakView(untyped.PunchId, "2027-03-08T20:20:00.000Z", "2027-03-08T20:40:30.000Z")]);
+        unclassified.Minutes.ShouldBe(20, "the floor of 20:30, once");
+        unclassified.PendingBreaks.Select(static pending => (pending.Type, pending.WindowStart, pending.WindowEnd, pending.ExpectedMinutes, pending.Ordinal))
+            .ShouldBe([
+                ("Meal", "2027-03-08T20:00:00.000Z", "2027-03-08T21:00:00.000Z", 30, (int?)1),
+                ("Rest", "2027-03-08T20:30:00.000Z", "2027-03-08T20:45:00.000Z", 15, (int?)0),
+            ]);
+        unclassified.PendingBreaks.ShouldAllBe(pending => pending.ReservedBy!.SequenceEqual(new[] { untyped.PunchId }));
+
+        // The view of the API does not carry them until part 16b: no deduction, no alert, and the totals of the row. Its flag says it is provisional.
+        var view = WorkdayViews.Of(record, Observed(entry, untyped, back, exit));
+        view.DeductedBreaks.ShouldBeEmpty();
+        view.Incidents.ShouldBeEmpty();
+        view.Flags.ShouldBe(["Provisional"]);
+        (view.Totals.EffectiveMinutes, view.Totals.NonComputableBreakMinutes, view.Totals.ProvisionalMinutes).ShouldBe((540, 0, 20));
+
+        // A row stored before the links: its pending breaks have neither ordinal nor punches that reserve them, unknown and not rebuilt from the instants.
+        var unlinked = System.Text.Json.Nodes.JsonNode.Parse(record.SegmentsJson)!.AsObject();
+        foreach (var pending in unlinked["pendingBreaks"]!.AsArray())
+        {
+            pending!.AsObject().Remove("ordinal").ShouldBeTrue();
+            pending.AsObject().Remove("reservedBy").ShouldBeTrue();
+        }
+
+        record.SegmentsJson = unlinked.ToJsonString();
+        WorkdayViews.UnclassifiedOf(record).ShouldNotBeNull().PendingBreaks.ShouldAllBe(static pending => pending.Ordinal == null && pending.ReservedBy == null);
+
+        // A row calculated before part 16a of the alignment has no array: unknown (null), not zero, and it is not recalculated to fill them.
+        var root = System.Text.Json.Nodes.JsonNode.Parse(record.SegmentsJson)!.AsObject();
+        root.Remove("unclassifiedBreaks").ShouldBeTrue();
+        root.Remove("unclassifiedBreakMinutes").ShouldBeTrue();
+        root.Remove("pendingBreaks").ShouldBeTrue();
+        record.SegmentsJson = root.ToJsonString();
+        WorkdayViews.UnclassifiedOf(record).ShouldBeNull();
+        WorkdayViews.Of(record, Observed(entry, untyped, back, exit)).Segments.ShouldHaveSingleItem().Breaks.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void RN_031_the_flags_are_named_in_their_order_and_none_is_left_out()
     {
         var all = Enum.GetValues<WorkdayStates>().Aggregate(WorkdayStates.None, static (flags, flag) => flags | flag);

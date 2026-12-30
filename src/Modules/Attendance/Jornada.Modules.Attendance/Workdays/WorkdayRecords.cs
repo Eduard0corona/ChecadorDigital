@@ -23,10 +23,14 @@ internal static class WorkdayRecords
     /// The version of the calculation (06 <c>CalculationVersion</c>): it grows when the engine changes what it calculates from the same inputs, so a row of
     /// an older version can be told apart and recalculated. 2 since BLK-F1-020 part 20h: a row of version 1 carries <c>NoAgreement</c> whatever the worker
     /// accepted, and no <c>AgreementVersionId</c>. 3 since BLK-F2-003 part 3j: a row of an older version has <c>IsSundayWork</c> false and
-    /// <c>RestDayWorkMinutes</c> and <c>HolidayWorkMinutes</c> zero, whatever the day (RN-049). <c>SUPUESTO:</c> no sweep recalculates the rows of an
-    /// older version (there are no productive data yet): each one is fixed by the next recalculation of its date (<c>SUPUESTO</c> 104 of BLK-F2-003).
+    /// <c>RestDayWorkMinutes</c> and <c>HolidayWorkMinutes</c> zero, whatever the day (RN-049). 4 since the part 16a of the alignment of BLK-F1-016 with
+    /// RN-026 "Pausa sin clasificar" (owner decision of 28-Dec-2026, docs PR #563): a row of an older version took a break without its type as the break of
+    /// the schedule it overlapped (credited, deducted, with its <c>BreakOverrun</c>), deducted it when it overlapped none, and has neither
+    /// <c>unclassifiedBreaks</c> nor <c>pendingBreaks</c> in <c>SegmentsJson</c>. <c>SUPUESTO:</c> no sweep recalculates the rows of an older version
+    /// (there are no productive data yet, and the owner forbids recalculating the history in bulk without authorization): each one is fixed by the next
+    /// recalculation of its date (<c>SUPUESTO</c> 104 of BLK-F2-003); nothing compares this version to queue one.
     /// </summary>
-    public const int CalculationVersion = 3;
+    public const int CalculationVersion = 4;
 
     /// <summary>The length of <c>RuleSetVersion</c> (06: <c>vc(32)</c>): the first 128 bits of the SHA-256 of <c>PolicyVersionsJson</c>, in hexadecimal.</summary>
     public const int RuleSetVersionLength = 32;
@@ -154,9 +158,10 @@ internal static class WorkdayRecords
     private static DateTime? Utc(Instant? at) => at is { } instant ? Utc(instant) : null;
 
     /// <summary>
-    /// The segments with their breaks and punches, the breaks of the schedule deducted, the alerts of the breaks, the anomalies, the punches of the
-    /// workday (to link them, P-4) and the invalidated ones, and the night time of the real classification (INV-07). Identifiers, types, instants and
-    /// minutes only, and the marks of each punch (since BLK-F1-022 part 22a-2).
+    /// The segments with their breaks and punches, the breaks of the schedule deducted, the breaks without their type with their minutes and the breaks of
+    /// the schedule pending their classification (RN-026 "Pausa sin clasificar", since part 16a of the alignment of BLK-F1-016), the alerts of the breaks,
+    /// the anomalies, the punches of the workday (to link them, P-4) and the invalidated ones, and the night time of the real classification (INV-07).
+    /// Identifiers, types, instants and minutes only, and the marks of each punch (since BLK-F1-022 part 22a-2).
     /// </summary>
     /// <remarks>
     /// <c>SUPUESTO</c> (BLK-F1-022 part 22a-2): the marks <c>corrected</c> and <c>disputed</c> do not change <see cref="CalculationVersion"/>: the engine
@@ -193,6 +198,40 @@ internal static class WorkdayRecords
             writer.WriteStartObject();
             WritePlannedBreak(writer, deducted.Break);
             writer.WriteNumber("deductedMinutes", WorkdayMinutes.Of(deducted.Duration));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+
+        // RN-026 "Pausa sin clasificar": kept apart from the breaks deducted, with the floor of their total once (03 §0.1, INV-06), and each break of the
+        // schedule pending with its ordinal in the plan of the schedule version and the BreakStart that reserve it (many to many), so the link is never
+        // rebuilt from instants or from another schedule. SUPUESTO: no column until part 16b (UnclassifiedBreakMinutes in 06), so the API does not show
+        // them yet; a row written before has neither array, or no link (WorkdayViews).
+        writer.WriteStartArray("unclassifiedBreaks");
+        foreach (var unclassified in workday.Time.Unclassified)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("breakStartPunchId", unclassified.BreakStartPunchId);
+            writer.WriteString("start", InstantFormat.Format(unclassified.Taken.Start));
+            writer.WriteString("end", InstantFormat.Format(unclassified.Taken.End));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteNumber("unclassifiedBreakMinutes", workday.Time.UnclassifiedBreakMinutes);
+        writer.WriteStartArray("pendingBreaks");
+        foreach (var pending in workday.Time.PendingBreaks)
+        {
+            writer.WriteStartObject();
+            WritePlannedBreak(writer, pending.Break);
+            writer.WriteNumber("ordinal", pending.Ordinal);
+            writer.WriteStartArray("reservedBy");
+            foreach (var breakStart in pending.ReservedBy)
+            {
+                writer.WriteStringValue(breakStart);
+            }
+
+            writer.WriteEndArray();
             writer.WriteEndObject();
         }
 

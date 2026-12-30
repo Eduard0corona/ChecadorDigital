@@ -99,6 +99,36 @@ internal sealed record WorkdayPunchView(
 /// <param name="DeductedMinutes">The minutes deducted.</param>
 internal sealed record WorkdayDeductedBreakView(string Type, int ExpectedMinutes, int DeductedMinutes);
 
+/// <summary>
+/// The breaks taken without their type of a workday and the breaks of the schedule pending their classification (RN-026 "Pausa sin clasificar"), as the
+/// calculation stored them in <c>SegmentsJson</c>. Internal: <see cref="WorkdayView"/> and the API do not carry them until part 16b of the alignment of
+/// BLK-F1-016 (the column, the contracts and the screens), and the ids of the punches never leave it.
+/// </summary>
+/// <param name="Breaks">The breaks taken without their type, in order.</param>
+/// <param name="Minutes">Their minutes, the floor of their total once (03 §0.1).</param>
+/// <param name="PendingBreaks">The breaks of the schedule that a break without its type touches: neither deducted nor alerted.</param>
+internal sealed record WorkdayUnclassifiedView(
+    IReadOnlyList<WorkdayUnclassifiedBreakView> Breaks, int Minutes, IReadOnlyList<WorkdayPendingBreakView> PendingBreaks);
+
+/// <summary>A break taken without its type (RN-026 "Pausa sin clasificar"): neither deducted from <c>W_d</c> nor credited as a break of any type.</summary>
+/// <param name="BreakStartPunchId">Its <c>BreakStart</c>.</param>
+/// <param name="Start">Its start, UTC to the millisecond.</param>
+/// <param name="End">Its end, UTC to the millisecond.</param>
+internal sealed record WorkdayUnclassifiedBreakView(Guid BreakStartPunchId, string Start, string End);
+
+/// <summary>A break of the schedule pending the classification of the breaks without their type that touch its window (RN-026).</summary>
+/// <param name="Type">The type of the break of the schedule.</param>
+/// <param name="WindowStart">The start of its window, UTC to the millisecond.</param>
+/// <param name="WindowEnd">The end of its window, UTC to the millisecond.</param>
+/// <param name="ExpectedMinutes">Its minutes in the schedule.</param>
+/// <param name="Ordinal">Its place in the plan of the schedule version of the row (<c>ScheduleVersionId</c>); null, unknown, in a row stored without it.</param>
+/// <param name="ReservedBy">
+/// The <c>BreakStart</c> without their type that reserve it, in the order stored; null, unknown, in a row stored without them: never rebuilt from the
+/// instants or from the schedule in force.
+/// </param>
+internal sealed record WorkdayPendingBreakView(
+    string Type, string WindowStart, string WindowEnd, int ExpectedMinutes, int? Ordinal, IReadOnlyList<Guid>? ReservedBy);
+
 /// <summary>The minutes of a workday (RN-027), each the floor of its own time (03 §0.1).</summary>
 /// <param name="ScheduledMinutes">Scheduled for the date.</param>
 /// <param name="GrossMinutes">From the first entry to the last exit.</param>
@@ -250,6 +280,37 @@ internal static class WorkdayViews
     }
 
     /// <summary>
+    /// The breaks without their type of <paramref name="record"/> and the breaks of the schedule pending them (RN-026 "Pausa sin clasificar"), read next to
+    /// <c>deductedBreaks</c>. A row calculated before part 16a of the alignment of BLK-F1-016 lacks them: null, unknown and not zero, as its version
+    /// (<see cref="WorkdayRecords.CalculationVersion"/> below 4) says; it is not recalculated to fill them.
+    /// </summary>
+    public static WorkdayUnclassifiedView? UnclassifiedOf(WorkdayRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        using var document = JsonDocument.Parse(record.SegmentsJson);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("unclassifiedBreaks", out var unclassified))
+        {
+            return null;
+        }
+
+        var breaks = unclassified.EnumerateArray()
+            .Select(static taken => new WorkdayUnclassifiedBreakView(
+                taken.GetProperty("breakStartPunchId").GetGuid(), Stored(taken.GetProperty("start")), Stored(taken.GetProperty("end"))))
+            .ToList();
+        var pending = root.GetProperty("pendingBreaks").EnumerateArray()
+            .Select(static planned => new WorkdayPendingBreakView(
+                planned.GetProperty("type").GetString()!,
+                Stored(planned.GetProperty("windowStart")),
+                Stored(planned.GetProperty("windowEnd")),
+                planned.GetProperty("expectedMinutes").GetInt32(),
+                planned.TryGetProperty("ordinal", out var ordinal) ? ordinal.GetInt32() : null,
+                planned.TryGetProperty("reservedBy", out var reservedBy) ? [.. reservedBy.EnumerateArray().Select(static id => id.GetGuid())] : null))
+            .ToList();
+        return new WorkdayUnclassifiedView(breaks, root.GetProperty("unclassifiedBreakMinutes").GetInt32(), pending);
+    }
+
+    /// <summary>
     /// How certain <paramref name="shown"/> is as the time of a punch with <paramref name="evidence"/> (RN-007, 07 §4.7): that of the time the punch
     /// recorded when it is the one shown; <see cref="UnanchoredEstimate"/> when it is not, since a correction declared it and the server never observed
     /// it; null when TimeTracking does not answer for the punch. The time shown is the one stored when the workday was calculated, so it is compared with
@@ -336,6 +397,8 @@ internal static class WorkdayViews
             _ => throw new InvalidOperationException("An alert of SegmentsJson without a form in the view of the workday."),
         };
     }
+
+    private static string Stored(JsonElement instant) => InstantText.Format(StoredInstant.Parse(instant.GetString()!).GetValueOrThrow());
 
     private static void AddId(HashSet<Guid> ids, JsonElement parent, string name)
     {

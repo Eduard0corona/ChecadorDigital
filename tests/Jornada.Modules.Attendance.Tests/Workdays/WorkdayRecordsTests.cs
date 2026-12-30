@@ -57,7 +57,10 @@ public sealed class WorkdayRecordsTests
 
         (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((true, (Guid?)null));
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.NoAgreement);
-        record.CalculationVersion.ShouldBe(3, "version 1 wrote NoAgreement whatever the worker accepted, and version 2 no flag of RN-049");
+        record.CalculationVersion.ShouldBe(
+            4,
+            "version 1 wrote NoAgreement whatever the worker accepted, version 2 no flag of RN-049, and version 3 took a break without its type as a break of "
+            + "the schedule");
     }
 
     [Fact]
@@ -127,7 +130,8 @@ public sealed class WorkdayRecordsTests
             .ShouldBe((true, true));
         (segment.GetProperty("end").GetProperty("corrected").GetBoolean(), segment.GetProperty("end").GetProperty("disputed").GetBoolean())
             .ShouldBe((true, false));
-        record.CalculationVersion.ShouldBe(3, "the engine calculates the same from the same inputs: the marks are written, not calculated");
+        record.CalculationVersion.ShouldBe(
+            4, "the marks are written, not calculated, so they did not change the version: 4 is that of the breaks without their type (BLK-F1-016)");
     }
 
     [Fact]
@@ -176,6 +180,68 @@ public sealed class WorkdayRecordsTests
         (anomaly.GetProperty("code").GetString(), anomaly.GetProperty("missing").GetString()).ShouldBe(("MissingPunch", "ClockOut"));
         anomaly.GetProperty("relatedPunchId").GetGuid().ShouldBe(open.Punches[0].PunchId);
         openSegments.RootElement.GetProperty("segments")[0].GetProperty("end").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void RN_026_the_segments_keep_the_breaks_without_their_type_their_minutes_and_the_breaks_of_the_schedule_pending_them()
+    {
+        // A meal of the schedule of 14:00–15:00 that does not count, and 10 minutes without a type inside it: neither deducted nor credited (RN-026 "Pausa
+        // sin clasificar"), shown apart from the breaks deducted, with the meal pending.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var meal = new PlannedBreak(BreakKind.Meal, new Interval(At($"{Monday}T14:00"), At($"{Monday}T15:00")), Duration.FromMinutes(30), false, false);
+        var days = Week(Monday, Monday);
+        days[1] = Plain(Day(Monday), MexicoCity, shift) with { PlannedBreaks = [meal] };
+        var untyped = BreakStart($"{Monday}T14:10") with { BreakType = null };
+        var workday = Calculate(days, Later, In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:20"), Out($"{Monday}T18:00")).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        (record.EffectiveMinutes, record.NonComputableBreakMinutes, record.ComputableBreakMinutes, record.ProvisionalMinutes).ShouldBe((540, 0, 0, 10));
+        record.IsProvisional.ShouldBeTrue("a break without its type pending classification makes the workday provisional (RN-031, SUPUESTO)");
+        using var segments = JsonDocument.Parse(record.SegmentsJson);
+        segments.RootElement.GetProperty("deductedBreaks").GetArrayLength().ShouldBe(0);
+        segments.RootElement.GetProperty("alerts").GetArrayLength().ShouldBe(0);
+        var unclassified = segments.RootElement.GetProperty("unclassifiedBreaks").EnumerateArray().ShouldHaveSingleItem();
+        unclassified.GetProperty("breakStartPunchId").GetGuid().ShouldBe(untyped.PunchId);
+        (unclassified.GetProperty("start").GetString(), unclassified.GetProperty("end").GetString()).ShouldBe(("2027-03-08T20:10:00Z", "2027-03-08T20:20:00Z"));
+        segments.RootElement.GetProperty("unclassifiedBreakMinutes").GetInt32().ShouldBe(10);
+        var pending = segments.RootElement.GetProperty("pendingBreaks").EnumerateArray().ShouldHaveSingleItem();
+        (pending.GetProperty("type").GetString(), pending.GetProperty("expectedMinutes").GetInt32()).ShouldBe(("Meal", 30));
+        (pending.GetProperty("windowStart").GetString(), pending.GetProperty("windowEnd").GetString())
+            .ShouldBe(("2027-03-08T20:00:00Z", "2027-03-08T21:00:00Z"));
+        pending.GetProperty("ordinal").GetInt32().ShouldBe(0);
+        pending.GetProperty("reservedBy").EnumerateArray().Select(static id => id.GetGuid()).ShouldBe([untyped.PunchId]);
+        segments.RootElement.GetProperty("segments")[0].GetProperty("breaks")[0].GetProperty("start").TryGetProperty("breakType", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void RN_026_the_ordinal_of_a_pending_break_is_its_place_in_the_plan_and_stays_when_the_date_is_recalculated()
+    {
+        // The plan of the schedule version has a rest (ordinal 0) and a meal (ordinal 1); a break without its type over both leaves them pending. The rest
+        // punched later with its type is matched and leaves the pending list, but the meal keeps ordinal 1, not its place among the pending ones.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var rest = new PlannedBreak(BreakKind.Rest, new Interval(At($"{Monday}T14:15"), At($"{Monday}T14:45")), Duration.FromMinutes(15), false, false);
+        var meal = new PlannedBreak(BreakKind.Meal, new Interval(At($"{Monday}T14:00"), At($"{Monday}T15:00")), Duration.FromMinutes(30), false, false);
+        var days = Week(Monday, Monday);
+        days[1] = Plain(Day(Monday), MexicoCity, shift) with { PlannedBreaks = [rest, meal] };
+        var untyped = BreakStart($"{Monday}T14:10") with { BreakType = null };
+        WorkdayPunch[] punches = [In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:20"), Out($"{Monday}T18:00")];
+        var record = WorkdayRecords.New(Ana, Calculate(days, Later, punches).ShouldHaveSingleItem(), Placement, Sources);
+        Pending(record).ShouldBe([("Meal", 1), ("Rest", 0)]);
+
+        WorkdayRecords.Fill(record, Calculate(days, Later, punches).ShouldHaveSingleItem(), Placement, Sources);
+        Pending(record).ShouldBe([("Meal", 1), ("Rest", 0)], "the same inputs give the same links (RN-223)");
+
+        var restTaken = BreakStart($"{Monday}T16:00", type: BreakKind.Rest);
+        WorkdayRecords.Fill(record, Calculate(days, Later, [.. punches, restTaken, BreakEnd($"{Monday}T16:10")]).ShouldHaveSingleItem(), Placement, Sources);
+        Pending(record).ShouldBe([("Meal", 1)]);
+
+        static IEnumerable<(string?, int)> Pending(WorkdayRecord record)
+        {
+            using var segments = JsonDocument.Parse(record.SegmentsJson);
+            return [.. segments.RootElement.GetProperty("pendingBreaks").EnumerateArray()
+                .Select(static pending => (pending.GetProperty("type").GetString(), pending.GetProperty("ordinal").GetInt32()))];
+        }
     }
 
     [Fact]

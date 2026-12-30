@@ -19,7 +19,10 @@ public enum WorkdayStates
     /// <summary>Some <c>MissingPunch</c> stands (RN-025).</summary>
     Incomplete = 2,
 
-    /// <summary>Some punch is "en revisión" (RN-030).</summary>
+    /// <summary>
+    /// Some punch is "en revisión" or out of sequence (RN-022, RN-030), or some break without its type is pending classification (RN-026 "Pausa sin
+    /// clasificar"; <c>SUPUESTO</c> of RN-031 since <c>CalculationVersion</c> 4).
+    /// </summary>
     Provisional = 4,
 
     /// <summary>Some value is corrected (RN-162).</summary>
