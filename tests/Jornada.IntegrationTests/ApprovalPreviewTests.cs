@@ -255,9 +255,11 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         Who(preview, 1).ShouldBe(("SpecificUser", "SpecificUser", (Guid?)boss, (Guid?)bossUser));
         Codes(preview).ShouldNotContain("DistinctApproversProvisional");
 
-        // Without a placement today (the adscription of the worker starts next month, review 5097135311): the value of the worker is unknown, so the
+        // Without a placement today (the adscription starts next month and the relation ended on the 10th, review 5097135311): the value of the worker is unknown, so the
         // preview applies the strictest reading, true (RN-201 (3)), even with the false of the tenant, and says it is provisional (SUPUESTO 207).
+        // A placement needs both a labour relation and an adscription in force (PolicyPlacements.LoadAsync), so both end before today.
         await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidFrom = '2027-02-01' WHERE EmployeeId = '{employee:D}';");
+        await ExecuteAsync(identity.Database, $"UPDATE org.Employment SET TerminationDate = '2027-01-10', TerminationReasonCode = 'Resignation' WHERE EmployeeId = '{employee:D}';");
         preview = await PreviewAsync(admin, employee, "OvertimeRatification");
         Who(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null));
         Codes(preview).ShouldContain("DistinctApproversProvisional");
