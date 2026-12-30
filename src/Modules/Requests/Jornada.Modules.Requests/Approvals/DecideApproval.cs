@@ -109,6 +109,8 @@ internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand
 /// <para>
 /// A step out of the reach of the person, or that does not exist, is 404 (07 §2.3); one already decided or cancelled, 409 <c>RequestAlreadyResolved</c>
 /// (RN-203: the first decision wins), also when two decisions race (the version of the row). An <c>If-Match</c> that is not the version in force is 412.
+/// A step of an instance of a frozen route that is not of its current revision is also 409 <c>RequestAlreadyResolved</c> (RN-200, RN-205, PA-F2-004-46;
+/// part 4i-2a); a step without an instance (19h) decides without comparing revisions (06 ENT-ApprovalStep, «Paso del puerto sin instancia»).
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the module applies the decision when <see cref="ApprovalDecidedV1"/> arrives, a few seconds later (ADR-020: "eventualmente
@@ -164,6 +166,14 @@ internal sealed class DecideApprovalHandler(
         }
 
         if (step.Status != RequestsVocabulary.Pending)
+        {
+            return AlreadyResolved();
+        }
+
+        // PA-F2-004-46 (part 4i-2a): a step of an instance decides only while it belongs to the current revision of its route; a screen read before a
+        // resolution again of RN-205 never authorizes the former approver. The same answer as a superseded step, without saying which revision is current.
+        if (step.FlowInstanceId is { } flow
+            && !RouteRevisions.IsCurrent(step.RouteRevision, await RouteRevisions.CurrentAsync(context, flow, cancellationToken).ConfigureAwait(false)))
         {
             return AlreadyResolved();
         }

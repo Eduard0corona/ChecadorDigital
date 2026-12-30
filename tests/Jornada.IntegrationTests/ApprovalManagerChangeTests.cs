@@ -150,7 +150,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
     }
 
     // An administrator of tenant A, signed in to it.
-    private static async Task<HttpClient> AdminAsync(IdentityServer identity, ApiServer api)
+    internal static async Task<HttpClient> AdminAsync(IdentityServer identity, ApiServer api)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
@@ -159,7 +159,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
     }
 
     // A person hired and named the new direct manager of the worker from the day given (D38: the one in force ends the day before).
-    private static async Task<(Guid User, Guid Employee, HttpClient Client)> AssignAsync(IdentityServer identity, ApiServer api, HttpClient admin, Guid employee, string validFrom)
+    internal static async Task<(Guid User, Guid Employee, HttpClient Client)> AssignAsync(IdentityServer identity, ApiServer api, HttpClient admin, Guid employee, string validFrom)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
@@ -171,7 +171,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
     }
 
     // The worker delivers the outbox, and every change of manager reaches Requests without an error.
-    private static async Task DeliverAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
+    internal static async Task DeliverAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
     {
         await using var worker = ApprovalInboxTests.Worker(database, clock);
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
@@ -183,7 +183,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
             .ShouldAllBe(static message => message.ProcessedAtUtc != null && message.LastError == null);
     }
 
-    private static async Task SendAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, ManagerChangedV1 change, TenantId tenant)
+    internal static async Task SendAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, ManagerChangedV1 change, TenantId tenant)
     {
         await using var worker = ApprovalInboxTests.Worker(database, clock);
         await ApprovalInboxTests.SendAsync(worker, change, tenant);
@@ -199,7 +199,7 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
     }
 
     // A copy of the step for another subject of the same worker, changed by the assignments given (SQL), as a later part could open it.
-    private static async Task<Guid> CopyAsync(TestDatabase database, Guid step, string set, Guid? user = null)
+    internal static async Task<Guid> CopyAsync(TestDatabase database, Guid step, string set, Guid? user = null)
     {
         var subject = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -273,11 +273,11 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
         return rows;
     }
 
-    private static (Dictionary<string, object?> Old, Dictionary<string, object?> New) Pair(List<Dictionary<string, object?>> rows)
+    internal static (Dictionary<string, object?> Old, Dictionary<string, object?> New) Pair(List<Dictionary<string, object?>> rows)
     {
         rows.Count.ShouldBe(2, "the superseded step and the one that replaced it");
         return (rows[0], rows[1]);
     }
 
-    private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
+    internal static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
 }

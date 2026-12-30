@@ -105,6 +105,13 @@ internal sealed class ReassignApprovalValidator : IValidator<ReassignApprovalCom
 /// user who is not an active member of the tenant; under the lock of the subject, 403 <c>ConflictOfInterest</c> for a reassigner or a new approver who is
 /// the worker or the requester (RN-201), 409 <c>InvalidStateTransition</c> for a step no longer pending, for the same approver and for a user whose
 /// <c>Approval.Decide</c> does not reach its worker; 412 for an <c>If-Match</c> that is not the version in force (<c>SUPUESTO</c> 91 to 95 of the note).
+/// <para>
+/// A step of an instance of a frozen route is replaced with the next revision of its route, <c>ManagerChanged</c> (part 4i-2a, 06: "cada reasignación
+/// agrega una fila"). <c>SUPUESTO</c> 197 of the note: its <c>CauseMessageId</c> is the id of the step it supersedes, which a reassignment supersedes once
+/// (it is never pending again), so a retry can never make a second revision, and its <c>CauseEffectiveDate</c> is the date of the reassignment in the
+/// zone of the tenant. <c>SUPUESTO</c> 200: the row is of the system, as <c>CK_ApprovalRouteSnapshot_Actor</c> demands; who asked for it stays in the
+/// steps and in the audit log.
+/// </para>
 /// </remarks>
 internal sealed class ReassignApprovalHandler(
     RequestsDbContext context,
@@ -115,7 +122,8 @@ internal sealed class ReassignApprovalHandler(
     IManagerReachPolicy reachPolicy,
     IAuditTrail audit,
     IClock clock,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    TenantCalendar calendar)
     : ICommandHandler<ReassignApprovalCommand, ApprovalReassignmentView>
 {
     /// <summary>The name of the new approver in the body.</summary>
@@ -176,10 +184,15 @@ internal sealed class ReassignApprovalHandler(
         }
 
         var reassignedAt = clock.GetCurrentInstant();
+
+        // A step of an instance (part 4i-2a) gets the next revision of its route; one of 19h is reassigned as before, without reading the zone.
+        var cause = step.FlowInstanceId is null ? null
+            : new RouteRevisionCause(step.Id, TenantCalendar.Today(reassignedAt, await calendar.ZoneAsync(cancellationToken).ConfigureAwait(false)));
         ApprovalStep replacement;
         try
         {
-            replacement = await PendingStepReplacement.SupersedeAsync(context, step, target, command.Person, timeProvider, cancellationToken).ConfigureAwait(false);
+            replacement = await PendingStepReplacement.SupersedeAsync(context, step, target, command.Person, cause, timeProvider, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (DbUpdateConcurrencyException)
         {
