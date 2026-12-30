@@ -38,6 +38,9 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        // The tenant in Mexico City: a reassignment of a step of an instance reads its zone (TenantCalendar fails closed with 1911 without it).
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
         var (_, former, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
@@ -160,6 +163,9 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        // The tenant in Mexico City: a reassignment of a step of an instance reads its zone (TenantCalendar fails closed with 1911 without it).
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
         var (_, boss, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
