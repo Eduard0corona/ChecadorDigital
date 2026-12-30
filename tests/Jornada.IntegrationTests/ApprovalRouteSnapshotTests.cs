@@ -162,8 +162,9 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         (await AppendOnlyTests.ExecuteAsync(connection, Link(anaStep, anaFlow, 1))).ShouldBe(1, "control: Ana's step with her instance");
         (await AppendOnlyTests.ExecuteAsync(connection, Link(brunoStep, brunoFlow, 0))).ShouldBe(1, "control: Bruno's step with his");
 
-        // The step keeps its subject: moving it to another subject while it names the instance is refused as well.
-        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET SubjectId = '{brunoSubject}' WHERE Id = '{anaStep}';")))
+        // The step keeps its subject: moving it to another subject while it names the instance is refused as well. A fresh subject, so the one
+        // refusing is the foreign key and not a unique index of the steps of Bruno's subject (2601).
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET SubjectId = NEWID() WHERE Id = '{anaStep}';")))
             .Number.ShouldBe(547, "a step that names an instance cannot take another subject");
 
         // Across tenants: a step of B with Ana's very subject id never hangs from the instance of A.
@@ -219,6 +220,7 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
         await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
         var (ana, anaClient) = await WorkerAsync(identity, api);
         var (bruno, brunoClient) = await WorkerAsync(identity, api);
