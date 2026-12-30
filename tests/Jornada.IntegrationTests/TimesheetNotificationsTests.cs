@@ -211,10 +211,14 @@ public sealed class TimesheetNotificationsTests(SqlServerFixture sql)
     {
         text.Unreadable.ShouldBeNull();
         var stored = string.Join("\n", row.TitleKey, row.PayloadJson, row.DeepLink, text.Title, text.Body);
-        foreach (var said in new[] { employee.ToString(), row.RecipientUserId.ToString(), "Persona", "Prueba", "Alfa", "Norte", "Sur" })
+        foreach (var said in new[] { employee.ToString(), row.RecipientUserId.ToString(), "Persona Prueba", "Prueba", "Alfa", "Norte", "Sur" })
         {
             stored.ShouldNotContain(said, Case.Insensitive, "no name, id of a person, employer or work site in what is stored (D26, PRV-029)");
         }
+
+        // The given and display name of the world is the common word "Persona", which the generic text of N-35 says in lower case ("Una persona a tu
+        // cargo"): the name is looked for as written (capitalized), so the template does not fail the check and a name that leaked still would.
+        stored.ShouldNotContain("Persona", Case.Sensitive, "no name of the worker in what is stored (D26, PRV-029)");
     }
 
     private Task<TestDatabase> DatabaseAsync() =>
