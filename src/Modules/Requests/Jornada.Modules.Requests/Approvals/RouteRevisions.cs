@@ -20,8 +20,8 @@ internal sealed record RouteRevisionCause(Guid MessageId, LocalDate EffectiveDat
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO</c> 199 of the note: the update of an instance is serialized by the lock of its subject (<see cref="RequestsLocks"/>), which every writer of
-/// its steps takes, since an instance belongs to one subject in all its revisions (<c>FK_ApprovalRouteSnapshot_Opening</c>). A decision does not take it:
-/// a revision committed after the decision read it supersedes the step, so the decision fails with the version of the row.
+/// its steps takes, since an instance belongs to one subject in all its revisions (<c>FK_ApprovalRouteSnapshot_Opening</c>). Since part 4i-3a the decision of
+/// a step of an instance takes it too and reads the step again under it, since it may open the next level; a decision of a step without an instance does not.
 /// </remarks>
 internal static class RouteRevisions
 {

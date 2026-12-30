@@ -55,6 +55,10 @@ public static class RequestsModule
 
         // Whether the routes of the tenant are provisioned (part 4h-2b-3b): approval-preview says it, and the opening of a flow (4i) waits for it.
         services.AddScoped<IApprovalRoutesReadiness, ApprovalRoutesReadiness>();
+
+        // The opening of the next level of a route (part 4i-3a), published with no consumer yet (ADR-IMP-008): 07 §5.2 gives it to Notifications, whose
+        // block removes this line.
+        services.AddIntegrationEventWithoutConsumer<ApprovalStepOpenedV1>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 

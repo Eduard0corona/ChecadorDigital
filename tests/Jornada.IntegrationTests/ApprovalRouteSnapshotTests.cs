@@ -274,7 +274,8 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         Pick(snapshot, "SubjectModule", "SubjectType", "SubjectKind", "ApprovalRouteId", "RouteVersion", "Revision", "Cause", "CauseMessageId", "CauseEffectiveDate", "ActorKind", "ActorUserId")
             .ShouldBe(["TimeTracking", "PunchCorrection", "PunchCorrection", route, 1, 0, "Opened", null, null, "System", null]);
         ((string)snapshot["RouteJson"]!).ShouldBe(
-            $$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"DirectManager","employeeId":"{{boss:D}}","userId":null}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null},"optionalLevelsDeferred":true}""");
+            $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"DirectManager","employeeId":"{{{boss:D}}}","userId":null}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null},"optionalLevelsDeferred":true,"distinctApprovers":{"key":"Approval.require_distinct_approvers","valueId":null,"value":true,"provisional":false}}""",
+            "part 4i-3a: require_distinct_approvers of Ana, placed that day, with its provenance (the default of the catalogue)");
         var step = await ApprovalInboxTests.StepAsync(identity.Database, ready);
         Pick(step, "SubjectEmployeeId", "Level", "AssigneeKind", "AssigneeEmployeeId", "Status", "DueAtUtc", "FlowInstanceId", "RouteRevision")
             .ShouldBe([ana, (byte)1, "DirectManager", boss, "Pending", new DateTime(2027, 1, 19, 18, 0, 0), flow, 0], "48 calendar hours, as 19h, until 4j");

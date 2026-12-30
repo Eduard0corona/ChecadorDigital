@@ -245,7 +245,7 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"{{{assignee}}}","employeeId":{{{(employee is { } id ? $"\"{id:D}\"" : "null")}}},"userId":null}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null},"optionalLevelsDeferred":true}""";
 
     // The revision 0 of a new instance of the subject of the step, and the step in it, as part 4i-1 opens them with the switch on.
-    private static async Task<Guid> FreezeAsync(TestDatabase database, TenantId tenant, Guid step, string routeJson, Guid? flow = null)
+    internal static async Task<Guid> FreezeAsync(TestDatabase database, TenantId tenant, Guid step, string routeJson, Guid? flow = null)
     {
         var instance = flow ?? Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
@@ -284,7 +284,7 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
-    private static async Task<List<Dictionary<string, object?>>> SnapshotsAsync(TestDatabase database, TenantId tenant, Guid flow)
+    internal static async Task<List<Dictionary<string, object?>>> SnapshotsAsync(TestDatabase database, TenantId tenant, Guid flow)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
