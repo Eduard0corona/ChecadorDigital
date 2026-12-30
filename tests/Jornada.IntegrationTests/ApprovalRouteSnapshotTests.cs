@@ -62,8 +62,6 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
             ("a version without its route", [("RouteVersion", "NULL")]),
             ("a cause outside 06", [("Cause", "'Reopened'")]),
             ("an opening with the columns of a cause", [("CauseMessageId", "NEWID()"), ("CauseEffectiveDate", "'2027-01-20'")]),
-            ("a change of manager without its message", [("Revision", "1"), ("Cause", "'ManagerChanged'")]),
-            ("a negative revision", [("Revision", "-1")]),
             ("a route that is not a JSON object", [("RouteJson", "N'[]'")]),
             ("a person freezes nothing", [("ActorKind", "'User'"), ("ActorUserId", "NEWID()")]),
             ("a kind outside 06", [("SubjectKind", "'Expense'")]),
@@ -71,6 +69,19 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         foreach (var (why, change) in refused)
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf(change)))).Number.ShouldBe(547, why);
+        }
+
+        // Against the opening of flow (taken above) and a free revision, so FK_ApprovalRouteSnapshot_Opening holds and only the CHECK can refuse: a
+        // ManagerChanged without its message would escape UQ_ApprovalRouteSnapshot_CauseMessage, and the same message of RN-205 could write two revisions.
+        foreach (var (why, constraint, change) in new (string, string, (string Column, string Value)[])[]
+        {
+            ("a change of manager without its message", "CK_ApprovalRouteSnapshot_CauseColumns", [("FlowInstanceId", $"'{flow}'"), ofFlow, ("Revision", "5"), ("Cause", "'ManagerChanged'")]),
+            ("a negative revision", "CK_ApprovalRouteSnapshot_Revision", [("FlowInstanceId", $"'{flow}'"), ofFlow, ("Revision", "-1")]),
+        })
+        {
+            var refusal = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf(change)));
+            refusal.Number.ShouldBe(547, why);
+            refusal.Message.ShouldContain(constraint, Case.Sensitive, why);
         }
 
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ofFlow])))).Number
