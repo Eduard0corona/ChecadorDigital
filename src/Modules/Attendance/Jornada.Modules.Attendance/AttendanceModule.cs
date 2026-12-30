@@ -55,6 +55,10 @@ public static class AttendanceModule
         services.AddScoped<IPersonalDataHandler, AttendanceEventHandler>();
         services.AddScoped<IPersonalDataHandler, AttendanceNoteHandler>();
 
+        // The operations and the links of a case of objection, since BLK-F1-028 part 28f-2a-2, before the port and the scan of references write them (D56).
+        services.AddScoped<IPersonalDataHandler, TimesheetObjectionCaseOperationHandler>();
+        services.AddScoped<IPersonalDataHandler, TimesheetObjectionCaseLinkHandler>();
+
         // MissingPunchDetectedV1 (N-14, BLK-F1-021 part 21e-2) and MissingPunchEscalatedV1 (RN-025, D59; part 21g-1) are consumed by Notifications, which
         // removed their declarations without consumer (ADR-IMP-008).
         // TimesheetIssuedV1 (BLK-F1-028 part 28d-1): Notifications (N-24, part 28h) and Reporting (part 28i) consume it, once their parts exist (ADR-IMP-008).

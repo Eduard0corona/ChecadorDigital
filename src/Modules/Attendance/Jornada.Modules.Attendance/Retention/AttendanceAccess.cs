@@ -225,12 +225,16 @@ internal static class AttendanceAccess
     /// <remarks>
     /// <c>SUPUESTO</c> (part 28f-1b-1): the explanation of a case closed as <c>NoChangeNeeded</c> answers the objection of the titular, so it is addressed to
     /// them, as the justification of HR of a correction that RN-164 notifies to the worker (<c>time.PunchNote</c>, <c>EmployerResolution</c>, BLK-F1-033 part
-    /// 33i-1b-2): its text is delivered. A kind that is not addressed to the titular would be withheld, and <c>textWithheld</c> says so; today there is none.
+    /// 33i-1b-2): its text is delivered. So is the reason of an operation of a case (<c>OperationReason</c>, part 28f-2a-2), by the fifth resolution of the
+    /// owner of 23-dic-2026 (<c>PA-028-47</c>; D30, as the <c>CorrectionReason</c> of <c>time.PunchNote</c>), whatever the status of its operation, also
+    /// <c>Pending</c>, <c>Uncertain</c> or <c>Rejected</c>: the note does not know it, and the status alone never withholds the text. Only a justified
+    /// restriction of the access (data of a third party), with its auditable reason, would; none exists today. A kind that is not addressed to the titular
+    /// would be withheld, and <c>textWithheld</c> says so; today there is none.
     /// </remarks>
     public static PersonalDataRecord Record(AttendanceNoteRecord row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        var delivered = string.Equals(row.Kind, AttendanceVocabulary.CaseResolutionNote, StringComparison.Ordinal);
+        var delivered = DeliveredNoteKinds.Contains(row.Kind, StringComparer.Ordinal);
         return new PersonalDataRecord(row.Id.ToString("D"), Fields(
             ("kind", PersonalDataValue.Text(row.Kind)),
             ("subjectId", PersonalDataValue.Id(row.SubjectId)),
@@ -241,6 +245,56 @@ internal static class AttendanceAccess
             ("retainUntil", Utc(row.RetainUntilUtc)),
             ("suppressedAt", Utc(row.SuppressedAtUtc))));
     }
+
+    /// <summary>
+    /// An operation of a case of an objection of the titular (06 ENT-TimesheetObjectionCaseOperation; ADR-IMP-014 step 6; BLK-F1-028 part 28f-2a-2), by its
+    /// id (the <c>OperationId</c> of the port), as a semantic projection: the case, the note of its reason by id (its text comes with the store of the notes,
+    /// <c>PA-028-47</c>, whatever the status), the workday, its status, the correction or the code of the port, when it was settled, and when it was created
+    /// and updated. Never the proposal as stored (<c>RequestJson</c>: not yet a versioned schema with an allowlist, review 8200161085), who asked it or changed
+    /// it (<see cref="DataCategory.Audit"/>), the hashes of the key and of the body (internal values of the idempotency, a SHA-256 without a key that links
+    /// and anonymizes nothing, as <c>time.PunchCorrectionOperationOutcome</c>), nor the end of the propagation of its correction, a technical mark of a job,
+    /// as the end of the scan of the case.
+    /// </summary>
+    public static PersonalDataRecord Record(TimesheetObjectionCaseOperationRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("caseId", PersonalDataValue.Id(row.CaseId)),
+            ("reasonNoteId", PersonalDataValue.Id(row.ReasonNoteId)),
+            ("workdayDate", Day(row.WorkdayDate)),
+            ("status", PersonalDataValue.Text(row.Status)),
+            ("correctionId", PersonalDataValue.Id(row.CorrectionId)),
+            ("outcomeCode", PersonalDataValue.Text(row.OutcomeCode)),
+            ("completedAt", Utc(row.CompletedAtUtc)),
+            ("createdAt", Utc(row.CreatedAtUtc)),
+            ("updatedAt", Utc(row.UpdatedAtUtc))));
+    }
+
+    /// <summary>
+    /// A link of a case of an objection of the titular (06 ENT-TimesheetObjectionCaseLink; ADR-IMP-014 point 7; part 28f-2a-2), by its id: the case, the kind,
+    /// the earlier case, the correction with its role and workday, the operation of an origin, the case of the origin, the provenance and the reason of a
+    /// review, when it was recorded and whether a person or the system wrote it. Never who (<see cref="DataCategory.Audit"/>).
+    /// </summary>
+    public static PersonalDataRecord Record(TimesheetObjectionCaseLinkRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("caseId", PersonalDataValue.Id(row.CaseId)),
+            ("linkKind", PersonalDataValue.Text(row.LinkKind)),
+            ("priorCaseId", PersonalDataValue.Id(row.PriorCaseId)),
+            ("correctionId", PersonalDataValue.Id(row.CorrectionId)),
+            ("role", PersonalDataValue.Text(row.Role)),
+            ("workdayDate", Day(row.WorkdayDate)),
+            ("operationId", PersonalDataValue.Id(row.OperationId)),
+            ("sourceCaseId", PersonalDataValue.Id(row.SourceCaseId)),
+            ("provenance", PersonalDataValue.Text(row.Provenance)),
+            ("reviewReasonCode", PersonalDataValue.Text(row.ReviewReasonCode)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind))));
+    }
+
+    // The kinds of note whose text is delivered to the titular: the explanation of a close and the reason of an operation (PA-028-47).
+    private static readonly string[] DeliveredNoteKinds = [AttendanceVocabulary.CaseResolutionNote, AttendanceVocabulary.OperationReasonNote];
 
     private static string ContentShown(TimesheetRecord row)
     {
@@ -289,4 +343,6 @@ internal static class AttendanceAccess
         PersonalDataValue.Instant(utc is { } value ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null);
 
     private static PersonalDataValue Day(DateOnly day) => PersonalDataValue.Date(LocalDate.FromDateOnly(day));
+
+    private static PersonalDataValue Day(DateOnly? day) => PersonalDataValue.Date(day is { } value ? LocalDate.FromDateOnly(value) : null);
 }

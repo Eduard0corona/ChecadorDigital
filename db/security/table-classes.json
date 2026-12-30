@@ -42,6 +42,23 @@
         "ReferenceScanCompletedAtUtc"
       ]
     },
+    "att.TimesheetObjectionCaseLink": {
+      "class": "AppendOnly"
+    },
+    "att.TimesheetObjectionCaseOperation": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "CorrectionId",
+        "OutcomeCode",
+        "CompletedAtUtc",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ],
+      "setOnceColumns": [
+        "ReferencePropagatedAtUtc"
+      ]
+    },
     "att.WorkdayRecord": {
       "class": "Projection"
     },
