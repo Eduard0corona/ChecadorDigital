@@ -171,6 +171,31 @@ public sealed class ApprovalRouteBackfillTests(SqlServerFixture sql)
         Pick(await StepAsync(database, a, step), "FlowInstanceId", "RouteRevision").ShouldBe([null, null]);
     }
 
+    [Fact]
+    public async Task D56_a_reassignment_of_19h_whose_worker_is_not_the_holder_of_the_instance_fails_closed_and_the_same_worker_resolves()
+    {
+        // Recommendation 8219111722: the snapshot keeps no worker, so the backfill checks the steps that hang from the instance; a pending step of another
+        // worker on the same subject and instance (an incoherent history) never gets a revision attributed.
+        await using var database = await TestDatabase.CreateAsync(sql, withPlatform: true, withRequests: true);
+        await TestDatabase.AddTenantAsync(database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        var a = TestDatabase.TenantA;
+        var subject = Guid.CreateVersion7();
+        var flow = await OpeningAsync(database, a, subject, Route("DirectManager", Former));
+        await StepAsync(database, a, subject, "Superseded", "DirectManager", Former, flow, 0);
+        var other = Guid.CreateVersion7();
+        var step = await StepAsync(database, a, subject, "Pending", "HrOfScope", null, worker: other);
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(() => RequestsModule.BackfillApprovalRoutesAsync(database.ConnectionString, [a], Token));
+        refused.Message.ShouldNotContain(other.ToString(), Case.Insensitive, "no id in the message");
+        (await SnapshotsAsync(database, a)).Count.ShouldBe(1, "only the opening");
+        Pick(await StepAsync(database, a, step), "FlowInstanceId", "RouteRevision").ShouldBe([null, null]);
+
+        // Positive control of the same shape: the pending step of the holder of the instance resolves to its revision 1.
+        await ExecuteAsync(database, a, $"UPDATE req.ApprovalStep SET SubjectEmployeeId = '{Worker:D}' WHERE Id = '{step}';");
+        (await RequestsModule.BackfillApprovalRoutesAsync(database.ConnectionString, [a], Token)).ShouldBe((0, 1));
+        Pick(await StepAsync(database, a, step), "FlowInstanceId", "RouteRevision").ShouldBe([flow, 1]);
+    }
+
     /// <summary>The canonical text of a frozen route of a correction of 4i-1 whose level 1 the key gives to the direct manager, resolved as given.</summary>
     private static string Route(string assignee, Guid? employee, bool reconstructedMark = false) =>
         $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"{{{assignee}}}","employeeId":{{{(employee is { } id ? $"\"{id:D}\"" : "null")}}},"userId":null}],"escalation":{{{Escalation}}},"optionalLevelsDeferred":true{{{(reconstructedMark ? ",\"reconstructed\":true" : "")}}}}""";
@@ -181,7 +206,8 @@ public sealed class ApprovalRouteBackfillTests(SqlServerFixture sql)
 
     // A step of a correction of the worker, as 19h or part 4i-1 writes it; a decided one with who and when.
     private static async Task<Guid> StepAsync(
-        TestDatabase database, TenantId tenant, Guid subject, string status, string kind, Guid? assignee, Guid? flow = null, int? revision = null, int level = 1)
+        TestDatabase database, TenantId tenant, Guid subject, string status, string kind, Guid? assignee, Guid? flow = null, int? revision = null, int level = 1,
+        Guid? worker = null)
     {
         var id = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
@@ -195,7 +221,7 @@ public sealed class ApprovalRouteBackfillTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@subject", subject);
-        command.Parameters.AddWithValue("@worker", Worker);
+        command.Parameters.AddWithValue("@worker", worker ?? Worker);
         command.Parameters.AddWithValue("@requester", Guid.CreateVersion7());
         command.Parameters.AddWithValue("@level", (byte)level);
         command.Parameters.AddWithValue("@kind", kind);

@@ -128,10 +128,11 @@ internal static class ApprovalRouteBackfill
 
         // Before writing anything, in both branches (recommendation 8218383289): one module, one known kind of the port and one worker for the pending
         // steps of the subject; incoherent data fails closed and the run stops without choosing.
-        var first = pending[0];
-        if (pending.Any(step => !string.Equals(step.SubjectModule, first.SubjectModule, StringComparison.Ordinal) || step.SubjectEmployeeId != first.SubjectEmployeeId))
+        // One pending step per subject (UQ_ApprovalStep_PendingPerSubject; a flow of 19h has one level), checked here and not only assumed
+        // (recommendation 8219111722): two pending steps stop the run in both branches.
+        if (pending is not [var first])
         {
-            throw new InvalidOperationException("The pending steps of a subject belong to one module and one worker.");
+            throw new InvalidOperationException("A subject of the port has more than one pending step: the backfill does not choose one.");
         }
 
         _ = KindOf(first.SubjectModule, first.SubjectType);
@@ -195,6 +196,24 @@ internal static class ApprovalRouteBackfill
             || current.SubjectId != step.SubjectId)
         {
             throw new InvalidOperationException("The instance and the step name the same subject.");
+        }
+
+        // The continuity of the holder (06, D56; RequestsAccess.Coherent): the snapshot keeps no worker, so the steps that already hang from the instance
+        // (at least the one 19h superseded) must be of the same subject and the same worker as the pending step; otherwise no lineage is invented and the
+        // run stops without attributing a revision (recommendation 8219111722). Only this tenant is read (its filter and RLS).
+        var holders = await context.ApprovalSteps.AsNoTracking()
+            .Where(row => row.FlowInstanceId == flow)
+            .Select(static row => new { row.SubjectModule, row.SubjectType, row.SubjectId, row.SubjectEmployeeId })
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (holders is not [var holder]
+            || !string.Equals(holder.SubjectModule, step.SubjectModule, StringComparison.Ordinal)
+            || !string.Equals(holder.SubjectType, step.SubjectType, StringComparison.Ordinal)
+            || holder.SubjectId != step.SubjectId
+            || holder.SubjectEmployeeId != step.SubjectEmployeeId)
+        {
+            throw new InvalidOperationException("The steps of the instance and the pending step do not name one holder.");
         }
 
         var revision = current.Revision + 1;
