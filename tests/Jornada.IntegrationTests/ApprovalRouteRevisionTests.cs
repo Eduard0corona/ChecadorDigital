@@ -58,7 +58,9 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         using var admin = await AdminAsync(identity, api);
         var (_, successor, _) = await AssignAsync(identity, api, admin, employee, "2027-01-16");
         await DeliverAsync(identity.Database, clock);
-        var message = (await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ManagerChangedV1)).MessageId;
+
+        // The assignment of the first manager published a ManagerChangedV1 too: the one of this change is the latest.
+        var message = (await EventsAsync(identity.Database)).Last(static message => message.Type == nameof(ManagerChangedV1)).MessageId;
 
         // The step of the instance: superseded, and its replacement belongs to the revision 1 that the same transaction appended with the message.
         var (old, replacement) = Pair(await StepsAsync(identity.Database, correction));
@@ -178,7 +180,8 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         var (status, view, _, _) = await ApprovalReassignTests.ReassignAsync(
             admin, stepId, new JsonObject { ["assignee"] = "HrOfScope", ["reasonCode"] = "ApproverUnavailable" }, Guid.NewGuid(), ifMatch: null);
         status.ShouldBe(HttpStatusCode.InternalServerError, view.ToJsonString());
-        view.ToJsonString().ShouldNotContain(stepId.ToString(), Case.Insensitive, "the answer never names the step");
+        ((string?)view["code"]).ShouldBe("InternalError");
+        view.ToJsonString().ShouldNotContain(flow.ToString(), Case.Insensitive, "the answer never names the instance (its instance is the path of the request)");
 
         // Nothing written: the step still waits for the manager in the revision 1, and the instance keeps its two rows.
         var step = (await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem();
@@ -209,12 +212,14 @@ public sealed class ApprovalRouteRevisionTests(SqlServerFixture sql)
         clock.Now = Changed;
         using var admin = await AdminAsync(identity, api);
         var (_, successor, _) = await AssignAsync(identity, api, admin, employee, "2027-01-16");
-        var message = (await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ManagerChangedV1)).MessageId;
+        // The one of this change, still pending (the one of the first manager was delivered when the step opened).
+        var message = (await EventsAsync(identity.Database))
+            .Single(static message => message.Type == nameof(ManagerChangedV1) && message.ProcessedAtUtc is null).MessageId;
         await RenameAsync(identity.Database, message, plainStep);
         var audit = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count;
 
         await DispatchAsync(identity.Database, clock);
-        var failed = (await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ManagerChangedV1));
+        var failed = (await EventsAsync(identity.Database)).Single(message => message.MessageId == plainStep);
         (failed.ProcessedAtUtc, failed.LastError is null).ShouldBe((null, false), "the delivery fails and is retried");
         Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Status", "AssigneeEmployeeId", "RouteRevision").ShouldBe(["Pending", former, 0]);
         Pick((await StepsAsync(identity.Database, plain)).ShouldHaveSingleItem(), "Status", "AssigneeEmployeeId").ShouldBe(["Pending", former], "its transaction rolls back");
