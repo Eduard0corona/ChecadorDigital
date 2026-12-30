@@ -61,12 +61,10 @@ public static class AttendanceModule
 
         // MissingPunchDetectedV1 (N-14, BLK-F1-021 part 21e-2) and MissingPunchEscalatedV1 (RN-025, D59; part 21g-1) are consumed by Notifications, which
         // removed their declarations without consumer (ADR-IMP-008).
-        // TimesheetIssuedV1 (BLK-F1-028 part 28d-1): Notifications (N-24, part 28h) and Reporting (part 28i) consume it, once their parts exist (ADR-IMP-008).
-        services.AddIntegrationEventWithoutConsumer<TimesheetIssuedV1>();
+        // TimesheetIssuedV1 (BLK-F1-028 part 28d-1) and TimesheetObjectionCaseOpenedV1 (part 28e-1) are consumed by Notifications (N-24 and N-35, part
+        // 28h-1), which removed their declarations without consumer (ADR-IMP-008); Reporting (part 28i) will consume them too.
         // TimesheetRespondedV1 (part 28d-2, the NoResponse; part 28e, the answers of the worker): Notifications and Reporting (part 28i) consume it later.
         services.AddIntegrationEventWithoutConsumer<TimesheetRespondedV1>();
-        // TimesheetObjectionCaseOpenedV1 (part 28e-1): Notifications (N-35, part 28h) and Reporting consume it later.
-        services.AddIntegrationEventWithoutConsumer<TimesheetObjectionCaseOpenedV1>();
 
         // The answers of the worker to their weekly summary (part 28e-1): one service for the agreement and the objection.
         services.AddScoped<TimesheetAnswers>();

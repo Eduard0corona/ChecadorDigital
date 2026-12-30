@@ -39,6 +39,12 @@ internal enum NotificationEventCode
     /// </summary>
     MissingPunchEscalated,
 
+    /// <summary>
+    /// N-24: a version of the weekly summary of the worker was issued and waits for their answer (<c>TimesheetIssuedV1</c>; RN-169, D21, D37; BLK-F1-028
+    /// part 28h-1). The reminder before its term ends is not this event (<c>PA-028-6</c>, part 28h-2).
+    /// </summary>
+    TimesheetReady,
+
     /// <summary>N-25: the worker has an agreement to answer (<c>AgreementVersionPublishedV1</c>).</summary>
     AgreementPending,
 
@@ -47,6 +53,12 @@ internal enum NotificationEventCode
     /// 32i-2, without a consumer yet: the event does not say who asked for the export (PREGUNTA ABIERTA 9 of the note of BLK-F1-032, with <c>PA-021-3</c>).
     /// </summary>
     ExportReady,
+
+    /// <summary>
+    /// N-35: the objection of a worker to their weekly summary opened its one case for HR of their scope (<c>TimesheetObjectionCaseOpenedV1</c>; D29, D63;
+    /// BLK-F1-028 part 28h-1).
+    /// </summary>
+    TimesheetObjectionCaseOpened,
 }
 
 /// <summary>

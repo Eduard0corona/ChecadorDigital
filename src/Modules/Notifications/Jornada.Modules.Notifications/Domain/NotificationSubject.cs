@@ -28,6 +28,12 @@ internal enum NotificationSubjectType
     /// <c>MissingPunchEscalatedV1</c>, which a move of the row keeps (BLK-F1-021 part 21g-1).
     /// </summary>
     MissingPunchOccurrence,
+
+    /// <summary>06 ENT-Timesheet: the <c>TimesheetId</c> of <c>TimesheetIssuedV1</c>, one version of the weekly summary (BLK-F1-028 part 28h-1).</summary>
+    Timesheet,
+
+    /// <summary>06 ENT-TimesheetObjectionCase: the <c>ObjectionCaseId</c> of <c>TimesheetObjectionCaseOpenedV1</c> (BLK-F1-028 part 28h-1).</summary>
+    TimesheetObjectionCase,
 }
 
 /// <summary>The subject of each notifiable event (BLK-F1-021 part 21b): a notification of an event is always about the same kind of thing.</summary>
@@ -51,6 +57,8 @@ internal static class NotificationSubjects
         NotificationEventCode.MissingPunchEscalated => NotificationSubjectType.MissingPunchOccurrence,
         NotificationEventCode.AgreementPending => NotificationSubjectType.TimeRecordingAgreementVersion,
         NotificationEventCode.ExportReady => NotificationSubjectType.ExportJob,
+        NotificationEventCode.TimesheetReady => NotificationSubjectType.Timesheet,
+        NotificationEventCode.TimesheetObjectionCaseOpened => NotificationSubjectType.TimesheetObjectionCase,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown event code."),
     };
 }

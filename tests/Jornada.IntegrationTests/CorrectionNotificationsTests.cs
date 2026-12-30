@@ -274,6 +274,12 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
                         case AgreementVersionPublishedV1 published:
                             outbox.Add(published);
                             break;
+                        case TimesheetIssuedV1 issued:
+                            outbox.Add(issued);
+                            break;
+                        case TimesheetObjectionCaseOpenedV1 opened:
+                            outbox.Add(opened);
+                            break;
                         default:
                             throw new ArgumentOutOfRangeException(nameof(events));
                     }
