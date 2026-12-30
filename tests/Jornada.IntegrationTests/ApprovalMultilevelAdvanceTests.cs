@@ -375,19 +375,22 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         var entries = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count;
 
         // (a) The membership suspended while waiting: 403, as without the permission.
-        await RevokedWhileWaitingAsync(
+        var membership = await RevokedWhileWaitingAsync(
             identity, correction, stepId, suspended,
             () => identity.SetMembershipStatusAsync(suspendedUser, TestDatabase.TenantA.Value, MembershipStatus.Suspended),
             HttpStatusCode.Forbidden, "Forbidden");
 
         // (b) The only role that holds Approval.Decide revoked while waiting: 403.
-        await RevokedWhileWaitingAsync(
+        var permission = await RevokedWhileWaitingAsync(
             identity, correction, stepId, revoked,
             () => ExecuteAsync(
                 identity.Database,
                 "UPDATE org.RoleAssignment SET RevokedAtUtc = SYSUTCDATETIME(), RevokedByUserId = @user WHERE UserId = @user AND RevokedAtUtc IS NULL;",
                 revokedUser),
             HttpStatusCode.Forbidden, "Forbidden");
+
+        // Comment 8232652069: the same body for both causes, so it tells neither the state of the membership nor which permission is missing.
+        Body(permission).ShouldBe(Body(membership));
 
         // (c) The role of HR moved to the employer of another worker while waiting: it still holds the permission, but no longer reaches this worker: 404.
         var otherEmployer = await EmployerAsync(identity.Database, other);
@@ -427,7 +430,7 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
     }
 
     // The decision of the caller waits for the lock another connection holds; meanwhile the revocation is committed; once released, the answer given.
-    private static async Task RevokedWhileWaitingAsync(
+    private static async Task<JsonObject> RevokedWhileWaitingAsync(
         IdentityServer identity, Guid correction, Guid stepId, HttpClient caller, Func<Task> revoke, HttpStatusCode expected, string code)
     {
         await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
@@ -440,7 +443,12 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         var (status, problem, _) = await decision;
         status.ShouldBe(expected, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe(code);
+        return problem;
     }
+
+    // What a problem tells the caller, without what changes per request (instance and trace).
+    private static (string?, string?, string?, int?) Body(JsonObject problem) =>
+        ((string?)problem["code"], (string?)problem["title"], (string?)problem["detail"], (int?)problem["status"]);
 
     // A statement over the database of the test with one user as @user (as the owner).
     private static async Task ExecuteAsync(TestDatabase database, string text, Guid user)

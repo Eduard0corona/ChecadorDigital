@@ -196,10 +196,12 @@ internal sealed class DecideApprovalHandler(
         // the cache of a minute of the roles of a request) and the scope of Approval.Decide they give, with the rules of the matrix (PermissionReach, the
         // same the endpoint applies), counted with the second factor of the session. A membership that is no longer active, or no role that holds the
         // permission, is 403; a step that is gone or out of the scope of today, 404; nothing is written in any case.
+        // The same answer for both causes (technical answer of the authorized assistant, comment 8232652069): 403 to a token still valid, never 401, and
+        // a body that tells neither the state of the membership nor which permission is missing.
         var access = await people.ReadAsync(command.Person, cancellationToken).ConfigureAwait(false);
         if (access.Status != TenantMemberStatus.Active)
         {
-            return Error.Forbidden(ErrorCodes.Forbidden, "Ya no eres miembro activo de esta empresa: no puedes decidir aprobaciones.");
+            return CannotDecide();
         }
 
         var (current, held) = await PermissionReach.ResolveAsync(
@@ -212,7 +214,7 @@ internal sealed class DecideApprovalHandler(
             cancellationToken).ConfigureAwait(false);
         if (!held)
         {
-            return Error.Forbidden(ErrorCodes.Forbidden, "Ya no tienes permiso para decidir aprobaciones.");
+            return CannotDecide();
         }
 
         if (entry.State == EntityState.Detached || !await ReachesAsync(command with { Scope = current }, step, cancellationToken).ConfigureAwait(false))
@@ -446,6 +448,9 @@ internal sealed class DecideApprovalHandler(
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return opened;
     }
+
+    // A membership that is no longer active and a permission that is no longer held answer alike (SUPUESTO 213).
+    private static Error CannotDecide() => Error.Forbidden(ErrorCodes.Forbidden, "No puedes decidir esta aprobación.");
 
     // RFC 9110 §13.1.1: If-Match uses the strong comparison, and only a tag of ours names a version (EntityTags.Parse).
     private static bool Matches(string ifMatch, byte[] version) =>
