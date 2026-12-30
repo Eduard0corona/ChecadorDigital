@@ -103,4 +103,16 @@ public sealed class RouteFreezingTests
 
         Duration.FromHours(48).ShouldBe(ApprovalRoute.DecisionWindow, "the step escalates as in 19h until part 4j reads the frozen rule");
     }
+
+    [Fact]
+    public void RN_200_a_date_without_ready_routes_says_whether_kinds_are_to_be_seeded_or_fall_in_a_gap_and_both_when_both_happen()
+    {
+        // Recommendation of the authorized assistant (comment 8205878449): a kind with versions never hides another without any, nor the other way round.
+        OpenApprovalConsumer.Diagnose([], []).ShouldBe(OpenApprovalConsumer.ReadinessGap.None);
+        OpenApprovalConsumer.Diagnose(["Vacation", "Overtime"], []).ShouldBe(OpenApprovalConsumer.ReadinessGap.NotSeeded, "nothing of the tenant: 1917");
+        OpenApprovalConsumer.Diagnose(["Vacation", "Overtime"], ["Overtime", "Vacation"]).ShouldBe(OpenApprovalConsumer.ReadinessGap.NotCovered, "versions that do not reach the date: 1918");
+        OpenApprovalConsumer.Diagnose(["Vacation", "Overtime"], ["Overtime"])
+            .ShouldBe(OpenApprovalConsumer.ReadinessGap.NotSeeded | OpenApprovalConsumer.ReadinessGap.NotCovered, "both signals, never one for the two");
+        OpenApprovalConsumer.Diagnose(["Vacation"], ["vacation"]).ShouldBe(OpenApprovalConsumer.ReadinessGap.NotSeeded, "the kinds compare as the binary collation does");
+    }
 }

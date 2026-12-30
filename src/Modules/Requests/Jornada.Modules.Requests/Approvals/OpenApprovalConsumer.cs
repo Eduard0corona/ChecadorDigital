@@ -127,6 +127,10 @@ internal sealed partial class OpenApprovalConsumer(
     /// <para>
     /// The date of the route is the date of creation of the subject in the zone of the tenant: the instant of the envelope, which the module wrote in the
     /// transaction that created the subject and every retry keeps (never the date of the delivery). A zone that is not valid fails closed (1911).
+    /// <c>SUPUESTO</c> (part 4i-1): the zone is the one the tenant has when the delivery runs; nothing writes <c>plat.Tenant.DefaultTimeZone</c> after the
+    /// tenant is created, so every retry reads the zone of the first attempt. Neither the envelope nor the subject keeps a zone, and keeping one would
+    /// change the contract of <c>OpenApprovalV1</c>; so a way to change the zone of a tenant, or turning the switch on, needs first the date of creation
+    /// kept from accredited context (a gate of the note, §20, and its open question), never a date read again with another zone.
     /// </para>
     /// <para>
     /// While the routes of the tenant are not ready that date, the outcome is "aprovisionamiento pendiente": nothing is written, the delivery fails and the
@@ -153,13 +157,21 @@ internal sealed partial class OpenApprovalConsumer(
         {
             var missing = coverage.Missing.Select(static kind => kind.ToString()).ToList();
             var tenantScope = RequestsVocabulary.RouteScopeTypes[(int)RouteScopeType.Tenant];
-            if (await context.ApprovalRoutes.AnyAsync(route => route.ScopeType == tenantScope && missing.Contains(route.SubjectKind), cancellationToken).ConfigureAwait(false))
-            {
-                LogNotCovered(logger);
-            }
-            else
+            var seeded = await context.ApprovalRoutes.AsNoTracking()
+                .Where(route => route.ScopeType == tenantScope && missing.Contains(route.SubjectKind))
+                .Select(static route => route.SubjectKind)
+                .Distinct()
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var diagnosis = Diagnose(missing, seeded);
+            if (diagnosis.HasFlag(ReadinessGap.NotSeeded))
             {
                 LogNotSeeded(logger);
+            }
+
+            if (diagnosis.HasFlag(ReadinessGap.NotCovered))
+            {
+                LogNotCovered(logger);
             }
 
             throw new InvalidOperationException("Aprovisionamiento pendiente: the routes of the tenant are not ready on the date of the subject; the delivery is retried.");
@@ -235,6 +247,31 @@ internal sealed partial class OpenApprovalConsumer(
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Why the routes of the tenant are not ready on a date, per kind that is missing (recommendation of the authorized assistant, comment 8205878449): a
+    /// kind without any version of the tenant is still to be seeded (<see cref="ReadinessGap.NotSeeded"/>, 1917), and a kind with versions that do not reach
+    /// the date is a gap a retry never closes (<see cref="ReadinessGap.NotCovered"/>, 1918). Both when both happen, so one never hides the other.
+    /// </summary>
+    /// <param name="missing">The kinds without a version of the tenant in force on the date.</param>
+    /// <param name="seeded">The kinds of <paramref name="missing"/> that have some version of the tenant.</param>
+    internal static ReadinessGap Diagnose(IReadOnlyCollection<string> missing, IReadOnlyCollection<string> seeded)
+    {
+        ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(seeded);
+        var gap = ReadinessGap.None;
+        if (missing.Any(kind => !seeded.Contains(kind, StringComparer.Ordinal)))
+        {
+            gap |= ReadinessGap.NotSeeded;
+        }
+
+        if (missing.Any(kind => seeded.Contains(kind, StringComparer.Ordinal)))
+        {
+            gap |= ReadinessGap.NotCovered;
+        }
+
+        return gap;
+    }
+
     // The direct manager of the worker at the instant of the envelope, as 19h reads it, and the ones above while the one reached may not decide (A-1, RN-201),
     // until the chain ends or closes a cycle (A-2: HR).
     private async Task<OrgChart> ChartAsync(EmployeeId employee, ConflictSet conflicts, Instant at, CancellationToken cancellationToken)
@@ -269,6 +306,20 @@ internal sealed partial class OpenApprovalConsumer(
         Level = LogLevel.Error,
         Message = "An OpenApprovalV1 waits: the date of the subject falls where a route of the tenant does not reach (aprovisionamiento pendiente, PA-F2-004-59); a retry does not fix it.")]
     private static partial void LogNotCovered(ILogger logger);
+
+    /// <summary>The causes of a date where the routes of the tenant are not ready (<see cref="Diagnose"/>).</summary>
+    [Flags]
+    internal enum ReadinessGap
+    {
+        /// <summary>Nothing is missing.</summary>
+        None = 0,
+
+        /// <summary>A kind has no version of the tenant yet (1917, transient).</summary>
+        NotSeeded = 1,
+
+        /// <summary>A kind has versions of the tenant that do not reach the date (1918, a retry does not fix it).</summary>
+        NotCovered = 2,
+    }
 
     /// <summary>Why a command was dropped; an enumeration, so the log can never carry anything else (SEC-047).</summary>
     internal enum DropReason

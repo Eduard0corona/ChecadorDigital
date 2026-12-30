@@ -44,10 +44,12 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         await using var database = await TestDatabase.CreateAsync(sql, withRequests: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         var flow = Guid.CreateVersion7();
+        var subject = Guid.CreateVersion7();
+        var ofFlow = ("SubjectId", $"'{subject}'");
         var taken = new (string What, (string Column, string Value)[] Change)[]
         {
-            ("the opening of an instance with its route", [("FlowInstanceId", $"'{flow}'")]),
-            ("a resolution again of RN-205 with its message and date", [("FlowInstanceId", $"'{flow}'"), ("Revision", "1"), ("Cause", "'ManagerChanged'"), ("CauseMessageId", "NEWID()"), ("CauseEffectiveDate", "'2027-01-20'")]),
+            ("the opening of an instance with its route", [("FlowInstanceId", $"'{flow}'"), ofFlow]),
+            ("a resolution again of RN-205 with its message and date", [("FlowInstanceId", $"'{flow}'"), ofFlow, ("Revision", "1"), ("Cause", "'ManagerChanged'"), ("CauseMessageId", "NEWID()"), ("CauseEffectiveDate", "'2027-01-20'")]),
             ("a revision 0 of the backfill, without a route", [("Cause", "'Backfilled'"), ("ApprovalRouteId", "NULL"), ("RouteVersion", "NULL")]),
         };
         foreach (var (what, change) in taken)
@@ -71,30 +73,43 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf(change)))).Number.ShouldBe(547, why);
         }
 
-        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'")])))).Number
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ofFlow])))).Number
             .ShouldBe(2627, "one row per instance and revision (UQ_ApprovalRouteSnapshot_TenantId_FlowInstanceId_Revision)");
 
         // The same message of RN-205 never makes two revisions of one instance: a second revision with the message of the first is refused by the filtered
         // unique index, which is the idempotency of the change of manager (4i-2).
         var message = Guid.CreateVersion7();
-        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ("Revision", "2"), ("Cause", "'ManagerChanged'"),
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ofFlow, ("Revision", "2"), ("Cause", "'ManagerChanged'"),
             ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-21'")]))).ShouldBe(1, "control: a second change of manager with its own message");
-        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ("Revision", "3"),
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ofFlow, ("Revision", "3"),
             ("Cause", "'ManagerChanged'"), ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-21'")])))).Number
             .ShouldBe(2601, "one revision per instance and message (UQ_ApprovalRouteSnapshot_CauseMessage)");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ofFlow, ("Revision", "3"),
+            ("Cause", "'ManagerChanged'"), ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-28'")])))).Number
+            .ShouldBe(2601, "nor with another effective date: the message is the key, not the date");
 
-        // A step refers to a revision of its own tenant, with both columns or neither.
-        var step = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+        // The same message is the change of manager of every instance it reaches: another instance (of its own subject) takes it once as well.
+        var another = Guid.CreateVersion7();
+        var anotherSubject = ("SubjectId", $"'{Guid.CreateVersion7()}'");
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{another}'"), anotherSubject]))).ShouldBe(1);
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{another}'"), anotherSubject, ("Revision", "1"), ("Cause", "'ManagerChanged'"),
+            ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-21'")]))).ShouldBe(1, "the message of the other instance, in this one");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{another}'"), anotherSubject, ("Revision", "2"),
+            ("Cause", "'ManagerChanged'"), ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-21'")])))).Number
+            .ShouldBe(2601, "and once only in it too");
+
+        // A step refers to a revision of its own tenant and subject, with both columns or neither.
+        var step = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), subject);
         (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET FlowInstanceId = '{flow}', RouteRevision = 1 WHERE Id = '{step}';")).ShouldBe(1);
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET RouteRevision = 7 WHERE Id = '{step}';")))
             .Number.ShouldBe(547, "a revision the instance does not have");
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET RouteRevision = NULL WHERE Id = '{step}';")))
             .Number.ShouldBe(547, "CK_ApprovalStep_FlowInstance: both or neither");
-        var ofB = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7());
+        var ofB = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), subject);
         await using (var other = await database.OpenAsync(TestDatabase.TenantB))
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, $"UPDATE req.ApprovalStep SET FlowInstanceId = '{flow}', RouteRevision = 0 WHERE Id = '{ofB}';")))
-                .Number.ShouldBe(547, "the foreign key carries the tenant: a step of B never hangs from a route of A");
+                .Number.ShouldBe(547, "the foreign key carries the tenant: a step of B never hangs from a route of A, even with the same subject id");
         }
 
         using var design = new RequestsDesignTimeFactory().CreateDbContext([]);
@@ -103,6 +118,63 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         declared.ShouldBe(["TR_ApprovalRouteSnapshot_AppendOnly"]);
         TableClassification.Embedded.Rules["req.ApprovalRouteSnapshot"].ShouldBe(new TableRule("req.ApprovalRouteSnapshot", TableClass.AppendOnly), "06 §5.1");
         TestDatabase.Classification.Rules["req.ApprovalRouteSnapshot"].ShouldBe(TableClassification.Embedded.Rules["req.ApprovalRouteSnapshot"]);
+    }
+
+    [Fact]
+    public async Task SEC_002_RN_200_a_step_hangs_only_from_an_instance_of_its_very_subject_and_every_revision_of_an_instance_keeps_the_subject_of_its_opening()
+    {
+        // Recommendation of the authorized assistant (comment 8205878449): the tenant, the instance and the revision are not enough; the subject is part of
+        // both references (FK_ApprovalStep_ApprovalRouteSnapshot and FK_ApprovalRouteSnapshot_Opening).
+        await using var database = await TestDatabase.CreateAsync(sql, withRequests: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var (ana, bruno) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (anaSubject, brunoSubject) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (anaFlow, brunoFlow) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{anaFlow}'"), ("SubjectId", $"'{anaSubject}'")]))).ShouldBe(1);
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{brunoFlow}'"), ("SubjectId", $"'{brunoSubject}'")]))).ShouldBe(1);
+
+        // Another revision of Ana's instance with Bruno's subject (or any other) is refused; with hers it is taken.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{anaFlow}'"),
+            ("SubjectId", $"'{brunoSubject}'"), ("Revision", "1"), ("Cause", "'BackfilledReassignment'"), ("ApprovalRouteId", "NULL"), ("RouteVersion", "NULL")])))).Number
+            .ShouldBe(547, "a revision of an instance with the subject of another instance of the tenant");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{anaFlow}'"),
+            ("SubjectId", "NEWID()"), ("Revision", "1"), ("Cause", "'BackfilledReassignment'"), ("ApprovalRouteId", "NULL"), ("RouteVersion", "NULL")])))).Number
+            .ShouldBe(547, "nor with a subject nobody has");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", "NEWID()"),
+            ("SubjectId", $"'{anaSubject}'"), ("Revision", "1"), ("Cause", "'BackfilledReassignment'"), ("ApprovalRouteId", "NULL"), ("RouteVersion", "NULL")])))).Number
+            .ShouldBe(547, "a revision without the opening of its instance");
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{anaFlow}'"), ("SubjectId", $"'{anaSubject}'"), ("Revision", "1"),
+            ("Cause", "'BackfilledReassignment'"), ("ApprovalRouteId", "NULL"), ("RouteVersion", "NULL")]))).ShouldBe(1, "control: the revision of her own subject");
+
+        // Two workers of the tenant: each step hangs from the revisions of its own instance and never from those of the other, of the same tenant.
+        var anaStep = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantA, ana, anaSubject);
+        var brunoStep = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantA, bruno, brunoSubject);
+        foreach (var (step, flow, revision, why) in new[]
+        {
+            (brunoStep, anaFlow, 0, "Bruno's step with the instance and revision of Ana's subject"),
+            (brunoStep, anaFlow, 1, "nor with another revision of it"),
+            (anaStep, brunoFlow, 0, "Ana's step with the instance of Bruno's subject"),
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, Link(step, flow, revision)))).Number.ShouldBe(547, why);
+        }
+
+        (await AppendOnlyTests.ExecuteAsync(connection, Link(anaStep, anaFlow, 1))).ShouldBe(1, "control: Ana's step with her instance");
+        (await AppendOnlyTests.ExecuteAsync(connection, Link(brunoStep, brunoFlow, 0))).ShouldBe(1, "control: Bruno's step with his");
+
+        // The step keeps its subject: moving it to another subject while it names the instance is refused as well.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET SubjectId = '{brunoSubject}' WHERE Id = '{anaStep}';")))
+            .Number.ShouldBe(547, "a step that names an instance cannot take another subject");
+
+        // Across tenants: a step of B with Ana's very subject id never hangs from the instance of A.
+        var ofB = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantB, ana, anaSubject);
+        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, Link(ofB, anaFlow, 0)))).Number.ShouldBe(547, "a step of B, a route of A");
+        }
+
+        static string Link(Guid step, Guid flow, int revision) =>
+            $"UPDATE req.ApprovalStep SET FlowInstanceId = '{flow}', RouteRevision = {revision} WHERE Id = '{step}';";
     }
 
     [Fact]
@@ -213,6 +285,19 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         Pick(await ApprovalInboxTests.StepAsync(identity.Database, inGap), "AssigneeKind", "DueAtUtc", "FlowInstanceId", "RouteRevision")
             .ShouldBe(["HrOfScope", new DateTime(2027, 1, 18, 2, 0, 0), null, null], "the date of the envelope, not of the delivery");
         (await SnapshotsAsync(identity.Database)).ShouldBe(1);
+
+        // If a step of another worker ever named Ana's instance (her subject, so the keys take it), the access fails closed for both instead of delivering
+        // Ana's frozen route to Bruno or leaving it out as if complete; and it says no id (recommendation of the authorized assistant, comment 8205878449).
+        await StrayStepAsync(identity.Database, bruno, ready, flow);
+        foreach (var titular in new[] { ana, bruno })
+        {
+            var refused = await Should.ThrowAsync<InvalidOperationException>(() => AccessAsync(worker, titular));
+            refused.Message.ShouldContain("nothing of req.ApprovalRouteSnapshot is delivered");
+            foreach (var id in new[] { flow, ready, ana, bruno, (Guid)snapshot["Id"]! })
+            {
+                refused.Message.ShouldNotContain(id.ToString("D"), Case.Insensitive);
+            }
+        }
     }
 
     private static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock, bool freeze, FakeLogger<OpenApprovalConsumer> logger) =>
@@ -271,6 +356,24 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         var records = new Records();
         await handler.DeliverAsync(new PersonalDataContext(TestDatabase.TenantA, Guid.CreateVersion7(), PersonalDataSubject.Of(EmployeeId.From(employee)), false, new NoHolds()), records, Token);
         return [.. records.Written.Select(static record => record.Id)];
+    }
+
+    // A cancelled step of another worker with the subject and the instance of someone else, written as the owner (a shape no writer makes).
+    private static async Task StrayStepAsync(TestDatabase database, Guid employee, Guid subject, Guid flow)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO req.ApprovalStep (Id, TenantId, SubjectModule, SubjectType, SubjectId, SubjectEmployeeId, RequesterUserId, Level, AssigneeKind, Status,
+                DueAtUtc, EscalationLevel, SummaryJson, FlowInstanceId, RouteRevision)
+            VALUES (NEWID(), @tenant, 'TimeTracking', 'PunchCorrection', @subject, @employee, NEWID(), 1, 'HrOfScope', 'Cancelled', SYSUTCDATETIME(), 0, N'{}',
+                @flow, 0);
+            """;
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@subject", subject);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@flow", flow);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
     private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];

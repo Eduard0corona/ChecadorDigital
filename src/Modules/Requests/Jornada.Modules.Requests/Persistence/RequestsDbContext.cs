@@ -15,6 +15,12 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 {
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 
+    /// <summary>
+    /// The unique key of <c>req.ApprovalRouteSnapshot</c> over its tenant, subject, instance and revision: the target of the reference of a step and of the
+    /// reference of each revision to the opening of its instance (part 4i-1).
+    /// </summary>
+    internal const string SubjectRevisionKey = "UQ_ApprovalRouteSnapshot_Subject_FlowInstanceId_Revision";
+
     internal DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
 
     internal DbSet<RequestNote> RequestNotes => Set<RequestNote>();
@@ -80,6 +86,24 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
             entity.HasAlternateKey(static snapshot => new { snapshot.TenantId, snapshot.FlowInstanceId, snapshot.Revision })
                 .HasName("UQ_ApprovalRouteSnapshot_TenantId_FlowInstanceId_Revision")
                 .IsClustered();
+
+            // The key a step refers to (FK_ApprovalStep_ApprovalRouteSnapshot) and the one the revisions of an instance refer to
+            // (FK_ApprovalRouteSnapshot_Opening, written by the migration): the instance and the revision with their exact subject (recommendation of the
+            // authorized assistant, comment 8205878449). Unique already by its tenant, instance and revision; all its columns are required, so it is a key.
+            // The migration adds the persisted computed column OpeningRevision (always 0) and FK_ApprovalRouteSnapshot_Opening, from (TenantId,
+            // SubjectModule, SubjectType, SubjectId, FlowInstanceId, OpeningRevision) to this key: every revision names the revision 0 of its instance with
+            // the same subject (the opening names itself), so the subject of an instance never changes across its revisions. Neither is in the model: EF
+            // never writes the column, and a self reference of a row to itself is not something EF orders.
+            entity.HasAlternateKey(static snapshot => new
+            {
+                snapshot.TenantId,
+                snapshot.SubjectModule,
+                snapshot.SubjectType,
+                snapshot.SubjectId,
+                snapshot.FlowInstanceId,
+                snapshot.Revision,
+            })
+                .HasName(SubjectRevisionKey);
             entity.HasIndex(static snapshot => new { snapshot.TenantId, snapshot.FlowInstanceId }, "UQ_ApprovalRouteSnapshot_Opening")
                 .IsUnique()
                 .HasFilter("[Revision] = 0");
@@ -194,12 +218,25 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
                 .IsUnique()
                 .HasFilter($"[Status] = '{RequestsVocabulary.Pending}'");
 
-            // Part 4i-1 (06 ENT-ApprovalStep): the frozen route of the step, of its own tenant, as the escalations refer to the step (a foreign key is checked
-            // without row-level security). A step without an instance has no reference: SQL Server does not check a key with a null column.
+            // Part 4i-1 (06 ENT-ApprovalStep): the frozen route of the step, of its own tenant and of its very subject, as the escalations refer to the step
+            // (a foreign key is checked without row-level security). With the subject in the key, a step never hangs from the instance of another subject of
+            // its tenant, so the access of its worker never reaches the route of someone else (recommendation of the authorized assistant, comment
+            // 8205878449). A step without an instance has no reference: SQL Server does not check a key with a null column.
+            entity.HasIndex(
+                static step => new { step.TenantId, step.SubjectModule, step.SubjectType, step.SubjectId, step.FlowInstanceId, step.RouteRevision },
+                "IX_ApprovalStep_RouteSnapshot");
             entity.HasOne<ApprovalRouteSnapshotRecord>()
                 .WithMany()
-                .HasForeignKey(static step => new { step.TenantId, step.FlowInstanceId, step.RouteRevision })
-                .HasPrincipalKey(static snapshot => new { snapshot.TenantId, snapshot.FlowInstanceId, snapshot.Revision })
+                .HasForeignKey(static step => new { step.TenantId, step.SubjectModule, step.SubjectType, step.SubjectId, step.FlowInstanceId, step.RouteRevision })
+                .HasPrincipalKey(static snapshot => new
+                {
+                    snapshot.TenantId,
+                    snapshot.SubjectModule,
+                    snapshot.SubjectType,
+                    snapshot.SubjectId,
+                    snapshot.FlowInstanceId,
+                    snapshot.Revision,
+                })
                 .HasConstraintName("FK_ApprovalStep_ApprovalRouteSnapshot")
                 .OnDelete(DeleteBehavior.NoAction);
 

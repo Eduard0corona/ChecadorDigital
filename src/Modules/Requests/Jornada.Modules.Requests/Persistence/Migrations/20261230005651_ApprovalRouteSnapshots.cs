@@ -7,8 +7,10 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
 {
     /// <summary>
     /// BLK-F2-004 part 4i-1, only expand: the frozen routes of the subjects of the port (<c>req.ApprovalRouteSnapshot</c>, 06 ENT-ApprovalRouteSnapshot,
-    /// append-only) and the two nullable columns of <c>req.ApprovalStep</c> that refer to them, with their check and their foreign key. The code N-1 neither
-    /// reads nor writes them.
+    /// append-only) and the two nullable columns of <c>req.ApprovalStep</c> that refer to them, with their check and their foreign key. The reference of a
+    /// step carries its tenant and its exact subject, and every revision of an instance refers to the opening of that instance with the same subject
+    /// (persisted computed column <c>OpeningRevision</c> and <c>FK_ApprovalRouteSnapshot_Opening</c>, recommendation of the authorized assistant, comment
+    /// 8205878449). The code N-1 neither reads nor writes them.
     /// </summary>
     internal partial class ApprovalRouteSnapshots : Migration
     {
@@ -57,6 +59,7 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                 {
                     table.PrimaryKey("PK_ApprovalRouteSnapshot", x => x.Id)
                         .Annotation("SqlServer:Clustered", false);
+                    table.UniqueConstraint("UQ_ApprovalRouteSnapshot_Subject_FlowInstanceId_Revision", x => new { x.TenantId, x.SubjectModule, x.SubjectType, x.SubjectId, x.FlowInstanceId, x.Revision });
                     table.UniqueConstraint("UQ_ApprovalRouteSnapshot_TenantId_FlowInstanceId_Revision", x => new { x.TenantId, x.FlowInstanceId, x.Revision })
                         .Annotation("SqlServer:Clustered", true);
                     table.CheckConstraint("CK_ApprovalRouteSnapshot_Actor", "[ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL");
@@ -70,11 +73,19 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                     table.CheckConstraint("CK_ApprovalRouteSnapshot_SubjectType", "[SubjectType] IN ('PunchCorrection')");
                 });
 
+            // Not in the model (RequestsDbContext): a revision names the opening of its instance with its very subject, and the opening names itself, so no
+            // revision of an instance carries another subject. A foreign key over a persisted computed column that is always 0.
+            migrationBuilder.Sql("ALTER TABLE [req].[ApprovalRouteSnapshot] ADD [OpeningRevision] AS CAST(0 AS int) PERSISTED NOT NULL;");
+            migrationBuilder.Sql(
+                "ALTER TABLE [req].[ApprovalRouteSnapshot] WITH CHECK ADD CONSTRAINT [FK_ApprovalRouteSnapshot_Opening] "
+                + "FOREIGN KEY ([TenantId], [SubjectModule], [SubjectType], [SubjectId], [FlowInstanceId], [OpeningRevision]) "
+                + "REFERENCES [req].[ApprovalRouteSnapshot] ([TenantId], [SubjectModule], [SubjectType], [SubjectId], [FlowInstanceId], [Revision]);");
+
             migrationBuilder.CreateIndex(
-                name: "IX_ApprovalStep_TenantId_FlowInstanceId_RouteRevision",
+                name: "IX_ApprovalStep_RouteSnapshot",
                 schema: "req",
                 table: "ApprovalStep",
-                columns: new[] { "TenantId", "FlowInstanceId", "RouteRevision" });
+                columns: new[] { "TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "RouteRevision" });
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_ApprovalStep_FlowInstance",
@@ -108,10 +119,10 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                 name: "FK_ApprovalStep_ApprovalRouteSnapshot",
                 schema: "req",
                 table: "ApprovalStep",
-                columns: new[] { "TenantId", "FlowInstanceId", "RouteRevision" },
+                columns: new[] { "TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "RouteRevision" },
                 principalSchema: "req",
                 principalTable: "ApprovalRouteSnapshot",
-                principalColumns: new[] { "TenantId", "FlowInstanceId", "Revision" });
+                principalColumns: new[] { "TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "Revision" });
         }
 
         /// <inheritdoc />
@@ -127,7 +138,7 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                 schema: "req");
 
             migrationBuilder.DropIndex(
-                name: "IX_ApprovalStep_TenantId_FlowInstanceId_RouteRevision",
+                name: "IX_ApprovalStep_RouteSnapshot",
                 schema: "req",
                 table: "ApprovalStep");
 

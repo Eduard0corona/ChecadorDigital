@@ -279,6 +279,33 @@ public sealed class ApprovalDelegationAccessTests
         Never(record, Tenant.Value, ManagerAbove.Value);
     }
 
+    [Fact]
+    public void PRV_018_SEC_002_the_access_to_frozen_routes_delivers_an_instance_only_when_its_steps_are_of_the_titular_and_its_revisions_of_their_subject()
+    {
+        // Recommendation of the authorized assistant (comment 8205878449): the instance alone is not trusted; a disagreement is not left out in silence.
+        var first = Guid.Parse("0199c000-0000-7000-8000-000000000f21");
+        var second = Guid.Parse("0199c000-0000-7000-8000-000000000f22");
+        var mine = new ApprovalRouteSnapshotHandler.InstanceSubject("TimeTracking", "PunchCorrection", Guid.Parse("0199c000-0000-7000-8000-000000000f23"));
+        var hers = mine with { Id = Guid.Parse("0199c000-0000-7000-8000-000000000f24") };
+        ApprovalRouteSnapshotHandler.InstanceRow Step(Guid flow, ApprovalRouteSnapshotHandler.InstanceSubject subject, EmployeeId employee) => new(flow, subject, employee);
+        ApprovalRouteSnapshotHandler.InstanceRow Revision(Guid flow, ApprovalRouteSnapshotHandler.InstanceSubject subject) => new(flow, subject, null);
+
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(first, mine, Ana)], [Revision(first, mine), Revision(first, mine)])
+            .ShouldBeTrue("control: two steps and two revisions of the instance, all of Ana's subject");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(second, hers, Ana)], [Revision(first, mine), Revision(second, hers)])
+            .ShouldBeTrue("control: two instances, each of its own subject");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana)], [Revision(first, mine), Revision(first, hers)])
+            .ShouldBeFalse("a revision of the instance with another subject of the tenant");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(first, hers, Ana)], [Revision(first, mine)])
+            .ShouldBeFalse("two subjects in one instance");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana), Step(first, mine, Bruno)], [Revision(first, mine)])
+            .ShouldBeFalse("a step of the instance of another worker");
+        ApprovalRouteSnapshotHandler.Coherent(Ana, [Step(first, mine, Ana)], [Revision(second, hers)])
+            .ShouldBeFalse("a revision of an instance without a step of the titular");
+        mine.ShouldNotBe(mine with { Module = "Requests" }, "the module is part of the subject");
+        mine.ShouldNotBe(mine with { Type = "Request" }, "and the type too");
+    }
+
     // None of the ids appears in any value of the record.
     private static void Never(PersonalDataRecord record, params Guid[] ids)
     {

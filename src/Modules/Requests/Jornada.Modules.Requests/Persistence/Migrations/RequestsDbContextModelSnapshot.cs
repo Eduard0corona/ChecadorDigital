@@ -357,6 +357,9 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "FlowInstanceId", "Revision"));
 
+                    b.HasAlternateKey("TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "Revision")
+                        .HasName("UQ_ApprovalRouteSnapshot_Subject_FlowInstanceId_Revision");
+
                     b.HasIndex(new[] { "TenantId", "SubjectType", "SubjectId" }, "IX_ApprovalRouteSnapshot_Subject");
 
                     b.HasIndex(new[] { "TenantId", "FlowInstanceId", "CauseMessageId" }, "UQ_ApprovalRouteSnapshot_CauseMessage")
@@ -511,13 +514,13 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                     b.HasAlternateKey("TenantId", "Id")
                         .HasName("UQ_ApprovalStep_TenantId_Id");
 
-                    b.HasIndex("TenantId", "FlowInstanceId", "RouteRevision");
-
                     b.HasIndex(new[] { "TenantId", "AssigneeEmployeeId", "DueAtUtc" }, "IX_ApprovalStep_AssigneeEmployee")
                         .HasFilter("[Status] = 'Pending'");
 
                     b.HasIndex(new[] { "TenantId", "AssigneeUserId", "DueAtUtc" }, "IX_ApprovalStep_AssigneeUser")
                         .HasFilter("[Status] = 'Pending'");
+
+                    b.HasIndex(new[] { "TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "RouteRevision" }, "IX_ApprovalStep_RouteSnapshot");
 
                     b.HasIndex(new[] { "TenantId", "SubjectType", "SubjectId" }, "IX_ApprovalStep_Subject");
 
@@ -868,8 +871,8 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                 {
                     b.HasOne("Jornada.Modules.Requests.Persistence.ApprovalRouteSnapshotRecord", null)
                         .WithMany()
-                        .HasForeignKey("TenantId", "FlowInstanceId", "RouteRevision")
-                        .HasPrincipalKey("TenantId", "FlowInstanceId", "Revision")
+                        .HasForeignKey("TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "RouteRevision")
+                        .HasPrincipalKey("TenantId", "SubjectModule", "SubjectType", "SubjectId", "FlowInstanceId", "Revision")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_ApprovalStep_ApprovalRouteSnapshot");
                 });
