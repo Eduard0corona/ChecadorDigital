@@ -453,6 +453,11 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Implementa:** RF-VER-012, RF-VER-014 (API); RN-143, 144, 170, 180; SEC-021; PRV-022; D35; 08 §6 (F01, F04, F05); `ENT-RiskSignal`, `ENT-PunchStatusChange`; API-PunchReviews.
 - **Depende de:** BLK-F1-013, BLK-F1-017.
 - **Terminado cuando:** RF-VER-012 CA1/CA2, RF-VER-014 CA1 (API); TST-065, TST-066, TST-082.
+- **Riesgos y notas:** `AddRiskSignalV1` (07 §5.2) tiene trabajo pendiente, recomendado el 28-dic-2026 (#583). Ninguno se da por existente:
+  - una regla de arquitectura que limite a Attendance su construcción y, si se exige atribución probatoria, procedencia acreditada por la infraestructura en una versión nueva del contrato, con falla cerrada y sin reatribuir lo histórico;
+  - limitar la ruta de Attendance a `OutOfSequence` y `PunchDuringAbsence`, separando la política de emisor de la validación del catálogo y moviendo las pruebas que hoy usan el comando para otras señales;
+  - comprobar que la anomalía sigue vigente antes de escalar, para que un comando atrasado no reabra una secuencia ya corregida;
+  - el productor real de `PunchDuringAbsence`, con su prueba de punta a punta.
 
 #### BLK-F1-019 · Correcciones: dominio y API · `L` · back
 - **Objetivo:** corregir sin borrar, con acuerdo del trabajador o disputa visible (D14).
