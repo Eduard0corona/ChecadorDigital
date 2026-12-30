@@ -5,8 +5,8 @@ namespace Jornada.Modules.Notifications.Templates;
 
 /// <summary>
 /// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante y su escalamiento,
-/// convenio pendiente; BLK-F1-032: exportación lista), with their default channels, whether they are mandatory and critical, their classified variables and their templates
-/// (RF-NOT-003 in its subset, 09 §7.2, 05 §10.3). Versioned in the repository (05 §10.3); TST-075 checks every template of <see cref="All"/>.
+/// convenio pendiente; BLK-F1-032: exportación lista; BLK-F1-028: resumen semanal listo y caso de objeción), with their default channels, whether they
+/// are mandatory and critical, their classified variables and their templates (RF-NOT-003 in its subset, 09 §7.2, 05 §10.3). Versioned in the repository (05 §10.3); TST-075 checks every template of <see cref="All"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,7 +22,7 @@ namespace Jornada.Modules.Notifications.Templates;
 /// notification opens (its deep link). A date is written with its day of the week ("del mié 12/11"), never as "hoy": the text is read days later.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> no F1 event is critical: 09 §7.2 marks N-07, N-08, N-09, N-10, N-12, N-14, N-25 and N-29 "Diferible".
+/// <c>SUPUESTO:</c> no F1 event is critical: 09 §7.2 marks N-07, N-08, N-09, N-10, N-12, N-14, N-24, N-25, N-29 and N-35 "Diferible".
 /// </para>
 /// <para>
 /// N-29 (BLK-F1-032 part 32i-2) is in the catalog, and so in the vocabulary of <c>notif</c>, but nothing writes it yet: <c>ExportCompletedV1</c> does not
@@ -38,6 +38,12 @@ internal static class NotificationCatalog
     private static readonly TemplateVariable WorkdayDate = TemplateVariable.Date("fecha_jornada", VariableClassification.Personal);
     private static readonly TemplateVariable ResponseDeadline = TemplateVariable.Date("fecha_limite", VariableClassification.Personal);
     private static readonly TemplateVariable Link = TemplateVariable.Url("enlace", VariableClassification.Public);
+
+    /// <summary>The first date of the week of a weekly summary (RN-006), as <c>TimesheetIssuedV1</c> and <c>TimesheetObjectionCaseOpenedV1</c> carry it.</summary>
+    private static readonly TemplateVariable WeekStart = TemplateVariable.Date("semana_inicio", VariableClassification.Personal);
+
+    /// <summary>The last date of that week: the first one plus six (RN-006).</summary>
+    private static readonly TemplateVariable WeekEnd = TemplateVariable.Date("semana_fin", VariableClassification.Personal);
 
     /// <summary>
     /// The answer of the worker to a proposal (CorrectionStatusCode of <c>CorrectionRespondedV1</c>); the keys are the names of its members. A withdrawal or a
@@ -225,6 +231,31 @@ internal static class NotificationCatalog
         push: null,
         email: null);
 
+    /// <summary>
+    /// N-24 · Resumen semanal listo → trabajador · push, in-app · obligatoria (RN-169, D21, D37; RF-COR-009; BLK-F1-028 part 28h-1).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>SUPUESTO</c> (part 28h-1): the in-app text names the week (its first and last dates, which the event carries) and not the term to answer: 09's
+    /// example ("Tienes hasta el sáb 14/11") needs the end of the term, which <c>TimesheetIssuedV1</c> does not carry (07 §5.2) and Notifications cannot read
+    /// from Attendance (05 §3.4). The summary it opens (UX-024) shows it. The reminder before the term ends is another notice (<c>PA-028-6</c>, part 28h-2).
+    /// </para>
+    /// <para>The push and the e-mail are the generic text of 09 §7.2, without the week (D26, TST-075).</para>
+    /// </remarks>
+    public static NotificationEventDefinition TimesheetReady { get; } = new(
+        NotificationEventCode.TimesheetReady,
+        "N-24",
+        isMandatory: true,
+        isCritical: false,
+        [NotificationChannel.Push, NotificationChannel.InApp],
+        [WeekStart, WeekEnd, Link],
+        inApp: ChannelTemplate.Of(
+            "Resumen semanal listo",
+            "Tu resumen de la semana del {{ semana_inicio }} al {{ semana_fin }} está listo. "
+            + "Revísalo y responde si estás de acuerdo; el plazo para responder está en el detalle."),
+        push: Push("Tu resumen semanal está listo"),
+        email: Email("Tu resumen semanal está listo"));
+
     /// <summary>N-25 · Convenio nuevo pendiente → trabajador · push, in-app · obligatoria (RN-189, PRV-007).</summary>
     public static NotificationEventDefinition AgreementPending { get; } = new(
         NotificationEventCode.AgreementPending,
@@ -265,6 +296,28 @@ internal static class NotificationCatalog
         push: null,
         email: Email("Tu archivo está listo"));
 
+    /// <summary>
+    /// N-35 · Objeción de un resumen semanal (un caso por resumen, D29) → RH del alcance · in-app, correo · obligatoria (RF-COR-009; BLK-F1-028 part 28h-1).
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (part 28h-1): the in-app text names the week and not the worker nor the objected dates of 09's example ("Lupita objetó 2 días … (mar
+    /// 3 y jue 5)"): <c>TimesheetObjectionCaseOpenedV1</c> carries neither (07 §5.2), and the notice is minimized like the escalated N-14 ("una persona a tu
+    /// cargo"); the case it opens shows who it is and the dates to whoever may read it. The e-mail is the generic text of 09 ("Tienes un caso nuevo por
+    /// revisar"), without the week (D26, TST-075); there is no push (09 §7.2).
+    /// </remarks>
+    public static NotificationEventDefinition TimesheetObjectionCaseOpened { get; } = new(
+        NotificationEventCode.TimesheetObjectionCaseOpened,
+        "N-35",
+        isMandatory: true,
+        isCritical: false,
+        [NotificationChannel.InApp, NotificationChannel.Email],
+        [WeekStart, WeekEnd, Link],
+        inApp: ChannelTemplate.Of(
+            "Caso de objeción por revisar",
+            "Una persona a tu cargo objetó días de su resumen de la semana del {{ semana_inicio }} al {{ semana_fin }}. Revisa el caso para resolverlo."),
+        push: null,
+        email: Email("Tienes un caso nuevo por revisar"));
+
     /// <summary>Every event of the catalog, in the order of 09 §7.2.</summary>
     public static IReadOnlyList<NotificationEventDefinition> All { get; } =
     [
@@ -276,8 +329,10 @@ internal static class NotificationCatalog
         PunchInvalidated,
         MissingPunchDetected,
         MissingPunchEscalated,
+        TimesheetReady,
         AgreementPending,
         ExportReady,
+        TimesheetObjectionCaseOpened,
     ];
 
     /// <summary>The definition of <paramref name="code"/>.</summary>

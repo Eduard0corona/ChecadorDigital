@@ -217,6 +217,10 @@ public sealed class NotificationHandlersTests
         public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
             EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+
+        public ValueTask<ObjectionCaseHrRecipients> ListObjectionCaseHrAsync(
+            EmployeeId employee, LocalDate weekStart, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
     }
 
     /// <summary>The package of an access: what a handler wrote to it.</summary>

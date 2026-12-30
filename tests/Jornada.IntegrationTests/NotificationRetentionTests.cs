@@ -615,6 +615,10 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
         public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
             EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+
+        public ValueTask<ObjectionCaseHrRecipients> ListObjectionCaseHrAsync(
+            EmployeeId employee, LocalDate weekStart, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
     }
 
     /// <summary>The filter of legal holds: it holds everybody when <paramref name="held"/>, and records how many times it was asked.</summary>

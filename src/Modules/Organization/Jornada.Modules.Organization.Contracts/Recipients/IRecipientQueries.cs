@@ -11,7 +11,8 @@ namespace Jornada.Modules.Organization.Contracts.Recipients;
 /// <c>SUPUESTO</c> (BLK-F1-021 parts 21e-1 and 21e-2): the worker an event is about (N-07, N-08, N-10, N-12 and N-14 go to the worker of the correction, the
 /// punch or the missing punch) and the workers of an employer (N-25 goes to those who must accept its agreement), by pages. Part 21g-1 adds the recipients of
 /// the notice of an escalated missing punch (N-14 escalated; RN-025 "Entrega del aviso", D59, D63): the direct manager with reach over the date or, when
-/// there is none, the users of HR with permission and scope over it, by pages.
+/// there is none, the users of HR with permission and scope over it, by pages. BLK-F1-028 part 28h-1 adds the users of HR of the scope of a worker in a week
+/// (N-35, the case of objection to their weekly summary), by pages.
 /// </remarks>
 public interface IRecipientQueries
 {
@@ -86,6 +87,26 @@ public interface IRecipientQueries
     /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
     ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
         EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A page of the users of HR of the scope of the worker <paramref name="employee"/> in the week that starts on <paramref name="weekStart"/>, as the
+    /// recipients of the notice of a case of objection to their weekly summary (09 §7.2 N-35, "RH del alcance"; D29, D63; BLK-F1-028 part 28h-1): each user
+    /// with a role <c>HR</c> in force today and not revoked, an active account in the tenant, and the scope that this role gives over the cases of objection
+    /// (<c>Timesheet.Manage</c>, 07 <c>GET /timesheet-objection-cases</c>) over the worker today and over the structure of the worker on at least one date
+    /// of that week (D63 DD-1, as the reads of the cases cross them). Never the worker themselves, never a user only for another role. The same pages as
+    /// <see cref="ListEscalationHrAsync"/>: by the role assignments of HR in force, by their id after <paramref name="after"/>, at most
+    /// <paramref name="limit"/> of them read; each user once across the pages. Nothing when the worker is not one of the tenant or their data is blocked or
+    /// dissociated.
+    /// </summary>
+    /// <param name="employee">The worker who objected, of the tenant of the scope.</param>
+    /// <param name="weekStart">The first date of the week of the case (RN-006); the week is it and the six dates after it.</param>
+    /// <param name="after">The <see cref="ObjectionCaseHrRecipients.Next"/> of the previous page; null for the first one.</param>
+    /// <param name="limit">How many role assignments the page reads, from 1 to <see cref="ObjectionCaseHrRecipients.MaxLimit"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is out of its range.</exception>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
+    ValueTask<ObjectionCaseHrRecipients> ListObjectionCaseHrAsync(
+        EmployeeId employee, LocalDate weekStart, Guid? after, int limit, CancellationToken cancellationToken);
 }
 
 /// <summary>A worker as the recipient of a notification. Only ids and the zone: never a name, an address or a token (05 §3.5).</summary>
@@ -120,4 +141,19 @@ public sealed record EscalationHrRecipients(IReadOnlyList<UserId> Users, Guid? N
 {
     /// <summary>The most role assignments one page reads: the largest page of 07 §1.5, the same bound as <see cref="EmployerWorkerRecipients.MaxLimit"/>.</summary>
     public const int MaxLimit = 200;
+}
+
+/// <summary>
+/// A page of the users of HR as recipients of the notice of a case of objection (<see cref="IRecipientQueries.ListObjectionCaseHrAsync"/>). Only the users:
+/// never a name, an address or a token (05 §3.5).
+/// </summary>
+/// <param name="Users">The users of the page who reach the worker in that week, each once across the pages.</param>
+/// <param name="Next">Where the next page starts (the last role assignment read); null when this page is the last one. Opaque to the caller.</param>
+public sealed record ObjectionCaseHrRecipients(IReadOnlyList<UserId> Users, Guid? Next)
+{
+    /// <summary>The most role assignments one page reads: the same bound as <see cref="EscalationHrRecipients.MaxLimit"/>.</summary>
+    public const int MaxLimit = 200;
+
+    /// <summary>The dates of a week (RN-006): its first date and the six after it.</summary>
+    public const int DaysOfTheWeek = 7;
 }

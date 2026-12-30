@@ -155,9 +155,42 @@ internal sealed class RecipientQueries(
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, EscalationHrRecipients.MaxLimit);
-        if (!await InUseAsync(employee, cancellationToken).ConfigureAwait(false))
+        var (users, next) = await ListHrAsync(
+                new WorkerStructure(employee, [workdayDate]), Permissions.PunchView, after, limit, cancellationToken)
+            .ConfigureAwait(false);
+        return new EscalationHrRecipients(users, next);
+    }
+
+    /// <remarks>
+    /// <para>
+    /// The same pages and steps as <see cref="ListEscalationHrAsync"/>, with the permission with which HR reads the cases of objection
+    /// (<c>Timesheet.Manage</c>, 07 <c>GET /timesheet-objection-cases</c>) and the seven dates of the week instead of one date.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO</c> (BLK-F1-028 part 28h-1, "RH del alcance" of 09 §7.2 N-35, D63 DD-1): the same crossing as the reads of the cases (part 28f-1a,
+    /// <c>TimesheetWeekReach</c>): the whole tenant reaches the worker; a unit reaches them when the worker is in it today and their structure on at least
+    /// one date of the week falls in it. A tenant administrator without the role HR is not "RH del alcance" and gets no notice, though the API lets them
+    /// read the case; the worker is never a recipient of the case of their own objection (the conflict of interest of 28a).
+    /// </para>
+    /// </remarks>
+    public async ValueTask<ObjectionCaseHrRecipients> ListObjectionCaseHrAsync(
+        EmployeeId employee, LocalDate weekStart, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, ObjectionCaseHrRecipients.MaxLimit);
+        List<LocalDate> week = [.. Enumerable.Range(0, ObjectionCaseHrRecipients.DaysOfTheWeek).Select(weekStart.PlusDays)];
+        var (users, next) = await ListHrAsync(new WorkerStructure(employee, week), Permissions.TimesheetManage, after, limit, cancellationToken)
+            .ConfigureAwait(false);
+        return new ObjectionCaseHrRecipients(users, next);
+    }
+
+    /// <summary>A page of the users of HR who reach the worker of <paramref name="structure"/> with <paramref name="permission"/> (see <see cref="ListEscalationHrAsync"/>).</summary>
+    private async Task<(List<UserId> Users, Guid? Next)> ListHrAsync(
+        WorkerStructure structure, PermissionCode permission, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        if (!await InUseAsync(structure.Worker, cancellationToken).ConfigureAwait(false))
         {
-            return new EscalationHrRecipients([], null);
+            return ([], null);
         }
 
         var assignments = HrAssignmentsInForce();
@@ -184,17 +217,16 @@ internal sealed class RecipientQueries(
             candidates.RemoveAll(considered.Contains);
         }
 
-        var structure = new WorkerStructure(employee, workdayDate);
         var users = new List<UserId>();
         foreach (var user in candidates)
         {
-            if (await ReachesAsHrAsync(user, structure, cancellationToken).ConfigureAwait(false))
+            if (await ReachesAsHrAsync(user, permission, structure, cancellationToken).ConfigureAwait(false))
             {
                 users.Add(user);
             }
         }
 
-        return new EscalationHrRecipients(users, next);
+        return (users, next);
     }
 
     private Task<bool> InUseAsync(EmployeeId employee, CancellationToken cancellationToken)
@@ -212,8 +244,11 @@ internal sealed class RecipientQueries(
             .Where(row => row.Role == hr && row.RevokedAtUtc == null && row.ValidFrom <= today && (row.ValidTo == null || row.ValidTo >= today));
     }
 
-    /// <summary>Whether the user <paramref name="user"/> may see, as HR, the workday of <paramref name="structure"/> (<see cref="ListEscalationHrAsync"/>).</summary>
-    private async Task<bool> ReachesAsHrAsync(UserId user, WorkerStructure structure, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the user <paramref name="user"/> reaches, as HR and with <paramref name="permission"/>, the worker of <paramref name="structure"/> today and on
+    /// at least one of its dates (<see cref="ListEscalationHrAsync"/>, <see cref="ListObjectionCaseHrAsync"/>).
+    /// </summary>
+    private async Task<bool> ReachesAsHrAsync(UserId user, PermissionCode permission, WorkerStructure structure, CancellationToken cancellationToken)
     {
         var (status, own) = await accounts.FindMembershipAsync(user, cancellationToken).ConfigureAwait(false);
         if (status != TenantMemberStatus.Active || own == structure.Worker)
@@ -224,7 +259,7 @@ internal sealed class RecipientQueries(
         var rows = await AssignedRolesReader.ReadAsync(context, user, own, cancellationToken).ConfigureAwait(false);
         var (scope, held) = await PermissionReach.ResolveAsync(
                 AssignedRolesReader.Valid(rows, clock),
-                Permissions.PunchView,
+                permission,
                 PermissionCondition.None,
                 HrAudience,
                 _ => ValueTask.FromResult(own),
@@ -248,17 +283,20 @@ internal sealed class RecipientQueries(
 
         foreach (var unit in scope.Units)
         {
-            if (await OnTheDateAsync(unit, structure, cancellationToken).ConfigureAwait(false))
+            foreach (var date in structure.Dates)
             {
-                return true;
+                if (await OnTheDateAsync(unit, structure, date, cancellationToken).ConfigureAwait(false))
+                {
+                    return true;
+                }
             }
         }
 
         return false;
     }
 
-    /// <summary>Whether the structure of the worker on the date falls in <paramref name="unit"/> (D63, as <c>ReportReach.Reaches</c> reads a row of a date).</summary>
-    private async Task<bool> OnTheDateAsync(OrganizationUnit unit, WorkerStructure structure, CancellationToken cancellationToken)
+    /// <summary>Whether the structure of the worker on <paramref name="date"/> falls in <paramref name="unit"/> (D63, as <c>ReportReach.Reaches</c> reads a row of a date).</summary>
+    private async Task<bool> OnTheDateAsync(OrganizationUnit unit, WorkerStructure structure, LocalDate date, CancellationToken cancellationToken)
     {
         if (!structure.Read)
         {
@@ -271,7 +309,6 @@ internal sealed class RecipientQueries(
             return false;
         }
 
-        var date = structure.Date;
         switch (unit.Type)
         {
             case AssignmentScope.Employer:
@@ -295,12 +332,15 @@ internal sealed class RecipientQueries(
         }
     }
 
-    /// <summary>The worker and the date of one call of <see cref="ListEscalationHrAsync"/>, with their structure read once, the first time a unit needs it.</summary>
-    private sealed class WorkerStructure(EmployeeId worker, LocalDate date)
+    /// <summary>
+    /// The worker and the dates of one call of <see cref="ListEscalationHrAsync"/> (one date) or <see cref="ListObjectionCaseHrAsync"/> (the week), with their
+    /// structure read once, the first time a unit needs it.
+    /// </summary>
+    private sealed class WorkerStructure(EmployeeId worker, IReadOnlyList<LocalDate> dates)
     {
         public EmployeeId Worker { get; } = worker;
 
-        public LocalDate Date { get; } = date;
+        public IReadOnlyList<LocalDate> Dates { get; } = dates;
 
         public bool Read { get; set; }
 
