@@ -185,7 +185,7 @@ internal static class ApprovalEndpoints
     {
         var user = http.User;
         var scope = await scopes.ResolveAsync(user, Permissions.ApprovalDecide, cancellationToken).ConfigureAwait(false);
-        var command = new DecideApprovalCommand(Person(user), scope, stepId, decision, comment, changes, ifMatch);
+        var command = new DecideApprovalCommand(Person(user), scope, stepId, decision, comment, changes, ifMatch, PermissionReach.PassedSecondFactor(user));
         var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult(view =>
         {

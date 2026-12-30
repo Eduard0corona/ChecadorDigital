@@ -345,6 +345,113 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count.ShouldBe(entries);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SUPUESTO_213_the_membership_the_permission_and_the_scope_of_the_caller_are_resolved_again_under_the_lock_and_a_revocation_meanwhile_has_no_effect(
+        bool withInstance)
+    {
+        // Recommendation of the authorized assistant, comment 8231894039, for a step of 19h (the switches off) and for a step of an instance: a person who was
+        // authorized when the decision started waits for the lock of the subject; meanwhile their membership (a), their role (b) or the reach of their role
+        // (c) is revoked in the database, and the lock is released. Resolved again under the lock, the decision answers 403 or 404, with nothing written.
+        await using var setup = await CorrectionAsync();
+        var (identity, api, clock, employee, correction, stepId, boss, _) = setup;
+        if (withInstance)
+        {
+            await FreezeAsync(identity.Database, TestDatabase.TenantA, stepId, TwoLevels(Manager(boss), Hr));
+        }
+
+        var (suspendedUser, suspended) = await AdminAsync(identity, api);
+        var (revokedUser, revoked) = await AdminAsync(identity, api);
+        var (other, _) = await WorkerAsync(identity, api);
+        var hrUser = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(hrUser, TestDatabase.TenantA.Value);
+        await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, hrUser, "HrGeneralist", "Employer", await EmployerAsync(identity.Database, employee));
+        using var hr = api.CreateClient(await TokenAsync(identity, hrUser));
+        var (_, control) = await AdminAsync(identity, api);
+        clock.Now = Decided;
+        var events = (await EventsAsync(identity.Database)).Count;
+        var notes = await NotesAsync(identity.Database);
+        var entries = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count;
+
+        // (a) The membership suspended while waiting: 403, as without the permission.
+        await RevokedWhileWaitingAsync(
+            identity, correction, stepId, suspended,
+            () => identity.SetMembershipStatusAsync(suspendedUser, TestDatabase.TenantA.Value, MembershipStatus.Suspended),
+            HttpStatusCode.Forbidden, "Forbidden");
+
+        // (b) The only role that holds Approval.Decide revoked while waiting: 403.
+        await RevokedWhileWaitingAsync(
+            identity, correction, stepId, revoked,
+            () => ExecuteAsync(
+                identity.Database,
+                "UPDATE org.RoleAssignment SET RevokedAtUtc = SYSUTCDATETIME(), RevokedByUserId = @user WHERE UserId = @user AND RevokedAtUtc IS NULL;",
+                revokedUser),
+            HttpStatusCode.Forbidden, "Forbidden");
+
+        // (c) The role of HR moved to the employer of another worker while waiting: it still holds the permission, but no longer reaches this worker: 404.
+        var otherEmployer = await EmployerAsync(identity.Database, other);
+        await RevokedWhileWaitingAsync(
+            identity, correction, stepId, hr,
+            async () =>
+            {
+                await ExecuteAsync(
+                    identity.Database,
+                    "UPDATE org.RoleAssignment SET RevokedAtUtc = SYSUTCDATETIME(), RevokedByUserId = @user WHERE UserId = @user AND RevokedAtUtc IS NULL;",
+                    hrUser);
+                await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, hrUser, "HrGeneralist", "Employer", otherEmployer);
+            },
+            HttpStatusCode.NotFound, "NotFound");
+
+        // Nothing written by any of them: the step still waits, no event, note nor entry.
+        Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Status", "DecidedByUserId").ShouldBe(["Pending", null]);
+        (await EventsAsync(identity.Database)).Count.ShouldBe(events);
+        (await NotesAsync(identity.Database)).ShouldBe(notes);
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count.ShouldBe(entries);
+
+        // Control of the same shape: another person authorized all along waits for the same lock and decides once it is released.
+        await using (var holder = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
+            await HoldAsync(holder, transaction, correction);
+            var decision = ApprovalDecisionTests.DecideAsync(control, stepId, "approve", [], Guid.NewGuid(), ifMatch: null);
+            await RequestEndpointsTests.WaitUntilBlockedAsync(identity.Database, holder, decision);
+            await transaction.CommitAsync(Token);
+            var (status, view, _) = await decision;
+            status.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
+        }
+
+        (await StatusAsync(identity.Database, stepId)).ShouldBe("Approved");
+        var decided = Read<ApprovalDecidedV1>((await EventsAsync(identity.Database)).Last(static message => message.Type == nameof(ApprovalDecidedV1)));
+        (decided.StepId, decided.Final).ShouldBe((stepId, !withInstance), "a step of 19h is its only level; level 1 of the instance opens level 2");
+    }
+
+    // The decision of the caller waits for the lock another connection holds; meanwhile the revocation is committed; once released, the answer given.
+    private static async Task RevokedWhileWaitingAsync(
+        IdentityServer identity, Guid correction, Guid stepId, HttpClient caller, Func<Task> revoke, HttpStatusCode expected, string code)
+    {
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
+        await HoldAsync(holder, transaction, correction);
+        var decision = ApprovalDecisionTests.DecideAsync(caller, stepId, "approve", new JsonObject { ["comment"] = "Procede." }, Guid.NewGuid(), ifMatch: null);
+        await RequestEndpointsTests.WaitUntilBlockedAsync(identity.Database, holder, decision);
+        await revoke();
+        await transaction.CommitAsync(Token);
+        var (status, problem, _) = await decision;
+        status.ShouldBe(expected, problem.ToJsonString());
+        ((string?)problem["code"]).ShouldBe(code);
+    }
+
+    // A statement over the database of the test with one user as @user (as the owner).
+    private static async Task ExecuteAsync(TestDatabase database, string text, Guid user)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.Parameters.AddWithValue("@user", user);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBeGreaterThan(0);
+    }
+
     [Fact]
     public async Task SUPUESTO_215_a_history_of_the_instance_that_cannot_be_accredited_fails_closed_without_writing_and_a_coherent_one_decides()
     {

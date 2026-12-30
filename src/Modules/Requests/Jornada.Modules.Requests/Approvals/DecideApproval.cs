@@ -11,6 +11,7 @@ using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
@@ -53,6 +54,10 @@ internal sealed record ApprovalDecisionView(
 /// <param name="Comment">The comment; mandatory to reject.</param>
 /// <param name="Changes">The <c>changes</c> of an approval; never in a rejection.</param>
 /// <param name="IfMatch">The <c>etag</c> the person read in the inbox, if they send it (07 §1.6); null to decide on the version in force.</param>
+/// <param name="SecondFactor">
+/// Whether the session passed a second factor (<see cref="PermissionReach.PassedSecondFactor"/>): which roles count when the scope is resolved again under
+/// the lock (SEC-024), as the endpoint counted them.
+/// </param>
 internal sealed record DecideApprovalCommand(
     UserId Person,
     EmployeeScope Scope,
@@ -60,7 +65,8 @@ internal sealed record DecideApprovalCommand(
     ApprovalDecision Decision,
     string? Comment,
     JsonElement? Changes,
-    string? IfMatch)
+    string? IfMatch,
+    bool SecondFactor = false)
     : ICommand<ApprovalDecisionView>;
 
 /// <summary>The shape of the body; the messages are in es-MX and never repeat what was sent.</summary>
@@ -130,6 +136,8 @@ internal sealed class DecideApprovalHandler(
     RequestsDbContext context,
     ITenantContext tenantContext,
     ITenantMembers members,
+    IPersonAccess people,
+    IManagerReachPolicy reachPolicy,
     IEmployeeScopeFilter scopeFilter,
     IEnumerable<IApprovalSubjectValidator> validators,
     IOutbox outbox,
@@ -182,12 +190,37 @@ internal sealed class DecideApprovalHandler(
 
         var entry = context.Entry(step);
         await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
-        if (entry.State == EntityState.Detached || !await ReachesAsync(command, step, cancellationToken).ConfigureAwait(false))
+
+        // SUPUESTO 213 (recommendation of the authorized assistant, comment 8231894039): the authority of the person is resolved again under the lock from
+        // the source in force, never from the scope the endpoint resolved before the wait: their membership, their roles of today (IPersonAccess, without
+        // the cache of a minute of the roles of a request) and the scope of Approval.Decide they give, with the rules of the matrix (PermissionReach, the
+        // same the endpoint applies), counted with the second factor of the session. A membership that is no longer active, or no role that holds the
+        // permission, is 403; a step that is gone or out of the scope of today, 404; nothing is written in any case.
+        var access = await people.ReadAsync(command.Person, cancellationToken).ConfigureAwait(false);
+        if (access.Status != TenantMemberStatus.Active)
+        {
+            return Error.Forbidden(ErrorCodes.Forbidden, "Ya no eres miembro activo de esta empresa: no puedes decidir aprobaciones.");
+        }
+
+        var (current, held) = await PermissionReach.ResolveAsync(
+            PermissionReach.Counting(access.Roles, command.SecondFactor),
+            Permissions.ApprovalDecide,
+            PermissionCondition.None,
+            audience: null,
+            _ => ValueTask.FromResult(access.Employee),
+            reachPolicy.GetAsync,
+            cancellationToken).ConfigureAwait(false);
+        if (!held)
+        {
+            return Error.Forbidden(ErrorCodes.Forbidden, "Ya no tienes permiso para decidir aprobaciones.");
+        }
+
+        if (entry.State == EntityState.Detached || !await ReachesAsync(command with { Scope = current }, step, cancellationToken).ConfigureAwait(false))
         {
             return NotFound();
         }
 
-        var decider = await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false);
+        var decider = access.Employee;
         if (decider == step.SubjectEmployeeId)
         {
             return Error.Forbidden(ConflictOfInterest, "Nadie decide sobre su propio registro: otra persona debe resolver esta solicitud.");
