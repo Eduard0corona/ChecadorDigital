@@ -74,6 +74,15 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'")])))).Number
             .ShouldBe(2627, "one row per instance and revision (UQ_ApprovalRouteSnapshot_TenantId_FlowInstanceId_Revision)");
 
+        // The same message of RN-205 never makes two revisions of one instance: a second revision with the message of the first is refused by the filtered
+        // unique index, which is the idempotency of the change of manager (4i-2).
+        var message = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ("Revision", "2"), ("Cause", "'ManagerChanged'"),
+            ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-21'")]))).ShouldBe(1, "control: a second change of manager with its own message");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, SnapshotOf([("FlowInstanceId", $"'{flow}'"), ("Revision", "3"),
+            ("Cause", "'ManagerChanged'"), ("CauseMessageId", $"'{message}'"), ("CauseEffectiveDate", "'2027-01-21'")])))).Number
+            .ShouldBe(2601, "one revision per instance and message (UQ_ApprovalRouteSnapshot_CauseMessage)");
+
         // A step refers to a revision of its own tenant, with both columns or neither.
         var step = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
         (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE req.ApprovalStep SET FlowInstanceId = '{flow}', RouteRevision = 1 WHERE Id = '{step}';")).ShouldBe(1);
