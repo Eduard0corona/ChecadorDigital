@@ -255,12 +255,13 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         Who(preview, 1).ShouldBe(("SpecificUser", "SpecificUser", (Guid?)boss, (Guid?)bossUser));
         Codes(preview).ShouldNotContain("DistinctApproversProvisional");
 
-        // Without a placement today (the adscription starts next month and the relation ended on the 10th, review 5097135311): the value of the worker is unknown, so the
-        // preview applies the strictest reading, true (RN-201 (3)), even with the false of the tenant, and says it is provisional (SUPUESTO 207).
-        // A placement needs both a labour relation and an adscription in force (PolicyPlacements.LoadAsync), so both end before today.
-        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidFrom = '2027-02-01' WHERE EmployeeId = '{employee:D}';");
+        // Without a placement today (review 5097135311): the labour relation ended on the 10th, so Organization does not place the worker
+        // (PolicyPlacements.LoadAsync needs a relation and an adscription in force) and the value of the worker is unknown. The adscription stays, so the
+        // direct manager still resolves through it (GetDirectManagerAsync) and the boss still decides level 1: only then does the strictest reading, true
+        // (RN-201 (3)), show, passing level 2 to HR even with the false of the tenant, and the preview says it is provisional (SUPUESTO 207).
         await ExecuteAsync(identity.Database, $"UPDATE org.Employment SET TerminationDate = '2027-01-10', TerminationReasonCode = 'Resignation' WHERE EmployeeId = '{employee:D}';");
         preview = await PreviewAsync(admin, employee, "OvertimeRatification");
+        Who(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null), "the boss still decides level 1");
         Who(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null));
         Codes(preview).ShouldContain("DistinctApproversProvisional");
 
