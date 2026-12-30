@@ -58,6 +58,31 @@ internal static class RouteRevisions
     }
 
     /// <summary>
+    /// The row of the current revision of <paramref name="flow"/>, or null when the instance has none. A row without a version of the route belongs to an
+    /// instance whose revision 0 is <c>Backfilled</c> (06 ENT-ApprovalRouteSnapshot: "4i valida que una fila con nulos pertenece a una instancia
+    /// <c>Backfilled</c>"; part 4i-2b): anything else fails closed, so no revision ever copies a missing version into an instance opened with a route.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A row without a version of the route in an instance that was not backfilled.</exception>
+    public static async Task<ApprovalRouteSnapshotRecord?> CurrentRowAsync(RequestsDbContext context, Guid flow, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var current = await context.ApprovalRouteSnapshots.AsNoTracking()
+            .Where(snapshot => snapshot.FlowInstanceId == flow)
+            .OrderByDescending(static snapshot => snapshot.Revision)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (current is { ApprovalRouteId: null }
+            && !await context.ApprovalRouteSnapshots.AnyAsync(
+                snapshot => snapshot.FlowInstanceId == flow && snapshot.Revision == 0 && snapshot.Cause == RequestsVocabulary.SnapshotBackfilled, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("A frozen route without its version belongs to a backfilled instance.");
+        }
+
+        return current;
+    }
+
+    /// <summary>
     /// Whether a step of an instance belongs to its current revision (PA-F2-004-46: "el paso decide solo si su <c>RouteRevision</c> es la mayor confirmada
     /// de su <c>FlowInstanceId</c>"). An instance without any revision fails closed. Pure.
     /// </summary>
@@ -79,11 +104,7 @@ internal static class RouteRevisions
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(cause);
         var flow = step.FlowInstanceId ?? throw new ArgumentException("Only a step of an instance has revisions.", nameof(step));
-        var current = await context.ApprovalRouteSnapshots.AsNoTracking()
-            .Where(snapshot => snapshot.FlowInstanceId == flow)
-            .OrderByDescending(static snapshot => snapshot.Revision)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false)
+        var current = await CurrentRowAsync(context, flow, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("A step of an instance names a frozen route of it.");
         if (current.Revision != step.RouteRevision)
         {

@@ -26,6 +26,7 @@ public static class MigratorHost
         builder.Services.AddSingleton<ISchemaMigration, AttendanceSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, MissingPunchOccurrencesMigration>();
         builder.Services.AddSingleton<ISchemaMigration, RequestsSchemaMigration>();
+        builder.Services.AddSingleton<ISchemaMigration, ApprovalRouteBackfillMigration>();
         builder.Services.AddSingleton<ISchemaMigration, NotificationsSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, IntegritySchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, ReportingSchemaMigration>();

@@ -1,3 +1,4 @@
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.SharedKernel;
@@ -24,6 +25,13 @@ internal static class ApprovalRoute
 
     /// <summary>The value of <c>Correction.employee_request_approver</c> that sends the request to the direct manager (RN-161).</summary>
     public const string DirectManagerPolicy = "direct_manager";
+
+    /// <summary>
+    /// <c>Approval.require_distinct_approvers</c> of the worker (RN-201 (3); BLK-F2-004 part 4i-2b): the value Organization resolves by RN-220, or, for a
+    /// worker it does not place on the date (<paramref name="policies"/> null), true, the strictest reading and the default of the catalogue (<c>SUPUESTO</c>
+    /// 207 of the note: never a second approval by the same person for want of a placement).
+    /// </summary>
+    public static bool RequireDistinctApprovers(ApprovalPolicies? policies) => policies?.RequireDistinctApprovers ?? true;
 
     /// <summary>
     /// The subject types the port admits and the module and kind each comes with (ADR-020): a message whose fields do not agree is of a sender this

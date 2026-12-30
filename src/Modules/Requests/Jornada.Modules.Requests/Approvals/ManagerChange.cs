@@ -326,7 +326,12 @@ internal static class PendingStepRoutes
         // One level: nothing decided before it, so require_distinct_approvers has nobody to compare with.
         var context = new RouteContext(new ConflictSet(step.SubjectEmployeeId, new Party(step.RequesterUserId, null)), chart, RequireDistinctApprovers: false);
         var next = ApprovalRoutes.AfterManagerChange(new FrozenRoute([level], OneLevel), step.Level, context, deciders: []).Levels[0].Assignment;
-        var routed = current.DelegatedFrom is { } delegator ? current with { Approver = Party.OfEmployee(delegator), DelegatedFrom = null } : current;
-        return next.IsSameAs(routed) ? null : next;
+        return next.IsSameAs(Undelegated(current)) ? null : next;
     }
+
+    /// <summary>Who <paramref name="step"/> waits for as its route gave it: the manager who delegated it (RN-202), or the assignee without a delegation.</summary>
+    public static Assignment Undelegated(ApprovalStep step) => Undelegated(AssignmentOf(step));
+
+    private static Assignment Undelegated(Assignment current) =>
+        current.DelegatedFrom is { } delegator ? current with { Approver = Party.OfEmployee(delegator), DelegatedFrom = null } : current;
 }

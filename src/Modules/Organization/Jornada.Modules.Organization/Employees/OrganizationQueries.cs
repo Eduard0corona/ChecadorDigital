@@ -2,8 +2,8 @@ using System.Net;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Domain.Geofences;
 using Jornada.Modules.Organization.Domain.Network;
-using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Domain.Policies;
+using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Policies;
 using Jornada.SharedKernel;
@@ -188,6 +188,21 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
         var candidates = await PolicyPlacements.CandidatesAsync(context, placement, workdayDate, CorrectionPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
         return CorrectionPolicyValues.Resolve(candidates, placement, workdayDate);
+    }
+
+    /// <summary>The placement of the worker on the date, as <see cref="GetCorrectionPoliciesAsync"/>, then one read of the values of the approvals.</summary>
+    public async ValueTask<ApprovalPolicies?> GetApprovalPoliciesAsync(EmployeeId employee, LocalDate day, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        var placements = await PolicyPlacements.LoadAsync(context, context.Employees.Where(row => row.Id == id).Select(static row => row.Id), day, cancellationToken)
+            .ConfigureAwait(false);
+        if (placements is not [var placement])
+        {
+            return null;
+        }
+
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, day, ApprovalPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        return ApprovalPolicyValues.Resolve(candidates, placement, day);
     }
 
     /// <summary>The placement of the worker on the date, as <see cref="GetCorrectionPoliciesAsync"/>, then one read of the values of the three keys.</summary>

@@ -68,11 +68,12 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         Level(preview, 1).ShouldBe(("HrOfScope", "HrOfScope", null, null, null), "HR of the scope is a pool");
         preview["levels"]![1]!["configured"]!["when"]!.ToJsonString().ShouldBe("""{"days":{"gt":10}}""", "a conditional level, shown with its threshold");
 
-        // A potential view, not a prediction (PA-F2-004-56 (a)): the conditional level is assumed to apply, and the answer says what it assumes.
+        // A potential view, not a prediction (PA-F2-004-56 (a)): the conditional level is assumed to apply, and the answer says what it assumes. The worker
+        // is placed today, so require_distinct_approvers is the value of their policy and nothing provisional is said about it (part 4i-2b).
         Assumed(preview).ShouldBe([false, true], "only the conditional level is assumed to apply");
         ((bool?)preview["potential"]).ShouldBe(true);
         // Only four kinds have their route of the tenant: the routes are not provisioned, and the answer says so first (part 4h-2b-3b).
-        Codes(preview).ShouldBe(["RoutesNotProvisioned", "ConditionalLevelsAssumedToApply", "DelegationsNotApplied", "DistinctApproversProvisional", "CutoverNotAsserted"]);
+        Codes(preview).ShouldBe(["RoutesNotProvisioned", "ConditionalLevelsAssumedToApply", "DelegationsNotApplied", "CutoverNotAsserted"]);
         preview["assumptions"]!.AsArray().ShouldAllBe(static assumption => ((string?)assumption!["text"])!.Length > 0, "each one with its text in Spanish");
         preview["escalation"]!.ToJsonString().ShouldBe("""{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"]}""");
 
@@ -81,7 +82,7 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
         preview = await PreviewAsync(admin, employee, "Vacation");
         ((string?)preview["date"], (Guid?)preview["route"]!["id"], preview["levels"]!.AsArray().Count).ShouldBe(("2027-01-16", (Guid?)second, 1));
         Assumed(preview).ShouldBe([false]);
-        Codes(preview).ShouldBe(["RoutesNotProvisioned", "DelegationsNotApplied", "DistinctApproversProvisional"], "nothing conditional, no optional level");
+        Codes(preview).ShouldBe(["RoutesNotProvisioned", "DelegationsNotApplied"], "nothing conditional, no optional level");
         clock.Now = LateOnThe15th;
         await ZoneAsync(identity.Database, "America/Cancun");
         preview = await PreviewAsync(admin, employee, "Vacation");
@@ -223,6 +224,54 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
     }
 
     // A zone of the tenant; null takes its row away (the column is NOT NULL, so an absent zone is a tenant without a row) and the next zone puts it back.
+    [Fact]
+    public async Task RN_201_require_distinct_approvers_of_the_tenant_decides_whether_the_approver_of_an_earlier_level_keeps_a_later_one()
+    {
+        // BLK-F2-004 part 4i-2b: the preview reads Approval.require_distinct_approvers of the worker today from Organization.Contracts (RN-220).
+        var clock = new FieldEncryptionTests.MutableClock(LateOnThe15th);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        var (employee, _) = await WorkerAsync(identity, api);
+        var (bossUser, boss, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+        await RouteAsync(identity.Database, "OvertimeRatification", null,
+            """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"SpecificUser","userId":"{user}","when":{"minutes":{"gt":60}}}]"""
+                .Replace("{user}", bossUser.ToString("D"), StringComparison.Ordinal), 1, "2027-01-01", null);
+
+        // Control, with the default of the catalogue (true): the boss already decides level 1, so the specific user who is the boss passes level 2 to HR.
+        var preview = await PreviewAsync(admin, employee, "OvertimeRatification");
+        Who(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null));
+        Who(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null));
+        Codes(preview).ShouldNotContain("DistinctApproversProvisional", "the value is the one of the worker, the default of the catalogue");
+
+        // False for the tenant from the 1st: the same person keeps both levels. A value that starts tomorrow would not apply yet (RN-222).
+        await ExecuteAsync(identity.Database, """
+            INSERT INTO org.PolicyValue (Id, TenantId, Policy, [Key], ValueJson, ScopeType, ScopeId, ValidFrom, ValidTo, ChangeReason, CreatedByUserId)
+            VALUES (NEWID(), @tenant, 'Approval', 'require_distinct_approvers', N'false', 'Tenant', NULL, '2027-01-01', NULL, N'Prueba', NEWID());
+            """);
+        preview = await PreviewAsync(admin, employee, "OvertimeRatification");
+        Who(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null));
+        Who(preview, 1).ShouldBe(("SpecificUser", "SpecificUser", (Guid?)boss, (Guid?)bossUser));
+        Codes(preview).ShouldNotContain("DistinctApproversProvisional");
+
+        // Without a placement today (review 5097135311): the labour relation ended on the 10th, so Organization does not place the worker
+        // (PolicyPlacements.LoadAsync needs a relation and an adscription in force) and the value of the worker is unknown. The adscription stays, so the
+        // direct manager still resolves through it (GetDirectManagerAsync) and the boss still decides level 1: only then does the strictest reading, true
+        // (RN-201 (3)), show, passing level 2 to HR even with the false of the tenant, and the preview says it is provisional (SUPUESTO 207).
+        await ExecuteAsync(identity.Database, $"UPDATE org.Employment SET TerminationDate = '2027-01-10', TerminationReasonCode = 'Resignation' WHERE EmployeeId = '{employee:D}';");
+        preview = await PreviewAsync(admin, employee, "OvertimeRatification");
+        Who(preview, 0).ShouldBe(("DirectManager", "DirectManager", (Guid?)boss, null), "the boss still decides level 1");
+        Who(preview, 1).ShouldBe(("SpecificUser", "HrOfScope", null, null));
+        Codes(preview).ShouldContain("DistinctApproversProvisional");
+
+        static (string?, string?, Guid?, Guid?) Who(JsonObject preview, int index)
+        {
+            var (configured, kind, employee, user, _) = Level(preview, index);
+            return (configured, kind, employee, user);
+        }
+    }
+
     private static async Task ZoneAsync(TestDatabase database, string? zone)
     {
         await using (var connection = new SqlConnection(database.ConnectionString))

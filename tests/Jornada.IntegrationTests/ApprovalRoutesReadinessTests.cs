@@ -136,7 +136,7 @@ public sealed class ApprovalRoutesReadinessTests(SqlServerFixture sql)
         before = await EffectsAsync(identity.Database);
         preview = await PreviewAsync(admin, employee, "Vacation");
         ((string?)preview["route"]!["scopeType"]).ShouldBe("Employer");
-        Codes(preview).ShouldBe(["RoutesNotProvisioned", "DelegationsNotApplied", "DistinctApproversProvisional"]);
+        Codes(preview).ShouldBe(["RoutesNotProvisioned", "DelegationsNotApplied"]);
         (await EffectsAsync(identity.Database)).ShouldBe(before);
 
         // A version 1 of the tenant from tomorrow would start after the 28 February 2026 of the seed: 409, nothing written. A route of an employer is not

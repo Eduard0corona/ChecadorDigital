@@ -94,7 +94,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
         var migrations = host.Services.GetServices<ISchemaMigration>().OrderBy(static migration => migration.Order).ToList();
 
         // 06 §9.1: plat → identity (and its clients right after) → org → compl → sched → time → att (and the backfill of the occurrence of its missing
-        // punches right after, BLK-F1-017 part 17d-3a) → req → notif → integ → rep → api/outbox, and Hangfire with them.
+        // punches right after, BLK-F1-017 part 17d-3a) → req (and the backfill of the frozen routes right after, off unless asked, BLK-F2-004 part 4i-2b) → notif → integ → rep → api/outbox, and Hangfire with them.
         migrations.Select(static migration => migration.GetType()).ShouldBe(
         [
             typeof(PlatformSchemaMigration),
@@ -107,6 +107,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
             typeof(AttendanceSchemaMigration),
             typeof(MissingPunchOccurrencesMigration),
             typeof(RequestsSchemaMigration),
+            typeof(ApprovalRouteBackfillMigration),
             typeof(NotificationsSchemaMigration),
             typeof(IntegritySchemaMigration),
             typeof(ReportingSchemaMigration),
