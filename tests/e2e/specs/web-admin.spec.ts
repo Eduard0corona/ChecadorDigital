@@ -236,11 +236,10 @@ test('el administrador configura la organización desde la web: asistente, razó
   await page.getByRole('button', { name: 'Ver a quién llegaría' }).click();
   const simulated = page.getByRole('heading', { level: 4, name: `Vacaciones de ${worker}` });
   await expect(simulated).toBeFocused();
-  await expect(
-    page
-      .getByText('No hay una ruta vigente hoy para este tipo de solicitud y esta persona.')
-      .or(page.getByText(/^Llegaría a: /).first()),
-  ).toBeVisible();
+  // The section of the result holds "no route" or the levels; on a failure, the text it holds is the evidence (an alert or the error state).
+  await expect(simulated.locator('xpath=..')).toContainText(
+    /No hay una ruta vigente hoy para este tipo de solicitud y esta persona\.|Llegaría a: /,
+  );
   await expectAccessible(page);
   await capture(page, 'admin-rutas-a-quien-llegaria');
 
