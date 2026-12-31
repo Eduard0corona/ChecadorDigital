@@ -29,6 +29,16 @@ const admin = tenantSession(
 );
 /** Reads the routes, but neither reassigns nor finds people: no simulator. */
 const reader = tenantSession(['TenantAdmin'], ['Organization.View', 'Policy.Configure']);
+/** Reads the routes and finds people, but does not reassign: no simulator. */
+const readerFinder = tenantSession(
+  ['TenantAdmin'],
+  ['Organization.View', 'Organization.Manage', 'Policy.Configure'],
+);
+/** Reads the routes and reassigns, but does not find people: no simulator. */
+const readerReassigner = tenantSession(
+  ['TenantAdmin'],
+  ['Organization.View', 'Policy.Configure', 'Approval.Reassign'],
+);
 const hr = tenantSession(
   ['HR'],
   ['Organization.View', 'Organization.Manage', 'Policy.View', 'Approval.Reassign'],
@@ -397,6 +407,16 @@ describe('UX-094, the routes of approval', () => {
 
   it('has no simulator for whoever neither reassigns nor finds people', async () => {
     renderRoutes(reader);
+
+    expect(await series('Vacaciones · Toda la organización')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: '¿A quién llegaría?' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['finds people but does not reassign', readerFinder],
+    ['reassigns but does not find people', readerReassigner],
+  ])('has no simulator for whoever %s: it needs both permissions', async (_, session) => {
+    renderRoutes(session);
 
     expect(await series('Vacaciones · Toda la organización')).toBeVisible();
     expect(screen.queryByRole('heading', { name: '¿A quién llegaría?' })).not.toBeInTheDocument();

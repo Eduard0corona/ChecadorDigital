@@ -33,7 +33,10 @@ export function ApprovalRoutesPage() {
   const sectionId = useId();
   const listId = useId();
   const sectionRef = useRef<HTMLHeadingElement>(null);
-  const simulates = useHoldsOverOthers(PREVIEW_PERMISSIONS);
+  // Both, not either (review 5108583832 of #601): the preview asks for Approval.Reassign and finding the person for Organization.Manage.
+  const reassigns = useHoldsOverOthers(PREVIEW_PERMISSIONS[0]);
+  const findsPeople = useHoldsOverOthers(PREVIEW_PERMISSIONS[1]);
+  const simulates = reassigns && findsPeople;
   const { query, items } = useAllRoutes();
   const series = useMemo(() => seriesOf(items), [items]);
   const targets = useMemo(
