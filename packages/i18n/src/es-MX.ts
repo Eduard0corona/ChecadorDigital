@@ -4420,7 +4420,7 @@ export const esMX = {
       routes: {
         title: 'Rutas',
         intro:
-          'Quién decide cada tipo de solicitud, nivel por nivel, y qué pasa si nadie decide a tiempo. Una ruta puede ser de toda la organización, de una razón social o de un grupo de políticas; aplica la más específica. Por ahora solo se consultan.',
+          'Quién decide cada tipo de solicitud, nivel por nivel, y qué pasa si nadie decide a tiempo. Una ruta puede ser de toda la organización, de una razón social o de un grupo de políticas; aplica la más específica.',
         unknown: 'Sin dato',
         version: 'Versión {{version}}',
         validFrom: 'Vigente desde el {{from}}',
@@ -4458,6 +4458,87 @@ export const esMX = {
           empty: 'Aún no hay rutas',
           emptyBody:
             'Las rutas de toda la organización se crean solas al darla de alta. Si no aparecen, todavía se están preparando.',
+          add: 'Nueva ruta',
+          resultLabel: 'Resultado del último cambio',
+          saved: 'Se guardó la ruta {{series}}.',
+          savedBefore: 'Ya existe una ruta equivalente; aquí está en la lista.',
+        },
+        editor: {
+          title: 'Nueva ruta',
+          intro:
+            'La primera versión de la ruta de un tipo de solicitud en un alcance que todavía no tiene una. Los niveles obligatorios del tipo no cambian; solo se agrega su nivel opcional, con su umbral.',
+          scope: 'Alcance',
+          chooseScope: 'Elige uno',
+          validFrom: 'Vigente desde',
+          validFromHelp:
+            'Mañana o después, en la zona de la organización: la historia de una ruta no se reescribe.',
+          mandatory: '(obligatorio)',
+          noOptional: 'Este tipo no tiene nivel opcional.',
+          noFact:
+            'Su nivel opcional todavía no se puede activar: no tiene un umbral que se pueda medir.',
+          optional: 'Agregar el nivel {{level}} opcional',
+          assignee: 'Quién decide el nivel opcional',
+          chooseAssignee: 'Elige quién',
+          threshold: {
+            days: 'Solo si son más de estos días',
+            minutes: 'Solo si son más de estos minutos',
+          },
+          thresholdHelp: 'Un número entero; el nivel aplica cuando la solicitud lo supera.',
+          window: 'Plazo para decidir',
+          windowHelp: 'En horas y minutos, por ejemplo 48:00 o 1:30.',
+          clock: 'Cómo se cuenta el plazo',
+          chooseClock: 'Elige cómo',
+          destinations: 'A quién avisa, en orden (hasta {{max}})',
+          first: 'Primero',
+          second: 'Después',
+          chooseDestination: 'Elige a quién',
+          none: 'Nadie más',
+          lead: 'Anticipación al inicio pedido, en minutos',
+          leadHelp:
+            'Opcional. Avisa esos minutos antes del inicio del permiso si nadie ha decidido.',
+          submit: 'Guardar la ruta',
+          cancel: 'Cancelar',
+          sending: 'Guardando la ruta…',
+          resultLabel: 'Resultado de guardar la ruta',
+          retry: 'Intentar de nuevo',
+          check: 'Revisar si se guardó',
+          checking: 'Revisando la ruta…',
+          issues: {
+            kindMissing: 'Elige el tipo de solicitud.',
+            scopeMissing: 'Elige el alcance.',
+            scopeIdMissing: 'Elige la razón social o el grupo de políticas.',
+            validFromMissing: 'Escribe el primer día.',
+            assigneeMissing: 'Elige quién decide el nivel opcional.',
+            thresholdInvalid: 'El umbral es un número entero de 0 a 2147483647.',
+            windowInvalid:
+              'Escribe el plazo en horas y minutos, por ejemplo 48:00 (hasta 999999:59).',
+            windowZero: 'El plazo es de más de 0 minutos.',
+            clockMissing: 'Elige cómo se cuenta el plazo.',
+            destinationMissing: 'Elige a quién avisa primero.',
+            destinationRepeated:
+              'Avisa a lo más a dos destinos, sin repetir: el jefe del jefe y RH del alcance.',
+            leadInvalid: 'La anticipación es un número entero de minutos, de 0 a 999999.',
+          },
+          refused: {
+            forbidden: 'No tienes permiso para crear rutas.',
+            notFound:
+              'La razón social, el grupo de políticas o el usuario específico ya no está activo en la organización. Revisa tu elección.',
+            exists:
+              'Este tipo de solicitud ya tiene una ruta en ese alcance. Un cambio es una versión nueva de esa ruta.',
+            notProvisioned:
+              'Las rutas de la organización todavía se están preparando. Vuelve a intentarlo más tarde.',
+            running:
+              'La ruta todavía se está guardando. Intenta de nuevo con lo mismo en unos segundos, o revisa si se guardó; mientras tanto no se puede cambiar.',
+            unknown:
+              'No sabemos si la ruta se guardó: no llegó la respuesta. Intenta de nuevo con lo mismo (no se guardará dos veces) o revisa si se guardó; mientras tanto no se puede cambiar.',
+            notYet:
+              'Todavía no aparece una ruta de ese tipo en ese alcance, pero el envío anterior aún puede guardarse. Intenta de nuevo con lo mismo para saber qué pasó.',
+            checkFailed:
+              'No se pudo revisar si la ruta se guardó. Intenta de nuevo con lo mismo o revisa otra vez.',
+            different:
+              'Ya hay una ruta de ese tipo en ese alcance, distinta de la que mandaste. Revísala en la lista: un cambio es una versión nueva de ella.',
+            other: 'No se pudo guardar la ruta.',
+          },
         },
         preview: {
           title: '¿A quién llegaría?',
