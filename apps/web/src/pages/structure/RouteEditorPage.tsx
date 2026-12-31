@@ -14,6 +14,7 @@ import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
+import { epochKeyOf, isRetired } from '../../app/protectedCache';
 import { useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { Messages } from '../schedules/NewSchedulePage';
@@ -162,8 +163,14 @@ const equivalent = (version: ApprovalRouteView, draft: ApprovalRouteDraft) =>
   canonical(version.levels) === canonical(draft.levels) &&
   canonical(version.escalation) === canonical(draft.escalation);
 
-/** Every version of the series of exactly that kind and scope (07: GET /approval-routes with its filters, all its pages, without `date`). */
-async function seriesOf(draft: ApprovalRouteDraft): Promise<ApprovalRouteView[]> {
+/**
+ * Every version of the series of exactly that kind and scope (07: GET /approval-routes with its filters, all its pages, without `date`), or null when
+ * the context stopped being valid before a page: the next one is never asked (comment 8256380351 of #602).
+ */
+async function seriesOf(
+  draft: ApprovalRouteDraft,
+  alive: () => boolean,
+): Promise<ApprovalRouteView[] | null> {
   const filters = {
     subjectKind: draft.subjectKind ?? '',
     scopeType: draft.scopeType ?? '',
@@ -172,17 +179,23 @@ async function seriesOf(draft: ApprovalRouteDraft): Promise<ApprovalRouteView[]>
   const read: ApprovalRouteView[] = [];
   let cursor: string | null = null;
   do {
+    if (!alive()) {
+      return null;
+    }
+
     const page = await approvalRoutesList(pageParams(filters, cursor));
     read.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor !== null);
 
-  return read.filter(
-    (one) =>
-      one.subjectKind === draft.subjectKind &&
-      one.scopeType === draft.scopeType &&
-      one.scopeId === draft.scopeId,
-  );
+  return !alive()
+    ? null
+    : read.filter(
+        (one) =>
+          one.subjectKind === draft.subjectKind &&
+          one.scopeType === draft.scopeType &&
+          one.scopeId === draft.scopeId,
+      );
 }
 
 type Issue =
@@ -249,7 +262,8 @@ export function RouteEditorPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const session = useSession();
-  const epoch = `${session.tenantId}/${session.userId}`;
+  // The whole epoch of the protected cache (person, tenant, roles and permissions), as the rest of the web (comment 8256380351 of #602).
+  const epoch = epochKeyOf(session);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [refused, setRefused] = useState<{
     refusal: Refusal | Check;
@@ -276,13 +290,17 @@ export function RouteEditorPage() {
       now.attempt = null;
     };
   }, []);
+  // What the attempt is doing now: one retry or one check at a time, decided before the next render (comment 8256380351 of #602).
+  const phase = useRef<'idle' | 'sending' | 'checking' | 'leaving'>('idle');
   const isCurrent = (one: Attempt) =>
     current.current.mounted &&
+    !isRetired(queryClient) &&
     current.current.attempt?.id === one.id &&
     current.current.epoch === one.epoch;
   /** Ends the attempt and unlocks the form before anything takes the focus there. */
   const end = () => {
     current.current.attempt = null;
+    phase.current = 'idle';
     flushSync(() => {
       setAttempt(null);
     });
@@ -305,8 +323,18 @@ export function RouteEditorPage() {
     return name === undefined ? levelLabel(t, scopeType) : `${levelLabel(t, scopeType)}: ${name}`;
   };
 
-  const leave = async (saved: RouteSaved) => {
+  /**
+   * Back to the list once the attempt is done: the form stays locked while the list is invalidated, and the attempt and its context are checked again
+   * right before navigating; a page left, another epoch or another attempt meanwhile navigates nowhere (comment 8256380351 of #602).
+   */
+  const leave = async (one: Attempt, saved: RouteSaved) => {
+    phase.current = 'leaving';
     await queryClient.invalidateQueries({ queryKey: getApprovalRoutesListQueryKey() });
+    if (!isCurrent(one)) {
+      return;
+    }
+
+    current.current.attempt = null;
     await navigate(ROUTES, { state: { routeSaved: saved } });
   };
 
@@ -334,8 +362,7 @@ export function RouteEditorPage() {
     mutationFn: (one) => approvalRoutesCreate(one.draft, withIdempotencyKey(one.key)),
     onSuccess: async (_view, one) => {
       if (isCurrent(one)) {
-        end();
-        await leave({ series: one.scope });
+        await leave(one, { series: one.scope });
       }
     },
     onError: async (error, one) => {
@@ -345,12 +372,12 @@ export function RouteEditorPage() {
 
       if (sameKeyConflict(error) === 'applied') {
         // Done already and its answer lost (07 §1.4): not an error; the list read again shows it.
-        end();
-        await leave({ before: true });
+        await leave(one, { before: true });
         return;
       }
 
       const refusal = refusalOf(error);
+      phase.current = 'idle';
       if (!uncertain(refusal)) {
         end();
       }
@@ -370,6 +397,11 @@ export function RouteEditorPage() {
 
   /** Sends one: a new attempt only when none is open (a double click, or a new body after an uncertain answer, sends nothing). */
   const send = (one: Attempt) => {
+    if (phase.current !== 'idle') {
+      return;
+    }
+
+    phase.current = 'sending';
     setRefused(null);
     setGeneral([]);
     // The button goes with the answer it acted on: the focus waits in the result, where the next one is said.
@@ -398,12 +430,21 @@ export function RouteEditorPage() {
 
   /** Reads the series the attempt names: an equivalent route ends it at the list; another route ends it here; nothing yet keeps it frozen. */
   const check = async (one: Attempt) => {
+    if (phase.current !== 'idle') {
+      return;
+    }
+
+    phase.current = 'checking';
     setRefused(null);
     setChecking(true);
     resultRef.current?.focus();
     let outcome: Check | 'equivalent';
     try {
-      const series = await seriesOf(one.draft);
+      const series = await seriesOf(one.draft, () => isCurrent(one));
+      if (series === null) {
+        return;
+      }
+
       outcome =
         series.length === 0
           ? 'notYet'
@@ -420,10 +461,11 @@ export function RouteEditorPage() {
 
     setChecking(false);
     if (outcome === 'equivalent') {
-      end();
-      await leave({ before: true });
+      await leave(one, { before: true });
       return;
     }
+
+    phase.current = 'idle';
 
     if (outcome === 'different') {
       end();

@@ -1,6 +1,7 @@
 import type { ApprovalRouteDraft, ApprovalRouteView } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +56,8 @@ function renderEditor(
   create?: (attempt: number) => Reply | typeof LOST | Promise<undefined> | undefined,
   path = NEW,
   employers: (attempt: number) => Reply | undefined = () => undefined,
-  listed: (search: URLSearchParams) => Reply | undefined = () => undefined,
+  listed: (search: URLSearchParams) => Reply | Promise<Reply | undefined> | undefined = () =>
+    undefined,
 ) {
   const sent: Sent[] = [];
   const now = { session };
@@ -87,7 +89,7 @@ function renderEditor(
           : reply(answer);
       }
       case `GET ${LIST}`: {
-        const answer = listed(parsed.searchParams);
+        const answer = await listed(parsed.searchParams);
         return answer === undefined ? page(stored) : reply(answer);
       }
       case `POST ${LIST}`: {
@@ -644,6 +646,179 @@ describe('UX-094, a new route of approval', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toBeEnabled();
   });
+
+  /** A promise the test releases, and a way to release it. */
+  const barrier = () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<undefined>((resolve) => {
+      release = () => {
+        resolve(undefined);
+      };
+    });
+    return { held, release };
+  };
+
+  /** Pauses the invalidation of the list of routes until the test releases it; the rest goes on as before. */
+  function pauseInvalidation() {
+    const gate = barrier();
+    let paused = 0;
+    // The method itself, taken before the spy replaces it, applied below with the client that calls it.
+    const real = Object.getOwnPropertyDescriptor(QueryClient.prototype, 'invalidateQueries')
+      ?.value as QueryClient['invalidateQueries'];
+    vi.spyOn(QueryClient.prototype, 'invalidateQueries').mockImplementation(function (
+      this: QueryClient,
+      ...args: Parameters<QueryClient['invalidateQueries']>
+    ) {
+      if (JSON.stringify(args[0]?.queryKey) === JSON.stringify([LIST])) {
+        paused += 1;
+        return gate.held.then(() => real.apply(this, args));
+      }
+
+      return real.apply(this, args);
+    });
+    return { release: gate.release, paused: () => paused };
+  }
+
+  it.each([
+    ['the same session, which goes back to the list', 'same'],
+    ['the page left', 'left'],
+    ['another permission', 'permission'],
+  ] as const)(
+    'checks the attempt and its epoch again after the list is invalidated, before navigating: %s',
+    async (_case, change) => {
+      const user = userEvent.setup();
+      const pause = pauseInvalidation();
+      const { sent, router, queryClient, now } = renderEditor(admin);
+      await fillOvertime(user);
+      await submit(user);
+      await waitFor(() => {
+        expect(pause.paused()).toBe(1);
+      });
+      // The answer arrived; the list is still being invalidated, and the form stays locked.
+      expect(screen.getByRole('combobox', { name: /^Alcance/ })).toBeDisabled();
+      const reads = () => sent.filter((one) => one.method === 'GET' && one.path === LIST).length;
+      const before = reads();
+
+      if (change === 'left') {
+        await router.navigate('/reportes/descargas');
+        await waitFor(() => {
+          expect(
+            screen.queryByRole('heading', { level: 1, name: 'Nueva ruta' }),
+          ).not.toBeInTheDocument();
+        });
+      } else if (change === 'permission') {
+        now.session = { ...admin, permissions: [...admin.permissions, 'Approval.Decide'] };
+        await queryClient.refetchQueries();
+        await waitFor(() => {
+          expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toHaveValue('');
+        });
+      }
+
+      pause.release();
+      if (change === 'same') {
+        await backAtList(
+          router,
+          'Se guardó la ruta Horas extra · Razón social: Comercial del Norte.',
+        );
+        return;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(router.state.location.pathname).toBe(change === 'left' ? '/reportes/descargas' : NEW);
+      expect(router.state.location.state).toBeNull();
+      expect(reads()).toBe(before);
+      expect(
+        screen.queryByRole('status', { name: 'Resultado del último cambio' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('asks no next page of the series once the page was left between two pages', async () => {
+    const user = userEvent.setup();
+    const gate = barrier();
+    const cursors: (string | null)[] = [];
+    const { router } = renderEditor(
+      admin,
+      () => LOST,
+      NEW,
+      undefined,
+      async (search) => {
+        if (search.get('subjectKind') === null) {
+          return undefined;
+        }
+
+        cursors.push(search.get('cursor'));
+        await gate.held;
+        // Two pages: the first one has the cursor of the second.
+        return {
+          status: 200,
+          body: { items: [], nextCursor: search.get('cursor') === null ? 'p2' : null },
+        };
+      },
+    );
+    await fillOvertime(user);
+    await submit(user);
+    await user.click(
+      within(await screen.findByRole('alert')).getByRole('button', {
+        name: 'Revisar si se guardó',
+      }),
+    );
+    await waitFor(() => {
+      expect(cursors).toEqual([null]);
+    });
+    await router.navigate('/reportes/descargas');
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('heading', { level: 1, name: 'Nueva ruta' }),
+      ).not.toBeInTheDocument();
+    });
+    gate.release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(cursors).toEqual([null]);
+    expect(router.state.location.pathname).toBe('/reportes/descargas');
+  });
+
+  it.each([
+    ['Intentar de nuevo', 'POST'],
+    ['Revisar si se guardó', 'GET'],
+  ] as const)(
+    'acts once on a double click of "%s" before the page renders again',
+    async (name, method) => {
+      const user = userEvent.setup();
+      const gate = barrier();
+      const { sent } = renderEditor(
+        admin,
+        (attempt) => (attempt === 1 ? LOST : gate.held),
+        NEW,
+        undefined,
+        async (search) => {
+          if (search.get('subjectKind') === null) {
+            return undefined;
+          }
+
+          await gate.held;
+          return { status: 200, body: { items: [], nextCursor: null } };
+        },
+      );
+      await fillOvertime(user);
+      await submit(user);
+      const button = within(await screen.findByRole('alert')).getByRole('button', { name });
+      const count = () => sent.filter((one) => one.method === method && one.path === LIST).length;
+      const start = count();
+      act(() => {
+        button.click();
+        button.click();
+      });
+
+      await waitFor(() => {
+        expect(count()).toBe(start + 1);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(count()).toBe(start + 1);
+      gate.release();
+    },
+  );
 
   it('goes back to the list when it had been saved already and its answer was lost', async () => {
     const user = userEvent.setup();
