@@ -65,6 +65,11 @@ internal sealed class ApprovalsCutover(PlatformDbContext context, TimeProvider t
         {
             return null;
         }
+        catch (InvalidOperationException)
+        {
+            // A JSON string with an unpaired surrogate escape parses but does not decode (review 5107720780 of #599): unreadable as well, so no mark.
+            return null;
+        }
 
         return text is not null && InstantPattern.ExtendedIso.Parse(text) is { Success: true, Value: var at } && at <= now ? at : null;
     }

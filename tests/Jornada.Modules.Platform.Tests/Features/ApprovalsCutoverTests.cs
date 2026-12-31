@@ -61,6 +61,7 @@ public sealed class ApprovalsCutoverTests
     [InlineData("\"2027-02-30T06:00:00Z\"")]
     [InlineData("\"2027-01-20T24:00:00Z\"")]
     [InlineData("\"\"")]
+    [InlineData("\"\\uD800\"")]
     public void SUPUESTO_218_a_value_that_is_not_exactly_a_json_string_with_an_instant_in_utc_is_no_mark(string? valueJson)
     {
         ApprovalsCutover.Read(true, valueJson, Now).ShouldBeNull();
