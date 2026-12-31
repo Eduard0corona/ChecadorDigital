@@ -203,3 +203,13 @@ BEGIN
     GRANT SELECT ON plat.PublicVerificationRecord TO jornada_app_role;
     GRANT INSERT ON plat.PublicVerificationRecord TO jornada_worker_role;
 END;
+
+-- plat.FeatureFlag (06 ENT-FeatureFlag; BLK-F2-004 parte 4i-3b-1, decisión del dueño del 31-dic-2026, opción (a)): la tabla de BLK-F3-007 adelantada sin su
+-- API, sin tenant ni datos personales. Hoy solo se lee su fila global de la marca del corte de 19h a 4i (06 ENT-ApprovalRoute, «Corte de 19h a 4i»).
+--   jornada_app_role: solo SELECT, lo que lee IApprovalsCutover (el consumidor de OpenApprovalV1 en el worker, que lo hereda, y el Api cuando lo necesite).
+--   Nadie más: sin INSERT, UPDATE ni DELETE para ningún rol de la aplicación, porque nada en el código escribe una fila. SUPUESTO: la registra el despliegue
+--   con el principal del migrador o del dueño de la base, fuera de la aplicación (nota de BLK-F2-004, §24), hasta que BLK-F3-007 traiga su API y su permiso.
+IF OBJECT_ID(N'plat.FeatureFlag', N'U') IS NOT NULL
+BEGIN
+    GRANT SELECT ON plat.FeatureFlag TO jornada_app_role;
+END;

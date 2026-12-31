@@ -3,12 +3,14 @@ using Jornada.Infrastructure.Basemaps;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Platform.Anonymizers;
 using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Platform.Contracts.Features;
 using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.Platform.Contracts.Network;
 using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Platform.Exports;
+using Jornada.Modules.Platform.Features;
 using Jornada.Modules.Platform.Geography;
 using Jornada.Modules.Platform.Maps;
 using Jornada.Modules.Platform.Persistence;
@@ -40,7 +42,8 @@ public static class PlatformModule
     /// of <c>AddJornadaPersistence</c>), the source of the short codes of new tenants, the lookup of the local base of the networks of anonymizers
     /// (<see cref="IAnonymizerNetworks"/>, over the context of the scope), the tenants in operation for the jobs that run per tenant
     /// (<see cref="ITenantDirectory"/>), the default zone of the tenant of a request (<see cref="ITenantTimeZones"/>, BLK-F2-004 part 4h-2b-1), the catalogue of authority export templates (<see cref="IAuthorityExportTemplates"/>), the reads of the public
-    /// registry of verification (<see cref="IPublicVerificationRecords"/>, BLK-F1-031 part 31d) and the command and query handlers and validators of this
+    /// registry of verification (<see cref="IPublicVerificationRecords"/>, BLK-F1-031 part 31d), the read-only mark of the cutover of 19h to 4i
+    /// (<see cref="IApprovalsCutover"/>, BLK-F2-004 part 4i-3b-1) and the command and query handlers and validators of this
     /// assembly.
     /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
@@ -66,6 +69,7 @@ public static class PlatformModule
         services.TryAddScoped<ITenantTimeZones, TenantTimeZones>();
         services.TryAddScoped<IAuthorityExportTemplates, SqlAuthorityExportTemplates>();
         services.TryAddScoped<IPublicVerificationRecords, PublicVerificationRecords>();
+        services.TryAddScoped<IApprovalsCutover, ApprovalsCutover>();
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 

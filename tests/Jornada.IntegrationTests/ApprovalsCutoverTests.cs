@@ -1,0 +1,310 @@
+using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Platform;
+using Jornada.Modules.Platform.Contracts.Features;
+using Jornada.Modules.Requests.Approvals;
+using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Domain.Approvals;
+using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
+using NodaTime;
+using NodaTime.Text;
+using Shouldly;
+using static Jornada.IntegrationTests.ApprovalRouteSnapshotTests;
+using static Jornada.IntegrationTests.PunchPipelineTests;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The mark of the cutover of 19h to 4i (BLK-F2-004 part 4i-3b-1, decision of the owner of 31 December 2026, option (a); 06 ENT-FeatureFlag and
+/// ENT-ApprovalRoute «Corte de 19h a 4i»): <c>plat.FeatureFlag</c> is of the platform, one row per key and scope and only read by the application; the
+/// reader takes only its global row, on, with an instant in UTC that has come; and with <c>Approvals:FreezeRoutes</c> on, a subject created at or after
+/// the mark is frozen with the levels after the mandatory ones, while a condition the facts of the subject cannot evaluate fails closed without writing.
+/// </summary>
+public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
+{
+    private const string Insert = "INSERT INTO plat.FeatureFlag (Id, [Key], ScopeType, ScopeId, Enabled, ValueJson, UpdatedAtUtc) VALUES ";
+
+    // 09:00 of 15 January 2027 in Mexico City (the punches) and noon of the 17th (the first correction).
+    private static readonly Instant Nine = Instant.FromUtc(2027, 1, 15, 15, 0);
+    private static readonly Instant Later = Instant.FromUtc(2027, 1, 17, 18, 0);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    [Trait("SEC", "SEC-002")]
+    public async Task SEC_002_the_table_belongs_to_the_platform_with_one_row_per_key_and_scope_and_the_application_only_reads_it()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withPlatform: true, withRoles: true);
+        await using (var owner = await database.OpenAsync())
+        {
+            (await ScalarAsync(owner, "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'plat.FeatureFlag') AND name = N'TenantId';")).ShouldBe(0);
+            (await ScalarAsync(owner, "SELECT COUNT(*) FROM sys.security_predicates WHERE target_object_id = OBJECT_ID(N'plat.FeatureFlag');")).ShouldBe(0);
+            (await ScalarAsync(owner, "SELECT COUNT(*) FROM sys.indexes WHERE name = N'UQ_FeatureFlag_Key_ScopeType_ScopeId' AND is_unique = 1 AND has_filter = 0;"))
+                .ShouldBe(1, "06: UQ (Key, ScopeType, ScopeId), with no filter on the null ScopeId");
+
+            // One global row of a key: a second one, with the same null ScopeId, is refused; the same key in another scope, or another key, is not.
+            (await AppendOnlyTests.ExecuteAsync(owner, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"2027-01-17T19:00:00Z\"', SYSUTCDATETIME());")).ShouldBe(1);
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                owner, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 0, NULL, SYSUTCDATETIME());"))).Number.ShouldBe(2601, "two global rows of one key");
+            (await AppendOnlyTests.ExecuteAsync(owner, Insert + $"(NEWID(), 'Approvals.v2_cutover_completed', 'Tenant', '{TestDatabase.TenantA.Value}', 1, NULL, SYSUTCDATETIME());")).ShouldBe(1);
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                owner, Insert + $"(NEWID(), 'Approvals.v2_cutover_completed', 'Tenant', '{TestDatabase.TenantA.Value}', 0, NULL, SYSUTCDATETIME());"))).Number.ShouldBe(2601, "two rows of one tenant");
+            (await AppendOnlyTests.ExecuteAsync(owner, Insert + "(NEWID(), 'Other.key', 'Global', NULL, 1, N'{\"a\":1}', SYSUTCDATETIME());")).ShouldBe(1);
+
+            // The closed vocabulary of the scope and a JSON value (06 §2); controls of the same shape: the inserts above.
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                owner, Insert + "(NEWID(), 'Another.key', 'Org', NULL, 1, NULL, SYSUTCDATETIME());"))).Number.ShouldBe(547, "a scope outside 06");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                owner, Insert + "(NEWID(), 'Another.key', 'Global', NULL, 1, N'2027-01-17T19:00:00Z', SYSUTCDATETIME());"))).Number.ShouldBe(547, "not JSON");
+        }
+
+        const string Select = "SELECT COUNT(*) FROM plat.FeatureFlag;";
+        const string Write = Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Ring', 'r1', 1, NULL, SYSUTCDATETIME());";
+        const string Update = "UPDATE plat.FeatureFlag SET Enabled = 0;";
+        const string Delete = "DELETE FROM plat.FeatureFlag;";
+
+        // The Api and the worker read it, and write nothing: nothing in the code writes a row (SUPUESTO 219).
+        foreach (var role in new[] { "jornada_app_role", "jornada_worker_role" })
+        {
+            await using var reader = new SqlConnection(await LoginAsync(database, role));
+            await reader.OpenAsync(Token);
+            (await ScalarAsync(reader, Select)).ShouldBe(3, role);
+            foreach (var write in new[] { Write, Update, Delete })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(reader, write))).Number.ShouldBe(229, $"{role}: {write}");
+            }
+        }
+
+        foreach (var role in new[] { "jornada_identity_role", "jornada_retention_role", "jornada_reader_role" })
+        {
+            await using var other = new SqlConnection(await LoginAsync(database, role));
+            await other.OpenAsync(Token);
+            (await Should.ThrowAsync<SqlException>(() => ScalarAsync(other, Select))).Number.ShouldBe(229, role);
+        }
+    }
+
+    [Fact]
+    public async Task SUPUESTO_218_the_reader_takes_only_the_global_row_on_with_an_instant_in_utc_that_has_come()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2027, 1, 20, 18, 0, 0, TimeSpan.Zero));
+        await using var database = await TestDatabase.CreateAsync(sql, withPlatform: true, configure: services =>
+        {
+            services.AddLogging();
+            services.AddMetrics();
+            services.TryAddSingleton<TimeProvider>(time);
+            services.AddPlatformModule();
+        });
+        var mark = Instant.FromUtc(2027, 1, 20, 6, 0);
+
+        // No row.
+        (await ReadAsync(database)).ShouldBeNull();
+
+        // A row of the key for a tenant, a ring or with a ScopeId under Global is not the global row: no tenant switches the cutover for the platform.
+        await ExecuteAsync(database, Insert + $"(NEWID(), 'Approvals.v2_cutover_completed', 'Tenant', '{TestDatabase.TenantA.Value}', 1, N'\"2027-01-20T06:00:00Z\"', SYSUTCDATETIME());");
+        await ExecuteAsync(database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Ring', 'r1', 1, N'\"2027-01-20T06:00:00Z\"', SYSUTCDATETIME());");
+        await ExecuteAsync(database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', 'x', 1, N'\"2027-01-20T06:00:00Z\"', SYSUTCDATETIME());");
+        await ExecuteAsync(database, Insert + "(NEWID(), 'approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"2027-01-20T06:00:00Z\"', SYSUTCDATETIME());");
+        (await ReadAsync(database)).ShouldBeNull("only the global row of the exact key");
+
+        // The global row: off, without a value, in another shape, or in the future, is "sin marca".
+        await ExecuteAsync(database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 0, N'\"2027-01-20T06:00:00Z\"', SYSUTCDATETIME());");
+        (await ReadAsync(database)).ShouldBeNull("Enabled = 0");
+        foreach (var value in new[] { "NULL", "N'\"2027-01-20T06:00:00+00:00\"'", "N'\"2027-01-20T00:00:00\"'", "N'{\"at\":\"2027-01-20T06:00:00Z\"}'", "N'1800000000'", "N'\"2027-01-21T06:00:00Z\"'" })
+        {
+            await ExecuteAsync(database, $"UPDATE plat.FeatureFlag SET Enabled = 1, ValueJson = {value} WHERE [Key] = 'Approvals.v2_cutover_completed' AND ScopeType = 'Global' AND ScopeId IS NULL;");
+            (await ReadAsync(database)).ShouldBeNull(value);
+        }
+
+        // The future one, once its instant comes (the clock of the host); and the canonical value.
+        time.SetUtcNow(new DateTimeOffset(2027, 1, 21, 6, 0, 0, TimeSpan.Zero));
+        (await ReadAsync(database)).ShouldBe(Instant.FromUtc(2027, 1, 21, 6, 0));
+        await ExecuteAsync(database, "UPDATE plat.FeatureFlag SET ValueJson = N'\"2027-01-20T06:00:00Z\"' WHERE [Key] = 'Approvals.v2_cutover_completed' AND ScopeType = 'Global' AND ScopeId IS NULL;");
+        (await ReadAsync(database)).ShouldBe(mark);
+
+        // And off again: no cache keeps it.
+        await ExecuteAsync(database, "UPDATE plat.FeatureFlag SET Enabled = 0 WHERE [Key] = 'Approvals.v2_cutover_completed' AND ScopeType = 'Global' AND ScopeId IS NULL;");
+        (await ReadAsync(database)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SUPUESTO_220_with_the_switch_on_a_subject_created_after_the_mark_freezes_the_level_after_the_mandatory_one_and_without_it_as_today()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var (bruno, brunoClient) = await WorkerAsync(identity, api);
+        var (carla, carlaClient) = await WorkerAsync(identity, api);
+        var anaPunch = await RiskSignalAdditionTests.PunchAsync(anaClient, Nine);
+        var brunoPunch = await RiskSignalAdditionTests.PunchAsync(brunoClient, Nine);
+        var carlaPunch = await RiskSignalAdditionTests.PunchAsync(carlaClient, Nine);
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant", null);
+        var anaBoss = await ManagerAsync(identity, admin, ana);
+        var brunoBoss = await ManagerAsync(identity, admin, bruno);
+
+        // The route of a correction with a level 2 of HR without a condition: a correction has no optional level (PA-F2-004-44), so only SQL writes it.
+        var logger = new FakeLogger<OpenApprovalConsumer>();
+        await using var worker = Worker(identity.Database, clock, freeze: true, logger);
+        var route = await ForgedRouteAsync(identity.Database, worker, new ConfiguredLevel(2, LevelAssignee.HrOfScope));
+
+        // Without the mark (no row), as today: the mandatory level only, the level 2 deferred.
+        clock.Now = Later;
+        var (anaCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
+        await DispatchAsync(worker);
+        (await PendingAsync(identity.Database)).ShouldBeEmpty();
+        (await RouteJsonAsync(identity.Database, anaCorrection)).ShouldBe(Frozen(anaBoss, levelTwo: false), "the text of today, deferred");
+        Pick(await ApprovalInboxTests.StepAsync(identity.Database, anaCorrection), "Level", "AssigneeKind", "AssigneeEmployeeId", "Status", "RouteRevision")
+            .ShouldBe([(byte)1, "DirectManager", anaBoss, "Pending", 0]);
+
+        // Carla asks half an hour later; the deployment registers the mark for an hour later (in the future when it is written, so not a mark yet), and
+        // Bruno asks two hours later. Both are delivered once the mark has come.
+        clock.Now = Later.Plus(Duration.FromMinutes(30));
+        var (carlaCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(carlaClient, CorrectionAcceptanceTests.ChangeTime(carla, carlaPunch, "2027-01-15T14:45:00.000Z"));
+        var mark = Later.Plus(Duration.FromHours(1));
+        await ExecuteAsync(identity.Database, Insert + $"(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"{InstantPattern.ExtendedIso.Format(mark)}\"', SYSUTCDATETIME());");
+        clock.Now = Later.Plus(Duration.FromHours(2));
+        var (brunoCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(brunoClient, CorrectionAcceptanceTests.ChangeTime(bruno, brunoPunch, "2027-01-15T14:45:00.000Z"));
+        await ApprovalInboxTests.SendAsync(worker, Open(brunoCorrection, bruno), TestDatabase.TenantB);
+        await DispatchAsync(worker);
+        (await PendingAsync(identity.Database)).ShouldBeEmpty();
+
+        // Bruno's subject was created after the mark: the level 2 is frozen (RN-201 over both levels) and nothing is deferred; the step is the one of
+        // level 1, with the instance and the revision 0, and 48 calendar hours.
+        (await RouteJsonAsync(identity.Database, brunoCorrection)).ShouldBe(Frozen(brunoBoss, levelTwo: true));
+        var brunoStep = await ApprovalInboxTests.StepAsync(identity.Database, brunoCorrection);
+        Pick(brunoStep, "Level", "AssigneeKind", "AssigneeEmployeeId", "Status", "DueAtUtc", "RouteRevision")
+            .ShouldBe([(byte)1, "DirectManager", brunoBoss, "Pending", new DateTime(2027, 1, 19, 20, 0, 0), 0]);
+        var snapshot = await RowAsync(identity.Database, "SELECT * FROM req.ApprovalRouteSnapshot WHERE SubjectId = @id;", brunoCorrection);
+        Pick(snapshot, "ApprovalRouteId", "RouteVersion", "Revision", "Cause").ShouldBe([route, 1, 0, "Opened"]);
+        brunoStep["FlowInstanceId"].ShouldBe(snapshot["FlowInstanceId"]);
+
+        // Carla's was created before the mark (SUPUESTO 220): frozen as before it, though delivered after. Carla has no manager: HR of the scope (A-2).
+        var carlaRoute = JsonNode.Parse(await RouteJsonAsync(identity.Database, carlaCorrection))!;
+        carlaRoute["levels"]!.AsArray().Count.ShouldBe(1);
+        (carlaRoute["levels"]![0]!["assignee"]!.GetValue<string>(), carlaRoute["optionalLevelsDeferred"]!.GetValue<bool>()).ShouldBe(("HrOfScope", true));
+
+        // One instance and one step per subject; nothing in tenant B, whose correction it is not.
+        (await SnapshotsAsync(identity.Database), await ApprovalInboxTests.CountAsync(identity.Database)).ShouldBe((3, 3));
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
+        logger.Collector.GetSnapshot().ShouldAllBe(static record => record.Id.Id != 1917 && record.Id.Id != 1918, "the routes were ready");
+    }
+
+    [Fact]
+    public async Task SUPUESTO_221_after_the_mark_a_condition_the_facts_of_the_subject_cannot_evaluate_fails_closed_without_writing_and_without_the_mark_opens()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var anaPunch = await RiskSignalAdditionTests.PunchAsync(anaClient, Nine);
+
+        // The level 2 with a condition on the minutes, which no contract gives for a correction (only by SQL, as above); the mark is in force.
+        await using var worker = Worker(identity.Database, clock, freeze: true, new FakeLogger<OpenApprovalConsumer>());
+        await ForgedRouteAsync(identity.Database, worker, new ConfiguredLevel(2, LevelAssignee.HrOfScope, when: new RouteThreshold("minutes", 60)));
+        await ExecuteAsync(identity.Database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"2027-01-15T00:00:00Z\"', SYSUTCDATETIME());");
+        clock.Now = Later;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
+
+        // Never guessed nor left out: nothing is written, the delivery fails and is retried, and a retry does not change it.
+        foreach (var attempt in new[] { 1, 2 })
+        {
+            clock.Now = clock.Now.Plus(Duration.FromHours(1));
+            await DispatchAsync(worker);
+            (await PendingAsync(identity.Database)).ShouldBe([(attempt, "System.InvalidOperationException")]);
+            (await SnapshotsAsync(identity.Database), await ApprovalInboxTests.CountAsync(identity.Database)).ShouldBe((0, 0));
+            (await EventsAsync(identity.Database)).ShouldNotContain(static message => message.Type == nameof(ApprovalStepOpenedV1));
+        }
+
+        // Control of the same shape: the same delivery, the same route and the same date, with the mark off (Enabled = 0), opens as today.
+        await ExecuteAsync(identity.Database, "UPDATE plat.FeatureFlag SET Enabled = 0 WHERE [Key] = 'Approvals.v2_cutover_completed' AND ScopeType = 'Global' AND ScopeId IS NULL;");
+        clock.Now = clock.Now.Plus(Duration.FromHours(1));
+        await DispatchAsync(worker);
+        (await PendingAsync(identity.Database)).ShouldBeEmpty();
+        var frozen = JsonNode.Parse(await RouteJsonAsync(identity.Database, correction))!;
+        (frozen["levels"]!.AsArray().Count, frozen["optionalLevelsDeferred"]!.GetValue<bool>()).ShouldBe((1, true));
+        (await SnapshotsAsync(identity.Database), await ApprovalInboxTests.CountAsync(identity.Database)).ShouldBe((1, 1));
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
+    }
+
+    // The frozen text of a correction of a worker with a manager, as OpenApprovalConsumer writes it: before the mark, the level 1 with the level 2
+    // deferred; after it, the level 2 of HR too.
+    private static string Frozen(Guid boss, bool levelTwo)
+    {
+        var two = levelTwo ? ""","{"level":2,"route":"HrOfScope","assignee":"HrOfScope","employeeId":null,"userId":null}""" : string.Empty;
+        return $$$"""{"levels":[{"level":1,"route":"DirectManager","policy":{"key":"Correction.employee_request_approver","valueId":null,"value":"direct_manager"},"assignee":"DirectManager","employeeId":"{{{boss:D}}}","userId":null}{{{two}}}],"escalation":{"mode":"Escalation","window":"PT48H","clock":"Business","destinations":["HrOfScope"],"leadBeforeStart":null},"optionalLevelsDeferred":{{{(levelTwo ? "false" : "true")}}},"distinctApprovers":{"key":"Approval.require_distinct_approvers","valueId":null,"value":true,"provisional":false}}""";
+    }
+
+    // The route of a correction of tenant A from 1 January 2027, with the seeded level 1 and its escalation and the level given, written by SQL (no API nor
+    // seed writes a level 2 of a correction); then the seed of the other eleven kinds, so the routes of the tenant are ready.
+    private static async Task<Guid> ForgedRouteAsync(TestDatabase database, ServiceProvider worker, ConfiguredLevel second)
+    {
+        var seeded = RouteDefaults.All.Single(static route => route.Kind == RouteSubjectKind.PunchCorrection);
+        var id = Guid.CreateVersion7();
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO req.ApprovalRoute (Id, TenantId, SubjectKind, ScopeType, LevelsJson, EscalationJson, Version, ValidFrom)
+                VALUES (@id, @tenant, 'PunchCorrection', 'Tenant', @levels, @escalation, 1, '2027-01-01');
+                """;
+            command.Parameters.AddWithValue("@id", id);
+            command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+            command.Parameters.AddWithValue("@levels", RouteJson.WriteLevels([.. seeded.Levels, second]));
+            command.Parameters.AddWithValue("@escalation", RouteJson.WriteEscalation(seeded.Escalation));
+            (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = worker.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<ApprovalRouteCatalog>().SeedDefaultsAsync(new LocalDate(2027, 1, 1), Token)).ShouldBe(11);
+        }
+
+        return id;
+    }
+
+    private static async Task<string> RouteJsonAsync(TestDatabase database, Guid subject) =>
+        (string)(await RowAsync(database, "SELECT RouteJson FROM req.ApprovalRouteSnapshot WHERE SubjectId = @id;", subject))["RouteJson"]!;
+
+    private static async Task<Instant?> ReadAsync(TestDatabase database)
+    {
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IApprovalsCutover>().CompletedAtAsync(Token);
+    }
+
+    private static async Task ExecuteAsync(TestDatabase database, string sqlText)
+    {
+        await using var connection = await database.OpenAsync();
+        (await AppendOnlyTests.ExecuteAsync(connection, sqlText)).ShouldBeGreaterThan(0, sqlText);
+    }
+
+    private static async Task<int> ScalarAsync(SqlConnection connection, string sqlText)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sqlText;
+        return Convert.ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<string> LoginAsync(TestDatabase database, string role)
+    {
+        var login = "ffl_" + Guid.NewGuid().ToString("N")[..12];
+        var password = "Aa1!" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        await using (var connection = await database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE LOGIN [{login}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF;");
+            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE {role} ADD MEMBER [{login}];");
+        }
+
+        return new SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString;
+    }
+}

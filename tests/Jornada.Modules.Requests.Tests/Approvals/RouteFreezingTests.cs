@@ -68,6 +68,53 @@ public sealed class RouteFreezingTests
     }
 
     [Fact]
+    public void SUPUESTO_221_after_the_cutover_an_optional_level_applies_when_its_condition_holds_and_one_the_facts_cannot_evaluate_fails_closed()
+    {
+        // Vacation with the optional HR above 10 days (PA-F2-004-44), a version the API accepts.
+        var vacation = Seeded(RouteSubjectKind.Vacation);
+        var withOptional = vacation with { Levels = [.. vacation.Levels, new ConfiguredLevel(2, LevelAssignee.HrOfScope, when: new RouteThreshold("days", 10))] };
+        RouteRules.Validate(withOptional).ShouldBeEmpty();
+        RouteFreezing.AfterCutover(withOptional, null, new Dictionary<string, decimal> { ["days"] = 12 }, Context())
+            .Levels.Select(static level => (level.Level, level.Assignment)).ShouldBe([((byte)1, Manager(M)), ((byte)2, Assignment.Hr)]);
+        RouteFreezing.AfterCutover(withOptional, null, new Dictionary<string, decimal> { ["days"] = 10 }, Context())
+            .Levels.Select(static level => level.Assignment).ShouldBe([Manager(M)], "the threshold is strictly greater");
+
+        // Without the fact (no contract gives the facts of a subject today): never guessed, never left out in silence.
+        RouteFreezing.NoFacts.ShouldBeEmpty();
+        var refused = Should.Throw<InvalidOperationException>(() => RouteFreezing.AfterCutover(withOptional, null, RouteFreezing.NoFacts, Context()));
+        refused.Message.ShouldBe("An optional level of the route has a condition the facts of the subject cannot evaluate; the route is not frozen.");
+        Should.Throw<InvalidOperationException>(
+            () => RouteFreezing.AfterCutover(withOptional, null, new Dictionary<string, decimal> { ["minutes"] = 600 }, Context()), "another fact");
+
+        // Control of the same shape: the same route before the cutover defers the optional level and never reads a fact.
+        RouteFreezing.BeforeCutover(withOptional, null, Context()).Levels.Select(static level => level.Assignment).ShouldBe([Manager(M)]);
+    }
+
+    [Fact]
+    public void SUPUESTO_221_after_the_cutover_a_correction_freezes_as_before_and_an_unconditional_level_after_the_mandatory_ones_is_frozen_too()
+    {
+        // The route of a correction has no optional level (PA-F2-004-44): after the cutover it freezes as before, and its text says nothing was deferred.
+        var correction = Seeded(RouteSubjectKind.PunchCorrection);
+        var after = RouteFreezing.AfterCutover(correction, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context());
+        var before = RouteFreezing.BeforeCutover(correction, Spec(ApproverKind.DirectManager), Context());
+        after.Levels.ShouldBe(before.Levels);
+        FrozenRouteJson.Write(after, 1, Direct, optionalLevelsDeferred: false).ShouldEndWith(""","optionalLevelsDeferred":false}""");
+
+        // A level 2 without a condition, outside the closed set of the kind (only by SQL, as the integration test forges it): frozen after the cutover with
+        // RN-201 over both levels, and deferred before it.
+        var forged = correction with { Levels = [.. correction.Levels, new ConfiguredLevel(2, LevelAssignee.HrOfScope)] };
+        RouteRules.Validate(forged).ShouldNotBeEmpty("no API nor seed writes it");
+        RouteFreezing.AfterCutover(forged, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context())
+            .Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), Assignment.Hr]);
+        RouteFreezing.BeforeCutover(forged, Spec(ApproverKind.DirectManager), Context()).Levels.Select(static level => level.Assignment).ShouldBe([Manager(M)]);
+
+        // Like before the cutover, a route that does not start with the mandatory levels of its kind, or a reference without its value, is refused.
+        Should.Throw<ArgumentException>(() => RouteFreezing.AfterCutover(
+            correction with { Levels = [new ConfiguredLevel(1, LevelAssignee.DirectManager)] }, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context()));
+        Should.Throw<ArgumentException>(() => RouteFreezing.AfterCutover(correction, null, RouteFreezing.NoFacts, Context()));
+    }
+
+    [Fact]
     public void A_route_that_does_not_start_with_the_mandatory_levels_of_its_kind_or_a_reference_without_its_value_is_refused()
     {
         var correction = Seeded(RouteSubjectKind.PunchCorrection);

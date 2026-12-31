@@ -1,5 +1,6 @@
 using Jornada.Application;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Features;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.Requests.Domain.Approvals;
 using Jornada.Modules.Requests.Persistence;
@@ -47,7 +48,8 @@ internal sealed partial class OpenApprovalConsumer(
     IOptions<ApprovalFlowOptions> options,
     IApprovalRoutesReadiness readiness,
     ApprovalRouteCatalog catalog,
-    TenantCalendar calendar)
+    TenantCalendar calendar,
+    IApprovalsCutover cutover)
     : IIntegrationEventConsumer<OpenApprovalV1>
 {
     public async Task HandleAsync(OpenApprovalV1 integrationEvent, IntegrationEventContext eventContext, CancellationToken cancellationToken)
@@ -141,10 +143,13 @@ internal sealed partial class OpenApprovalConsumer(
     /// </para>
     /// <para>
     /// The route is the most specific version in force that date (<see cref="ApprovalRouteCatalog.FindAsync"/>), frozen before the cutover with its
-    /// mandatory levels only (<see cref="RouteFreezing.BeforeCutover"/>). The reference of <c>PunchCorrection</c> is resolved with the criterion of 19h
+    /// mandatory levels only (<see cref="RouteFreezing.BeforeCutover"/>). After the mark of the cutover (<see cref="IApprovalsCutover"/>, part 4i-3b-1;
+    /// <c>SUPUESTO</c> 218 to 220), a subject created at or after it is frozen with its optional levels too (<see cref="RouteFreezing.AfterCutover"/>), and
+    /// a condition of one that the facts of the subject cannot evaluate fails closed (<c>SUPUESTO</c> 221). The reference of <c>PunchCorrection</c> is resolved with the criterion of 19h
     /// (<see cref="ApprovalRoute.FirstLevel"/>): the value of the key on the date of the subject and the direct manager at the instant of the envelope; the
-    /// frozen route keeps that value and the <c>org.PolicyValue</c> it came from. A flow of more than one level, or a route without escalation
-    /// (<c>NoticeOnly</c>, whose step would have a null <c>DueAtUtc</c>), is never opened: the delivery fails closed (the gates of 06 «Corte de 19h a 4i»).
+    /// frozen route keeps that value and the <c>org.PolicyValue</c> it came from. A flow of more than one level before the mark, or a route without
+    /// escalation (<c>NoticeOnly</c>, whose step would have a null <c>DueAtUtc</c>) on either side of it, is never opened: the delivery fails closed (the
+    /// gates of 06 «Corte de 19h a 4i»).
     /// The step escalates as in 19h (<see cref="ApprovalRoute.DecisionWindow"/>) until part 4j reads the frozen rule.
     /// </para>
     /// </remarks>
@@ -204,10 +209,16 @@ internal sealed partial class OpenApprovalConsumer(
             : await ChartAsync(employee, conflicts, eventContext.OccurredAt, cancellationToken).ConfigureAwait(false);
         var distinct = ApprovalRoute.DistinctApprovers(
             await organization.GetApprovalPoliciesAsync(employee, createdOn, cancellationToken).ConfigureAwait(false));
-        var frozen = RouteFreezing.BeforeCutover(stored.Route, policyApprover, new RouteContext(conflicts, chart, distinct.Value));
-        if (frozen.Levels.Count != 1 || frozen.Escalation.Mode != EscalationMode.Escalation)
+        var routeContext = new RouteContext(conflicts, chart, distinct.Value);
+
+        // The mark of the cutover (part 4i-3b-1): read in this delivery, without a cache; it counts for a subject created at or after it (SUPUESTO 220).
+        var afterCutover = await cutover.CompletedAtAsync(cancellationToken).ConfigureAwait(false) is { } mark && eventContext.OccurredAt >= mark;
+        var frozen = afterCutover
+            ? RouteFreezing.AfterCutover(stored.Route, policyApprover, RouteFreezing.NoFacts, routeContext)
+            : RouteFreezing.BeforeCutover(stored.Route, policyApprover, routeContext);
+        if ((!afterCutover && frozen.Levels.Count != 1) || frozen.Escalation.Mode != EscalationMode.Escalation)
         {
-            throw new InvalidOperationException("Before the cutover a flow opens with one level and a rule of escalation (06); the delivery is retried.");
+            throw new InvalidOperationException("Before the cutover a flow opens with one level, and on either side with a rule of escalation (06); the delivery is retried.");
         }
 
         var now = timeProvider.GetUtcNow();
@@ -224,7 +235,7 @@ internal sealed partial class OpenApprovalConsumer(
             RouteVersion = stored.Version,
             Revision = 0,
             Cause = RequestsVocabulary.SnapshotOpened,
-            RouteJson = FrozenRouteJson.Write(frozen, referenceLevel?.Level, reference, optionalLevelsDeferred: true, distinct),
+            RouteJson = FrozenRouteJson.Write(frozen, referenceLevel?.Level, reference, optionalLevelsDeferred: !afterCutover, distinct),
             RecordedAtUtc = now.UtcDateTime,
             ActorKind = RequestsVocabulary.SystemActor,
         });
