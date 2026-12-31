@@ -3169,6 +3169,8 @@ axe no corre en Vitest en este repositorio: la accesibilidad automática es la d
 
 **Mutaciones manuales** (cada una aplicada, con su prueba en rojo, y restaurada):
 
+El total de cada fila cuenta el archivo de pruebas cuando se aplicó la mutación: 17 en M1 a M4, 26 en M5 a M9 (recomendación 8255711139) y 32 en M10 a M14 (recomendación 8256380351).
+
 | # | Mutación | Pruebas en rojo |
 |---|---|---|
 | M1 | **Una llave nueva en cada error**: el reintento ya no es el mismo | 3 de 17 (los tres de "Intentar de nuevo") |
@@ -3180,7 +3182,6 @@ axe no corre en Vitest en este repositorio: la accesibilidad automática es la d
 | M7 | **Una serie vacía desbloquea** (cuenta como otra ruta) | 1 de 26 (ninguna ruta todavía) |
 | M8 | **La equivalencia sin el primer día** | 1 de 26 (otra ruta) |
 | M9 | **Solo la primera página de la serie** | 2 de 26 (la equivalente y otra ruta) |
-
 | M10 | **Navegar sin revisar el intento después de invalidar la lista** | 2 de 32 (la página dejada y otro permiso durante la barrera) |
 | M11 | **Desbloquear antes de navegar** (el `end()` anterior a la invalidación) | 3 de 32 (los tres casos de la barrera, que revisan el formulario bloqueado) |
 | M12 | **Pedir la página siguiente de la serie sin revisar el contexto** | 1 de 32 (la página dejada entre dos páginas) |
