@@ -586,6 +586,15 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
                   ? t(($) => $.page.structure.routes.nextVersion.earlierStillUncertain)
                   : ''}
       </p>
+      {earlierAfterReload === 'uncertain' && refused === null && !save.isPending && (
+        // The notice asks to read the route again: its button is here, without locking the form (finding 5112724228 of the review of #604). Only
+        // "Recargar", which takes the base and the judgement from one reading; a check alone would judge against a base it does not refresh.
+        <div>
+          <Button onClick={() => void reload()} type="button" variant="outline">
+            {t(($) => $.page.structure.routes.nextVersion.reload)}
+          </Button>
+        </div>
+      )}
       {refused?.refusal === 'session' && (
         <div className="rounded-card border border-border p-4">
           <ReauthNotice

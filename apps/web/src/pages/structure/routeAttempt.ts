@@ -4,7 +4,7 @@ import {
   type ApprovalRouteView,
 } from '@jornada/api-client';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { epochKeyOf, isRetired } from '../../app/protectedCache';
@@ -41,7 +41,10 @@ export function useFrozenAttempt<A extends FrozenAttempt>() {
   useEffect(() => {
     current.current.epoch = epoch;
   }, [epoch]);
-  useEffect(() => {
+  // A layout effect, so leaving is known in the same commit that takes the page out of the document: the cleanup of a passive effect may run later,
+  // and an answer that arrives in between would still find the page "mounted" and ask the next page of a series (the intermittent failure of "asks no
+  // next page of the series once the page was left between two pages").
+  useLayoutEffect(() => {
     const now = current.current;
     now.mounted = true;
     return () => {

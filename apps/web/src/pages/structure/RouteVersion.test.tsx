@@ -590,6 +590,23 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
           : 'Tu envío anterior no se guardó: la ruta ya tiene otra versión',
       );
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // The notice that asks to read again has its "Recargar", without locking (finding 5112724228 of the review of #604); the other one asks nothing.
+      const again = screen.queryByRole('button', { name: 'Recargar' });
+      expect(again !== null).toBe(what === 'notYet');
+      if (again !== null) {
+        const reads = seriesReads(sent).length;
+        await user.click(again);
+        await waitFor(() => {
+          expect(seriesReads(sent).length).toBe(reads + 2);
+        });
+        await waitFor(() => {
+          expect(
+            screen.getByRole('status', { name: 'Resultado de guardar la versión' }),
+          ).toHaveTextContent('Todavía no sabemos si tu envío anterior se guardó');
+        });
+        expect(windowBox()).toBeEnabled();
+      }
+
       // The next refusal says the one before only while it is still uncertain.
       await fill(user);
       await submit(user);

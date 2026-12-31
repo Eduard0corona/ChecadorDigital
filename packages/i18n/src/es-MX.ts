@@ -4566,13 +4566,13 @@ export const esMX = {
           earlierGone:
             'Tu envío anterior no se guardó: la ruta ya tiene otra versión después de la que reemplazaba. Aquí está la ruta como está ahora.',
           earlierStillUncertain:
-            'Todavía no sabemos si tu envío anterior se guardó: aún no aparece en la ruta. Revísala y recarga otra vez antes de mandar otra.',
+            'Todavía no sabemos si tu envío anterior se guardó: aún no aparece en la ruta. Recarga otra vez antes de mandar otra para saberlo.',
           checkAgain: 'Revisar otra vez',
           reload: 'Recargar',
           refused: {
             forbidden: 'No tienes permiso para cambiar rutas.',
             notFound:
-              'La ruta o el usuario específico de un nivel ya no existe en la organización. Recarga la lista.',
+              'La ruta o el usuario específico de un nivel ya no existe en la organización; no se guardó nada. Vuelve a la lista con «Cancelar».',
             stale:
               'La ruta cambió desde que la abriste. Recarga para ver la versión de ahora; no se guardó nada.',
             reloadFailed:
