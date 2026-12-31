@@ -4462,6 +4462,12 @@ export const esMX = {
           resultLabel: 'Resultado del último cambio',
           saved: 'Se guardó la ruta; ya está en la lista.',
           savedBefore: 'Ya existe una ruta equivalente; aquí está en la lista.',
+          equivalent: 'La versión equivalente ya existe; aquí está en la lista.',
+          equivalentLater:
+            'La versión equivalente ya existe, y la ruta ya tiene versiones posteriores; aquí están en la lista.',
+          unchanged: 'No hubo cambios; la versión ya existe.',
+          nextVersion: 'Nueva versión',
+          nextVersionOf: 'Nueva versión de {{series}}',
         },
         editor: {
           title: 'Nueva ruta',
@@ -4538,6 +4544,53 @@ export const esMX = {
             different:
               'Ya hay una ruta de ese tipo en ese alcance, distinta de la que mandaste. Revísala en la lista: un cambio es una versión nueva de ella.',
             other: 'No se pudo guardar la ruta.',
+          },
+        },
+        nextVersion: {
+          title: 'Nueva versión',
+          intro:
+            'Reemplaza a la versión {{version}} ({{validity}}) desde el día que elijas; el tipo y el alcance no cambian. Empieza con sus niveles y su escalamiento.',
+          missing: 'Esta ruta ya no está en la lista. Vuelve a la lista y elige una.',
+          notEditable:
+            'Esta versión tiene algo que este editor todavía no cambia, como un usuario específico. Su versión siguiente aún no se puede crear desde aquí.',
+          validFromHelp:
+            'Mañana o después en la zona de la organización, y después del primer día de la versión que reemplazas. Lo revisa el servidor.',
+          submit: 'Guardar la versión',
+          sending: 'Guardando la versión…',
+          checking: 'Revisando la ruta…',
+          resultLabel: 'Resultado de guardar la versión',
+          earlierUncertain:
+            'Además, todavía no sabemos si tu envío anterior se guardó. Recarga para revisar la ruta antes de mandar otra.',
+          earlierFound:
+            'Ya existe una versión equivalente a tu envío anterior; aquí está la ruta como está ahora.',
+          earlierGone:
+            'Tu envío anterior no se guardó: la ruta ya tiene otra versión después de la que reemplazaba. Aquí está la ruta como está ahora.',
+          earlierStillUncertain:
+            'Todavía no sabemos si tu envío anterior se guardó: aún no aparece en la ruta. Recarga otra vez antes de mandar otra para saberlo.',
+          checkAgain: 'Revisar otra vez',
+          reload: 'Recargar',
+          refused: {
+            forbidden: 'No tienes permiso para cambiar rutas.',
+            notFound:
+              'La ruta o el usuario específico de un nivel ya no existe en la organización; no se guardó nada. Vuelve a la lista con «Cancelar».',
+            stale:
+              'La ruta cambió desde que la abriste. Recarga para ver la versión de ahora; no se guardó nada.',
+            reloadFailed:
+              'No se pudo leer completa la ruta, así que el formulario sigue con la versión que tenía y nada de antes se da por resuelto. Vuelve a recargar.',
+            replaced:
+              'Esta versión ya tiene una posterior. Recarga para crear la nueva sobre la última; no se guardó nada.',
+            dateConflict:
+              'La nueva versión debe empezar después del primer día de la que reemplaza. Elige otro día. Si otra versión de esta ruta se guardó al mismo tiempo, recarga para revisarla antes de mandar otra.',
+            fields: 'No se guardó: revisa los campos marcados.',
+            earlierSaved:
+              'Ya existe una versión equivalente a tu envío anterior; esta, distinta, no se guardó. Recarga para revisar la ruta antes de mandar otra.',
+            notYet:
+              'No sabemos si la versión se guardó: no llegó la respuesta y todavía no aparece; el envío puede seguir en camino. No se volverá a mandar. Revisa otra vez, o recarga para revisar la ruta antes de mandar otra.',
+            checkFailed:
+              'No sabemos si la versión se guardó: no se pudo leer completa la ruta. No se volverá a mandar. Revisa otra vez, o recarga.',
+            different:
+              'La ruta ya tiene otra versión después de la que reemplazabas, distinta de la que mandaste. Recarga para revisarla antes de mandar otra.',
+            other: 'No se pudo guardar la versión.',
           },
         },
         preview: {

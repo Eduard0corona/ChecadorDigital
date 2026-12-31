@@ -103,6 +103,7 @@ import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
 import { ApprovalRoutesPage } from '../pages/structure/ApprovalRoutesPage';
 import { RouteEditorPage } from '../pages/structure/RouteEditorPage';
+import { RouteVersionPage } from '../pages/structure/RouteVersionPage';
 import { ROUTE_PERMISSION, useRoutesAccess } from '../pages/structure/route';
 import { DelegationsPage } from '../pages/structure/DelegationsPage';
 import { NewDelegationPage } from '../pages/structure/NewDelegationPage';
@@ -691,6 +692,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Configure">
             <RouteEditorPage />
+          </RequirePermission>
+        ),
+      },
+      // The next version of a route (part 4k-2b): the API asks for Policy.Configure and If-Match (07: PUT /approval-routes/{routeId}, "ADM").
+      {
+        path: 'configuracion/estructura/rutas/:routeId/version',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <RouteVersionPage />
           </RequirePermission>
         ),
       },
