@@ -302,6 +302,34 @@ public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
         (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
     }
 
+    [Fact]
+    public async Task SUPUESTO_221_control_with_the_mark_in_force_the_same_worker_and_route_without_the_condition_opens_both_levels()
+    {
+        // Review 5107542981 of #599: the control of SUPUESTO_221 with the mark on. The same worker without a manager (placed, A-2) and the same route but for
+        // the condition opens with its 2 levels after the mark, so what makes SUPUESTO_221 fail closed is only the condition the facts cannot evaluate.
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var anaPunch = await RiskSignalAdditionTests.PunchAsync(anaClient, Nine);
+
+        await using var worker = Worker(identity.Database, clock, freeze: true, new FakeLogger<OpenApprovalConsumer>());
+        await ForgedRouteAsync(identity.Database, worker, new ConfiguredLevel(2, LevelAssignee.HrOfScope));
+        await ExecuteAsync(identity.Database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"2027-01-15T00:00:00Z\"', SYSUTCDATETIME());");
+        clock.Now = Later;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
+
+        clock.Now = clock.Now.Plus(Duration.FromHours(1));
+        await DispatchAsync(worker);
+        (await PendingAsync(identity.Database)).ShouldBeEmpty();
+        var frozen = JsonNode.Parse(await RouteJsonAsync(identity.Database, correction))!;
+        (frozen["levels"]!.AsArray().Count, frozen["optionalLevelsDeferred"]!.GetValue<bool>()).ShouldBe((2, false));
+        (await SnapshotsAsync(identity.Database), await ApprovalInboxTests.CountAsync(identity.Database)).ShouldBe((1, 1));
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
+    }
+
     [Theory]
     [InlineData("ManagerOfManager", false)]
     [InlineData("DirectManager", false)]
