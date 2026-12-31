@@ -50,25 +50,9 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        var latest = adscriptions
-            .Select(adscription => new { Adscription = adscription, Date = instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date })
-            .Where(static item => item.Adscription.ValidFrom <= item.Date.ToDateOnly())
-            .MaxBy(static item => item.Adscription.ValidFrom);
-        if (latest is null)
+        if (InForce(adscriptions, instant) is not (var adscription, var date))
         {
             return null;
-        }
-
-        var date = latest.Date;
-        if (latest.Adscription.ValidTo is { } end && date.ToDateOnly() >= end)
-        {
-            // Ended in its zone. Only a successor from that same day that has not started in its own zone yet keeps it going, on its last day.
-            if (!adscriptions.Exists(next => next.ValidFrom == end))
-            {
-                return null;
-            }
-
-            date = LocalDate.FromDateOnly(end.AddDays(-1));
         }
 
         var day = date.ToDateOnly();
@@ -85,12 +69,11 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
         // The rule of verification and the values of the punch of that same date, at the employer and the work site just read (RF-VER-010, RN-220), in one
         // read of the values.
-        var placement = await PolicyPlacements.WithMembershipsAsync(context, id, employment.EmployerId, latest.Adscription.WorkSiteId, date, cancellationToken)
+        var placement = await PolicyPlacements.WithMembershipsAsync(context, id, employment.EmployerId, adscription.WorkSiteId, date, cancellationToken)
             .ConfigureAwait(false);
         var candidates = await PolicyPlacements.CandidatesAsync(context, placement, date, PunchPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
         var rule = await EffectiveVerificationRules.ResolveAsync(context, placement, date, candidates, cancellationToken).ConfigureAwait(false);
         var policies = PunchPolicyValues.Resolve(candidates, placement, date);
-        var adscription = latest.Adscription;
         return new PunchContext(
             employee, employment.Id, employment.EmployerId, adscription.WorkSiteId, adscription.WorkSiteName, adscription.TimeZone, date, rule, policies);
     }
@@ -125,8 +108,9 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     }
 
     /// <summary>
-    /// The local date of the instant in the zone of the work site of the latest adscription that started by then (in its own zone), then the manager of the
-    /// assignment of the worker in force on that date.
+    /// The adscription in force at the instant and its local date, exactly as <see cref="GetPunchContextAsync"/> reads them (<see cref="InForce"/>: an
+    /// adscription that has ended in its zone without a successor from that day gives none), then the manager of the assignment of the worker in force on
+    /// that date. Without an adscription in force there is no date of the worker, so no manager (the contract: A-2).
     /// </summary>
     public async ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken)
     {
@@ -135,19 +119,15 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 from assignment in context.EmployeeAssignments.AsNoTracking()
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
-                select new { assignment.ValidFrom, site.TimeZone })
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        var latest = adscriptions
-            .Select(adscription => new { adscription.ValidFrom, Date = instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date.ToDateOnly() })
-            .Where(static item => item.ValidFrom <= item.Date)
-            .MaxBy(static item => item.ValidFrom);
-        if (latest is null)
+        if (InForce(adscriptions, instant) is not (_, var date))
         {
             return null;
         }
 
-        var day = latest.Date;
+        var day = date.ToDateOnly();
         var manager = await context.ManagerAssignments.AsNoTracking()
             .Where(row => row.EmployeeId == id && row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo > day))
             .Select(static row => (Guid?)row.ManagerEmployeeId)
@@ -575,6 +555,31 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
 
     private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName, Guid? DepartmentId);
+
+    /// <summary>
+    /// The adscription in force at <paramref name="instant"/> and its local date (the rule of <see cref="GetPunchContextAsync"/>): each adscription is read
+    /// on the date of the instant in the zone of its work site, and the candidate is the last one that has started there. When it has ended in its zone
+    /// (<c>ValidTo</c> exclusive), only a successor from that same day that has not started in its own zone yet keeps it going, on its last day (D18);
+    /// otherwise (a termination, the days between two relations) there is none.
+    /// </summary>
+    private static (Adscription Adscription, LocalDate Date)? InForce(List<Adscription> adscriptions, Instant instant)
+    {
+        var latest = adscriptions
+            .Select(adscription => (Adscription: adscription, Date: instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date))
+            .Where(static item => item.Adscription.ValidFrom <= item.Date.ToDateOnly())
+            .MaxBy(static item => item.Adscription.ValidFrom);
+        if (latest.Adscription is null)
+        {
+            return null;
+        }
+
+        if (latest.Adscription.ValidTo is { } end && latest.Date.ToDateOnly() >= end)
+        {
+            return adscriptions.Exists(next => next.ValidFrom == end) ? (latest.Adscription, LocalDate.FromDateOnly(end.AddDays(-1))) : null;
+        }
+
+        return latest;
+    }
 
     public async ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
         Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>

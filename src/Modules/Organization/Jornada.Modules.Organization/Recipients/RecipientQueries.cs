@@ -50,7 +50,8 @@ internal sealed class RecipientQueries(
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        // Each adscription read on the date of the instant in the zone of its own work site, the latest one that had started then (as GetDirectManagerAsync).
+        // Each adscription read on the date of the instant in the zone of its own work site, the latest one that had started then, ended or not: only the
+        // zone to write a date in (WorkerRecipient), not the adscription in force of GetDirectManagerAsync.
         var latest = adscriptions
             .Where(adscription => adscription.ValidFrom <= at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date.ToDateOnly())
             .MaxBy(static adscription => adscription.ValidFrom);
