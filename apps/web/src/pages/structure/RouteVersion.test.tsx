@@ -581,6 +581,9 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
       problem(400, 'ValidationFailed', { validFrom: ['Mañana o después.'] }),
       false,
     ],
+    ['403', problem(403, 'Forbidden'), false],
+    ['404', problem(404, 'NotFound'), false],
+    ['409 ApprovalRoutesNotProvisioned', problem(409, 'ApprovalRoutesNotProvisioned'), false],
     ['409 InvalidStateTransition', problem(409, 'InvalidStateTransition'), true],
     ['412', problem(412, 'ConcurrencyConflict'), true],
   ] as const)(
@@ -609,27 +612,41 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
         return;
       }
 
-      // A definite refusal of the new intent is said as it is and unlocks the form, without reading the series.
-      if (reply.status === 409) {
-        const alert = await screen.findByRole('alert');
-        expect(alert).toHaveTextContent('Elige otro día.');
-        // The uncertain intent before is not hidden, and "Recargar" is a way out (comment 8263284424 of #604).
-        expect(alert).toHaveTextContent('todavía no sabemos si tu envío anterior se guardó');
-        expect(windowBox()).toBeEnabled();
-        await user.click(within(alert).getByRole('button', { name: 'Recargar' }));
-        await waitFor(() => {
-          expect(windowBox()).toHaveValue('1:30');
-        });
-      } else {
+      // A definite refusal of the new intent is said as it is and unlocks the form, without reading the series; the uncertain intent before is
+      // never hidden and "Recargar" is always the way out (comment 8263284424 and finding 5112220832 of the review of #604).
+      const says: Record<number, string> = {
+        403: 'No tienes permiso para cambiar rutas.',
+        404: 'La ruta o el usuario específico de un nivel ya no existe',
+        409:
+          (reply.body as { code: string }).code === 'EffectiveDateConflict'
+            ? 'Elige otro día.'
+            : 'No se pudo guardar la versión.',
+      };
+      if (reply.status === 400) {
         await waitFor(() => {
           expect(screen.getByLabelText(/^Vigente desde/)).toHaveAccessibleDescription(
             /Mañana o después\.$/,
           );
         });
+        expect(screen.getByLabelText(/^Vigente desde/)).toHaveFocus();
+      }
+
+      // The alert of the result (a 400 also has the summary of its fields).
+      const notice = await screen.findByText(/todavía no sabemos si tu envío anterior se guardó/);
+      const alert = notice.closest<HTMLElement>('[role="alert"]');
+      if (alert === null) {
+        throw new Error('The notice is in an alert.');
+      }
+      if (reply.status !== 400) {
+        expect(alert).toHaveTextContent(says[reply.status] ?? '');
       }
 
       expect(windowBox()).toBeEnabled();
       expect(seriesReads(sent).length).toBe(reads);
+      await user.click(within(alert).getByRole('button', { name: 'Recargar' }));
+      await waitFor(() => {
+        expect(windowBox()).toHaveValue('1:30');
+      });
     },
   );
 

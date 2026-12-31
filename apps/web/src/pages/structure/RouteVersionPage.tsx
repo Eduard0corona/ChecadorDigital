@@ -51,7 +51,7 @@ import {
  * exists, and `EffectiveDateConflict`, the first day; no answer or a 5xx, which may have written it). A 400 with its fields goes to the fields.
  */
 type Refusal =
-  'session' | 'forbidden' | 'notFound' | 'stale' | 'replaced' | 'dateConflict' | 'other';
+  'session' | 'forbidden' | 'notFound' | 'stale' | 'replaced' | 'dateConflict' | 'fields' | 'other';
 
 function refusalOf(error: ApiProblem): Refusal | 'uncertain' {
   if (error.status === 401 || error.status === 403 || error.status === 404) {
@@ -311,6 +311,12 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
       }
 
       if (error.status === 400 && placeErrors(form, error, one.series.subjectKind, setGeneral)) {
+        // The errors go under their fields, with the focus on the first; an uncertain intent before is still said, with "Recargar" (finding 5112220832
+        // of the review of #604).
+        if (earlier !== null) {
+          setRefused({ refusal: 'fields', supportCode: null, earlierUncertain: true });
+        }
+
         return;
       }
 
@@ -514,7 +520,8 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
           )}
           {/* A first day refused may also be another version saved at the same time (the collision of `SaveAsync`): "Recargar" is the way out. */}
           {((attempt !== null && (unknown(refused.refusal) || outdated(refused.refusal))) ||
-            refused.refusal === 'dateConflict') && (
+            refused.refusal === 'dateConflict' ||
+            refused.earlierUncertain === true) && (
             <div className="flex flex-wrap gap-2">
               {attempt !== null && unknown(refused.refusal) && (
                 <Button

@@ -4573,6 +4573,7 @@ export const esMX = {
               'Esta versión ya tiene una posterior. Recarga para crear la nueva sobre la última; no se guardó nada.',
             dateConflict:
               'La nueva versión debe empezar después del primer día de la que reemplaza. Elige otro día. Si otra versión de esta ruta se guardó al mismo tiempo, recarga para revisarla antes de mandar otra.',
+            fields: 'No se guardó: revisa los campos marcados.',
             earlierSaved:
               'Ya existe una versión equivalente a tu envío anterior; esta, distinta, no se guardó. Recarga para revisar la ruta antes de mandar otra.',
             notYet:
