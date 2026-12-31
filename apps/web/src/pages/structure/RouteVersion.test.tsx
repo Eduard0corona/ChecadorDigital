@@ -328,18 +328,17 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
     expect(sent.filter((one) => one.path === LIST)).toHaveLength(0);
   });
 
-  it('does not offer a form for a version this editor cannot write back as it is (a specific user, part 4k-2c)', async () => {
-    const specific = {
+  it('does not offer a form for a version this editor cannot write back as it is (a policy it does not edit)', async () => {
+    // The users of a `SpecificUser` level are part 4k-2c (`RouteSpecificUser.test.tsx`); a member this form does not write stays as it is.
+    const other = {
       ...v1,
-      levels: [
-        v1.levels[0],
-        { level: 2, assignee: 'SpecificUser', userId: 'u-9', when: { minutes: { gt: 60 } } },
-      ],
+      levels: [{ ...v1.levels[0], policy: 'Other.policy' }, v1.levels[1]],
     } as ApprovalRouteView;
-    renderVersion(admin, undefined, { initial: [specific] });
-    expect(await screen.findByRole('alert')).toHaveTextContent('como un usuario específico');
+    renderVersion(admin, undefined, { initial: [other] });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Esta versión tiene algo que este editor todavía no cambia.',
+    );
     expect(screen.queryByRole('button', { name: 'Guardar la versión' })).not.toBeInTheDocument();
-    expect(screen.queryByText('u-9')).not.toBeInTheDocument();
   });
 
   it.each([

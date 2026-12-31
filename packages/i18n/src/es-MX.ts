@@ -4485,6 +4485,17 @@ export const esMX = {
           optional: 'Agregar el nivel {{level}} opcional',
           assignee: 'Quién decide el nivel opcional',
           chooseAssignee: 'Elige quién',
+          people: {
+            label: 'Usuario que decide el nivel opcional',
+            choose: 'Elige a la persona',
+            reading: 'Leyendo las personas activas de la organización…',
+            failed:
+              'No se pudo leer completa la lista de personas activas, así que no se muestra ninguna. Vuelve a leerla para elegir a una.',
+            retry: 'Leer otra vez las personas',
+            gone: 'Una persona que ya no aparece entre las activas',
+            withoutPermission:
+              'Un usuario específico solo se puede elegir con el permiso para administrar los roles de las personas.',
+          },
           threshold: {
             days: 'Solo si son más de estos días',
             minutes: 'Solo si son más de estos minutos',
@@ -4515,6 +4526,10 @@ export const esMX = {
             scopeIdMissing: 'Elige la razón social o el grupo de políticas.',
             validFromMissing: 'Escribe el primer día.',
             assigneeMissing: 'Elige quién decide el nivel opcional.',
+            userMissing: 'Elige a la persona que decide el nivel opcional.',
+            peopleUnavailable: 'Lee completa la lista de personas activas para elegir a una.',
+            userGone:
+              'La persona elegida ya no aparece entre las personas activas de la organización. Elige a otra.',
             thresholdInvalid: 'El umbral es un número entero de 0 a 2147483647.',
             windowInvalid:
               'Escribe el plazo en horas y minutos, por ejemplo 48:00 (hasta 999999:59).',
@@ -4551,8 +4566,18 @@ export const esMX = {
           intro:
             'Reemplaza a la versión {{version}} ({{validity}}) desde el día que elijas; el tipo y el alcance no cambian. Empieza con sus niveles y su escalamiento.',
           missing: 'Esta ruta ya no está en la lista. Vuelve a la lista y elige una.',
-          notEditable:
-            'Esta versión tiene algo que este editor todavía no cambia, como un usuario específico. Su versión siguiente aún no se puede crear desde aquí.',
+          blocked: {
+            notEditable:
+              'Esta versión tiene algo que este editor todavía no cambia. Su versión siguiente aún no se puede crear desde aquí.',
+            noPeople:
+              'Esta versión tiene un nivel de un usuario específico. Verlo y elegirlo pide el permiso para administrar los roles de las personas, así que su versión siguiente no se puede crear desde aquí.',
+            reading:
+              'Leyendo las personas activas para mostrar el usuario específico de esta versión…',
+            peopleFailed:
+              'No se pudo leer completa la lista de personas activas. Esta versión tiene un usuario específico, así que no se muestra hasta leerla completa, para no cambiarlo sin que lo veas.',
+            userGone:
+              'El usuario específico de esta versión ya no aparece entre las personas activas de la organización. Su versión siguiente no se puede crear desde aquí sin cambiarlo.',
+          },
           validFromHelp:
             'Mañana o después en la zona de la organización, y después del primer día de la versión que reemplazas. Lo revisa el servidor.',
           submit: 'Guardar la versión',
