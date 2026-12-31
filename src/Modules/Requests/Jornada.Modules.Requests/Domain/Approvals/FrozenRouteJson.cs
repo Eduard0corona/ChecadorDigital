@@ -32,11 +32,16 @@ internal sealed record DistinctApproversValue(Guid? ValueId, bool Value, bool Pr
 }
 
 /// <summary>
-/// The freezing of a route before the cutover of 19h to 4i (06 ENT-ApprovalRoute, «Corte de 19h a 4i»; RN-200, RN-204; BLK-F2-004 part 4i-1). Pure.
+/// The freezing of a route before and after the cutover of 19h to 4i (06 ENT-ApprovalRoute, «Corte de 19h a 4i»; RN-200, RN-204; BLK-F2-004 parts 4i-1
+/// and 4i-3b-1). Pure.
 /// </summary>
 internal static class RouteFreezing
 {
-    private static readonly IReadOnlyDictionary<string, decimal> NoFacts = FrozenDictionary<string, decimal>.Empty;
+    /// <summary>
+    /// The facts of a subject while no contract gives them (BLK-F2-004 part 4i-3b-1, <c>SUPUESTO</c> 221): none, so no condition of an optional level can be
+    /// evaluated and <see cref="AfterCutover"/> fails closed on one.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, decimal> NoFacts = FrozenDictionary<string, decimal>.Empty;
 
     /// <summary>
     /// The route of <paramref name="route"/> frozen with its mandatory levels only (06: "antes de la marca, 4i congela cada ruta solo con sus niveles
@@ -51,15 +56,52 @@ internal static class RouteFreezing
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(context);
+        var mandatory = StartsWithMandatory(route);
+        var definition = (route with { Levels = [.. route.Levels.Take(mandatory)] }).ToDefinition(policyApprover);
+        return ApprovalRoutes.Freeze(definition, NoFacts, context);
+    }
+
+    /// <summary>
+    /// The route of <paramref name="route"/> frozen after the cutover (06: "después de la marca, los flujos nuevos se congelan con sus niveles opcionales
+    /// activos"; part 4i-3b-1): its mandatory levels and the optional ones whose condition holds for <paramref name="facts"/>, numbered again from 1, with
+    /// <see cref="ApprovalRoutes.Freeze"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> 221 of the note: a condition whose fact <paramref name="facts"/> does not give is never guessed nor left out in silence (as
+    /// <see cref="RouteThreshold.HoldsFor"/> would, by applying the level): the route is not frozen and the opening fails closed, with the containment of
+    /// every other failure of the freezing (nothing is written and the delivery is retried until operations resumes it).
+    /// </remarks>
+    /// <param name="route">The version of the route in force on the date of creation of the subject.</param>
+    /// <param name="policyApprover">What the key of a <see cref="LevelAssignee.PolicyReference"/> level says, resolved by the caller; null without one.</param>
+    /// <param name="facts">The facts of the subject when it was created (<see cref="NoFacts"/> while no contract gives them).</param>
+    /// <param name="context">The worker, the requester, the chart and the policy of distinct approvers.</param>
+    /// <exception cref="ArgumentException">The route does not start with the mandatory levels of its kind.</exception>
+    /// <exception cref="InvalidOperationException">An optional level has a condition on a fact the subject does not give.</exception>
+    public static FrozenRoute AfterCutover(RouteConfiguration route, ApproverSpec? policyApprover, IReadOnlyDictionary<string, decimal> facts, RouteContext context)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(context);
+        var mandatory = StartsWithMandatory(route);
+        if (route.Levels.Skip(mandatory).Any(level => level.When is { } when && !facts.ContainsKey(when.Fact)))
+        {
+            throw new InvalidOperationException("An optional level of the route has a condition the facts of the subject cannot evaluate; the route is not frozen.");
+        }
+
+        return ApprovalRoutes.Freeze(route.ToDefinition(policyApprover), facts, context);
+    }
+
+    // The number of mandatory levels the route starts with; fails closed otherwise (a version saved by the API or the seed always starts with them,
+    // RouteRules.Validate; anything else was written by nobody).
+    private static int StartsWithMandatory(RouteConfiguration route)
+    {
         var mandatory = RouteRules.MandatoryLevels(route.Kind);
         if (route.Levels.Count < mandatory.Count || route.Levels.Take(mandatory.Count).Zip(mandatory).Any(static pair => !Same(pair.First, pair.Second)))
         {
-            // Fail closed: a version saved by the API or the seed always starts with them (RouteRules.Validate); anything else was written by nobody.
             throw new ArgumentException("A route starts with the mandatory levels of its kind, unconditional.", nameof(route));
         }
 
-        var definition = (route with { Levels = [.. route.Levels.Take(mandatory.Count)] }).ToDefinition(policyApprover);
-        return ApprovalRoutes.Freeze(definition, NoFacts, context);
+        return mandatory.Count;
     }
 
     private static bool Same(ConfiguredLevel level, ConfiguredLevel mandatory) =>

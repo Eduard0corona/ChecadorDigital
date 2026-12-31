@@ -111,6 +111,62 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Platform.Persistence.FeatureFlagRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("ScopeId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("ValueJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_FeatureFlag");
+
+                    b.HasIndex("Key", "ScopeType", "ScopeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_FeatureFlag_Key_ScopeType_ScopeId");
+
+                    b.ToTable("FeatureFlag", "plat", t =>
+                        {
+                            t.HasCheckConstraint("CK_FeatureFlag_ScopeType", "[ScopeType] IN ('Global', 'Ring', 'Plan', 'Tenant')");
+
+                            t.HasCheckConstraint("CK_FeatureFlag_ValueJson", "[ValueJson] IS NULL OR ISJSON([ValueJson], VALUE) = 1");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.MunicipalityRecord", b =>
                 {
                     b.Property<string>("Code")
