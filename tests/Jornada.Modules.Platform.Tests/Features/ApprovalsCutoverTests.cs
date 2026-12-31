@@ -71,6 +71,18 @@ public sealed class ApprovalsCutoverTests
     }
 
     [Fact]
+    public void SUPUESTO_218_an_unpaired_surrogate_stored_as_is_in_the_text_is_no_mark()
+    {
+        // Review 5107761369 of #599: the character U+D800 itself, not its escape, inside the JSON string; ISJSON lets it through and the transcoding to
+        // UTF-8 rejects it. Unreadable, so no mark; built from the char so that the source holds no unpaired surrogate.
+        var valueJson = "\"" + (char)0xD800 + "\"";
+        ApprovalsCutover.Read(true, valueJson, Now).ShouldBeNull();
+
+        // Control of the same shape: the same quotes around the canonical instant are the mark.
+        ApprovalsCutover.Read(true, "\"" + "2027-01-20T06:00:00Z" + "\"", Now).ShouldNotBeNull();
+    }
+
+    [Fact]
     public void The_global_row_is_the_one_06_names_and_the_module_registers_the_reader_for_the_scope()
     {
         (ApprovalsCutover.Key, ApprovalsCutover.GlobalScope).ShouldBe(("Approvals.v2_cutover_completed", "Global"));
