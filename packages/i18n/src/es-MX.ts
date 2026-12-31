@@ -4561,6 +4561,8 @@ export const esMX = {
           resultLabel: 'Resultado de guardar la versión',
           earlierUncertain:
             'Además, todavía no sabemos si tu envío anterior se guardó. Recarga para revisar la ruta antes de mandar otra.',
+          earlierFound:
+            'Ya existe una versión equivalente a tu envío anterior; aquí está la ruta como está ahora.',
           checkAgain: 'Revisar otra vez',
           reload: 'Recargar',
           refused: {

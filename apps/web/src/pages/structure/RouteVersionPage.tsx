@@ -183,6 +183,8 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
     earlierUncertain?: boolean;
   } | null>(null);
   const [checking, setChecking] = useState(false);
+  // After "Recargar": the series read then holds an equivalent of the uncertain intent before (neutral, without saying who wrote it).
+  const [earlierFound, setEarlierFound] = useState(false);
   const [general, setGeneral] = useState<string[]>([]);
   const resultRef = useRef<HTMLParagraphElement>(null);
   // The last intent of this page whose answer was uncertain and is not known yet: a later 409 or 412 reads the series for it.
@@ -362,6 +364,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
 
     phaseRef.current = 'sending';
     setRefused(null);
+    setEarlierFound(false);
     setGeneral([]);
     resultRef.current?.focus();
     save.mutate(one);
@@ -378,13 +381,40 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
     phaseRef.current = 'reloading';
     setRefused(null);
     resultRef.current?.focus();
-    await queryClient.invalidateQueries({ queryKey: getApprovalRoutesListQueryKey() });
     // After a definite refusal there is no intent open: the page and its epoch are checked instead.
-    if (one === null ? !isLive(started) : !isCurrent(one)) {
+    const alive = () => (one === null ? isLive(started) : isCurrent(one));
+    await queryClient.invalidateQueries({ queryKey: getApprovalRoutesListQueryKey() });
+    if (!alive()) {
       return;
     }
 
+    // The uncertain intent before is resolved with the series read now (finding 5112324302 of the review of #604): an equivalent version, or another
+    // one after the version it replaced (which it can no longer follow), forgets it; not there yet, or a reading that failed, keeps it.
+    const earlier = uncertainIntent.current;
+    let found = false;
+    if (earlier !== null) {
+      try {
+        const series = await readSeries(earlier.series, alive);
+        if (series === null) {
+          return;
+        }
+
+        const outcome = judge(series, earlier);
+        found = outcome === 'equivalent' || outcome === 'equivalentLater';
+        if (found || outcome === 'different') {
+          uncertainIntent.current = null;
+        }
+      } catch {
+        // Incomplete: the intent before stays uncertain.
+      }
+
+      if (!alive()) {
+        return;
+      }
+    }
+
     setBase(null);
+    setEarlierFound(found);
     end();
   };
 
@@ -481,7 +511,9 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
           ? t(($) => $.page.structure.routes.nextVersion.sending)
           : checking
             ? t(($) => $.page.structure.routes.nextVersion.checking)
-            : ''}
+            : earlierFound
+              ? t(($) => $.page.structure.routes.nextVersion.earlierFound)
+              : ''}
       </p>
       {refused?.refusal === 'session' && (
         <div className="rounded-card border border-border p-4">

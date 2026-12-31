@@ -431,6 +431,107 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
     expect(puts(sent).map((one) => one.headers.get('If-Match'))).toEqual(['W/"v1"', 'W/"v1"']);
   });
 
+  it.each([
+    [
+      'confirmed late, then a 409 EffectiveDateConflict',
+      true,
+      problem(409, 'EffectiveDateConflict'),
+    ],
+    [
+      'confirmed late, then a 400',
+      true,
+      problem(400, 'ValidationFailed', { validFrom: ['Mañana o después.'] }),
+    ],
+    [
+      'never confirmed, then a 409 EffectiveDateConflict',
+      false,
+      problem(409, 'EffectiveDateConflict'),
+    ],
+    [
+      'never confirmed, then a 400',
+      false,
+      problem(400, 'ValidationFailed', { validFrom: ['Mañana o después.'] }),
+    ],
+  ] as const)(
+    '"Recargar" resolves the uncertain intent before with the series read then: %s',
+    async (_case, confirmed, reply) => {
+      const user = userEvent.setup();
+      const { sent, store } = renderVersion(admin, (n) => (n === 1 ? 'lose' : reply));
+      await fill(user);
+      await submit(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+      if (confirmed) {
+        successor(store, sentDraft);
+      }
+
+      await user.click(await alertButton('Recargar'));
+      await waitFor(() => {
+        expect(windowBox()).toBeEnabled();
+      });
+      // The page shows the route as it is now: version 2, the one sent, when it was confirmed.
+      expect(windowBox()).toHaveValue(confirmed ? '2:00' : '1:30');
+      const found = 'Ya existe una versión equivalente a tu envío anterior';
+      if (confirmed) {
+        expect(screen.getByText(/^Reemplaza a la versión 2/)).toBeVisible();
+        expect(
+          screen.getByRole('status', { name: 'Resultado de guardar la versión' }),
+        ).toHaveTextContent(found);
+      }
+
+      await fill(user);
+      await submit(user);
+      await waitFor(() => {
+        expect(puts(sent)).toHaveLength(2);
+      });
+      const uncertain = 'todavía no sabemos si tu envío anterior se guardó';
+      if (reply.status === 409) {
+        expect(await screen.findByText(/Elige otro día\./)).toBeVisible();
+      } else {
+        await waitFor(() => {
+          expect(screen.getByLabelText(/^Vigente desde/)).toHaveAccessibleDescription(
+            /Mañana o después\.$/,
+          );
+        });
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (confirmed) {
+        expect(screen.queryByText(new RegExp(uncertain))).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByText(new RegExp(uncertain))).toBeVisible();
+      }
+    },
+  );
+
+  it('keeps the uncertain intent before when "Recargar" cannot read its series whole', async () => {
+    const user = userEvent.setup();
+    const { sent, store } = renderVersion(
+      admin,
+      (n) => (n === 1 ? 'lose' : problem(409, 'EffectiveDateConflict')),
+      {
+        series: (search) =>
+          search.get('cursor') === null ? undefined : problem(503, 'Unavailable'),
+      },
+    );
+    await fill(user);
+    await submit(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('no se pudo leer completa la ruta');
+    successor(store, sentDraft);
+    await user.click(await alertButton('Recargar'));
+    await waitFor(() => {
+      expect(windowBox()).toBeEnabled();
+    });
+    await fill(user);
+    await submit(user);
+
+    await waitFor(() => {
+      expect(puts(sent)).toHaveLength(2);
+    });
+    expect(
+      await screen.findByText(/todavía no sabemos si tu envío anterior se guardó/),
+    ).toBeVisible();
+  });
+
   it('does not say a new intent with another body was saved because the one before was', async () => {
     const user = userEvent.setup();
     const { sent, router, store } = renderVersion(admin, (n) => (n === 1 ? 'lose' : 'api'));
@@ -867,9 +968,9 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
         ).toBeGreaterThan(reads);
       });
       await new Promise((resolve) => setTimeout(resolve, 50));
-      // One read: two pages of the series, or one of every route.
+      // One read: two pages of the series, or one of every route and the two pages of the series of the uncertain intent.
       expect(sent.filter((one) => one.method === 'GET' && one.path === LIST).length - reads).toBe(
-        name === 'Recargar' ? 1 : 2,
+        name === 'Recargar' ? 3 : 2,
       );
       expect(puts(sent)).toHaveLength(1);
     },
