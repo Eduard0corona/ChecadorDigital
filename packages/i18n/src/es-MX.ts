@@ -4460,7 +4460,7 @@ export const esMX = {
             'Las rutas de toda la organización se crean solas al darla de alta. Si no aparecen, todavía se están preparando.',
           add: 'Nueva ruta',
           resultLabel: 'Resultado del último cambio',
-          saved: 'Se guardó la ruta {{series}}.',
+          saved: 'Se guardó la ruta; ya está en la lista.',
           savedBefore: 'Ya existe una ruta equivalente; aquí está en la lista.',
         },
         editor: {
@@ -4561,6 +4561,11 @@ export const esMX = {
           person: '{{name}} ({{kind}})',
           fellBack:
             'No se resuelve como está configurado ({{configured}}): llegaría a quien sigue. La vista no dice el motivo.',
+          levelOnly: 'Nivel {{level}}',
+          fellBackReduced:
+            'No se resuelve como está configurado: llegaría a quien sigue. La vista no dice el motivo.',
+          inbox:
+            'Esta vista no muestra plazos ni escalamientos: los pasos y plazos reales de una solicitud se ven en la bandeja de aprobaciones.',
           assumed:
             'Condicional: solo si {{threshold}}. Se muestra como si se cumpliera, porque sin una solicitud no se conocen sus días ni sus minutos.',
           refused: {

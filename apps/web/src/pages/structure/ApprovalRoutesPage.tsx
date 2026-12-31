@@ -1,9 +1,9 @@
 import type { ApprovalRouteView } from '@jornada/api-client';
 import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
 import { Route as RouteIcon } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { RoutePreview } from './RoutePreview';
@@ -57,7 +57,7 @@ export function ApprovalRoutesPage() {
         <p className="max-w-prose text-muted-foreground">
           {t(($) => $.page.structure.routes.intro)}
         </p>
-        {simulates && <RoutePreview session={session} />}
+        {simulates && <RoutePreview reduced={!lists} session={session} />}
         {lists && <RouteList sectionRef={sectionRef} session={session} />}
       </section>
     </section>
@@ -85,7 +85,17 @@ function RouteList({
     () => series.map((one) => ({ targetType: one.scopeType, targetId: one.scopeId })),
     [series],
   );
-  const saved = routeSavedOf(useLocation().state);
+  const location = useLocation();
+  const navigate = useNavigate();
+  // The notice of the editor is read once, when the list mounts, and taken out of the history right away (comment 8260033446 of #603): back and forward
+  // never show it again, and a new epoch, which mounts a new list, never sees the one of the epoch before.
+  const [saved] = useState(() => routeSavedOf(location.state));
+  const consumed = location.state !== null && saved !== null;
+  useEffect(() => {
+    if (consumed) {
+      void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    }
+  }, [consumed, navigate, location.pathname, location.search]);
   const resultRef = useRef<HTMLParagraphElement>(null);
   const scopeLabel = useScopeLabel(targets);
   const arrived = saved !== null;
@@ -115,9 +125,9 @@ function RouteList({
       >
         {saved === null
           ? ''
-          : 'before' in saved
+          : saved === 'before'
             ? t(($) => $.page.structure.routes.list.savedBefore)
-            : t(($) => $.page.structure.routes.list.saved, { series: saved.series })}
+            : t(($) => $.page.structure.routes.list.saved)}
       </p>
       {query.isPending && <LoadingRows />}
       {query.isError &&

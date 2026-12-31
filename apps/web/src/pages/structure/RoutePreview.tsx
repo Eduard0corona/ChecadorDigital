@@ -81,8 +81,11 @@ const fellBack = (level: ApprovalPreviewLevel) =>
  * Asking moves the focus to the result, which says the answer or why there is none (WCAG 2.4.3, 4.1.3); "Reintentar" leaves the focus there.
  */
 export function RoutePreview({
+  reduced,
   session,
 }: {
+  /** The minimal view for whoever simulates without reading the routes (`PA-F2-004-71` (b)): who each level reaches and the cautions, no configuration. */
+  reduced: boolean;
   session: { title: string; body: string; expired: string; action: string };
 }) {
   const { t } = useTranslation();
@@ -212,23 +215,23 @@ export function RoutePreview({
                 {t(($) => $.page.structure.routes.preview.refused[refusal])}
               </p>
             ))}
-          {preview.isSuccess && <PreviewResult preview={preview.data} />}
+          {preview.isSuccess &&
+            (reduced ? (
+              <ReducedResult preview={preview.data} />
+            ) : (
+              <PreviewResult preview={preview.data} />
+            ))}
         </section>
       )}
     </section>
   );
 }
 
-/** The answer of the API: the assumptions first, the version that applies, each level and who it would reach, and the escalation. */
-function PreviewResult({ preview }: { preview: ApprovalPreviewView }) {
+/** The date and zone of the calculation and every assumption of the API, in its order: shown in both views. */
+function Basis({ preview }: { preview: ApprovalPreviewView }) {
   const { t } = useTranslation();
-  const route = preview.route;
-  const scopeLabel = useScopeLabel(
-    route === null ? [] : [{ targetType: route.scopeType, targetId: route.scopeId }],
-  );
-
   return (
-    <div className="flex flex-col gap-3">
+    <>
       <p className="max-w-prose">
         {t(($) => $.page.structure.routes.preview.potential, {
           date: formatLocalDate(preview.date),
@@ -245,6 +248,86 @@ function PreviewResult({ preview }: { preview: ApprovalPreviewView }) {
           </ul>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * The minimal view (`PA-F2-004-71` (b), recommendation of the authorized assistant of Eduardo, comment 8260033446 of #603), for whoever simulates
+ * without Policy.Configure: the chain that results, level by level, with who it would reach (the name and kind the API gives, HR of the scope as a
+ * pool), the date and zone, "no route", every assumption and every caution of PA-F2-004-56 (a threshold as if it held, a level that falls to the next
+ * one without a cause, the cutover). No id, version, days, configured kind or person, scope nor escalation of the configuration, and no read of the names
+ * of a scope (`useScopeLabel` is never mounted here). It is a presentation only: the API answers the same fields 07 authorizes.
+ */
+function ReducedResult({ preview }: { preview: ApprovalPreviewView }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3">
+      <Basis preview={preview} />
+      {preview.route === null ? (
+        <p className="max-w-prose rounded-card border border-border p-4">
+          {t(($) => $.page.structure.routes.preview.noRoute)}
+        </p>
+      ) : (
+        <>
+          <ol aria-label={t(($) => $.page.structure.routes.levels)} className="flex flex-col gap-3">
+            {preview.levels.map((level, index) => {
+              const threshold = thresholdLabel(t, level.configured);
+              return (
+                <li
+                  className="flex flex-col gap-1 rounded-card border border-border p-3"
+                  key={`${String(level.configured.level)}-${String(index)}`}
+                >
+                  <p className="font-medium">
+                    {t(($) => $.page.structure.routes.preview.levelOnly, {
+                      level: String(level.configured.level ?? index + 1),
+                    })}
+                  </p>
+                  <p>
+                    {t(($) => $.page.structure.routes.preview.reaches, {
+                      who: approverLabel(t, level),
+                    })}
+                  </p>
+                  {fellBack(level) && (
+                    <p className="text-note">
+                      {t(($) => $.page.structure.routes.preview.fellBackReduced)}
+                    </p>
+                  )}
+                  {threshold !== null && (
+                    <p className="text-note">
+                      {level.assumedToApply
+                        ? t(($) => $.page.structure.routes.preview.assumed, { threshold })
+                        : t(($) => $.page.structure.routes.optional, { threshold })}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {preview.route.appliesAfterCutover && (
+            <p className="rounded-card border border-border bg-muted p-3 text-note">
+              <span className="font-medium">{t(($) => $.page.structure.routes.cutover)}</span>{' '}
+              {preview.route.note}
+            </p>
+          )}
+        </>
+      )}
+      <p className="max-w-prose text-note">{t(($) => $.page.structure.routes.preview.inbox)}</p>
+    </div>
+  );
+}
+
+/** The answer of the API: the assumptions first, the version that applies, each level and who it would reach, and the escalation. */
+function PreviewResult({ preview }: { preview: ApprovalPreviewView }) {
+  const { t } = useTranslation();
+  const route = preview.route;
+  const scopeLabel = useScopeLabel(
+    route === null ? [] : [{ targetType: route.scopeType, targetId: route.scopeId }],
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Basis preview={preview} />
       {route === null ? (
         <p className="max-w-prose rounded-card border border-border p-4">
           {t(($) => $.page.structure.routes.preview.noRoute)}

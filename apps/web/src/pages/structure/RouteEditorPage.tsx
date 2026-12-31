@@ -149,7 +149,6 @@ interface Attempt {
   draft: ApprovalRouteDraft;
   key: string;
   epoch: string;
-  scope: string;
 }
 
 /** Without the canonical absent members (the API does not write a null), to compare what was sent with what the API keeps. */
@@ -317,11 +316,6 @@ export function RouteEditorPage() {
   const values = useWatch({ control: form.control }) as RouteValues;
   const kind = isSubjectKind(values.subjectKind) ? values.subjectKind : null;
   const structure = useStructureChoices(values.scopeType);
-  /** The scope in words, as the list says it ("Razón social: …"), with the name of the choice it was sent with. */
-  const scopeName = (scopeType: string, scopeId: string | null) => {
-    const name = structure?.choices.find((one) => one.id === scopeId)?.label;
-    return name === undefined ? levelLabel(t, scopeType) : `${levelLabel(t, scopeType)}: ${name}`;
-  };
 
   /**
    * Back to the list once the attempt is done: the form stays locked while the list is invalidated, and the attempt and its context are checked again
@@ -362,7 +356,7 @@ export function RouteEditorPage() {
     mutationFn: (one) => approvalRoutesCreate(one.draft, withIdempotencyKey(one.key)),
     onSuccess: async (_view, one) => {
       if (isCurrent(one)) {
-        await leave(one, { series: one.scope });
+        await leave(one, 'saved');
       }
     },
     onError: async (error, one) => {
@@ -372,7 +366,7 @@ export function RouteEditorPage() {
 
       if (sameKeyConflict(error) === 'applied') {
         // Done already and its answer lost (07 §1.4): not an error; the list read again shows it.
-        await leave(one, { before: true });
+        await leave(one, 'before');
         return;
       }
 
@@ -418,10 +412,6 @@ export function RouteEditorPage() {
       draft,
       key: crypto.randomUUID(),
       epoch,
-      scope: t(($) => $.page.structure.routes.list.series, {
-        kind: kindLabel(t, draft.subjectKind ?? ''),
-        scope: scopeName(draft.scopeType ?? '', draft.scopeId),
-      }),
     };
     current.current.attempt = one;
     setAttempt(one);
@@ -461,7 +451,7 @@ export function RouteEditorPage() {
 
     setChecking(false);
     if (outcome === 'equivalent') {
-      await leave(one, { before: true });
+      await leave(one, 'before');
       return;
     }
 

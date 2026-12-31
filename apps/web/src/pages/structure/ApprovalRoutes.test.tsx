@@ -755,3 +755,151 @@ describe('UX-094, "¿A quién llegaría?" for HR (part 4k-3, PA-F2-004-68 (b))',
     expect(ofPath(sent, LIST)).toHaveLength(0);
   });
 });
+
+describe('UX-094, the minimal view of the simulator without Policy.Configure (PA-F2-004-71 (b), comment 8260033446 of #603)', () => {
+  /** The preview of a route of an employer: the full view would read the names of the employers to say its scope. */
+  const ofEmployer: ApprovalPreviewView = {
+    ...preview,
+    route: {
+      id: 'r2',
+      version: 2,
+      scopeType: 'Employer',
+      scopeId: 'er-1',
+      validFrom: '2027-02-01',
+      validTo: null,
+      appliesAfterCutover: true,
+      note: CUTOVER_NOTE,
+    },
+  };
+  const EMPLOYERS = '/api/v1/employers';
+  const GROUPS = '/api/v1/policy-groups';
+
+  it('shows HR the chain alone, with the date, the zone, every assumption and every caution; nothing of the configuration and no read of names', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRoutes(hr, { preview: () => ({ status: 200, body: ofEmployer }) });
+
+    await ask(user);
+
+    const result = parentOf(await resultHeading());
+    await within(result).findByText(/^Llegaría a: Beto Ruiz/);
+    expect(
+      within(result).getByText(
+        /^Con la ruta vigente el 10\/02\/2027 \(zona America\/Mexico_City\)/,
+      ),
+    ).toBeVisible();
+    expect(within(result).getByText('Las delegaciones no se aplican.')).toBeVisible();
+    expect(
+      within(result).getByText('Cada nivel condicional se muestra como si su umbral se cumpliera.'),
+    ).toBeVisible();
+    const [first, second] = within(
+      within(result).getByRole('list', { name: 'Niveles' }),
+    ).getAllByRole('listitem');
+    expect(first).toHaveTextContent(/^Nivel 1Llegaría a: Beto Ruiz \(Jefe directo\)$/);
+    expect(second).toHaveTextContent('Llegaría a: RH del alcance');
+    expect(second).toHaveTextContent(
+      'No se resuelve como está configurado: llegaría a quien sigue. La vista no dice el motivo.',
+    );
+    expect(second).toHaveTextContent(
+      'Condicional: solo si son más de 5 días. Se muestra como si se cumpliera',
+    );
+    expect(within(result).getByText(CUTOVER_NOTE)).toBeVisible();
+    expect(within(result).getByText(/se ven en la bandeja de aprobaciones\.$/)).toBeVisible();
+    // Nothing of the configuration: no version, days, configured kind, scope nor escalation.
+    expect(result).not.toHaveTextContent(/Ruta: versión|Vigente|Si nadie decide|Jefe del jefe/);
+    expect(result).not.toHaveTextContent(/Razón social|Comercial del Norte|Toda la organización/);
+    expect(ofPath(sent, EMPLOYERS)).toHaveLength(0);
+    expect(ofPath(sent, GROUPS)).toHaveLength(0);
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+
+  it('keeps the full view for whoever also holds Policy.Configure', async () => {
+    const user = userEvent.setup();
+    renderRoutes(admin, { preview: () => ({ status: 200, body: ofEmployer }) });
+
+    await ask(user);
+
+    const result = parentOf(await resultHeading());
+    expect(
+      await within(result).findByText(/^Ruta: versión 2 de Razón social: Comercial del Norte/),
+    ).toHaveTextContent('Vigente desde el 01/02/2027');
+    expect(within(result).getByText('Nivel 1: Jefe directo')).toBeVisible();
+    expect(within(result).getByText(/^Si nadie decide:/)).toBeVisible();
+    expect(result).not.toHaveTextContent(/bandeja de aprobaciones/);
+  });
+
+  it('says there is no route, with what the API assumes', async () => {
+    const user = userEvent.setup();
+    renderRoutes(hr, {
+      preview: () => ({
+        status: 200,
+        body: {
+          ...preview,
+          assumptions: [
+            { code: 'RoutesNotProvisioned', text: 'Las rutas todavía no están listas.' },
+          ],
+          route: null,
+          levels: [],
+          escalation: null,
+        },
+      }),
+    });
+
+    await ask(user, 'Incapacidad');
+
+    const result = parentOf(await resultHeading());
+    expect(
+      await within(result).findByText(
+        'No hay una ruta vigente hoy para este tipo de solicitud y esta persona.',
+      ),
+    ).toBeVisible();
+    expect(within(result).getByText('Las rutas todavía no están listas.')).toBeVisible();
+    expect(within(result).queryByRole('list', { name: 'Niveles' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'gains Policy.Configure: the full view',
+      hr,
+      tenantSession(['HR'], [...hr.permissions, 'Policy.Configure']),
+      true,
+    ],
+    [
+      'loses Policy.Configure: the minimal view',
+      admin,
+      tenantSession(
+        ['TenantAdmin'],
+        admin.permissions.filter((one) => one !== 'Policy.Configure'),
+      ),
+      false,
+    ],
+    ['moves to another tenant: the minimal view again', hr, { ...hr, tenantId: 't2' }, false],
+  ])('forgets the answer when the session %s', async (_, first, next, full) => {
+    const user = userEvent.setup();
+    const { now, queryClient, sent } = renderRoutes(first, {
+      preview: () => ({ status: 200, body: ofEmployer }),
+    });
+    await ask(user);
+    await within(parentOf(await resultHeading())).findByText(/^Llegaría a: Beto Ruiz/);
+
+    now.session = next;
+    await queryClient.refetchQueries();
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toHaveValue('');
+    });
+    expect(screen.queryByText(/^Llegaría a:/)).not.toBeInTheDocument();
+    const employersBefore = ofPath(sent, EMPLOYERS).length;
+    await ask(user);
+
+    const result = parentOf(await resultHeading());
+    await within(result).findByText(/^Llegaría a: Beto Ruiz/);
+    if (full) {
+      expect(
+        await within(result).findByText(/^Ruta: versión 2 de Razón social: Comercial del Norte/),
+      ).toBeVisible();
+    } else {
+      expect(result).not.toHaveTextContent(/Ruta: versión|Vigente|Si nadie decide|Razón social/);
+      expect(ofPath(sent, EMPLOYERS)).toHaveLength(employersBefore);
+      expect(screen.queryByRole('heading', { name: 'Rutas configuradas' })).not.toBeInTheDocument();
+    }
+  });
+});
