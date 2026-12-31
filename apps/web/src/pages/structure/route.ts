@@ -19,6 +19,9 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 /** Where the routes of approval are read (UX-094, "Rutas"; BLK-F2-004 part 4k-1). */
 export const ROUTES = `${STRUCTURE}/rutas`;
 
+/** Where a new route is created (UX-094, "Rutas"; BLK-F2-004 part 4k-2). */
+export const NEW_ROUTE = `${ROUTES}/nueva`;
+
 /** The permission of `GET /approval-routes` (07 API-Admin-Policies, "ADM"; `SUPUESTO` 151 of the note): the administrator only. */
 export const ROUTE_PERMISSION = 'Policy.Configure';
 
@@ -30,7 +33,7 @@ export const PREVIEW_PERMISSIONS = ['Approval.Reassign', 'Organization.Manage'] 
 
 /**
  * Every version of every route (07: `GET /approval-routes`, all its pages), in the order of the API: by kind, scope, first day and id. Its key starts
- * with the key of the list, so the editor of part 4k-2 invalidates it.
+ * with the key of the list, so the editor (part 4k-2) invalidates it.
  */
 export function useAllRoutes() {
   return usePages<ApprovalRouteView>({

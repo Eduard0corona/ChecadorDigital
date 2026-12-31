@@ -1,14 +1,17 @@
 import type { ApprovalRouteView } from '@jornada/api-client';
-import { EmptyState, ErrorState } from '@jornada/ui-web';
+import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
 import { Route as RouteIcon } from 'lucide-react';
-import { useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { RoutePreview } from './RoutePreview';
 import {
+  NEW_ROUTE,
   PREVIEW_PERMISSIONS,
+  ROUTE_PERMISSION,
   configuredLabel,
   escalationLabel,
   kindLabel,
@@ -18,6 +21,7 @@ import {
   useScopeLabel,
   validityLabel,
 } from './route';
+import { routeSavedOf } from './routeDraft';
 import { StructureTabs } from './StructureTabs';
 
 /**
@@ -25,7 +29,8 @@ import { StructureTabs } from './StructureTabs';
  * /approval-routes, all its pages, with Policy.Configure: the administrator only, `SUPUESTO` 151), read only, by kind and scope, each version with its
  * days, its levels (who decides, and the threshold of an optional one), its escalation and, when it activates an optional level, the note of the
  * cutover as the API says it. Above it, for whoever also holds Approval.Reassign and finds people, the simulator "¿A quién llegaría?" (07: GET
- * /employees/{id}/approval-preview). The editor (POST, PUT) is part 4k-2. The API decides anyway: the tab only hides what the person cannot read.
+ * /employees/{id}/approval-preview). "Nueva ruta" opens the editor of part 4k-2 (07: POST); back from it, the result says what was saved, with the
+ * focus. The API decides anyway: the tab only hides what the person cannot read or write.
  */
 export function ApprovalRoutesPage() {
   const { t } = useTranslation();
@@ -43,7 +48,17 @@ export function ApprovalRoutesPage() {
     () => series.map((one) => ({ targetType: one.scopeType, targetId: one.scopeId })),
     [series],
   );
+  const saved = routeSavedOf(useLocation().state);
+  const writes = useHoldsOverOthers(ROUTE_PERMISSION);
+  const resultRef = useRef<HTMLParagraphElement>(null);
   const scopeLabel = useScopeLabel(targets);
+  const arrived = saved !== null;
+  useEffect(() => {
+    // Back from the editor, whose button is gone: the focus goes to its result (WCAG 2.4.3).
+    if (arrived) {
+      resultRef.current?.focus();
+    }
+  }, [arrived]);
   const session = {
     title: t(($) => $.page.structure.delegations.session.title),
     body: t(($) => $.page.structure.delegations.session.body),
@@ -67,9 +82,29 @@ export function ApprovalRoutesPage() {
         </p>
         {simulates && <RoutePreview session={session} />}
         <section aria-labelledby={listId} className="flex flex-col gap-4">
-          <h3 className="text-heading font-semibold" id={listId}>
-            {t(($) => $.page.structure.routes.list.title)}
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-heading font-semibold" id={listId}>
+              {t(($) => $.page.structure.routes.list.title)}
+            </h3>
+            {writes && (
+              <Button asChild>
+                <Link to={NEW_ROUTE}>{t(($) => $.page.structure.routes.list.add)}</Link>
+              </Button>
+            )}
+          </div>
+          <p
+            aria-label={t(($) => $.page.structure.routes.list.resultLabel)}
+            className={saved === null ? '' : 'max-w-prose rounded-card border border-border p-4'}
+            ref={resultRef}
+            role="status"
+            tabIndex={-1}
+          >
+            {saved === null
+              ? ''
+              : 'before' in saved
+                ? t(($) => $.page.structure.routes.list.savedBefore)
+                : t(($) => $.page.structure.routes.list.saved, { series: saved.series })}
+          </p>
           {query.isPending && <LoadingRows />}
           {query.isError &&
             (query.error.status === 401 ? (

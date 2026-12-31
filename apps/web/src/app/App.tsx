@@ -102,6 +102,7 @@ import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
 import { ApprovalRoutesPage } from '../pages/structure/ApprovalRoutesPage';
+import { RouteEditorPage } from '../pages/structure/RouteEditorPage';
 import { DelegationsPage } from '../pages/structure/DelegationsPage';
 import { NewDelegationPage } from '../pages/structure/NewDelegationPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
@@ -667,6 +668,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Configure">
             <ApprovalRoutesPage />
+          </RequirePermission>
+        ),
+      },
+      // A new route (part 4k-2): the API asks for Policy.Configure (07: POST /approval-routes, "ADM"); the search of a specific user asks for its own.
+      {
+        path: 'configuracion/estructura/rutas/nueva',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <RouteEditorPage />
           </RequirePermission>
         ),
       },
