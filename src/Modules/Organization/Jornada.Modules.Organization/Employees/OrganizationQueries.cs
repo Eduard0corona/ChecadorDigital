@@ -554,7 +554,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
 
-    private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName, Guid? DepartmentId);
+    internal sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName, Guid? DepartmentId);
 
     /// <summary>
     /// The adscription in force at <paramref name="instant"/> and its local date (the rule of <see cref="GetPunchContextAsync"/>): each adscription is read
@@ -562,13 +562,14 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     /// (<c>ValidTo</c> exclusive), only a successor from that same day that has not started in its own zone yet keeps it going, on its last day (D18);
     /// otherwise (a termination, the days between two relations) there is none.
     /// </summary>
-    private static (Adscription Adscription, LocalDate Date)? InForce(List<Adscription> adscriptions, Instant instant)
+    internal static (Adscription Adscription, LocalDate Date)? InForce(List<Adscription> adscriptions, Instant instant)
     {
+        // A reference type for MaxBy: over value tuples it throws on an empty sequence (none started yet, or none at all) instead of giving null.
         var latest = adscriptions
-            .Select(adscription => (Adscription: adscription, Date: instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date))
+            .Select(adscription => new { Adscription = adscription, Date = instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date })
             .Where(static item => item.Adscription.ValidFrom <= item.Date.ToDateOnly())
             .MaxBy(static item => item.Adscription.ValidFrom);
-        if (latest.Adscription is null)
+        if (latest is null)
         {
             return null;
         }
@@ -578,7 +579,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             return adscriptions.Exists(next => next.ValidFrom == end) ? (latest.Adscription, LocalDate.FromDateOnly(end.AddDays(-1))) : null;
         }
 
-        return latest;
+        return (latest.Adscription, latest.Date);
     }
 
     public async ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
