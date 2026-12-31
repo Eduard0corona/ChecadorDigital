@@ -337,17 +337,22 @@ internal sealed partial class OpenApprovalConsumer(
         HashSet<EmployeeId> seen = [employee];
         for (var current = employee; ;)
         {
+            // Recommendation of the authorized assistant, comment 8249225527: every link of the chain, the worker and every manager above, is accredited
+            // before its edge or its end is accepted. GetDirectManagerAsync reads the latest adscription that started by the instant (in its own zone) and
+            // the manager on that local date; it is accepted only when that same adscription covers the day (ValidTo exclusive), so the date of the edge
+            // and the adscription validated are the same. Anything else is unknown data and fails closed, never A-2.
+            var placements = await placementsOf(current).ConfigureAwait(false);
+            var latest = placements?.Adscriptions
+                .Where(adscription => adscription.ValidFrom <= DayOf(adscription, at))
+                .MaxBy(static adscription => adscription.ValidFrom);
+            if (latest is null || !latest.Covers(DayOf(latest, at)))
+            {
+                throw new InvalidOperationException("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
+            }
+
             if (await managerOf(current).ConfigureAwait(false) is not { } manager)
             {
-                // GetDirectManagerAsync also answers null for a person without an adscription that day or outside the tenant: only a person placed that day
-                // truly has no manager (A-2).
-                var placements = await placementsOf(current).ConfigureAwait(false);
-                // Covers: in force that day, ValidTo exclusive (MAJOR 5107485168 and 5107487169 of the review of #599); an ended adscription is unknown too.
-                if (placements is null || !placements.Adscriptions.Any(adscription => adscription.Covers(at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date)))
-                {
-                    throw new InvalidOperationException("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
-                }
-
+                // Placed that day without a manager: A-2 above this person.
                 return new OrgChart(managers);
             }
 
@@ -360,6 +365,9 @@ internal sealed partial class OpenApprovalConsumer(
             current = manager;
         }
     }
+
+    // The local date of the instant in the zone of the work site of the adscription.
+    private static LocalDate DayOf(AdscriptionPeriod adscription, Instant at) => at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date;
 
     [LoggerMessage(EventId = 1901, Level = LogLevel.Warning, Message = "An OpenApprovalV1 was dropped: {Reason}.")]
     private static partial void LogDropped(ILogger logger, DropReason reason);

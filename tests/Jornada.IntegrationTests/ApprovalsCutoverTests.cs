@@ -330,6 +330,43 @@ public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
         (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
     }
 
+    [Fact]
+    public async Task SUPUESTO_224_a_manager_with_an_ended_adscription_and_an_appointment_in_force_is_not_frozen_and_the_valid_control_opens()
+    {
+        // Recommendation of the authorized assistant, comment 8249225527: the appointment W→M in force, but M's adscription ended before the day.
+        // GetDirectManagerAsync still answers M and the chain above; the opening after the mark accredits every link first, so it fails closed.
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        await ApprovalRoutesReadinessTests.CreatedAtAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var anaPunch = await RiskSignalAdditionTests.PunchAsync(anaClient, Nine);
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant", null);
+        var anaBoss = await ManagerAsync(identity, admin, ana);
+
+        await using var worker = Worker(identity.Database, clock, freeze: true, new FakeLogger<OpenApprovalConsumer>());
+        await ForgedRouteAsync(identity.Database, worker, new ConfiguredLevel(2, LevelAssignee.HrOfScope));
+        await ExecuteAsync(identity.Database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"2027-01-15T00:00:00Z\"', SYSUTCDATETIME());");
+        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-10' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo IS NULL;");
+        clock.Now = Later;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
+
+        clock.Now = clock.Now.Plus(Duration.FromHours(1));
+        await DispatchAsync(worker);
+        (await PendingAsync(identity.Database)).ShouldBe([(1, "System.InvalidOperationException")]);
+        (await SnapshotsAsync(identity.Database), await ApprovalInboxTests.CountAsync(identity.Database)).ShouldBe((0, 0));
+        (await EventsAsync(identity.Database)).ShouldNotContain(static message => message.Type == nameof(ApprovalStepOpenedV1));
+
+        // Control of the same shape: the same adscription in force again (ending after the day), and the retry opens with both levels for the boss.
+        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-02-01' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo = '2027-01-10';");
+        clock.Now = clock.Now.Plus(Duration.FromHours(1));
+        await DispatchAsync(worker);
+        (await PendingAsync(identity.Database)).ShouldBeEmpty();
+        (await RouteJsonAsync(identity.Database, correction)).ShouldBe(Frozen(anaBoss, levelTwo: true));
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantB), await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe((0, 0));
+    }
+
     [Theory]
     [InlineData("ManagerOfManager", false)]
     [InlineData("DirectManager", false)]

@@ -78,6 +78,38 @@ public sealed class FullChartTests
     }
 
     [Fact]
+    public async Task SUPUESTO_224_every_link_is_accredited_before_its_edge_a_manager_or_worker_with_an_ended_adscription_and_a_manager_fails_closed()
+    {
+        // Recommendation of the authorized assistant, comment 8249225527: GetDirectManagerAsync may answer a manager for a person whose adscription ended
+        // (it reads the latest one that started); the edge is accepted only when that person is placed that day. M ended before the day with M→G in force:
+        var managers = new Dictionary<EmployeeId, EmployeeId> { [W] = M, [M] = G };
+        var endedM = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [M] = Placement(M, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)) };
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(managers, endedM));
+
+        // The worker ended too, with a manager in force:
+        var endedW = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)) };
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(managers, endedW));
+
+        // A later adscription that already started covers the day even if an earlier one ended: the latest one counts, as GetDirectManagerAsync reads it.
+        var moved = new Dictionary<EmployeeId, EmployeePlacements?>(Placed)
+        {
+            [M] = new EmployeePlacements(M, [], [
+                new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", new LocalDate(2026, 1, 1), new LocalDate(2026, 6, 1)),
+                new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", new LocalDate(2026, 6, 1), null)], [], [], []),
+        };
+        (await ChartAsync(managers, moved)).ManagerOf(M).ShouldBe(G);
+
+        // Controls of the same shape: in force (until after the day, and at the local limit 21:00 of the 17th = 03:00 UTC of the 18th), the chain is W→M→G.
+        var inForce = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [M] = Placement(M, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 18)) };
+        var chart = await ChartAsync(managers, inForce);
+        (chart.ManagerOf(W), chart.ManagerOf(M), chart.ManagerOf(G)).ShouldBe((M, G, null));
+        (await ChartAsync(managers, inForce, Instant.FromUtc(2027, 1, 18, 3, 0))).ManagerOf(M).ShouldBe(G, "the local day is still the 17th");
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => ChartAsync(managers, new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [M] = Placement(M, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 17)) }, Instant.FromUtc(2027, 1, 18, 3, 0)),
+            "ended the 17th in the local day");
+    }
+
+    [Fact]
     public async Task SUPUESTO_224_a_chain_that_closes_a_cycle_or_a_failed_read_fails_closed()
     {
         var cycle = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G, [G] = M }, Placed));
