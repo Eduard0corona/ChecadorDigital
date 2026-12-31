@@ -6,7 +6,7 @@ namespace Jornada.Modules.Organization.Tests.Employees;
 
 /// <summary>
 /// The adscription in force at an instant and its local date (<c>OrganizationQueries.InForce</c>), the one rule of <c>GetPunchContextAsync</c> and
-/// <c>GetDirectManagerAsync</c> (SUPUESTO 235; D18): the last one started in its own zone; one ended in its zone only with a successor from that day that
+/// <c>GetDirectManagerAsync</c> (SUPUESTO 242; D18): the last one started in its own zone; one ended in its zone only with a successor from that day that
 /// has not started in its own zone yet, on its last day; otherwise none.
 /// </summary>
 public sealed class AdscriptionInForceTests
@@ -16,14 +16,14 @@ public sealed class AdscriptionInForceTests
     private const string MexicoCity = "America/Mexico_City";
 
     [Fact]
-    public void SUPUESTO_235_without_any_adscription_or_with_none_started_yet_there_is_none_and_nothing_throws()
+    public void SUPUESTO_242_without_any_adscription_or_with_none_started_yet_there_is_none_and_nothing_throws()
     {
         OrganizationQueries.InForce([], Instant.FromUtc(2026, 12, 3, 18, 0)).ShouldBeNull("CI 28255c3: an empty sequence of value tuples made MaxBy throw");
         OrganizationQueries.InForce([Of(MexicoCity, 2027, 1, 1, null)], Instant.FromUtc(2026, 12, 3, 18, 0)).ShouldBeNull("it starts later");
     }
 
     [Fact]
-    public void SUPUESTO_235_an_adscription_ended_in_its_zone_without_a_successor_gives_none_with_ValidTo_exclusive_in_the_local_day()
+    public void SUPUESTO_242_an_adscription_ended_in_its_zone_without_a_successor_gives_none_with_ValidTo_exclusive_in_the_local_day()
     {
         var ended = Of(MexicoCity, 2026, 1, 5, new LocalDate(2026, 12, 3));
         OrganizationQueries.InForce([ended], Instant.FromUtc(2026, 12, 3, 5, 30)).ShouldBe((ended, new LocalDate(2026, 12, 2)), "23:30 of the 2nd in Mexico City");
