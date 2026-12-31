@@ -251,13 +251,17 @@ export const emptyValues: RouteValues = {
 export const mandatoryCount = (kind: string) =>
   (MANDATORY as Partial<Record<string, readonly string[]>>)[kind]?.length ?? 0;
 
-/** What the editor leaves to the list once the API saved it: the series in words, or that it was saved already and its answer was lost. */
-export type RouteSaved = { series: string } | { before: true };
+/**
+ * What the editor leaves to the list once the API saved it: that it was saved, or that it was saved already and its answer was lost. Neutral, with no
+ * name nor id of the route (part 4k-3, recommendation of the authorized assistant of Eduardo, comment 8260033446 of #603): the history outlives the
+ * epoch of the session (the router is outside the tree of each epoch), so it never carries a label of a tenant; and the list consumes it once.
+ */
+export type RouteSaved = 'saved' | 'before';
 
 export function routeSavedOf(state: unknown): RouteSaved | null {
   const saved =
     typeof state === 'object' && state !== null
       ? (state as { routeSaved?: unknown }).routeSaved
       : undefined;
-  return typeof saved === 'object' && saved !== null ? (saved as RouteSaved) : null;
+  return saved === 'saved' || saved === 'before' ? saved : null;
 }

@@ -1,23 +1,21 @@
 import type { ApprovalRouteView } from '@jornada/api-client';
 import { Button, EmptyState, ErrorState } from '@jornada/ui-web';
 import { Route as RouteIcon } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
-import { useHoldsOverOthers } from '../../app/session';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { RoutePreview } from './RoutePreview';
 import {
   NEW_ROUTE,
-  PREVIEW_PERMISSIONS,
-  ROUTE_PERMISSION,
   configuredLabel,
   escalationLabel,
   kindLabel,
   seriesOf,
   thresholdLabel,
   useAllRoutes,
+  useRoutesAccess,
   useScopeLabel,
   validityLabel,
 } from './route';
@@ -25,40 +23,19 @@ import { routeSavedOf } from './routeDraft';
 import { StructureTabs } from './StructureTabs';
 
 /**
- * UX-094, "Rutas" (RF-ADM-009, RN-200, RN-203; BLK-F2-004 part 4k-1): every version of every route of approval of the organization (07: GET
- * /approval-routes, all its pages, with Policy.Configure: the administrator only, `SUPUESTO` 151), read only, by kind and scope, each version with its
- * days, its levels (who decides, and the threshold of an optional one), its escalation and, when it activates an optional level, the note of the
- * cutover as the API says it. Above it, for whoever also holds Approval.Reassign and finds people, the simulator "¿A quién llegaría?" (07: GET
- * /employees/{id}/approval-preview). "Nueva ruta" opens the editor of part 4k-2 (07: POST); back from it, the result says what was saved, with the
- * focus. The API decides anyway: the tab only hides what the person cannot read or write.
+ * UX-094, "Rutas" (RF-ADM-009, RN-200, RN-203; BLK-F2-004 parts 4k-1 and 4k-3): the simulator "¿A quién llegaría?" (07: GET
+ * /employees/{id}/approval-preview) for whoever holds Approval.Reassign and Organization.Manage over others, and the list of the routes (07: GET
+ * /approval-routes) for whoever holds Policy.Configure. Each part mounts only for whoever has its permissions (`useRoutesAccess`): HR with both
+ * permissions of the simulator gets the simulator alone, and the list, its reads and "Nueva ruta" never mount for them, not even by the address (part
+ * 4k-3, `PA-F2-004-68` (b), recommendation of the authorized assistant of Eduardo, comment 8252457844 of #601). The API decides anyway: the page only
+ * hides what the person cannot read or write.
  */
 export function ApprovalRoutesPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const sectionId = useId();
-  const listId = useId();
   const sectionRef = useRef<HTMLHeadingElement>(null);
-  // Both, not either (review 5108583832 of #601): the preview asks for Approval.Reassign and finding the person for Organization.Manage.
-  const reassigns = useHoldsOverOthers(PREVIEW_PERMISSIONS[0]);
-  const findsPeople = useHoldsOverOthers(PREVIEW_PERMISSIONS[1]);
-  const simulates = reassigns && findsPeople;
-  const { query, items } = useAllRoutes();
-  const series = useMemo(() => seriesOf(items), [items]);
-  const targets = useMemo(
-    () => series.map((one) => ({ targetType: one.scopeType, targetId: one.scopeId })),
-    [series],
-  );
-  const saved = routeSavedOf(useLocation().state);
-  const writes = useHoldsOverOthers(ROUTE_PERMISSION);
-  const resultRef = useRef<HTMLParagraphElement>(null);
-  const scopeLabel = useScopeLabel(targets);
-  const arrived = saved !== null;
-  useEffect(() => {
-    // Back from the editor, whose button is gone: the focus goes to its result (WCAG 2.4.3).
-    if (arrived) {
-      resultRef.current?.focus();
-    }
-  }, [arrived]);
+  const { lists, simulates } = useRoutesAccess();
   const session = {
     title: t(($) => $.page.structure.delegations.session.title),
     body: t(($) => $.page.structure.delegations.session.body),
@@ -80,79 +57,124 @@ export function ApprovalRoutesPage() {
         <p className="max-w-prose text-muted-foreground">
           {t(($) => $.page.structure.routes.intro)}
         </p>
-        {simulates && <RoutePreview session={session} />}
-        <section aria-labelledby={listId} className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-heading font-semibold" id={listId}>
-              {t(($) => $.page.structure.routes.list.title)}
-            </h3>
-            {writes && (
-              <Button asChild>
-                <Link to={NEW_ROUTE}>{t(($) => $.page.structure.routes.list.add)}</Link>
-              </Button>
-            )}
-          </div>
-          <p
-            aria-label={t(($) => $.page.structure.routes.list.resultLabel)}
-            className={saved === null ? '' : 'max-w-prose rounded-card border border-border p-4'}
-            ref={resultRef}
-            role="status"
-            tabIndex={-1}
-          >
-            {saved === null
-              ? ''
-              : 'before' in saved
-                ? t(($) => $.page.structure.routes.list.savedBefore)
-                : t(($) => $.page.structure.routes.list.saved, { series: saved.series })}
-          </p>
-          {query.isPending && <LoadingRows />}
-          {query.isError &&
-            (query.error.status === 401 ? (
-              <ReauthNotice expired sessionEnded texts={session} />
-            ) : (
-              <ErrorState
-                onRetry={() => {
-                  // The error goes away with its button once the list is read: the focus waits on the title of the section.
-                  sectionRef.current?.focus();
-                  void query.refetch();
-                }}
-                supportCode={query.error.supportCode}
-              />
-            ))}
-          {query.isSuccess && items.length === 0 && !query.hasNextPage && (
-            <EmptyState
-              body={t(($) => $.page.structure.routes.list.emptyBody)}
-              icon={RouteIcon}
-              title={t(($) => $.page.structure.routes.list.empty)}
-            />
-          )}
-          {series.map((one) => (
-            <article
-              aria-label={t(($) => $.page.structure.routes.list.series, {
-                kind: kindLabel(t, one.subjectKind),
-                scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
-              })}
-              className="flex flex-col gap-3 rounded-card border border-border p-4"
-              key={one.key}
-            >
-              <h4 className="text-body font-semibold">
-                {t(($) => $.page.structure.routes.list.series, {
-                  kind: kindLabel(t, one.subjectKind),
-                  scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
-                })}
-              </h4>
-              <ol
-                aria-label={t(($) => $.page.structure.routes.list.versions)}
-                className="flex flex-col gap-4"
-              >
-                {one.versions.map((version) => (
-                  <RouteVersion key={version.id} version={version} />
-                ))}
-              </ol>
-            </article>
-          ))}
-        </section>
+        {simulates && <RoutePreview reduced={!lists} session={session} />}
+        {lists && <RouteList sectionRef={sectionRef} session={session} />}
       </section>
+    </section>
+  );
+}
+
+/**
+ * The list of every version of every route of the organization (07: GET /approval-routes, all its pages, with Policy.Configure: the administrator only,
+ * `SUPUESTO` 151), read only, by kind and scope, each version with its days, its levels (who decides, and the threshold of an optional one), its
+ * escalation and, when it activates an optional level, the note of the cutover as the API says it. "Nueva ruta" opens the editor of part 4k-2 (07:
+ * POST); back from it, the result says what was saved, with the focus. Mounted only for whoever holds Policy.Configure (part 4k-3).
+ */
+function RouteList({
+  sectionRef,
+  session,
+}: {
+  sectionRef: RefObject<HTMLHeadingElement | null>;
+  session: { title: string; body: string; expired: string; action: string };
+}) {
+  const { t } = useTranslation();
+  const listId = useId();
+  const { query, items } = useAllRoutes();
+  const series = useMemo(() => seriesOf(items), [items]);
+  const targets = useMemo(
+    () => series.map((one) => ({ targetType: one.scopeType, targetId: one.scopeId })),
+    [series],
+  );
+  const location = useLocation();
+  const navigate = useNavigate();
+  // The notice of the editor is read once, when the list mounts, and taken out of the history right away (comment 8260033446 of #603): back and forward
+  // never show it again, and a new epoch, which mounts a new list, never sees the one of the epoch before.
+  const [saved] = useState(() => routeSavedOf(location.state));
+  const consumed = location.state !== null && saved !== null;
+  useEffect(() => {
+    if (consumed) {
+      void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    }
+  }, [consumed, navigate, location.pathname, location.search]);
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  const scopeLabel = useScopeLabel(targets);
+  const arrived = saved !== null;
+  useEffect(() => {
+    // Back from the editor, whose button is gone: the focus goes to its result (WCAG 2.4.3).
+    if (arrived) {
+      resultRef.current?.focus();
+    }
+  }, [arrived]);
+
+  return (
+    <section aria-labelledby={listId} className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-heading font-semibold" id={listId}>
+          {t(($) => $.page.structure.routes.list.title)}
+        </h3>
+        <Button asChild>
+          <Link to={NEW_ROUTE}>{t(($) => $.page.structure.routes.list.add)}</Link>
+        </Button>
+      </div>
+      <p
+        aria-label={t(($) => $.page.structure.routes.list.resultLabel)}
+        className={saved === null ? '' : 'max-w-prose rounded-card border border-border p-4'}
+        ref={resultRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {saved === null
+          ? ''
+          : saved === 'before'
+            ? t(($) => $.page.structure.routes.list.savedBefore)
+            : t(($) => $.page.structure.routes.list.saved)}
+      </p>
+      {query.isPending && <LoadingRows />}
+      {query.isError &&
+        (query.error.status === 401 ? (
+          <ReauthNotice expired sessionEnded texts={session} />
+        ) : (
+          <ErrorState
+            onRetry={() => {
+              // The error goes away with its button once the list is read: the focus waits on the title of the section.
+              sectionRef.current?.focus();
+              void query.refetch();
+            }}
+            supportCode={query.error.supportCode}
+          />
+        ))}
+      {query.isSuccess && items.length === 0 && !query.hasNextPage && (
+        <EmptyState
+          body={t(($) => $.page.structure.routes.list.emptyBody)}
+          icon={RouteIcon}
+          title={t(($) => $.page.structure.routes.list.empty)}
+        />
+      )}
+      {series.map((one) => (
+        <article
+          aria-label={t(($) => $.page.structure.routes.list.series, {
+            kind: kindLabel(t, one.subjectKind),
+            scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
+          })}
+          className="flex flex-col gap-3 rounded-card border border-border p-4"
+          key={one.key}
+        >
+          <h4 className="text-body font-semibold">
+            {t(($) => $.page.structure.routes.list.series, {
+              kind: kindLabel(t, one.subjectKind),
+              scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
+            })}
+          </h4>
+          <ol
+            aria-label={t(($) => $.page.structure.routes.list.versions)}
+            className="flex flex-col gap-4"
+          >
+            {one.versions.map((version) => (
+              <RouteVersion key={version.id} version={version} />
+            ))}
+          </ol>
+        </article>
+      ))}
     </section>
   );
 }
