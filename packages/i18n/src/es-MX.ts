@@ -4011,6 +4011,7 @@ export const esMX = {
         teams: 'Equipos',
         managers: 'Jefes',
         delegations: 'Delegaciones',
+        routes: 'Rutas',
       },
       departments: {
         title: 'Áreas',
@@ -4412,6 +4413,79 @@ export const esMX = {
             unknown:
               'No sabemos si se registró porque se perdió la respuesta. Intenta de nuevo: no se registrará dos veces.',
             other: 'No se pudo registrar la delegación.',
+          },
+        },
+      },
+      // The routes of approval, read only, and "¿A quién llegaría?" (RF-ADM-009, RN-200, RN-203; BLK-F2-004 part 4k-1). The editor is part 4k-2.
+      routes: {
+        title: 'Rutas',
+        intro:
+          'Quién decide cada tipo de solicitud, nivel por nivel, y qué pasa si nadie decide a tiempo. Una ruta puede ser de toda la organización, de una razón social o de un grupo de políticas; aplica la más específica. Por ahora solo se consultan.',
+        unknown: 'Sin dato',
+        version: 'Versión {{version}}',
+        validFrom: 'Vigente desde el {{from}}',
+        validRange: 'Vigente del {{from}} al {{to}}',
+        levels: 'Niveles',
+        level: 'Nivel {{level}}: {{who}}',
+        optional: 'Opcional: solo si {{threshold}}',
+        correctionPolicy: 'Quien diga la política de correcciones',
+        cutover: 'Después del corte:',
+        assignees: {
+          DirectManager: 'Jefe directo',
+          ManagerOfManager: 'Jefe del jefe',
+          HrOfScope: 'RH del alcance',
+          SpecificUser: 'Usuario específico',
+          PolicyReference: 'Según una política',
+        },
+        when: {
+          days: 'son más de {{value}} días',
+          minutes: 'son más de {{value}} minutos',
+          other: '{{fact}} es mayor que {{value}}',
+        },
+        escalation: {
+          title: 'Si nadie decide:',
+          window: 'tras {{window}} ({{clock}}) avisa a {{destinations}}.',
+          lead: 'En un permiso, también avisa {{lead}} antes del inicio pedido.',
+          then: ' y luego a ',
+          natural: 'horas naturales',
+          business: 'horas laborables',
+          noticeOnly: 'no escala; al abrirse avisa a {{notify}}.',
+        },
+        list: {
+          title: 'Rutas configuradas',
+          series: '{{kind}} · {{scope}}',
+          versions: 'Versiones',
+          empty: 'Aún no hay rutas',
+          emptyBody:
+            'Las rutas de toda la organización se crean solas al darla de alta. Si no aparecen, todavía se están preparando.',
+        },
+        preview: {
+          title: '¿A quién llegaría?',
+          intro:
+            'Elige a una persona y un tipo de solicitud para ver quién decidiría cada nivel si la pidiera hoy. Es una vista aproximada: no crea ninguna solicitud.',
+          search: 'Buscar a la persona',
+          results: 'Persona',
+          personError: 'Elige a la persona en la búsqueda.',
+          kind: 'Tipo de solicitud',
+          chooseKind: 'Elige un tipo',
+          kindError: 'Elige el tipo de solicitud.',
+          submit: 'Ver a quién llegaría',
+          result: '{{kind}} de {{name}}',
+          potential:
+            'Con la ruta vigente el {{date}} (zona {{zone}}). Es una vista aproximada, no una predicción exacta.',
+          assumptions: 'Lo que supone esta vista:',
+          noRoute: 'No hay una ruta vigente hoy para este tipo de solicitud y esta persona.',
+          route: 'Ruta: versión {{version}} de {{scope}}',
+          reaches: 'Llegaría a: {{who}}',
+          person: '{{name}} ({{kind}})',
+          fellBack:
+            'No se resuelve como está configurado ({{configured}}): llegaría a quien sigue. La vista no dice el motivo.',
+          assumed:
+            'Condicional: solo si {{threshold}}. Se muestra como si se cumpliera, porque sin una solicitud no se conocen sus días ni sus minutos.',
+          refused: {
+            forbidden: 'No tienes permiso para ver a quién llegaría una solicitud.',
+            notFound: 'Esta persona ya no existe o está fuera de tu alcance. Búscala de nuevo.',
+            invalid: 'No se pudo consultar ese tipo de solicitud.',
           },
         },
       },
