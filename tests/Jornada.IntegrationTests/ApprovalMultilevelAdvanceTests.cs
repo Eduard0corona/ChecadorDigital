@@ -697,7 +697,7 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
     }
 
     // A value of a policy of the tenant from the 1st of January (as the owner of the tenant would save it).
-    private static async Task PolicyAsync(TestDatabase database, string policy, string key, string valueJson)
+    internal static async Task PolicyAsync(TestDatabase database, string policy, string key, string valueJson)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

@@ -1,0 +1,75 @@
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Requests.Approvals;
+using Jornada.Modules.Requests.Domain.Approvals;
+using Jornada.SharedKernel;
+using NodaTime;
+using static Jornada.Modules.Requests.Tests.Approvals.Fixtures;
+
+namespace Jornada.Modules.Requests.Tests.Approvals;
+
+/// <summary>
+/// The chart the opening reads after the cutover (BLK-F2-004 part 4i-3b-1, <c>SUPUESTO</c> 224; MAJOR 5107336722 of the review of #599 and recommendation
+/// of the authorized assistant, comment 8248616210): the whole chain above the worker, never cut at the first manager without a conflict, and unknown data
+/// (an adscription that does not resolve, a person outside the tenant, a cycle, a failed read) fails closed instead of being read as A-2.
+/// </summary>
+public sealed class FullChartTests
+{
+    // 12:00 of 17 January 2027 in Mexico City.
+    private static readonly Instant At = Instant.FromUtc(2027, 1, 17, 18, 0);
+
+    private static readonly Dictionary<EmployeeId, EmployeePlacements?> Placed = new()
+    {
+        [W] = Placement(W, new LocalDate(2026, 1, 1)),
+        [M] = Placement(M, new LocalDate(2026, 1, 1)),
+        [G] = Placement(G, new LocalDate(2026, 1, 1)),
+    };
+
+    [Fact]
+    public async Task SUPUESTO_224_the_chart_is_the_whole_chain_up_to_a_person_placed_that_day_without_a_manager()
+    {
+        var chart = await ChartAsync(new() { [W] = M, [M] = G }, Placed);
+
+        (chart.ManagerOf(W), chart.ManagerOf(M), chart.ManagerOf(G)).ShouldBe((M, G, null), "G is placed that day and has no manager: A-2 above G");
+
+        // The worker placed that day without a manager has an empty chart (A-2: HR), as before.
+        (await ChartAsync([], Placed)).ManagerOf(W).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SUPUESTO_224_a_person_without_a_manager_whose_adscription_does_not_resolve_fails_closed_and_is_never_read_as_HR()
+    {
+        // Control of the same shape: G placed since 2026 ends the chain (above).
+        foreach (var unknown in new EmployeePlacements?[] { null, Placement(G, new LocalDate(2027, 1, 18)), Placement(G) })
+        {
+            var placements = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = unknown };
+            var refused = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G }, placements));
+            refused.Message.ShouldBe("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
+        }
+
+        // The worker too: a worker whose adscription does not resolve is unknown, not A-2.
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync([], new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W) }));
+    }
+
+    [Fact]
+    public async Task SUPUESTO_224_a_chain_that_closes_a_cycle_or_a_failed_read_fails_closed()
+    {
+        var cycle = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G, [G] = M }, Placed));
+        cycle.Message.ShouldBe("The chain of managers closes a cycle at the instant of the subject; the route is not frozen.");
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = W }, Placed), "back to the worker");
+
+        // A read that fails is not a chart without a manager: it throws, and the delivery is retried.
+        await Should.ThrowAsync<TimeoutException>(() => OpenApprovalConsumer.FullChartAsync(
+            W, At, person => person == M ? throw new TimeoutException() : ValueTask.FromResult<EmployeeId?>(M), person => ValueTask.FromResult(Placed[person])));
+    }
+
+    private static Task<OrgChart> ChartAsync(Dictionary<EmployeeId, EmployeeId> managers, Dictionary<EmployeeId, EmployeePlacements?> placements) =>
+        OpenApprovalConsumer.FullChartAsync(
+            W,
+            At,
+            person => ValueTask.FromResult<EmployeeId?>(managers.TryGetValue(person, out var manager) ? manager : null),
+            person => ValueTask.FromResult(placements.GetValueOrDefault(person)));
+
+    // A person adscribed in Mexico City from the date given; without one, never adscribed.
+    private static EmployeePlacements Placement(EmployeeId employee, LocalDate? from = null) =>
+        new(employee, [], from is { } first ? [new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", first, null)] : [], [], [], []);
+}

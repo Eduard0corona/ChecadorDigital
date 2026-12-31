@@ -204,15 +204,18 @@ internal sealed partial class OpenApprovalConsumer(
         // The requester decides nothing of their own (RN-201 (1)); require_distinct_approvers of the worker on the date of the route (RN-201 (3), part
         // 4i-2b), which with one level has nobody to compare with yet. Part 4i-3a freezes it with its provenance in the revision 0, so every later
         // resolution of the instance reads it from there and never the policy of the day (SUPUESTO 209).
+        // The mark of the cutover (part 4i-3b-1): read in this delivery, without a cache; it counts for a subject created at or after it (SUPUESTO 220).
+        var afterCutover = await cutover.CompletedAtAsync(cancellationToken).ConfigureAwait(false) is { } mark && eventContext.OccurredAt >= mark;
+
+        // Before the mark the chart is the one of a single level, exactly as before. After it, every level of the route resolves over the same chart, so it
+        // is the whole chain above the worker at the instant of the envelope (SUPUESTO 224; MAJOR 5107336722 of the review of #599).
         var conflicts = new ConflictSet(employee, new Party(open.RequesterUserId, null));
-        var chart = policyApprover?.Kind == ApproverKind.HrOfScope ? new OrgChart(new Dictionary<EmployeeId, EmployeeId>())
+        var chart = afterCutover ? await FullChartAsync(employee, eventContext.OccurredAt, cancellationToken).ConfigureAwait(false)
+            : policyApprover?.Kind == ApproverKind.HrOfScope ? new OrgChart(new Dictionary<EmployeeId, EmployeeId>())
             : await ChartAsync(employee, conflicts, eventContext.OccurredAt, cancellationToken).ConfigureAwait(false);
         var distinct = ApprovalRoute.DistinctApprovers(
             await organization.GetApprovalPoliciesAsync(employee, createdOn, cancellationToken).ConfigureAwait(false));
         var routeContext = new RouteContext(conflicts, chart, distinct.Value);
-
-        // The mark of the cutover (part 4i-3b-1): read in this delivery, without a cache; it counts for a subject created at or after it (SUPUESTO 220).
-        var afterCutover = await cutover.CompletedAtAsync(cancellationToken).ConfigureAwait(false) is { } mark && eventContext.OccurredAt >= mark;
         var frozen = afterCutover
             ? RouteFreezing.AfterCutover(stored.Route, policyApprover, RouteFreezing.NoFacts, routeContext)
             : RouteFreezing.BeforeCutover(stored.Route, policyApprover, routeContext);
@@ -305,6 +308,56 @@ internal sealed partial class OpenApprovalConsumer(
         }
 
         return new OrgChart(managers);
+    }
+
+    // After the cutover (SUPUESTO 224): the direct manager of the worker at the instant of the envelope and every one above, until the chain ends, whoever is
+    // in conflict; ApprovalRoutes.Freeze resolves each level over it (ManagerOfManager, A-1 and require_distinct_approvers climb it). Unknown data is never
+    // read as A-2 (recommendation of the authorized assistant, comment 8248616210): a person whose lack of a manager cannot be told apart from an
+    // adscription that does not resolve, or a chain that closes a cycle (Organization refuses one when it is written, ManagerCycleDetected), fails closed
+    // without freezing, with the containment of every other failure of the freezing; a failed read throws and is retried the same way.
+    private Task<OrgChart> FullChartAsync(EmployeeId employee, Instant at, CancellationToken cancellationToken) =>
+        FullChartAsync(
+            employee,
+            at,
+            person => organization.GetDirectManagerAsync(person, at, cancellationToken),
+            person => organization.GetEmployeePlacementsAsync(person, cancellationToken));
+
+    /// <summary>The whole chain of managers above <paramref name="employee"/> at <paramref name="at"/> (<c>SUPUESTO</c> 224), failing closed on unknown data.</summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="at">The instant of the envelope.</param>
+    /// <param name="managerOf">The direct manager of a person at <paramref name="at"/> (<c>IOrganizationQueries.GetDirectManagerAsync</c>).</param>
+    /// <param name="placementsOf">Where a person is placed (<c>IOrganizationQueries.GetEmployeePlacementsAsync</c>).</param>
+    /// <exception cref="InvalidOperationException">A person without a manager whose adscription does not resolve at the instant, or a cycle.</exception>
+    internal static async Task<OrgChart> FullChartAsync(
+        EmployeeId employee, Instant at, Func<EmployeeId, ValueTask<EmployeeId?>> managerOf, Func<EmployeeId, ValueTask<EmployeePlacements?>> placementsOf)
+    {
+        ArgumentNullException.ThrowIfNull(managerOf);
+        ArgumentNullException.ThrowIfNull(placementsOf);
+        Dictionary<EmployeeId, EmployeeId> managers = [];
+        HashSet<EmployeeId> seen = [employee];
+        for (var current = employee; ;)
+        {
+            if (await managerOf(current).ConfigureAwait(false) is not { } manager)
+            {
+                // GetDirectManagerAsync also answers null for a person without an adscription that day or outside the tenant: only a person placed that day
+                // truly has no manager (A-2).
+                var placements = await placementsOf(current).ConfigureAwait(false);
+                if (placements is null || !placements.Adscriptions.Any(adscription => adscription.ValidFrom <= at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date))
+                {
+                    throw new InvalidOperationException("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
+                }
+
+                return new OrgChart(managers);
+            }
+
+            if (!seen.Add(manager))
+            {
+                throw new InvalidOperationException("The chain of managers closes a cycle at the instant of the subject; the route is not frozen.");
+            }
+
+            managers[current] = manager;
+            current = manager;
+        }
     }
 
     [LoggerMessage(EventId = 1901, Level = LogLevel.Warning, Message = "An OpenApprovalV1 was dropped: {Reason}.")]

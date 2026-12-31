@@ -115,6 +115,33 @@ public sealed class RouteFreezingTests
     }
 
     [Fact]
+    public void SUPUESTO_224_after_the_cutover_every_level_resolves_over_the_whole_chart_and_a_chart_cut_at_the_first_manager_would_send_it_to_HR()
+    {
+        // The whole chain above the worker, W → M → G (nobody in conflict): what the consumer reads after the mark.
+        var full = Chart((W, M), (M, G));
+        var correction = Seeded(RouteSubjectKind.PunchCorrection);
+
+        // (a) An optional ManagerOfManager resolves to G; (b) a level 2 DirectManager with require_distinct_approvers climbs to G; (c) with the reference
+        // saying HR, an optional DirectManager still resolves to M.
+        var managerOfManager = correction with { Levels = [.. correction.Levels, new ConfiguredLevel(2, LevelAssignee.ManagerOfManager)] };
+        var directTwice = correction with { Levels = [.. correction.Levels, new ConfiguredLevel(2, LevelAssignee.DirectManager)] };
+        RouteFreezing.AfterCutover(managerOfManager, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context(full))
+            .Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), Manager(G, ApproverKind.ManagerOfManager)]);
+        RouteFreezing.AfterCutover(directTwice, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context(full))
+            .Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), Manager(G, ApproverKind.ManagerOfManager)]);
+        RouteFreezing.AfterCutover(directTwice, Spec(ApproverKind.HrOfScope), RouteFreezing.NoFacts, Context(full))
+            .Levels.Select(static level => level.Assignment).ShouldBe([Assignment.Hr, Manager(M)]);
+
+        // Control of the same shape: the chart of one level (cut at M, or empty when the reference says HR) sends the same levels to HR.
+        RouteFreezing.AfterCutover(managerOfManager, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context(Chart((W, M))))
+            .Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), Assignment.Hr]);
+        RouteFreezing.AfterCutover(directTwice, Spec(ApproverKind.DirectManager), RouteFreezing.NoFacts, Context(Chart((W, M))))
+            .Levels.Select(static level => level.Assignment).ShouldBe([Manager(M), Assignment.Hr]);
+        RouteFreezing.AfterCutover(directTwice, Spec(ApproverKind.HrOfScope), RouteFreezing.NoFacts, Context(new OrgChart(new Dictionary<Jornada.SharedKernel.EmployeeId, Jornada.SharedKernel.EmployeeId>())))
+            .Levels.Select(static level => level.Assignment).ShouldBe([Assignment.Hr, Assignment.Hr]);
+    }
+
+    [Fact]
     public void A_route_that_does_not_start_with_the_mandatory_levels_of_its_kind_or_a_reference_without_its_value_is_refused()
     {
         var correction = Seeded(RouteSubjectKind.PunchCorrection);
