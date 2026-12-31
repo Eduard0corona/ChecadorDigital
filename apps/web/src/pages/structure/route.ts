@@ -8,6 +8,7 @@ import {
 import { formatDuration } from '@jornada/i18n';
 import { formatLocalDate } from '@jornada/ui-web';
 import { useTranslation } from 'react-i18next';
+import { useHoldsOverOthers } from '../../app/session';
 import { lastDayOf } from '../schedules/AssignmentsPage';
 import { pageParams, PAGE_SIZE, usePages } from '../schedules/paging';
 import { levelLabel, useTargetNames, type Target } from '../schedules/targets';
@@ -30,6 +31,19 @@ export const ROUTE_PERMISSION = 'Policy.Configure';
  * Organization.Manage (07: GET /employees), as the form of a new delegation.
  */
 export const PREVIEW_PERMISSIONS = ['Approval.Reassign', 'Organization.Manage'] as const;
+
+/**
+ * What the person reaches in "Rutas" (UX-094; BLK-F2-004 part 4k-3, `PA-F2-004-68` (b), recommendation of the authorized assistant of Eduardo, comment
+ * 8252457844 of #601): `lists` reads the list and writes (Policy.Configure, as before) and `simulates` asks "¿A quién llegaría?" (both permissions of
+ * the simulator over others, `SUPUESTO` 229). HR with both simulates without the list. The tab and the page are for whoever has either; the API decides
+ * anyway (403, and 404 outside the scope of Approval.Reassign).
+ */
+export function useRoutesAccess(): { lists: boolean; simulates: boolean } {
+  const lists = useHoldsOverOthers(ROUTE_PERMISSION);
+  const reassigns = useHoldsOverOthers(PREVIEW_PERMISSIONS[0]);
+  const findsPeople = useHoldsOverOthers(PREVIEW_PERMISSIONS[1]);
+  return { lists, simulates: reassigns && findsPeople };
+}
 
 /**
  * Every version of every route (07: `GET /approval-routes`, all its pages), in the order of the API: by kind, scope, first day and id. Its key starts
