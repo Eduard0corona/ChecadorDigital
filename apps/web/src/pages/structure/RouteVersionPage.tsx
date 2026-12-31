@@ -1,0 +1,474 @@
+import {
+  approvalRoutesCreateVersion,
+  getApprovalRoutesListQueryKey,
+  type ApiProblem,
+  type ApprovalRouteVersionDraft,
+  type ApprovalRouteView,
+} from '@jornada/api-client';
+import { Button, ErrorState, FormErrorSummary } from '@jornada/ui-web';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router';
+import { mayHaveArrived } from '../../app/idempotency';
+import { ReauthNotice } from '../network/ReauthNotice';
+import { LoadingRows } from '../schedules/SchedulesPage';
+import { Messages } from '../schedules/NewSchedulePage';
+import { isSubjectKind } from './delegation';
+import {
+  EscalationFields,
+  FIELDS,
+  LevelFields,
+  TextField,
+  focusFirst,
+  ids,
+  issuesOf,
+  placeErrors,
+  type Field,
+} from './RouteEditorPage';
+import {
+  ROUTES,
+  kindLabel,
+  lastOfSeries,
+  useAllRoutes,
+  useScopeLabel,
+  validityLabel,
+} from './route';
+import { readSeries, useFrozenAttempt, type FrozenAttempt, type SeriesKey } from './routeAttempt';
+import {
+  canonical,
+  emptyValues,
+  escalationOf,
+  levelsOf,
+  valuesOf,
+  type RouteSaved,
+  type RouteValues,
+} from './routeDraft';
+
+/**
+ * Why the API did not write it (07: 401; 403; 404 of the route or of a user; 412 the etag changed; 409 `InvalidStateTransition`, a later version
+ * exists, and `EffectiveDateConflict`, the first day; no answer or a 5xx, which may have written it). A 400 with its fields goes to the fields.
+ */
+type Refusal =
+  'session' | 'forbidden' | 'notFound' | 'stale' | 'replaced' | 'dateConflict' | 'other';
+
+function refusalOf(error: ApiProblem): Refusal | 'uncertain' {
+  if (error.status === 401 || error.status === 403 || error.status === 404) {
+    return error.status === 401 ? 'session' : error.status === 403 ? 'forbidden' : 'notFound';
+  }
+
+  if (mayHaveArrived(error)) {
+    return 'uncertain';
+  }
+
+  return error.status === 412
+    ? 'stale'
+    : error.code === 'InvalidStateTransition'
+      ? 'replaced'
+      : error.code === 'EffectiveDateConflict'
+        ? 'dateConflict'
+        : 'other';
+}
+
+/**
+ * What reading the series again said about an intent whose answer is uncertain (`PA-F2-004-70` (a)): not there yet (it may still be on its way), the
+ * reading failed or was incomplete, or another version follows the one it replaced. An equivalent one ends it at the list.
+ */
+type Check = 'notYet' | 'checkFailed' | 'different';
+type Outcome = Check | 'equivalent' | 'equivalentLater';
+
+/**
+ * One intent, frozen in memory when it is sent (`PA-F2-004-70` (a), comment 8255711139 of #602): the epoch, the version it replaces (id, number and
+ * etag), its series and the body, with its first day. It is never sent again: no blind retry, no other etag, no other day.
+ */
+interface Intent extends FrozenAttempt {
+  predecessor: { id: string; version: number; etag: string };
+  series: SeriesKey;
+  draft: ApprovalRouteVersionDraft;
+}
+
+/**
+ * Whether the series holds the intent (`PA-F2-004-70` (a)): the version it replaced, with its number, closed on the first day sent, and its immediate
+ * successor from that day with the same levels and escalation. It never says who wrote it; a later version is said.
+ */
+function judge(series: readonly ApprovalRouteView[], intent: Intent): Outcome {
+  const replaced = series.find((one) => one.id === intent.predecessor.id);
+  if (replaced === undefined || Number(replaced.version) !== intent.predecessor.version) {
+    return 'different';
+  }
+
+  const next = series.find((one) => Number(one.version) === intent.predecessor.version + 1);
+  if (next === undefined) {
+    return replaced.validTo === null ? 'notYet' : 'different';
+  }
+
+  const same =
+    replaced.validTo === intent.draft.validFrom &&
+    next.validFrom === intent.draft.validFrom &&
+    canonical(next.levels) === canonical(intent.draft.levels) &&
+    canonical(next.escalation) === canonical(intent.draft.escalation);
+  if (!same) {
+    return 'different';
+  }
+
+  return series.some((one) => Number(one.version) > Number(next.version))
+    ? 'equivalentLater'
+    : 'equivalent';
+}
+
+/** Whether the intent stays open with "Revisar otra vez": its answer is still unknown. */
+const unknown = (refusal: Refusal | Check) => refusal === 'notYet' || refusal === 'checkFailed';
+/** Whether the version read is no longer the last one: only "Recargar" follows, with the form locked. */
+const outdated = (refusal: Refusal | Check) =>
+  refusal === 'stale' || refusal === 'replaced' || refusal === 'different';
+
+/**
+ * UX-094, "Rutas", the next version of a route (RF-ADM-009, RN-200, RN-203; BLK-F2-004 part 4k-2b; 07: PUT /approval-routes/{routeId} with
+ * Policy.Configure and If-Match). The kind and the scope are those of the series; the form starts with the levels and the escalation of its last version
+ * (`lastOfSeries`) and an empty first day, which the API decides. The etag of that version goes in `If-Match`.
+ *
+ * Each send is one frozen intent (`PA-F2-004-70` (a), comment 8255711139 of #602) and one `PUT`, never repeated: after no answer or a 5xx, the page
+ * reads the whole series again (`judge`); an equivalent version ends it at the list, anything else says that the answer is unknown or that the route
+ * changed, and only "Revisar otra vez" or "Recargar" follow. A 409 or 412 after an uncertain intent reads the series for that intent. A new intent goes
+ * only after "Recargar", with the etag read then. The close is the one of part 4k-2 (comment 8256380351 of #602).
+ */
+export function RouteVersionPage() {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const { routeId = '' } = useParams();
+  const queryClient = useQueryClient();
+  const { query, items } = useAllRoutes();
+  const { attempt, phaseRef, isCurrent, open, end, leave } = useFrozenAttempt<Intent>();
+  // The version this page replaces, fixed once read whole, so a reading in the background never changes it under the person; "Recargar" reads it again.
+  const [base, setBase] = useState<ApprovalRouteView | null>(null);
+  const [refused, setRefused] = useState<{
+    refusal: Refusal | Check;
+    supportCode: string | null;
+  } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [general, setGeneral] = useState<string[]>([]);
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  // The last intent of this page whose answer was uncertain and is not known yet: a later 409 or 412 reads the series for it.
+  const uncertainIntent = useRef<Intent | null>(null);
+  const whole = query.isSuccess && !query.hasNextPage && !query.isFetching;
+  const latest = whole ? lastOfSeries(items, routeId) : undefined;
+  if (base === null && latest) {
+    setBase(latest);
+  }
+
+  const editable = useMemo(() => (base === null ? null : valuesOf(base)), [base]);
+  const form = useForm<RouteValues>({
+    mode: 'onTouched',
+    defaultValues: emptyValues,
+    shouldFocusError: false,
+    resolver: (values) => {
+      const errors = issuesOf(t, values);
+      return Object.keys(errors).length === 0 ? { values, errors: {} } : { values: {}, errors };
+    },
+  });
+  const values = useWatch({ control: form.control }) as RouteValues;
+  useEffect(() => {
+    // The values of the version read: "Recargar" reads another and the form starts again from it.
+    if (editable !== null) {
+      form.reset(editable);
+    }
+  }, [editable, form]);
+  const targets = useMemo(
+    () => (base === null ? [] : [{ targetType: base.scopeType, targetId: base.scopeId }]),
+    [base],
+  );
+  const scopeLabel = useScopeLabel(targets);
+
+  /** Reads the series for `intent` while `owner` is the attempt of now; an equivalent version ends it at the list, anything else keeps it locked. */
+  const check = async (intent: Intent, owner: Intent) => {
+    if (phaseRef.current !== 'idle') {
+      return;
+    }
+
+    phaseRef.current = 'checking';
+    setRefused(null);
+    setChecking(true);
+    resultRef.current?.focus();
+    let outcome: Outcome;
+    try {
+      const series = await readSeries(intent.series, () => isCurrent(owner));
+      if (series === null) {
+        return;
+      }
+
+      outcome = judge(series, intent);
+    } catch {
+      // A page that failed (a 403, a 5xx, no network): the series read is incomplete, so nothing is said of the intent.
+      outcome = 'checkFailed';
+    }
+
+    if (!isCurrent(owner)) {
+      return;
+    }
+
+    setChecking(false);
+    if (outcome === 'equivalent' || outcome === 'equivalentLater') {
+      uncertainIntent.current = null;
+      await leave(owner, outcome satisfies RouteSaved);
+      return;
+    }
+
+    if (outcome === 'different') {
+      uncertainIntent.current = null;
+    }
+
+    phaseRef.current = 'idle';
+    setRefused({ refusal: outcome, supportCode: null });
+  };
+
+  const save = useMutation<ApprovalRouteView, ApiProblem, Intent>({
+    mutationFn: (one) =>
+      approvalRoutesCreateVersion(one.predecessor.id, one.draft, {
+        headers: { 'If-Match': one.predecessor.etag },
+      }),
+    onSuccess: async (_view, one) => {
+      if (isCurrent(one)) {
+        await leave(one, 'saved');
+      }
+    },
+    onError: async (error, one) => {
+      if (!isCurrent(one)) {
+        return;
+      }
+
+      const refusal = refusalOf(error);
+      phaseRef.current = 'idle';
+      const earlier = uncertainIntent.current;
+      if (refusal === 'uncertain') {
+        uncertainIntent.current = one;
+        await check(one, one);
+        return;
+      }
+
+      if (earlier !== null && (error.status === 409 || error.status === 412)) {
+        await check(earlier, one);
+        return;
+      }
+
+      if (!outdated(refusal)) {
+        end();
+      }
+
+      if (error.status === 400 && placeErrors(form, error, one.series.subjectKind, setGeneral)) {
+        return;
+      }
+
+      setRefused({ refusal, supportCode: refusal === 'other' ? error.supportCode : null });
+      resultRef.current?.focus();
+    },
+  });
+
+  /** Sends a new intent: only when none is open and the version it replaces is the one read now. */
+  const begin = (chosen: RouteValues) => {
+    if (phaseRef.current !== 'idle' || base === null || !isSubjectKind(chosen.subjectKind)) {
+      return;
+    }
+
+    const replaced = base;
+    const kind = chosen.subjectKind;
+    const one = open((epoch) => ({
+      id: Date.now() + Math.random(),
+      epoch,
+      predecessor: {
+        id: replaced.id,
+        version: Number(replaced.version),
+        etag: replaced.etag,
+      },
+      series: {
+        subjectKind: replaced.subjectKind,
+        scopeType: replaced.scopeType,
+        scopeId: replaced.scopeId,
+      },
+      draft: {
+        validFrom: chosen.validFrom,
+        levels: levelsOf(kind, chosen),
+        escalation: escalationOf(kind, chosen),
+      },
+    }));
+    if (one === null) {
+      return;
+    }
+
+    phaseRef.current = 'sending';
+    setRefused(null);
+    setGeneral([]);
+    resultRef.current?.focus();
+    save.mutate(one);
+  };
+
+  /** Reads the routes again and starts over from the last version read now, with its etag: the intent of before ends here (it is never resent). */
+  const reload = async () => {
+    const one = attempt;
+    if (phaseRef.current !== 'idle') {
+      return;
+    }
+
+    phaseRef.current = 'reloading';
+    setRefused(null);
+    resultRef.current?.focus();
+    await queryClient.invalidateQueries({ queryKey: getApprovalRoutesListQueryKey() });
+    if (one !== null && !isCurrent(one)) {
+      return;
+    }
+
+    setBase(null);
+    end();
+  };
+
+  const locked = attempt !== null;
+  const errors = form.formState.errors as Partial<Record<Field, { message?: string }>>;
+  const errorOf = (field: Field) => errors[field]?.message;
+  const summary =
+    form.formState.submitCount > 0
+      ? FIELDS.flatMap((field) => {
+          const message = errorOf(field);
+          return message ? [{ id: ids[field], message }] : [];
+        })
+      : [];
+  const kind = isSubjectKind(values.subjectKind) ? values.subjectKind : null;
+
+  return (
+    <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
+      <h1 className="text-title font-semibold" id={headingId}>
+        {t(($) => $.page.structure.routes.nextVersion.title)}
+      </h1>
+      {base === null && query.isPending && <LoadingRows />}
+      {base === null && query.isError && (
+        <ErrorState onRetry={() => void query.refetch()} supportCode={query.error.supportCode} />
+      )}
+      {base === null && latest === null && (
+        <p role="alert">{t(($) => $.page.structure.routes.nextVersion.missing)}</p>
+      )}
+      {base !== null && (
+        <>
+          <p className="font-medium">
+            {t(($) => $.page.structure.routes.list.series, {
+              kind: kindLabel(t, base.subjectKind),
+              scope: scopeLabel({ targetType: base.scopeType, targetId: base.scopeId }),
+            })}
+          </p>
+          <p className="max-w-prose text-muted-foreground">
+            {t(($) => $.page.structure.routes.nextVersion.intro, {
+              version: String(base.version),
+              validity: validityLabel(t, base),
+            })}
+          </p>
+        </>
+      )}
+      {base !== null && editable === null && (
+        <p className="max-w-prose rounded-card border border-border p-4" role="alert">
+          {t(($) => $.page.structure.routes.nextVersion.notEditable)}
+        </p>
+      )}
+      <FormErrorSummary errors={summary} />
+      {base !== null && editable !== null && kind !== null && (
+        <form
+          className="flex flex-col gap-6"
+          noValidate
+          onSubmit={(event) =>
+            void form.handleSubmit(begin, (invalid) => {
+              focusFirst(Object.keys(invalid) as Field[]);
+            })(event)
+          }
+        >
+          {/* Locked while an intent is open or the version read is no longer the last: only "Recargar" unlocks it then. */}
+          <fieldset className="flex flex-col gap-6" disabled={locked}>
+            <TextField
+              description={t(($) => $.page.structure.routes.nextVersion.validFromHelp)}
+              error={errorOf('validFrom')}
+              form={form}
+              label={t(($) => $.page.structure.routes.editor.validFrom)}
+              name="validFrom"
+              type="date"
+            />
+            <LevelFields errorOf={errorOf} form={form} kind={kind} values={values} />
+            <EscalationFields errorOf={errorOf} form={form} kind={kind} />
+            <Messages messages={general} />
+            <div>
+              <Button aria-busy={save.isPending} type="submit">
+                {t(($) => $.page.structure.routes.nextVersion.submit)}
+              </Button>
+            </div>
+          </fieldset>
+        </form>
+      )}
+      <div>
+        <Button asChild variant="outline">
+          <Link to={ROUTES}>{t(($) => $.page.structure.routes.editor.cancel)}</Link>
+        </Button>
+      </div>
+      <p
+        aria-label={t(($) => $.page.structure.routes.nextVersion.resultLabel)}
+        className="max-w-prose"
+        ref={resultRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {save.isPending
+          ? t(($) => $.page.structure.routes.nextVersion.sending)
+          : checking
+            ? t(($) => $.page.structure.routes.nextVersion.checking)
+            : ''}
+      </p>
+      {refused?.refusal === 'session' && (
+        <div className="rounded-card border border-border p-4">
+          <ReauthNotice
+            expired
+            sessionEnded
+            texts={{
+              title: t(($) => $.page.structure.delegations.session.title),
+              body: t(($) => $.page.structure.delegations.session.body),
+              expired: t(($) => $.page.structure.delegations.session.body),
+              action: t(($) => $.page.structure.delegations.session.action),
+            }}
+          />
+        </div>
+      )}
+      {refused !== null && refused.refusal !== 'session' && (
+        <div
+          className="flex max-w-prose flex-col gap-3 rounded-card border border-destructive p-4"
+          role="alert"
+        >
+          <p>
+            {t(
+              ($) =>
+                $.page.structure.routes.nextVersion.refused[
+                  refused.refusal as Exclude<Refusal | Check, 'session'>
+                ],
+            )}
+            {refused.supportCode !== null && (
+              <span className="block text-note tabular-nums">
+                {t(($) => $.state.error.supportCode, { code: refused.supportCode })}
+              </span>
+            )}
+          </p>
+          {attempt !== null && (unknown(refused.refusal) || outdated(refused.refusal)) && (
+            <div className="flex flex-wrap gap-2">
+              {unknown(refused.refusal) && (
+                <Button
+                  onClick={() => {
+                    const earlier = uncertainIntent.current ?? attempt;
+                    void check(earlier, attempt);
+                  }}
+                  type="button"
+                  variant="outline"
+                >
+                  {t(($) => $.page.structure.routes.nextVersion.checkAgain)}
+                </Button>
+              )}
+              <Button onClick={() => void reload()} type="button" variant="outline">
+                {t(($) => $.page.structure.routes.nextVersion.reload)}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,24 +1,18 @@
 import {
   approvalRoutesCreate,
-  approvalRoutesList,
-  getApprovalRoutesListQueryKey,
   type ApiProblem,
   type ApprovalRouteDraft,
   type ApprovalRouteView,
 } from '@jornada/api-client';
 import { Button, ErrorState, FormErrorSummary, FormField, controlClasses } from '@jornada/ui-web';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useMutation } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
-import { epochKeyOf, isRetired } from '../../app/protectedCache';
-import { useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { Messages } from '../schedules/NewSchedulePage';
-import { pageParams } from '../schedules/paging';
 import { levelLabel, useStructureChoices } from '../schedules/targets';
 import { SUBJECT_KINDS, isSubjectKind, type SubjectKind } from './delegation';
 import { ROUTES, assigneeLabel, kindLabel } from './route';
@@ -35,15 +29,16 @@ import {
   mandatoryOf,
   noticeOnly,
   optionalOf,
+  canonical,
   routeIssues,
-  type RouteSaved,
   type RouteValues,
 } from './routeDraft';
+import { readSeries, useFrozenAttempt, type FrozenAttempt } from './routeAttempt';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** The ids of the controls, which the summary of errors links to. */
-const ids = {
+export const ids = {
   subjectKind: 'ruta-editor-tipo',
   scopeType: 'ruta-editor-alcance',
   scopeId: 'ruta-editor-alcance-id',
@@ -59,8 +54,8 @@ const ids = {
 } as const;
 
 /** The fields that may carry an error, in the order of the page: the summary lists them so, and the focus goes to the first. */
-const FIELDS = Object.keys(ids) as (keyof typeof ids)[];
-type Field = (typeof FIELDS)[number];
+export const FIELDS = Object.keys(ids) as (keyof typeof ids)[];
+export type Field = (typeof FIELDS)[number];
 
 /** The fields of the paths of the body that are not of a level (07 §1.3: `errors` by the paths of the body). */
 const PATHS: Partial<Record<string, Field>> = {
@@ -144,16 +139,10 @@ const uncertain = (refusal: Refusal | Check) =>
  * One operation, frozen when it is sent: its body, its key and the session it was sent in. The form stays locked while it exists; it ends with a definite
  * answer. An answer of another attempt, of another session or after the page left is not said (`SUPUESTO` 240).
  */
-interface Attempt {
-  id: number;
+interface Attempt extends FrozenAttempt {
   draft: ApprovalRouteDraft;
   key: string;
-  epoch: string;
 }
-
-/** Without the canonical absent members (the API does not write a null), to compare what was sent with what the API keeps. */
-const canonical = (value: unknown) =>
-  JSON.stringify(value, (_key, member: unknown) => (member === null ? undefined : member));
 
 /** Whether a version of the series is the one the attempt asked for: version 1, its first day, its levels and its escalation. */
 const equivalent = (version: ApprovalRouteView, draft: ApprovalRouteDraft) =>
@@ -161,41 +150,6 @@ const equivalent = (version: ApprovalRouteView, draft: ApprovalRouteDraft) =>
   version.validFrom === draft.validFrom &&
   canonical(version.levels) === canonical(draft.levels) &&
   canonical(version.escalation) === canonical(draft.escalation);
-
-/**
- * Every version of the series of exactly that kind and scope (07: GET /approval-routes with its filters, all its pages, without `date`), or null when
- * the context stopped being valid before a page: the next one is never asked (comment 8256380351 of #602).
- */
-async function seriesOf(
-  draft: ApprovalRouteDraft,
-  alive: () => boolean,
-): Promise<ApprovalRouteView[] | null> {
-  const filters = {
-    subjectKind: draft.subjectKind ?? '',
-    scopeType: draft.scopeType ?? '',
-    ...(draft.scopeId === null ? {} : { scopeId: draft.scopeId }),
-  };
-  const read: ApprovalRouteView[] = [];
-  let cursor: string | null = null;
-  do {
-    if (!alive()) {
-      return null;
-    }
-
-    const page = await approvalRoutesList(pageParams(filters, cursor));
-    read.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor !== null);
-
-  return !alive()
-    ? null
-    : read.filter(
-        (one) =>
-          one.subjectKind === draft.subjectKind &&
-          one.scopeType === draft.scopeType &&
-          one.scopeId === draft.scopeId,
-      );
-}
 
 type Issue =
   | ReturnType<typeof routeIssues>[number]['issue']
@@ -208,7 +162,7 @@ const issueText = (t: Translate, issue: Issue) =>
   t(($) => $.page.structure.routes.editor.issues[issue]);
 
 /** The errors of the values, by field, as the API would give them (`routeDraft.ts`); the first of each field. */
-function issuesOf(t: Translate, values: RouteValues) {
+export function issuesOf(t: Translate, values: RouteValues) {
   const errors: Partial<Record<Field, { type: string; message: string }>> = {};
   const set = (field: Field, issue: Issue) => {
     errors[field] ??= { type: 'custom', message: issueText(t, issue) };
@@ -236,8 +190,33 @@ function issuesOf(t: Translate, values: RouteValues) {
   return errors;
 }
 
+/** Each error of a 400 under its field, with the focus on the first of the page; false when none names a field of the form. */
+export function placeErrors(
+  form: UseFormReturn<RouteValues>,
+  error: ApiProblem,
+  subjectKind: string,
+  setGeneral: (messages: string[]) => void,
+) {
+  const placed: Field[] = [];
+  const rest: string[] = [];
+  const optionalIndex = mandatoryCount(subjectKind);
+  for (const [path, messages] of Object.entries(error.problem.errors ?? {})) {
+    const field = fieldOf(path, optionalIndex);
+    if (field === null) {
+      rest.push(...messages);
+    } else {
+      placed.push(field);
+      form.setError(field as keyof RouteValues, { message: messages.join(' ') });
+    }
+  }
+
+  setGeneral(rest);
+  focusFirst(placed);
+  return placed.length > 0;
+}
+
 /** Puts the focus on the control of the first field with an error, in the order of the page (the fieldsets of the window or the user are focusable). */
-const focusFirst = (fields: readonly Field[]) => {
+export const focusFirst = (fields: readonly Field[]) => {
   const first = FIELDS.find((field) => fields.includes(field));
   if (first !== undefined) {
     document.getElementById(ids[first])?.focus();
@@ -258,12 +237,7 @@ const focusFirst = (fields: readonly Field[]) => {
 export function RouteEditorPage() {
   const { t } = useTranslation();
   const headingId = useId();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const session = useSession();
-  // The whole epoch of the protected cache (person, tenant, roles and permissions), as the rest of the web (comment 8256380351 of #602).
-  const epoch = epochKeyOf(session);
-  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const { attempt, phaseRef, isCurrent, open, end, leave } = useFrozenAttempt<Attempt>();
   const [refused, setRefused] = useState<{
     refusal: Refusal | Check;
     supportCode: string | null;
@@ -271,39 +245,6 @@ export function RouteEditorPage() {
   const [checking, setChecking] = useState(false);
   const [general, setGeneral] = useState<string[]>([]);
   const resultRef = useRef<HTMLParagraphElement>(null);
-  // The attempt of now, the session of now and whether the page is still here, read by answers that arrive later.
-  const current = useRef<{ attempt: Attempt | null; epoch: string; mounted: boolean }>({
-    attempt: null,
-    epoch,
-    mounted: true,
-  });
-  useEffect(() => {
-    current.current.epoch = epoch;
-  }, [epoch]);
-  useEffect(() => {
-    const now = current.current;
-    now.mounted = true;
-    return () => {
-      // Leaving (or another session, which mounts a new tree) forgets the attempt: a late answer says nothing here.
-      now.mounted = false;
-      now.attempt = null;
-    };
-  }, []);
-  // What the attempt is doing now: one retry or one check at a time, decided before the next render (comment 8256380351 of #602).
-  const phase = useRef<'idle' | 'sending' | 'checking' | 'leaving'>('idle');
-  const isCurrent = (one: Attempt) =>
-    current.current.mounted &&
-    !isRetired(queryClient) &&
-    current.current.attempt?.id === one.id &&
-    current.current.epoch === one.epoch;
-  /** Ends the attempt and unlocks the form before anything takes the focus there. */
-  const end = () => {
-    current.current.attempt = null;
-    phase.current = 'idle';
-    flushSync(() => {
-      setAttempt(null);
-    });
-  };
   const form = useForm<RouteValues>({
     mode: 'onTouched',
     defaultValues: emptyValues,
@@ -317,40 +258,9 @@ export function RouteEditorPage() {
   const kind = isSubjectKind(values.subjectKind) ? values.subjectKind : null;
   const structure = useStructureChoices(values.scopeType);
 
-  /**
-   * Back to the list once the attempt is done: the form stays locked while the list is invalidated, and the attempt and its context are checked again
-   * right before navigating; a page left, another epoch or another attempt meanwhile navigates nowhere (comment 8256380351 of #602).
-   */
-  const leave = async (one: Attempt, saved: RouteSaved) => {
-    phase.current = 'leaving';
-    await queryClient.invalidateQueries({ queryKey: getApprovalRoutesListQueryKey() });
-    if (!isCurrent(one)) {
-      return;
-    }
-
-    current.current.attempt = null;
-    await navigate(ROUTES, { state: { routeSaved: saved } });
-  };
-
   /** Each error of a 400 under its field, with the focus on the first of the page; false when none names a field of the form. */
-  const place = (error: ApiProblem, draft: ApprovalRouteDraft) => {
-    const placed: Field[] = [];
-    const rest: string[] = [];
-    const optionalIndex = mandatoryCount(draft.subjectKind ?? '');
-    for (const [path, messages] of Object.entries(error.problem.errors ?? {})) {
-      const field = fieldOf(path, optionalIndex);
-      if (field === null) {
-        rest.push(...messages);
-      } else {
-        placed.push(field);
-        form.setError(field as keyof RouteValues, { message: messages.join(' ') });
-      }
-    }
-
-    setGeneral(rest);
-    focusFirst(placed);
-    return placed.length > 0;
-  };
+  const place = (error: ApiProblem, draft: ApprovalRouteDraft) =>
+    placeErrors(form, error, draft.subjectKind ?? '', setGeneral);
 
   const save = useMutation<ApprovalRouteView, ApiProblem, Attempt>({
     mutationFn: (one) => approvalRoutesCreate(one.draft, withIdempotencyKey(one.key)),
@@ -371,7 +281,7 @@ export function RouteEditorPage() {
       }
 
       const refusal = refusalOf(error);
-      phase.current = 'idle';
+      phaseRef.current = 'idle';
       if (!uncertain(refusal)) {
         end();
       }
@@ -391,11 +301,11 @@ export function RouteEditorPage() {
 
   /** Sends one: a new attempt only when none is open (a double click, or a new body after an uncertain answer, sends nothing). */
   const send = (one: Attempt) => {
-    if (phase.current !== 'idle') {
+    if (phaseRef.current !== 'idle') {
       return;
     }
 
-    phase.current = 'sending';
+    phaseRef.current = 'sending';
     setRefused(null);
     setGeneral([]);
     // The button goes with the answer it acted on: the focus waits in the result, where the next one is said.
@@ -403,34 +313,37 @@ export function RouteEditorPage() {
     save.mutate(one);
   };
   const begin = (draft: ApprovalRouteDraft) => {
-    if (current.current.attempt !== null) {
-      return;
-    }
-
-    const one: Attempt = {
+    const one = open((epoch) => ({
       id: Date.now() + Math.random(),
       draft,
       key: crypto.randomUUID(),
       epoch,
-    };
-    current.current.attempt = one;
-    setAttempt(one);
-    send(one);
+    }));
+    if (one !== null) {
+      send(one);
+    }
   };
 
   /** Reads the series the attempt names: an equivalent route ends it at the list; another route ends it here; nothing yet keeps it frozen. */
   const check = async (one: Attempt) => {
-    if (phase.current !== 'idle') {
+    if (phaseRef.current !== 'idle') {
       return;
     }
 
-    phase.current = 'checking';
+    phaseRef.current = 'checking';
     setRefused(null);
     setChecking(true);
     resultRef.current?.focus();
     let outcome: Check | 'equivalent';
     try {
-      const series = await seriesOf(one.draft, () => isCurrent(one));
+      const series = await readSeries(
+        {
+          subjectKind: one.draft.subjectKind ?? '',
+          scopeType: one.draft.scopeType ?? '',
+          scopeId: one.draft.scopeId,
+        },
+        () => isCurrent(one),
+      );
       if (series === null) {
         return;
       }
@@ -455,7 +368,7 @@ export function RouteEditorPage() {
       return;
     }
 
-    phase.current = 'idle';
+    phaseRef.current = 'idle';
 
     if (outcome === 'different') {
       end();
@@ -614,7 +527,7 @@ export function RouteEditorPage() {
   );
 }
 
-interface FieldsProps {
+export interface FieldsProps {
   form: UseFormReturn<RouteValues>;
   errorOf: (field: Field) => string | undefined;
 }
@@ -673,7 +586,7 @@ function ScopeFields({
 }
 
 /** The levels of the kind: the mandatory ones as they are (they never change), and its optional one, active with its threshold. */
-function LevelFields({
+export function LevelFields({
   form,
   errorOf,
   kind,
@@ -747,7 +660,7 @@ function LevelFields({
 }
 
 /** The escalation of the kind: the notice of `MedicalLeave`, as it is; or the window, its clock, up to two destinations in order and the lead. */
-function EscalationFields({ form, errorOf, kind }: FieldsProps & { kind: SubjectKind }) {
+export function EscalationFields({ form, errorOf, kind }: FieldsProps & { kind: SubjectKind }) {
   const { t } = useTranslation();
   const general = errorOf('escalation');
   const destinationsError = errorOf('destinations');
@@ -883,7 +796,7 @@ function SelectField({
 }
 
 /** A text of the form (a number, a window, a date): its id is the one of `ids`, which the summary links to. */
-function TextField({
+export function TextField({
   form,
   name,
   label,

@@ -12,6 +12,7 @@ import {
   configuredLabel,
   escalationLabel,
   kindLabel,
+  nextVersionPath,
   seriesOf,
   thresholdLabel,
   useAllRoutes,
@@ -19,8 +20,16 @@ import {
   useScopeLabel,
   validityLabel,
 } from './route';
-import { routeSavedOf } from './routeDraft';
+import { routeSavedOf, type RouteSaved } from './routeDraft';
 import { StructureTabs } from './StructureTabs';
+
+/** The text of each neutral notice of the editors (`SUPUESTO` 246): with no name nor id of the route. */
+const SAVED = {
+  saved: 'saved',
+  before: 'savedBefore',
+  equivalent: 'equivalent',
+  equivalentLater: 'equivalentLater',
+} as const satisfies Record<RouteSaved, string>;
 
 /**
  * UX-094, "Rutas" (RF-ADM-009, RN-200, RN-203; BLK-F2-004 parts 4k-1 and 4k-3): the simulator "¿A quién llegaría?" (07: GET
@@ -123,11 +132,7 @@ function RouteList({
         role="status"
         tabIndex={-1}
       >
-        {saved === null
-          ? ''
-          : saved === 'before'
-            ? t(($) => $.page.structure.routes.list.savedBefore)
-            : t(($) => $.page.structure.routes.list.saved)}
+        {saved === null ? '' : t(($) => $.page.structure.routes.list[SAVED[saved]])}
       </p>
       {query.isPending && <LoadingRows />}
       {query.isError &&
@@ -159,12 +164,28 @@ function RouteList({
           className="flex flex-col gap-3 rounded-card border border-border p-4"
           key={one.key}
         >
-          <h4 className="text-body font-semibold">
-            {t(($) => $.page.structure.routes.list.series, {
-              kind: kindLabel(t, one.subjectKind),
-              scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
-            })}
-          </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-body font-semibold">
+              {t(($) => $.page.structure.routes.list.series, {
+                kind: kindLabel(t, one.subjectKind),
+                scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
+              })}
+            </h4>
+            {/* Its next version (part 4k-2b): the editor takes the last version of the series, the only one PUT accepts. */}
+            <Button asChild variant="outline">
+              <Link
+                aria-label={t(($) => $.page.structure.routes.list.nextVersionOf, {
+                  series: t(($) => $.page.structure.routes.list.series, {
+                    kind: kindLabel(t, one.subjectKind),
+                    scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
+                  }),
+                })}
+                to={nextVersionPath(one.versions[one.versions.length - 1]?.id ?? '')}
+              >
+                {t(($) => $.page.structure.routes.list.nextVersion)}
+              </Link>
+            </Button>
+          </div>
           <ol
             aria-label={t(($) => $.page.structure.routes.list.versions)}
             className="flex flex-col gap-4"

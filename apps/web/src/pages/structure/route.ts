@@ -23,6 +23,9 @@ export const ROUTES = `${STRUCTURE}/rutas`;
 /** Where a new route is created (UX-094, "Rutas"; BLK-F2-004 part 4k-2). */
 export const NEW_ROUTE = `${ROUTES}/nueva`;
 
+/** Where the next version of the series of a version is written (UX-094, "Nueva versión"; BLK-F2-004 part 4k-2b). */
+export const nextVersionPath = (routeId: string) => `${ROUTES}/${routeId}/version`;
+
 /** The permission of `GET /approval-routes` (07 API-Admin-Policies, "ADM"; `SUPUESTO` 151 of the note): the administrator only. */
 export const ROUTE_PERMISSION = 'Policy.Configure';
 
@@ -65,6 +68,29 @@ export interface RouteSeries {
   versions: ApprovalRouteView[];
 }
 
+/**
+ * The version a next version replaces: the last one of the series of the version `routeId` names (the one without an end, or the greatest number),
+ * since `PUT /approval-routes/{routeId}` takes only the last one (07: 409 `InvalidStateTransition` otherwise); null when no version has that id.
+ */
+export function lastOfSeries(
+  routes: readonly ApprovalRouteView[],
+  routeId: string,
+): ApprovalRouteView | null {
+  const named = routes.find((one) => one.id === routeId);
+  if (named === undefined) {
+    return null;
+  }
+
+  return routes
+    .filter(
+      (one) =>
+        one.subjectKind === named.subjectKind &&
+        one.scopeType === named.scopeType &&
+        one.scopeId === named.scopeId,
+    )
+    .reduce((last, one) => (Number(one.version) > Number(last.version) ? one : last));
+}
+
 /** The versions grouped by kind and scope, keeping the order of the API for the series and their versions. */
 export function seriesOf(routes: readonly ApprovalRouteView[]): RouteSeries[] {
   const byKey = new Map<string, RouteSeries>();
@@ -103,8 +129,8 @@ const isAssignee = (name: string): name is (typeof ASSIGNEES)[number] =>
   (ASSIGNEES as readonly string[]).includes(name);
 
 /** Who decides a level, or who an escalation goes to, in words (06 ENT-ApprovalRoute `assignee`); a name this web does not know, as the API gives it. */
-export const assigneeLabel = (t: Translate, assignee: string | null) =>
-  assignee === null
+export const assigneeLabel = (t: Translate, assignee: string | null | undefined) =>
+  assignee == null
     ? t(($) => $.page.structure.routes.unknown)
     : isAssignee(assignee)
       ? t(($) => $.page.structure.routes.assignees[assignee])
@@ -131,7 +157,8 @@ export function durationLabel(duration: string): string {
  * applies. A fact this web does not know is shown by its name and value.
  */
 export function thresholdLabel(t: Translate, level: ApprovalRouteLevel): string | null {
-  if (level.when === null) {
+  // The API leaves an absent member out of its answer (`JsonIgnore` `WhenWritingNull`): undefined is as null (part 4k-2b).
+  if (level.when == null) {
     return null;
   }
 
@@ -167,7 +194,7 @@ export function escalationLabel(t: Translate, escalation: ApprovalRouteEscalatio
     });
   }
 
-  if (escalation.mode !== 'Escalation' || escalation.window === null) {
+  if (escalation.mode !== 'Escalation' || escalation.window == null) {
     return escalation.mode ?? t(($) => $.page.structure.routes.unknown);
   }
 
@@ -185,7 +212,7 @@ export function escalationLabel(t: Translate, escalation: ApprovalRouteEscalatio
     clock,
     destinations,
   });
-  return escalation.leadBeforeStart === null
+  return escalation.leadBeforeStart == null
     ? said
     : `${said} ${t(($) => $.page.structure.routes.escalation.lead, {
         lead: durationLabel(escalation.leadBeforeStart),
