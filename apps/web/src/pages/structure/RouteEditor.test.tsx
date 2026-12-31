@@ -55,8 +55,10 @@ function renderEditor(
   create?: (attempt: number) => Reply | typeof LOST | Promise<undefined> | undefined,
   path = NEW,
   employers: (attempt: number) => Reply | undefined = () => undefined,
+  listed: (search: URLSearchParams) => Reply | undefined = () => undefined,
 ) {
   const sent: Sent[] = [];
+  const now = { session };
   const stored: ApprovalRouteView[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
@@ -77,15 +79,17 @@ function renderEditor(
 
     switch (`${method} ${parsed.pathname}`) {
       case 'GET /api/v1/bff/session':
-        return reply({ status: 200, body: session });
+        return reply({ status: 200, body: now.session });
       case 'GET /api/v1/employers': {
         const answer = employers(sent.filter((one) => one.path === '/api/v1/employers').length);
         return answer === undefined
           ? page([{ id: 'er-1', legalName: 'Comercial del Norte' }])
           : reply(answer);
       }
-      case `GET ${LIST}`:
-        return page(stored);
+      case `GET ${LIST}`: {
+        const answer = listed(parsed.searchParams);
+        return answer === undefined ? page(stored) : reply(answer);
+      }
       case `POST ${LIST}`: {
         // An answer held by the test (a promise) comes when the test releases it, and then does what the API does.
         const answer = await create?.(posts(sent).length);
@@ -115,8 +119,9 @@ function renderEditor(
     }
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient, now };
 }
 
 const posts = (sent: Sent[]) =>
@@ -438,6 +443,208 @@ describe('UX-094, a new route of approval', () => {
     },
   );
 
+  it('locks the form while it is sent, so a double click sends one body with one key', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const held = new Promise<undefined>((resolve) => {
+      release = () => {
+        resolve(undefined);
+      };
+    });
+    const { sent, router } = renderEditor(admin, () => held);
+    await fillOvertime(user);
+    await user.dblClick(screen.getByRole('button', { name: 'Guardar la ruta' }));
+
+    await waitFor(() => {
+      expect(result()).toHaveTextContent('Guardando la ruta…');
+    });
+    expect(screen.getByRole('combobox', { name: /^Alcance/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Guardar la ruta' })).toBeDisabled();
+    release();
+    await backAtList(router, 'Se guardó la ruta Horas extra · Razón social: Comercial del Norte.');
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('keeps the attempt after a lost answer: nothing can be changed or sent anew, only the same body again', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderEditor(admin, (attempt) =>
+      attempt === 1 ? LOST : problem(403, 'Forbidden'),
+    );
+    await fillOvertime(user);
+    await submit(user);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('mientras tanto no se puede cambiar');
+
+    const scope = screen.getByRole('combobox', { name: /^Alcance/ });
+    expect(scope).toBeDisabled();
+    await user.selectOptions(scope, 'Toda la organización').catch(() => undefined);
+    expect(scope).toHaveValue('Employer');
+    await user.click(screen.getByRole('button', { name: 'Guardar la ruta' }));
+    expect(posts(sent)).toHaveLength(1);
+
+    await user.click(within(alert).getByRole('button', { name: 'Intentar de nuevo' }));
+    await waitFor(() => {
+      expect(posts(sent)).toHaveLength(2);
+    });
+    expect(keysOf(sent)[1]).toBe(keysOf(sent)[0]);
+    expect(posts(sent)[1]?.body).toEqual(posts(sent)[0]?.body);
+    // A definite answer ends the attempt: the form can be changed again.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No tienes permiso para crear rutas.',
+    );
+    expect(screen.getByRole('combobox', { name: /^Alcance/ })).toBeEnabled();
+  });
+
+  /** The version 1 the API keeps for the body of `fillOvertime`, as the list gives it (without the absent members). */
+  const kept = (overrides: Partial<ApprovalRouteView> = {}): ApprovalRouteView =>
+    ({
+      id: 'r9',
+      subjectKind: 'Overtime',
+      scopeType: 'Employer',
+      scopeId: 'er-1',
+      version: 1,
+      validFrom: '2027-03-01',
+      validTo: null,
+      levels: [{ level: 1, assignee: 'DirectManager' }],
+      escalation: {
+        mode: 'Escalation',
+        window: 'PT1H30M',
+        clock: 'Natural',
+        destinations: ['ManagerOfManager', 'HrOfScope'],
+      },
+      appliesAfterCutover: false,
+      note: null,
+      etag: 'W/"9"',
+      ...overrides,
+    }) as ApprovalRouteView;
+
+  it.each([
+    ['an equivalent route', [kept()], 'equivalent'],
+    [
+      'another route',
+      [kept({ validFrom: '2027-04-01' })],
+      'Ya hay una ruta de ese tipo en ese alcance, distinta',
+    ],
+    ['no route yet', [], 'Todavía no aparece una ruta de ese tipo en ese alcance'],
+    ['a failed reading', null, 'No se pudo revisar si la ruta se guardó.'],
+  ] as const)(
+    'reads every page of the series of that kind and scope after a lost answer, and finds %s',
+    async (_case, series, says) => {
+      const user = userEvent.setup();
+      const reads: URLSearchParams[] = [];
+      const { sent, router } = renderEditor(
+        admin,
+        () => LOST,
+        NEW,
+        undefined,
+        (search) => {
+          if (search.get('subjectKind') === null) {
+            return undefined;
+          }
+
+          reads.push(search);
+          if (series === null) {
+            return problem(503, 'Unavailable');
+          }
+
+          // Two pages: the first one empty, with its cursor.
+          return search.get('cursor') === null
+            ? { status: 200, body: { items: [], nextCursor: 'p2' } }
+            : { status: 200, body: { items: series, nextCursor: null } };
+        },
+      );
+      await fillOvertime(user);
+      await submit(user);
+      await user.click(
+        within(await screen.findByRole('alert')).getByRole('button', {
+          name: 'Revisar si se guardó',
+        }),
+      );
+
+      if (says === 'equivalent') {
+        await backAtList(router, 'Ya existe una ruta equivalente; aquí está en la lista.');
+        expect(reads.map((one) => one.get('cursor'))).toEqual([null, 'p2']);
+        expect(reads[0]?.get('scopeType')).toBe('Employer');
+        expect(reads[0]?.get('scopeId')).toBe('er-1');
+        expect(reads[0]?.get('subjectKind')).toBe('Overtime');
+        expect(reads[0]?.get('date')).toBeNull();
+        return;
+      }
+
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(alert).toHaveTextContent(says);
+      });
+      const frozen = series === null || series.length === 0;
+      // Without the route, or without reading it, the first request may still commit: only the same body again, never another one.
+      const scope = screen.getByRole('combobox', { name: /^Alcance/ });
+      if (frozen) {
+        expect(scope).toBeDisabled();
+      } else {
+        expect(scope).toBeEnabled();
+      }
+
+      expect(within(alert).queryByRole('button', { name: 'Intentar de nuevo' }) !== null).toBe(
+        frozen,
+      );
+      expect(posts(sent)).toHaveLength(1);
+    },
+  );
+
+  it('says nothing of a late answer once the page was left', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const held = new Promise<undefined>((resolve) => {
+      release = () => {
+        resolve(undefined);
+      };
+    });
+    const { router, sent } = renderEditor(admin, () => held);
+    await fillOvertime(user);
+    await submit(user);
+    await waitFor(() => {
+      expect(posts(sent)).toHaveLength(1);
+    });
+    await router.navigate('/reportes/descargas');
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('heading', { level: 1, name: 'Nueva ruta' }),
+      ).not.toBeInTheDocument();
+    });
+    release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(router.state.location.pathname).toBe('/reportes/descargas');
+  });
+
+  it('forgets the attempt when the session changes, and says nothing of its late answer', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const held = new Promise<undefined>((resolve) => {
+      release = () => {
+        resolve(undefined);
+      };
+    });
+    const { router, sent, queryClient, now } = renderEditor(admin, () => held);
+    await fillOvertime(user);
+    await submit(user);
+    await waitFor(() => {
+      expect(posts(sent)).toHaveLength(1);
+    });
+    now.session = { ...admin, tenantId: 't2' };
+    await queryClient.refetchQueries();
+    // A new session mounts a new, empty form.
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toHaveValue('');
+    });
+    release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(router.state.location.pathname).toBe(NEW);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toBeEnabled();
+  });
+
   it('goes back to the list when it had been saved already and its answer was lost', async () => {
     const user = userEvent.setup();
     const { router } = renderEditor(admin, () => ({
@@ -447,7 +654,7 @@ describe('UX-094, a new route of approval', () => {
     await fillOvertime(user);
     await submit(user);
 
-    await backAtList(router, 'La ruta ya se había guardado; aquí está en la lista.');
+    await backAtList(router, 'Ya existe una ruta equivalente; aquí está en la lista.');
   });
 
   it('says when the employers could not be read, and reads them again on retry', async () => {

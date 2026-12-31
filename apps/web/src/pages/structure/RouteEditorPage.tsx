@@ -1,5 +1,6 @@
 import {
   approvalRoutesCreate,
+  approvalRoutesList,
   getApprovalRoutesListQueryKey,
   type ApiProblem,
   type ApprovalRouteDraft,
@@ -7,18 +8,16 @@ import {
 } from '@jornada/api-client';
 import { Button, ErrorState, FormErrorSummary, FormField, controlClasses } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import {
-  mayHaveArrived,
-  sameKeyConflict,
-  useIdempotencyKey,
-  withIdempotencyKey,
-} from '../../app/idempotency';
+import { mayHaveArrived, sameKeyConflict, withIdempotencyKey } from '../../app/idempotency';
+import { useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { Messages } from '../schedules/NewSchedulePage';
+import { pageParams } from '../schedules/paging';
 import { levelLabel, useStructureChoices } from '../schedules/targets';
 import { SUBJECT_KINDS, isSubjectKind, type SubjectKind } from './delegation';
 import { ROUTES, assigneeLabel, kindLabel } from './route';
@@ -124,8 +123,67 @@ function refusalOf(error: ApiProblem): Refusal {
       : 'other';
 }
 
-/** The same body goes again with the same key (07 §1.4): the first may still be running, or may have gone through with its answer lost. */
-const keepsAttempt = (refusal: Refusal) => refusal === 'running' || refusal === 'unknown';
+/**
+ * What reading the series again said after an uncertain answer: not there yet (the first request may still commit), the reading failed, or the series
+ * holds another route, which ends the attempt. An equivalent route ends it too, back at the list.
+ */
+type Check = 'notYet' | 'checkFailed' | 'different';
+
+/**
+ * The attempt stays frozen (07 §1.4): the first may still be running, or may have gone through with its answer lost. Only the same body with the same
+ * key, or reading the series it names, may follow; never another body (comment 8255711139 of #602).
+ */
+const uncertain = (refusal: Refusal | Check) =>
+  refusal === 'running' ||
+  refusal === 'unknown' ||
+  refusal === 'notYet' ||
+  refusal === 'checkFailed';
+
+/**
+ * One operation, frozen when it is sent: its body, its key and the session it was sent in. The form stays locked while it exists; it ends with a definite
+ * answer. An answer of another attempt, of another session or after the page left is not said (`SUPUESTO` 240).
+ */
+interface Attempt {
+  id: number;
+  draft: ApprovalRouteDraft;
+  key: string;
+  epoch: string;
+  scope: string;
+}
+
+/** Without the canonical absent members (the API does not write a null), to compare what was sent with what the API keeps. */
+const canonical = (value: unknown) =>
+  JSON.stringify(value, (_key, member: unknown) => (member === null ? undefined : member));
+
+/** Whether a version of the series is the one the attempt asked for: version 1, its first day, its levels and its escalation. */
+const equivalent = (version: ApprovalRouteView, draft: ApprovalRouteDraft) =>
+  version.version === 1 &&
+  version.validFrom === draft.validFrom &&
+  canonical(version.levels) === canonical(draft.levels) &&
+  canonical(version.escalation) === canonical(draft.escalation);
+
+/** Every version of the series of exactly that kind and scope (07: GET /approval-routes with its filters, all its pages, without `date`). */
+async function seriesOf(draft: ApprovalRouteDraft): Promise<ApprovalRouteView[]> {
+  const filters = {
+    subjectKind: draft.subjectKind ?? '',
+    scopeType: draft.scopeType ?? '',
+    ...(draft.scopeId === null ? {} : { scopeId: draft.scopeId }),
+  };
+  const read: ApprovalRouteView[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await approvalRoutesList(pageParams(filters, cursor));
+    read.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+
+  return read.filter(
+    (one) =>
+      one.subjectKind === draft.subjectKind &&
+      one.scopeType === draft.scopeType &&
+      one.scopeId === draft.scopeId,
+  );
+}
 
 type Issue =
   | ReturnType<typeof routeIssues>[number]['issue']
@@ -181,22 +239,54 @@ const focusFirst = (fields: readonly Field[]) => {
  * version of a route (PUT, with If-Match) is part 4k-2b (`SUPUESTO` 240).
  *
  * The answers, as the new delegation of part 4g-2: a 201 goes back to the list, which says it in its live region with the focus; a 400 places each
- * error under its field, with the focus on the first; any other answer is said in an `alert`, with the focus on the result. An answer that was lost or
- * a first request still running keeps the key, and "Intentar de nuevo" sends the same body again; any other answer is final.
+ * error under its field, with the focus on the first; any other answer is said in an `alert`, with the focus on the result. Each send is one frozen
+ * attempt (comment 8255711139 of #602): the form is locked while it is open; after an answer that was lost, a 5xx or a first request still running,
+ * only "Intentar de nuevo" (the same body and key) or "Revisar si se guardó" (the series of that kind and scope) follow; any other answer ends it.
  */
 export function RouteEditorPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const keys = useIdempotencyKey();
+  const session = useSession();
+  const epoch = `${session.tenantId}/${session.userId}`;
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [refused, setRefused] = useState<{
-    refusal: Refusal;
-    draft: ApprovalRouteDraft;
+    refusal: Refusal | Check;
     supportCode: string | null;
   } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [general, setGeneral] = useState<string[]>([]);
   const resultRef = useRef<HTMLParagraphElement>(null);
+  // The attempt of now, the session of now and whether the page is still here, read by answers that arrive later.
+  const current = useRef<{ attempt: Attempt | null; epoch: string; mounted: boolean }>({
+    attempt: null,
+    epoch,
+    mounted: true,
+  });
+  useEffect(() => {
+    current.current.epoch = epoch;
+  }, [epoch]);
+  useEffect(() => {
+    const now = current.current;
+    now.mounted = true;
+    return () => {
+      // Leaving (or another session, which mounts a new tree) forgets the attempt: a late answer says nothing here.
+      now.mounted = false;
+      now.attempt = null;
+    };
+  }, []);
+  const isCurrent = (one: Attempt) =>
+    current.current.mounted &&
+    current.current.attempt?.id === one.id &&
+    current.current.epoch === one.epoch;
+  /** Ends the attempt and unlocks the form before anything takes the focus there. */
+  const end = () => {
+    current.current.attempt = null;
+    flushSync(() => {
+      setAttempt(null);
+    });
+  };
   const form = useForm<RouteValues>({
     mode: 'onTouched',
     defaultValues: emptyValues,
@@ -209,7 +299,7 @@ export function RouteEditorPage() {
   const values = useWatch({ control: form.control }) as RouteValues;
   const kind = isSubjectKind(values.subjectKind) ? values.subjectKind : null;
   const structure = useStructureChoices(values.scopeType);
-  /** The scope in words, as the list says it ("Razón social: …"), with the name of the choice it was saved with. */
+  /** The scope in words, as the list says it ("Razón social: …"), with the name of the choice it was sent with. */
   const scopeName = (scopeType: string, scopeId: string | null) => {
     const name = structure?.choices.find((one) => one.id === scopeId)?.label;
     return name === undefined ? levelLabel(t, scopeType) : `${levelLabel(t, scopeType)}: ${name}`;
@@ -240,39 +330,37 @@ export function RouteEditorPage() {
     return placed.length > 0;
   };
 
-  const save = useMutation<ApprovalRouteView, ApiProblem, ApprovalRouteDraft>({
-    mutationFn: (draft) => approvalRoutesCreate(draft, withIdempotencyKey(keys(draft))),
-    onMutate: () => {
-      setRefused(null);
-      setGeneral([]);
+  const save = useMutation<ApprovalRouteView, ApiProblem, Attempt>({
+    mutationFn: (one) => approvalRoutesCreate(one.draft, withIdempotencyKey(one.key)),
+    onSuccess: async (_view, one) => {
+      if (isCurrent(one)) {
+        end();
+        await leave({ series: one.scope });
+      }
     },
-    onSuccess: (view) =>
-      leave({
-        series: t(($) => $.page.structure.routes.list.series, {
-          kind: kindLabel(t, view.subjectKind),
-          scope: scopeName(view.scopeType, view.scopeId),
-        }),
-      }),
-    onError: async (error, draft) => {
+    onError: async (error, one) => {
+      if (!isCurrent(one)) {
+        return;
+      }
+
       if (sameKeyConflict(error) === 'applied') {
-        // Saved already and its answer lost (07 §1.4): not an error; the list read again shows it.
+        // Done already and its answer lost (07 §1.4): not an error; the list read again shows it.
+        end();
         await leave({ before: true });
         return;
       }
 
-      if (error.status === 400 && place(error, draft)) {
-        keys.reset();
-        return;
+      const refusal = refusalOf(error);
+      if (!uncertain(refusal)) {
+        end();
       }
 
-      const refusal = refusalOf(error);
-      if (!keepsAttempt(refusal)) {
-        keys.reset();
+      if (error.status === 400 && place(error, one.draft)) {
+        return;
       }
 
       setRefused({
         refusal,
-        draft,
         supportCode: refusal === 'other' || refusal === 'unknown' ? error.supportCode : null,
       });
       // The button that sent it was disabled meanwhile: the focus goes to the result, where the answer is said (WCAG 2.4.3).
@@ -280,6 +368,71 @@ export function RouteEditorPage() {
     },
   });
 
+  /** Sends one: a new attempt only when none is open (a double click, or a new body after an uncertain answer, sends nothing). */
+  const send = (one: Attempt) => {
+    setRefused(null);
+    setGeneral([]);
+    // The button goes with the answer it acted on: the focus waits in the result, where the next one is said.
+    resultRef.current?.focus();
+    save.mutate(one);
+  };
+  const begin = (draft: ApprovalRouteDraft) => {
+    if (current.current.attempt !== null) {
+      return;
+    }
+
+    const one: Attempt = {
+      id: Date.now() + Math.random(),
+      draft,
+      key: crypto.randomUUID(),
+      epoch,
+      scope: t(($) => $.page.structure.routes.list.series, {
+        kind: kindLabel(t, draft.subjectKind ?? ''),
+        scope: scopeName(draft.scopeType ?? '', draft.scopeId),
+      }),
+    };
+    current.current.attempt = one;
+    setAttempt(one);
+    send(one);
+  };
+
+  /** Reads the series the attempt names: an equivalent route ends it at the list; another route ends it here; nothing yet keeps it frozen. */
+  const check = async (one: Attempt) => {
+    setRefused(null);
+    setChecking(true);
+    resultRef.current?.focus();
+    let outcome: Check | 'equivalent';
+    try {
+      const series = await seriesOf(one.draft);
+      outcome =
+        series.length === 0
+          ? 'notYet'
+          : series.some((version) => equivalent(version, one.draft))
+            ? 'equivalent'
+            : 'different';
+    } catch {
+      outcome = 'checkFailed';
+    }
+
+    if (!isCurrent(one)) {
+      return;
+    }
+
+    setChecking(false);
+    if (outcome === 'equivalent') {
+      end();
+      await leave({ before: true });
+      return;
+    }
+
+    if (outcome === 'different') {
+      end();
+    }
+
+    setRefused({ refusal: outcome, supportCode: null });
+  };
+
+  const locked = attempt !== null;
   const errors = form.formState.errors as Partial<Record<Field, { message?: string }>>;
   const errorOf = (field: Field) => errors[field]?.message;
   const summary =
@@ -306,7 +459,7 @@ export function RouteEditorPage() {
           void form.handleSubmit(
             (chosen) => {
               const subjectKind = chosen.subjectKind as SubjectKind;
-              save.mutate({
+              begin({
                 subjectKind,
                 scopeType: chosen.scopeType,
                 scopeId: chosen.scopeType === 'Tenant' ? null : chosen.scopeId,
@@ -321,35 +474,42 @@ export function RouteEditorPage() {
           )(event)
         }
       >
-        <ScopeFields
-          choices={structure?.choices ?? null}
-          loading={structure?.query.isFetching ?? false}
-          errorOf={errorOf}
-          form={form}
-          values={values}
-        />
-        {structure?.query.isError && (
-          // The list of employers or groups failed: usePages never asks it again by itself (review 5109460191 of #602), so the page offers it.
-          <ErrorState
-            onRetry={() => void structure.query.refetch()}
-            supportCode={structure.query.error.supportCode}
+        {/* Locked while an attempt is open: what was sent is what may be sent again (comment 8255711139 of #602). */}
+        <fieldset className="flex flex-col gap-6" disabled={locked}>
+          <ScopeFields
+            choices={structure?.choices ?? null}
+            loading={structure?.query.isFetching ?? false}
+            errorOf={errorOf}
+            form={form}
+            values={values}
           />
-        )}
-        <TextField
-          description={t(($) => $.page.structure.routes.editor.validFromHelp)}
-          error={errorOf('validFrom')}
-          form={form}
-          label={t(($) => $.page.structure.routes.editor.validFrom)}
-          name="validFrom"
-          type="date"
-        />
-        {kind !== null && <LevelFields errorOf={errorOf} form={form} kind={kind} values={values} />}
-        {kind !== null && <EscalationFields errorOf={errorOf} form={form} kind={kind} />}
-        <Messages messages={general} />
-        <div className="flex flex-wrap gap-2">
-          <Button aria-busy={save.isPending} disabled={save.isPending} type="submit">
-            {t(($) => $.page.structure.routes.editor.submit)}
-          </Button>
+          {structure?.query.isError && (
+            // The list of employers or groups failed: usePages never asks it again by itself (review 5109460191 of #602), so the page offers it.
+            <ErrorState
+              onRetry={() => void structure.query.refetch()}
+              supportCode={structure.query.error.supportCode}
+            />
+          )}
+          <TextField
+            description={t(($) => $.page.structure.routes.editor.validFromHelp)}
+            error={errorOf('validFrom')}
+            form={form}
+            label={t(($) => $.page.structure.routes.editor.validFrom)}
+            name="validFrom"
+            type="date"
+          />
+          {kind !== null && (
+            <LevelFields errorOf={errorOf} form={form} kind={kind} values={values} />
+          )}
+          {kind !== null && <EscalationFields errorOf={errorOf} form={form} kind={kind} />}
+          <Messages messages={general} />
+          <div>
+            <Button aria-busy={save.isPending} type="submit">
+              {t(($) => $.page.structure.routes.editor.submit)}
+            </Button>
+          </div>
+        </fieldset>
+        <div>
           <Button asChild variant="outline">
             <Link to={ROUTES}>{t(($) => $.page.structure.routes.editor.cancel)}</Link>
           </Button>
@@ -361,7 +521,11 @@ export function RouteEditorPage() {
           role="status"
           tabIndex={-1}
         >
-          {save.isPending ? t(($) => $.page.structure.routes.editor.sending) : ''}
+          {save.isPending
+            ? t(($) => $.page.structure.routes.editor.sending)
+            : checking
+              ? t(($) => $.page.structure.routes.editor.checking)
+              : ''}
         </p>
         {refused?.refusal === 'session' && (
           <div className="rounded-card border border-border p-4">
@@ -386,7 +550,7 @@ export function RouteEditorPage() {
               {t(
                 ($) =>
                   $.page.structure.routes.editor.refused[
-                    refused.refusal as Exclude<Refusal, 'session'>
+                    refused.refusal as Exclude<Refusal | Check, 'session'>
                   ],
               )}
               {refused.supportCode !== null && (
@@ -395,18 +559,19 @@ export function RouteEditorPage() {
                 </span>
               )}
             </p>
-            {keepsAttempt(refused.refusal) && (
-              <div>
+            {attempt !== null && uncertain(refused.refusal) && (
+              <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => {
-                    // The button goes with the failure it retries: the focus waits in the result, where the answer is said.
-                    resultRef.current?.focus();
-                    save.mutate(refused.draft);
+                    send(attempt);
                   }}
                   type="button"
                   variant="outline"
                 >
                   {t(($) => $.page.structure.routes.editor.retry)}
+                </Button>
+                <Button onClick={() => void check(attempt)} type="button" variant="outline">
+                  {t(($) => $.page.structure.routes.editor.check)}
                 </Button>
               </div>
             )}

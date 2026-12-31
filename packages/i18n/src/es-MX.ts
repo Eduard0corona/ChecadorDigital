@@ -4461,7 +4461,7 @@ export const esMX = {
           add: 'Nueva ruta',
           resultLabel: 'Resultado del último cambio',
           saved: 'Se guardó la ruta {{series}}.',
-          savedBefore: 'La ruta ya se había guardado; aquí está en la lista.',
+          savedBefore: 'Ya existe una ruta equivalente; aquí está en la lista.',
         },
         editor: {
           title: 'Nueva ruta',
@@ -4501,6 +4501,8 @@ export const esMX = {
           sending: 'Guardando la ruta…',
           resultLabel: 'Resultado de guardar la ruta',
           retry: 'Intentar de nuevo',
+          check: 'Revisar si se guardó',
+          checking: 'Revisando la ruta…',
           issues: {
             kindMissing: 'Elige el tipo de solicitud.',
             scopeMissing: 'Elige el alcance.',
@@ -4525,9 +4527,16 @@ export const esMX = {
               'Este tipo de solicitud ya tiene una ruta en ese alcance. Un cambio es una versión nueva de esa ruta.',
             notProvisioned:
               'Las rutas de la organización todavía se están preparando. Vuelve a intentarlo más tarde.',
-            running: 'La ruta todavía se está guardando. Intenta de nuevo en unos segundos.',
+            running:
+              'La ruta todavía se está guardando. Intenta de nuevo con lo mismo en unos segundos, o revisa si se guardó; mientras tanto no se puede cambiar.',
             unknown:
-              'No sabemos si la ruta se guardó: no llegó la respuesta. Intenta de nuevo; no se guardará dos veces.',
+              'No sabemos si la ruta se guardó: no llegó la respuesta. Intenta de nuevo con lo mismo (no se guardará dos veces) o revisa si se guardó; mientras tanto no se puede cambiar.',
+            notYet:
+              'Todavía no aparece una ruta de ese tipo en ese alcance, pero el envío anterior aún puede guardarse. Intenta de nuevo con lo mismo para saber qué pasó.',
+            checkFailed:
+              'No se pudo revisar si la ruta se guardó. Intenta de nuevo con lo mismo o revisa otra vez.',
+            different:
+              'Ya hay una ruta de ese tipo en ese alcance, distinta de la que mandaste. Revísala en la lista: un cambio es una versión nueva de ella.',
             other: 'No se pudo guardar la ruta.',
           },
         },
