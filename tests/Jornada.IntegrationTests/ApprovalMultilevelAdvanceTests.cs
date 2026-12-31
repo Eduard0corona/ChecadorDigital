@@ -23,6 +23,8 @@ namespace Jornada.IntegrationTests;
 /// <c>ApprovalStepOpenedV1</c>; the approval of the last level or a rejection ends the flow. <c>Approval.require_distinct_approvers</c> and the approver of
 /// each level are read from the frozen route, never from the policy of the day. A step of 19h decides as before. While <c>OpenApprovalConsumer</c> opens one
 /// level only (until the mark of the cutover, part 4i-3b), the instance of two levels is given by SQL: its revision 0 and the step of level 1 in it.
+/// Part 4i-3b-2 (<c>PA-F2-004-67</c>, option (A) of the owner; <c>SUPUESTO</c> 225 to 227): an approval with changes is final at any level and closes the
+/// instance, and the module of the subject takes it to the worker once.
 /// </summary>
 public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
 {
@@ -49,15 +51,10 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         await FreezeAsync(identity.Database, TestDatabase.TenantB, foreign, TwoLevels(Hr, Hr), flow);
         var events = (await EventsAsync(identity.Database)).Count;
 
-        // SUPUESTO 212: an intermediate level does not approve with changes (the module would never receive them); nothing is written.
+        // SUPUESTO 225 (part 4i-3b-2) replaces the 400 of SUPUESTO 212: a counterproposal of level 1 closes the instance, its own test below
+        // (RN_204_a_counterproposal_at_level_1_of_2_…). The approval of level 1 without changes: not final, and level 2 opens for the user the frozen route
+        // names, in the same instance and revision.
         clock.Now = Decided;
-        var (refused, problem, _) = await ApprovalDecisionTests.DecideAsync(
-            manager, stepId, "approve", new JsonObject { ["changes"] = new JsonObject { ["proposed"] = new JsonObject() } }, Guid.NewGuid(), ifMatch: null);
-        refused.ShouldBe(HttpStatusCode.BadRequest, problem.ToJsonString());
-        problem["errors"]!.AsObject().ContainsKey("changes").ShouldBeTrue(problem.ToJsonString());
-        (await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem()["Status"].ShouldBe("Pending");
-
-        // The approval of level 1: not final, and level 2 opens for the user the frozen route names, in the same instance and revision.
         var (decided, view, _) = await ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", [], Guid.NewGuid(), ifMatch: null);
         decided.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
         var steps = await StepsAsync(identity.Database, correction);
@@ -139,6 +136,153 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
         (Read<ApprovalDecidedV1>(published[0]).Decision, Read<ApprovalDecidedV1>(published[0]).Final).ShouldBe((ApprovalDecision.Rejected, true));
 
         // A step of 19h, without an instance, decides as before (final, one level): ApprovalDecisionTests, unchanged.
+    }
+
+    [Fact]
+    public async Task RN_204_a_counterproposal_at_level_1_of_2_closes_the_instance_final_without_opening_level_2_and_its_module_applies_it_once()
+    {
+        // PA-F2-004-67, option (A) of the owner (31-dic-2026; SUPUESTO 225 and 226): the approval with changes of level 1 is final, publishes its changes
+        // with ApprovalDecidedV1.Final and closes the instance: level 2 never opens, no ApprovalStepOpenedV1, no step of the subject is left pending.
+        await using var setup = await CorrectionAsync();
+        var (identity, api, clock, employee, correction, stepId, boss, manager) = setup;
+        var (adminUser, _) = await AdminAsync(identity, api);
+        var plain = await CopyAsync(identity.Database, stepId, "Level = 1");
+        var flow = await FreezeAsync(identity.Database, TestDatabase.TenantA, stepId, TwoLevels(Manager(boss), Named(adminUser)));
+        var foreign = await ForeignStepAsync(identity.Database, employee);
+        await FreezeAsync(identity.Database, TestDatabase.TenantB, foreign, TwoLevels(Hr, Hr), flow);
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        clock.Now = Decided;
+        var changes = ApprovalDecisionTests.Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T14:50:00.000Z" });
+        var (decided, view, _) = await ApprovalDecisionTests.DecideAsync(
+            manager, stepId, "approve", new JsonObject { ["changes"] = changes }, Guid.NewGuid(), ifMatch: null);
+        decided.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
+        ((string?)view["status"], (bool?)view["withChanges"]).ShouldBe(("Approved", true));
+        var steps = await StepsAsync(identity.Database, correction);
+        Pick(steps.ShouldHaveSingleItem(), "Id", "Level", "Status", "FlowInstanceId", "RouteRevision").ShouldBe([stepId, (byte)1, "Approved", flow, 0]);
+        steps[0]["DecisionPayloadJson"].ShouldNotBeNull();
+        steps.ShouldNotContain(static row => (string?)row["Status"] == "Pending", "no level is left pending");
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantA, flow)).Count.ShouldBe(1, "closing is not a revision");
+
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)], "no ApprovalStepOpenedV1");
+        var final = Read<ApprovalDecidedV1>(published[0]);
+        (final.StepId, final.SubjectId, final.Decision, final.Final).ShouldBe((stepId, correction, ApprovalDecision.Approved, true));
+        final.DecisionPayloadJson.ShouldBe((string?)steps[0]["DecisionPayloadJson"], "the canonical changes the step keeps");
+
+        // SUPUESTO 226: the audit log says, with a code and the levels of the route only, that a counterproposal closed the instance; no nextStepId.
+        var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Single(static entry => entry.Action == "ApprovalApproved");
+        var scope = JsonNode.Parse(audited.ScopeJson!)!.AsObject();
+        ((bool?)scope["withChanges"], (string?)scope["closedBy"], (int?)scope["levelCount"]).ShouldBe((true, "Counterproposal", 2));
+        scope.ContainsKey("nextStepId").ShouldBeFalse();
+        scope.ToJsonString().ShouldNotContain("14:50", Case.Insensitive, "the changes stay in the step, never in the audit log");
+
+        // Delivered, TimeTracking applies it as its module says (RN-187, RN-161): the request withdrawn by the approver and one counterproposal that waits
+        // for the worker, exactly once.
+        var before = (await ApprovalApplicationTests.StepsAsync(identity.Database, correction)).Count;
+        var responded = await CountOfAsync(identity.Database, nameof(CorrectionRespondedV1));
+        var proposed = await CountOfAsync(identity.Database, nameof(CorrectionProposedV1));
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        Pick(await PunchCorrectionAsync(identity.Database, correction), "Status").ShouldBe(["Withdrawn"]);
+        var applied = await ApprovalApplicationTests.StepsAsync(identity.Database, correction);
+        applied.Count.ShouldBe(before + 1);
+        applied.Where(static row => (string?)row["EventType"] == "ApprovedWithChanges").ShouldHaveSingleItem()["ActorRole"].ShouldBe("Approver");
+        (await CounterproposalsAsync(identity.Database, correction)).ShouldBe([("PendingEmployee", new DateTime(2027, 1, 15, 14, 50, 0, DateTimeKind.Utc))]);
+        (await CountOfAsync(identity.Database, nameof(CorrectionRespondedV1))).ShouldBe(responded + 1);
+        (await CountOfAsync(identity.Database, nameof(CorrectionProposedV1))).ShouldBe(proposed + 1);
+        var chain = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count;
+
+        // The same final decision delivered again: still applied once (no event, counterproposal, message nor link of the chain more).
+        await using (var worker = ApprovalInboxTests.Worker(identity.Database, clock))
+        {
+            await ApprovalInboxTests.SendAsync(worker, final);
+        }
+
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        (await ApprovalApplicationTests.StepsAsync(identity.Database, correction)).Count.ShouldBe(applied.Count);
+        (await CounterproposalsAsync(identity.Database, correction)).Count.ShouldBe(1);
+        (await CountOfAsync(identity.Database, nameof(CorrectionRespondedV1))).ShouldBe(responded + 1);
+        (await CountOfAsync(identity.Database, nameof(CorrectionProposedV1))).ShouldBe(proposed + 1);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(chain);
+
+        // SUPUESTO 227 (a gate, not a behaviour of the norm): OpenApprovalV1 of the same subject delivered once more, as a new round would be, opens nothing
+        // today, because the consumer is idempotent by subject (SUPUESTO 204) and the command carries no round (ADR-020); the instance stays closed.
+        var open = (await EventsAsync(identity.Database))
+            .Where(static message => message.Type == nameof(OpenApprovalV1))
+            .Select(static message => Read<OpenApprovalV1>(message))
+            .Single(command => command.SubjectId == correction);
+        await using (var worker = ApprovalInboxTests.Worker(identity.Database, clock))
+        {
+            await ApprovalInboxTests.SendAsync(worker, open);
+            await ApprovalInboxTests.DeliverAsync(worker, identity.Database);
+        }
+
+        Pick((await StepsAsync(identity.Database, correction)).ShouldHaveSingleItem(), "Id", "Status").ShouldBe([stepId, "Approved"]);
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantA, flow)).Count.ShouldBe(1);
+
+        // The step of 19h of another subject, without an instance, is untouched; tenant B, with an instance of the same id, neither.
+        Pick((await StepsAsync(identity.Database, plain)).ShouldHaveSingleItem(), "Status", "FlowInstanceId").ShouldBe(["Pending", null]);
+        (await ForeignStepsAsync(identity.Database, foreign)).ShouldBe([("Pending", "HrOfScope")]);
+        (await SnapshotsAsync(identity.Database, TestDatabase.TenantB, flow)).Count.ShouldBe(1);
+
+        // Control of the same shape: the same level 1 of the same frozen route, approved without changes, is not final and opens level 2.
+        await using var control = await CorrectionAsync();
+        var (identity2, api2, clock2, _, correction2, stepId2, boss2, manager2) = control;
+        var (adminUser2, _) = await AdminAsync(identity2, api2);
+        var flow2 = await FreezeAsync(identity2.Database, TestDatabase.TenantA, stepId2, TwoLevels(Manager(boss2), Named(adminUser2)));
+        var events2 = (await EventsAsync(identity2.Database)).Count;
+        clock2.Now = Decided;
+        var (status2, view2, _) = await ApprovalDecisionTests.DecideAsync(manager2, stepId2, "approve", [], Guid.NewGuid(), ifMatch: null);
+        status2.ShouldBe(HttpStatusCode.OK, view2.ToJsonString());
+        var steps2 = await StepsAsync(identity2.Database, correction2);
+        steps2.Select(static row => $"{row["Level"]}:{row["Status"]}").ShouldBe(["1:Approved", "2:Pending"]);
+        steps2[1]["FlowInstanceId"].ShouldBe(flow2);
+        var published2 = (await EventsAsync(identity2.Database)).Skip(events2).ToList();
+        published2.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1), nameof(ApprovalStepOpenedV1)]);
+        Read<ApprovalDecidedV1>(published2[0]).Final.ShouldBeFalse();
+        var audited2 = (await AuditLogRows.ReadEntriesAsync(identity2.Database, TestDatabase.TenantA)).Single(static entry => entry.Action == "ApprovalApproved");
+        JsonNode.Parse(audited2.ScopeJson!)!.AsObject().ContainsKey("closedBy").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RN_204_a_counterproposal_at_the_last_level_ends_the_flow_as_before_and_its_module_applies_it_once()
+    {
+        // Part 4i-3b-2: at the last level a counterproposal ends the flow as in 4i-3a (final, with its changes); it is not a closure before the last level, so
+        // the audit log has no closedBy. Level 1 approved once by another user, coherent; level 2 (HR) pending.
+        await using var setup = await LevelTwoAsync();
+        await ApprovedAsync(setup, "Approved", Guid.CreateVersion7());
+        var (identity, _, clock, employee, correction, stepId, _, _) = setup.Setup;
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        var changes = ApprovalDecisionTests.Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T14:50:00.000Z" });
+        var (decided, view, _) = await ApprovalDecisionTests.DecideAsync(
+            setup.Admin, stepId, "approve", new JsonObject { ["changes"] = changes }, Guid.NewGuid(), ifMatch: null);
+        decided.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
+        ((bool?)view["withChanges"]).ShouldBe(true);
+        (await StatusAsync(identity.Database, stepId)).ShouldBe("Approved");
+        (await StepsAsync(identity.Database, correction)).Count.ShouldBe(2, "nothing more opens");
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)]);
+        var final = Read<ApprovalDecidedV1>(published[0]);
+        (final.StepId, final.Final, final.DecisionPayloadJson is null).ShouldBe((stepId, true, false));
+        var scope = JsonNode.Parse((await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Single(static entry => entry.Action == "ApprovalApproved").ScopeJson!)!.AsObject();
+        ((bool?)scope["withChanges"]).ShouldBe(true);
+        scope.ContainsKey("closedBy").ShouldBeFalse();
+        scope.ContainsKey("nextStepId").ShouldBeFalse();
+
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        Pick(await PunchCorrectionAsync(identity.Database, correction), "Status").ShouldBe(["Withdrawn"]);
+        (await CounterproposalsAsync(identity.Database, correction)).ShouldHaveSingleItem().Status.ShouldBe("PendingEmployee");
+        var chain = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count;
+        await using (var worker = ApprovalInboxTests.Worker(identity.Database, clock))
+        {
+            await ApprovalInboxTests.SendAsync(worker, final);
+        }
+
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        (await CounterproposalsAsync(identity.Database, correction)).Count.ShouldBe(1);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(chain);
     }
 
     [Fact]
@@ -612,6 +756,27 @@ public sealed class ApprovalMultilevelAdvanceTests(SqlServerFixture sql)
 
     private static async Task<Dictionary<string, object?>> PunchCorrectionAsync(TestDatabase database, Guid correction) =>
         await RowAsync(database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction);
+
+    // How many messages of the type the outbox holds.
+    private static async Task<int> CountOfAsync(TestDatabase database, string type) =>
+        (await EventsAsync(database)).Count(message => message.Type == type);
+
+    // The counterproposals linked to a correction (RN-187: a new correction of the approver), with their status and proposed time.
+    private static async Task<List<(string Status, DateTime? Proposed)>> CounterproposalsAsync(TestDatabase database, Guid correction)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Status, ProposedOccurredAtUtc FROM [time].PunchCorrection WHERE ParentCorrectionId = @id;";
+        command.Parameters.AddWithValue("@id", correction);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        List<(string, DateTime?)> rows = [];
+        while (await reader.ReadAsync(Token))
+        {
+            rows.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1)));
+        }
+
+        return rows;
+    }
 
     private static async Task<int> NotesAsync(TestDatabase database)
     {

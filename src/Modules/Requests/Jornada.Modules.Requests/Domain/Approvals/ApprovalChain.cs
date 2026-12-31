@@ -38,9 +38,16 @@ internal enum StepActor
 /// <summary>What a decision of a step does to its chain (RN-204).</summary>
 /// <param name="Result">The decision that ends the chain; null when it goes on.</param>
 /// <param name="NextLevel">The level that opens; null when the chain ends.</param>
-internal sealed record ChainOutcome(ApprovalDecision? Result, byte? NextLevel)
+/// <param name="ClosedByCounterproposal">
+/// Whether an approval with changes (a counterproposal) ended the chain before its last level (part 4i-3b-2, <c>PA-F2-004-67</c> option (A)): the levels after
+/// it never open.
+/// </param>
+internal sealed record ChainOutcome(ApprovalDecision? Result, byte? NextLevel, bool ClosedByCounterproposal = false)
 {
-    /// <summary>Whether the decision ends the chain (<c>ApprovalDecidedV1.Final</c>): a rejection at any level or the approval of the last one.</summary>
+    /// <summary>
+    /// Whether the decision ends the chain (<c>ApprovalDecidedV1.Final</c>): a rejection at any level, the approval of the last one or an approval with
+    /// changes at any level.
+    /// </summary>
     public bool Final => Result is not null;
 }
 
@@ -59,10 +66,16 @@ internal static class ApprovalChain
 
     /// <summary>
     /// What the decision of <paramref name="level"/> of a route of <paramref name="levelCount"/> levels does (RN-204): a rejection ends the chain rejected;
-    /// the approval of the last level ends it approved and produces the effects; any other approval opens the next level.
+    /// the approval of the last level ends it approved and produces the effects; an approval with changes (a counterproposal) at any level ends it approved
+    /// too, and the module of the subject takes the changes to the worker (part 4i-3b-2, <c>PA-F2-004-67</c> option (A): if another approval is needed
+    /// later, the module opens a new round with <c>OpenApprovalV1</c>, another instance); any other approval opens the next level.
     /// </summary>
+    /// <param name="level">The level decided.</param>
+    /// <param name="levelCount">The levels of the route.</param>
+    /// <param name="decision">The decision.</param>
+    /// <param name="withChanges">Whether it approves with changes; a rejection never carries them, so it is ignored there.</param>
     /// <exception cref="ArgumentOutOfRangeException">A level outside the route.</exception>
-    public static ChainOutcome AfterDecision(byte level, int levelCount, ApprovalDecision decision)
+    public static ChainOutcome AfterDecision(byte level, int levelCount, ApprovalDecision decision, bool withChanges = false)
     {
         if (level < 1 || level > levelCount)
         {
@@ -73,6 +86,7 @@ internal static class ApprovalChain
         {
             ApprovalDecision.Rejected => new ChainOutcome(ApprovalDecision.Rejected, null),
             ApprovalDecision.Approved when level == levelCount => new ChainOutcome(ApprovalDecision.Approved, null),
+            ApprovalDecision.Approved when withChanges => new ChainOutcome(ApprovalDecision.Approved, null, ClosedByCounterproposal: true),
             ApprovalDecision.Approved => new ChainOutcome(null, (byte)(level + 1)),
             _ => throw new ArgumentOutOfRangeException(nameof(decision), decision, "A decision of the port."),
         };

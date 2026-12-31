@@ -112,7 +112,8 @@ internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand
 /// transaction: the step <c>Approved</c> or <c>Rejected</c> with who, when, the <c>changes</c> and the comment (<c>req.RequestNote</c>, apart, with its
 /// commitment), <see cref="ApprovalDecidedV1"/> for the module of the subject and the entry of the audit log, last. A step without an instance is the only
 /// level of its route (19h): its decision is final. A step of an instance of a frozen route (part 4i-3a) follows <see cref="ApprovalChain.AfterDecision"/>
-/// over the levels of the current revision: a rejection or the approval of the last level is final; any other approval is not (<c>Final = false</c>) and
+/// over the levels of the current revision: a rejection, the approval of the last level or an approval with changes at any level (a counterproposal, which
+/// closes the instance: part 4i-3b-2, <c>PA-F2-004-67</c> option (A)) is final; any other approval is not (<c>Final = false</c>) and
 /// opens, in the same transaction and under the lock of the subject, the step of the next level for the approver the frozen route keeps, checked again
 /// (<see cref="FrozenRouteAdvance"/>), with <see cref="ApprovalStepOpenedV1"/>. Every step, with or without an instance, is decided under the lock of its
 /// subject, once admitted by its reach (a step out of it is 404 at once, without waiting), and read again under it before any check, its reach included;
@@ -163,6 +164,9 @@ internal sealed class DecideApprovalHandler(
 
     /// <summary>The action of 06 ENT-AuditEntry for a rejected step.</summary>
     public const string RejectedAction = "ApprovalRejected";
+
+    /// <summary>The code of the audit log for an instance a counterproposal closed before its last level (part 4i-3b-2, <c>closedBy</c>).</summary>
+    public const string CounterproposalClosure = "Counterproposal";
 
     // 07 Instant: UTC with milliseconds and Z.
     private static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
@@ -253,17 +257,13 @@ internal sealed class DecideApprovalHandler(
             return Error.Forbidden(ConflictOfInterest, "Ya decidiste un nivel anterior de esta solicitud: otra persona debe resolver este.");
         }
 
-        // RN-204 (part 4i-3a): what the decision does to the chain of the frozen route; a step without an instance is its only level (19h).
+        // RN-204 (part 4i-3a): what the decision does to the chain of the frozen route; a step without an instance is its only level (19h). Part 4i-3b-2
+        // (PA-F2-004-67, option (A) of the owner; SUPUESTO 225, which replaces 212): an approval with changes is final at any level and closes the instance,
+        // so its changes reach the module of the subject with ApprovalDecidedV1.Final; the later levels never open and no step of it is left pending.
+        var withChanges = command.Changes is { ValueKind: JsonValueKind.Object };
         var outcome = route is null
             ? new ChainOutcome(command.Decision, null)
-            : ApprovalChain.AfterDecision(step.Level, levelCount, command.Decision);
-
-        // SUPUESTO 212: the changes of an approval go to the module only with the final decision (ApprovalDecidedV1.Final), so an intermediate level that
-        // approved with changes would lose them; until the counterproposal freezes the route again (RN-204, part 4i-3b) only the last level approves with them.
-        if (!outcome.Final && command.Changes is { ValueKind: JsonValueKind.Object })
-        {
-            return Error.InvalidField(ChangesField, ErrorCodes.ValidationFailed, "Solo el último nivel de la ruta puede aprobar con otro valor.");
-        }
+            : ApprovalChain.AfterDecision(step.Level, levelCount, command.Decision, withChanges);
 
         if (command.IfMatch is not null && !Matches(command.IfMatch, step.RowVersion))
         {
@@ -274,7 +274,7 @@ internal sealed class DecideApprovalHandler(
         var type = Enum.Parse<ApprovalSubjectType>(step.SubjectType);
         var validator = validators.SingleOrDefault(candidate => candidate.SubjectType == type)
             ?? throw new InvalidOperationException($"No module validates the decisions about subjects of type {type}.");
-        var changes = command.Changes is { ValueKind: JsonValueKind.Object } given ? given : (JsonElement?)null;
+        var changes = withChanges ? command.Changes : null;
         var verdict = await validator.ValidateAsync(new ApprovalSubjectDecision(step.SubjectId, command.Decision, changes), cancellationToken).ConfigureAwait(false);
         if (verdict.Refusal is { } refusal)
         {
@@ -337,6 +337,13 @@ internal sealed class DecideApprovalHandler(
         {
             // Part 4i-3a: the step of the next level this decision opened, only an id.
             scope["nextStepId"] = opened.Id.ToString("D");
+        }
+
+        if (outcome.ClosedByCounterproposal)
+        {
+            // Part 4i-3b-2 (SUPUESTO 226): a counterproposal closed the instance before its last level, only a code and the levels of the route (D26).
+            scope["closedBy"] = CounterproposalClosure;
+            scope["levelCount"] = levelCount;
         }
 
         await audit.RecordAsync(
