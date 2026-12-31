@@ -261,7 +261,7 @@ export const mandatoryCount = (kind: string) =>
  * name nor id of the route (part 4k-3, recommendation of the authorized assistant of Eduardo, comment 8260033446 of #603): the history outlives the
  * epoch of the session (the router is outside the tree of each epoch), so it never carries a label of a tenant; and the list consumes it once.
  */
-export type RouteSaved = 'saved' | 'before' | 'equivalent' | 'equivalentLater';
+export type RouteSaved = 'saved' | 'before' | 'equivalent' | 'equivalentLater' | 'unchanged';
 
 export function routeSavedOf(state: unknown): RouteSaved | null {
   const saved =
@@ -271,7 +271,8 @@ export function routeSavedOf(state: unknown): RouteSaved | null {
   return saved === 'saved' ||
     saved === 'before' ||
     saved === 'equivalent' ||
-    saved === 'equivalentLater'
+    saved === 'equivalentLater' ||
+    saved === 'unchanged'
     ? saved
     : null;
 }

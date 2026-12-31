@@ -56,6 +56,9 @@ export function useFrozenAttempt<A extends FrozenAttempt>() {
     !isRetired(queryClient) &&
     current.current.attempt?.id === one.id &&
     current.current.epoch === one.epoch;
+  /** Whether the page and the epoch an action started in are still here, when no attempt is open (a reload after a definite refusal). */
+  const isLive = (started: string) =>
+    current.current.mounted && !isRetired(queryClient) && current.current.epoch === started;
   /** Opens one, unless one is open already: false then (a double click, or a new body while one is frozen, sends nothing). */
   const open = (make: (epoch: string) => A): A | null => {
     if (current.current.attempt !== null) {
@@ -91,7 +94,7 @@ export function useFrozenAttempt<A extends FrozenAttempt>() {
     await navigate(ROUTES, { state: { routeSaved: saved } });
   };
 
-  return { epoch, attempt, phaseRef, isCurrent, open, end, leave };
+  return { epoch, attempt, phaseRef, isCurrent, isLive, open, end, leave };
 }
 
 /** The kind and the scope of a series, as the filters of `GET /approval-routes`. */

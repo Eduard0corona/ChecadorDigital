@@ -431,6 +431,131 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
     expect(puts(sent).map((one) => one.headers.get('If-Match'))).toEqual(['W/"v1"', 'W/"v1"']);
   });
 
+  it('does not say a new intent with another body was saved because the one before was', async () => {
+    const user = userEvent.setup();
+    const { sent, router, store } = renderVersion(admin, (n) => (n === 1 ? 'lose' : 'api'));
+    await fill(user);
+    await submit(user);
+    await user.click(await alertButton('Recargar'));
+    await waitFor(() => {
+      expect(windowBox()).toBeEnabled();
+    });
+    // The first one commits late; the new one, with another window, gets 409 InvalidStateTransition.
+    successor(store, sentDraft);
+    await fill(user);
+    await user.clear(windowBox());
+    await user.type(windowBox(), '3:00');
+    await submit(user);
+
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(alert).toHaveTextContent(
+        'Ya existe una versión equivalente a tu envío anterior; esta, distinta, no se guardó.',
+      );
+    });
+    expect(router.state.location.pathname).toBe(EDIT);
+    expect(windowBox()).toBeDisabled();
+    expect(within(alert).getByRole('button', { name: 'Recargar' })).toBeVisible();
+    expect(puts(sent)).toHaveLength(2);
+  });
+
+  it.each([
+    ['the version it replaced, the same day and body (nothing written)', 'unchanged'],
+    ['a shape it did not expect', 'unexpected'],
+  ] as const)('reads a 200 with %s without saying it saved a version', async (_case, what) => {
+    const user = userEvent.setup();
+    const { sent, router } = renderVersion(admin, () => ({
+      status: 200,
+      body:
+        what === 'unchanged'
+          ? { ...v1, ...sentDraft }
+          : { ...v1, ...sentDraft, id: 'r9', version: 5 },
+    }));
+    await fill(user);
+    await submit(user);
+
+    if (what === 'unchanged') {
+      await backAtList(router, 'No hubo cambios; la versión ya existe.');
+      expect(seriesReads(sent)).toHaveLength(0);
+    } else {
+      // Nothing written there: the series read for the frozen intent says it is not known.
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+      expect(router.state.location.pathname).toBe(EDIT);
+      expect(seriesReads(sent)).toHaveLength(2);
+    }
+
+    expect(puts(sent)).toHaveLength(1);
+  });
+
+  /** Vacation of the whole organization: another series. */
+  const t1 = {
+    ...v1,
+    id: 't1',
+    subjectKind: 'Vacation',
+    scopeType: 'Tenant',
+    scopeId: null,
+    levels: [{ level: 1, assignee: 'DirectManager' }],
+    escalation: {
+      mode: 'Escalation',
+      window: 'PT48H',
+      clock: 'Business',
+      destinations: ['HrOfScope'],
+    },
+    etag: 'W/"t1"',
+  } as unknown as ApprovalRouteView;
+
+  it.each([
+    ['with the base read', 'read'],
+    ['with the PUT of the first one still pending', 'put'],
+    ['with the reading of its series still pending', 'series'],
+  ] as const)('starts over when the address names another route, %s', async (_case, pending) => {
+    const user = userEvent.setup();
+    const gate = barrier();
+    const { sent, router } = renderVersion(
+      admin,
+      (n) =>
+        n > 1 ? 'api' : pending === 'put' ? gate.held : pending === 'series' ? 'lose' : 'api',
+      {
+        initial: [v1, t1],
+        series: async (search) => {
+          if (pending === 'series' && search.get('subjectKind') === 'Overtime') {
+            await gate.held;
+          }
+
+          return undefined;
+        },
+      },
+    );
+    expect(await screen.findByText(/^Horas extra/)).toBeVisible();
+    if (pending !== 'read') {
+      await fill(user);
+      await submit(user);
+      await waitFor(() => {
+        expect(puts(sent)).toHaveLength(1);
+      });
+    }
+
+    await router.navigate(`${ROUTES}/t1/version`);
+    expect(await screen.findByText(/^Vacaciones · Toda la organización/)).toBeVisible();
+    await waitFor(() => {
+      expect(windowBox()).toHaveValue('48:00');
+    });
+    expect(windowBox()).toBeEnabled();
+    gate.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The answer of the first route says nothing here and navigates nowhere.
+    expect(router.state.location.pathname).toBe(`${ROUTES}/t1/version`);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Vigente desde/), { target: { value: '2027-03-01' } });
+    await submit(user);
+    await backAtList(router, SAVED);
+    expect(puts(sent).map((one) => one.path)).toEqual([
+      ...(pending === 'read' ? [] : [`${LIST}/r1`]),
+      `${LIST}/t1`,
+    ]);
+  });
+
   it('reads the series for the uncertain intent when the new one gets a 409 or 412', async () => {
     const user = userEvent.setup();
     const { sent, router, store } = renderVersion(admin, (n) => (n === 1 ? 'lose' : 'api'));
@@ -486,7 +611,15 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
 
       // A definite refusal of the new intent is said as it is and unlocks the form, without reading the series.
       if (reply.status === 409) {
-        expect(await screen.findByRole('alert')).toHaveTextContent('Elige otro día.');
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('Elige otro día.');
+        // The uncertain intent before is not hidden, and "Recargar" is a way out (comment 8263284424 of #604).
+        expect(alert).toHaveTextContent('todavía no sabemos si tu envío anterior se guardó');
+        expect(windowBox()).toBeEnabled();
+        await user.click(within(alert).getByRole('button', { name: 'Recargar' }));
+        await waitFor(() => {
+          expect(windowBox()).toHaveValue('1:30');
+        });
       } else {
         await waitFor(() => {
           expect(screen.getByLabelText(/^Vigente desde/)).toHaveAccessibleDescription(

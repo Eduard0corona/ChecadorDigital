@@ -29,6 +29,7 @@ const SAVED = {
   before: 'savedBefore',
   equivalent: 'equivalent',
   equivalentLater: 'equivalentLater',
+  unchanged: 'unchanged',
 } as const satisfies Record<RouteSaved, string>;
 
 /**

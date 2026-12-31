@@ -75,7 +75,7 @@ function refusalOf(error: ApiProblem): Refusal | 'uncertain' {
  * What reading the series again said about an intent whose answer is uncertain (`PA-F2-004-70` (a)): not there yet (it may still be on its way), the
  * reading failed or was incomplete, or another version follows the one it replaced. An equivalent one ends it at the list.
  */
-type Check = 'notYet' | 'checkFailed' | 'different';
+type Check = 'notYet' | 'checkFailed' | 'different' | 'earlierSaved';
 type Outcome = Check | 'equivalent' | 'equivalentLater';
 
 /**
@@ -121,7 +121,34 @@ function judge(series: readonly ApprovalRouteView[], intent: Intent): Outcome {
 const unknown = (refusal: Refusal | Check) => refusal === 'notYet' || refusal === 'checkFailed';
 /** Whether the version read is no longer the last one: only "Recargar" follows, with the form locked. */
 const outdated = (refusal: Refusal | Check) =>
-  refusal === 'stale' || refusal === 'replaced' || refusal === 'different';
+  refusal === 'stale' ||
+  refusal === 'replaced' ||
+  refusal === 'different' ||
+  refusal === 'earlierSaved';
+
+/**
+ * What a 200 says of the intent (recommendation of the authorized assistant of Eduardo, comment 8263284424 of #604): its expected successor (another
+ * id, the next number, the same series, day and body) is saved; the version it replaced, with the same day and body, is `SaveAsync` repeating the last
+ * version without writing anything; any other shape is not taken as written, and the series is read for the frozen intent.
+ */
+function answerOf(view: ApprovalRouteView, intent: Intent): 'saved' | 'unchanged' | 'check' {
+  const same =
+    view.subjectKind === intent.series.subjectKind &&
+    view.scopeType === intent.series.scopeType &&
+    view.scopeId === intent.series.scopeId &&
+    view.validFrom === intent.draft.validFrom &&
+    canonical(view.levels) === canonical(intent.draft.levels) &&
+    canonical(view.escalation) === canonical(intent.draft.escalation);
+  if (!same) {
+    return 'check';
+  }
+
+  if (view.id === intent.predecessor.id) {
+    return Number(view.version) === intent.predecessor.version ? 'unchanged' : 'check';
+  }
+
+  return Number(view.version) === intent.predecessor.version + 1 ? 'saved' : 'check';
+}
 
 /**
  * UX-094, "Rutas", the next version of a route (RF-ADM-009, RN-200, RN-203; BLK-F2-004 part 4k-2b; 07: PUT /approval-routes/{routeId} with
@@ -134,17 +161,26 @@ const outdated = (refusal: Refusal | Check) =>
  * only after "Recargar", with the etag read then. The close is the one of part 4k-2 (comment 8256380351 of #602).
  */
 export function RouteVersionPage() {
+  const { routeId = '' } = useParams();
+  // One editor per route (comment 8263284424 of #604): from one `:routeId` to another, React Router keeps the page, so the key mounts a new editor, with
+  // its own base, form, uncertain intent and phase; the one left counts as unmounted, and its late answers say nothing and navigate nowhere.
+  return <RouteVersionEditor key={routeId} routeId={routeId} />;
+}
+
+function RouteVersionEditor({ routeId }: { routeId: string }) {
   const { t } = useTranslation();
   const headingId = useId();
-  const { routeId = '' } = useParams();
   const queryClient = useQueryClient();
   const { query, items } = useAllRoutes();
-  const { attempt, phaseRef, isCurrent, open, end, leave } = useFrozenAttempt<Intent>();
+  const { epoch, attempt, phaseRef, isCurrent, isLive, open, end, leave } =
+    useFrozenAttempt<Intent>();
   // The version this page replaces, fixed once read whole, so a reading in the background never changes it under the person; "Recargar" reads it again.
   const [base, setBase] = useState<ApprovalRouteView | null>(null);
   const [refused, setRefused] = useState<{
     refusal: Refusal | Check;
     supportCode: string | null;
+    // A definite refusal of a new intent while the one before is still uncertain: it is said too, never hidden.
+    earlierUncertain?: boolean;
   } | null>(null);
   const [checking, setChecking] = useState(false);
   const [general, setGeneral] = useState<string[]>([]);
@@ -210,8 +246,13 @@ export function RouteVersionPage() {
     setChecking(false);
     if (outcome === 'equivalent' || outcome === 'equivalentLater') {
       uncertainIntent.current = null;
-      await leave(owner, outcome satisfies RouteSaved);
-      return;
+      // An equivalent of the intent before says nothing of a new one with another body: that one was refused, and is not said as saved.
+      if (intent === owner || canonical(intent.draft) === canonical(owner.draft)) {
+        await leave(owner, outcome satisfies RouteSaved);
+        return;
+      }
+
+      outcome = 'earlierSaved';
     }
 
     if (outcome === 'different') {
@@ -227,10 +268,21 @@ export function RouteVersionPage() {
       approvalRoutesCreateVersion(one.predecessor.id, one.draft, {
         headers: { 'If-Match': one.predecessor.etag },
       }),
-    onSuccess: async (_view, one) => {
-      if (isCurrent(one)) {
-        await leave(one, 'saved');
+    onSuccess: async (view, one) => {
+      if (!isCurrent(one)) {
+        return;
       }
+
+      const said = answerOf(view, one);
+      if (said === 'check') {
+        // Never retried: the series says whether it was written.
+        phaseRef.current = 'idle';
+        uncertainIntent.current = one;
+        await check(one, one);
+        return;
+      }
+
+      await leave(one, said);
     },
     onError: async (error, one) => {
       if (!isCurrent(one)) {
@@ -262,7 +314,11 @@ export function RouteVersionPage() {
         return;
       }
 
-      setRefused({ refusal, supportCode: refusal === 'other' ? error.supportCode : null });
+      setRefused({
+        refusal,
+        supportCode: refusal === 'other' ? error.supportCode : null,
+        earlierUncertain: earlier !== null,
+      });
       resultRef.current?.focus();
     },
   });
@@ -308,6 +364,7 @@ export function RouteVersionPage() {
   /** Reads the routes again and starts over from the last version read now, with its etag: the intent of before ends here (it is never resent). */
   const reload = async () => {
     const one = attempt;
+    const started = epoch;
     if (phaseRef.current !== 'idle') {
       return;
     }
@@ -316,7 +373,8 @@ export function RouteVersionPage() {
     setRefused(null);
     resultRef.current?.focus();
     await queryClient.invalidateQueries({ queryKey: getApprovalRoutesListQueryKey() });
-    if (one !== null && !isCurrent(one)) {
+    // After a definite refusal there is no intent open: the page and its epoch are checked instead.
+    if (one === null ? !isLive(started) : !isCurrent(one)) {
       return;
     }
 
@@ -451,9 +509,14 @@ export function RouteVersionPage() {
               </span>
             )}
           </p>
-          {attempt !== null && (unknown(refused.refusal) || outdated(refused.refusal)) && (
+          {refused.earlierUncertain === true && (
+            <p>{t(($) => $.page.structure.routes.nextVersion.earlierUncertain)}</p>
+          )}
+          {/* A first day refused may also be another version saved at the same time (the collision of `SaveAsync`): "Recargar" is the way out. */}
+          {((attempt !== null && (unknown(refused.refusal) || outdated(refused.refusal))) ||
+            refused.refusal === 'dateConflict') && (
             <div className="flex flex-wrap gap-2">
-              {unknown(refused.refusal) && (
+              {attempt !== null && unknown(refused.refusal) && (
                 <Button
                   onClick={() => {
                     const earlier = uncertainIntent.current ?? attempt;

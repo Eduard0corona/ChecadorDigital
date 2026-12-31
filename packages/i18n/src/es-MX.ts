@@ -4465,6 +4465,7 @@ export const esMX = {
           equivalent: 'La versión equivalente ya existe; aquí está en la lista.',
           equivalentLater:
             'La versión equivalente ya existe, y la ruta ya tiene versiones posteriores; aquí están en la lista.',
+          unchanged: 'No hubo cambios; la versión ya existe.',
           nextVersion: 'Nueva versión',
           nextVersionOf: 'Nueva versión de {{series}}',
         },
@@ -4558,6 +4559,8 @@ export const esMX = {
           sending: 'Guardando la versión…',
           checking: 'Revisando la ruta…',
           resultLabel: 'Resultado de guardar la versión',
+          earlierUncertain:
+            'Además, todavía no sabemos si tu envío anterior se guardó. Recarga para revisar la ruta antes de mandar otra.',
           checkAgain: 'Revisar otra vez',
           reload: 'Recargar',
           refused: {
@@ -4569,7 +4572,9 @@ export const esMX = {
             replaced:
               'Esta versión ya tiene una posterior. Recarga para crear la nueva sobre la última; no se guardó nada.',
             dateConflict:
-              'La nueva versión debe empezar después del primer día de la que reemplaza. Elige otro día.',
+              'La nueva versión debe empezar después del primer día de la que reemplaza. Elige otro día. Si otra versión de esta ruta se guardó al mismo tiempo, recarga para revisarla antes de mandar otra.',
+            earlierSaved:
+              'Ya existe una versión equivalente a tu envío anterior; esta, distinta, no se guardó. Recarga para revisar la ruta antes de mandar otra.',
             notYet:
               'No sabemos si la versión se guardó: no llegó la respuesta y todavía no aparece; el envío puede seguir en camino. No se volverá a mandar. Revisa otra vez, o recarga para revisar la ruta antes de mandar otra.',
             checkFailed:
