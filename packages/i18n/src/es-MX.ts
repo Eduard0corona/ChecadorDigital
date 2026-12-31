@@ -4563,6 +4563,10 @@ export const esMX = {
             'Además, todavía no sabemos si tu envío anterior se guardó. Recarga para revisar la ruta antes de mandar otra.',
           earlierFound:
             'Ya existe una versión equivalente a tu envío anterior; aquí está la ruta como está ahora.',
+          earlierGone:
+            'Tu envío anterior no se guardó: la ruta ya tiene otra versión después de la que reemplazaba. Aquí está la ruta como está ahora.',
+          earlierStillUncertain:
+            'Todavía no sabemos si tu envío anterior se guardó: aún no aparece en la ruta. Revísala y recarga otra vez antes de mandar otra.',
           checkAgain: 'Revisar otra vez',
           reload: 'Recargar',
           refused: {

@@ -101,14 +101,17 @@ interface Intent extends FrozenAttempt {
  * successor from that day with the same levels and escalation. It never says who wrote it; a later version is said.
  */
 function judge(series: readonly ApprovalRouteView[], intent: Intent): Outcome {
+  // A reading without the version it replaced, with it under another number, or with it closed and no successor proves nothing: it is incomplete or
+  // inconsistent (a scope revoked, a partial paging), never a conflict, which only an immediate successor that differs proves (recommendation of
+  // the authorized assistant of Eduardo, comment 8265059810 of #604).
   const replaced = series.find((one) => one.id === intent.predecessor.id);
   if (replaced === undefined || Number(replaced.version) !== intent.predecessor.version) {
-    return 'different';
+    return 'checkFailed';
   }
 
   const next = series.find((one) => Number(one.version) === intent.predecessor.version + 1);
   if (next === undefined) {
-    return replaced.validTo === null ? 'notYet' : 'different';
+    return replaced.validTo === null ? 'notYet' : 'checkFailed';
   }
 
   const same =
@@ -191,8 +194,11 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
     earlierUncertain?: boolean;
   } | null>(null);
   const [checking, setChecking] = useState(false);
-  // After "Recargar": the series read then holds an equivalent of the uncertain intent before (neutral, without saying who wrote it).
-  const [earlierFound, setEarlierFound] = useState(false);
+  // What "Recargar" learnt of the uncertain intent before, said neutral without locking (findings 5112324302 and 5112552423 of the review of #604):
+  // an equivalent exists (without saying who wrote it), another version follows the one it replaced (so it was not written), or still not there.
+  const [earlierAfterReload, setEarlierAfterReload] = useState<
+    'found' | 'gone' | 'uncertain' | null
+  >(null);
   const [general, setGeneral] = useState<string[]>([]);
   const resultRef = useRef<HTMLParagraphElement>(null);
   // The last intent of this page whose answer was uncertain and is not known yet: a later 409 or 412 reads the series for it.
@@ -227,7 +233,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
   const scopeLabel = useScopeLabel(targets);
 
   /** Reads the series for `intent` while `owner` is the attempt of now; an equivalent version ends it at the list, anything else keeps it locked. */
-  const check = async (intent: Intent, owner: Intent) => {
+  const check = async (intent: Intent, owner: Intent, ownRefusal?: Refusal) => {
     if (phaseRef.current !== 'idle') {
       return;
     }
@@ -267,6 +273,18 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
 
     if (outcome === 'different') {
       uncertainIntent.current = null;
+    }
+
+    if (intent !== owner && outcome !== 'earlierSaved') {
+      // The intent before, read for a new one that got a 412 or a later version: the new one was refused for sure, and is said so (its own refusal);
+      // the one before is said uncertain while it still is (finding 5112552423 of the review of #604), never as if it were the new one.
+      phaseRef.current = 'idle';
+      setRefused({
+        refusal: ownRefusal ?? 'stale',
+        supportCode: null,
+        earlierUncertain: uncertainIntent.current !== null,
+      });
+      return;
     }
 
     phaseRef.current = 'idle';
@@ -312,7 +330,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
       // `EffectiveDateConflict`, a 400) says nothing of it and is said as it is (finding MAJOR 5112038535 of the review of #604). The uncertain intent is
       // kept until a reading resolves it, so a later 412 still reconciles it.
       if (earlier !== null && (refusal === 'stale' || refusal === 'replaced')) {
-        await check(earlier, one);
+        await check(earlier, one, refusal);
         return;
       }
 
@@ -372,7 +390,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
 
     phaseRef.current = 'sending';
     setRefused(null);
-    setEarlierFound(false);
+    setEarlierAfterReload(null);
     setGeneral([]);
     resultRef.current?.focus();
     save.mutate(one);
@@ -408,7 +426,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
         ? null
         : { subjectKind: base.subjectKind, scopeType: base.scopeType, scopeId: base.scopeId });
     let fresh: ApprovalRouteView | null = null;
-    let found = false;
+    let learnt: 'found' | 'gone' | 'uncertain' | null = null;
     if (key !== null) {
       try {
         const series = await readSeries(key, alive);
@@ -421,10 +439,24 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
             last === null || Number(version.version) > Number(last.version) ? version : last,
           null,
         );
-        if (earlier !== null) {
-          const outcome = judge(series, earlier);
-          found = outcome === 'equivalent' || outcome === 'equivalentLater';
-          if (found || outcome === 'different') {
+        const outcome = earlier === null ? null : judge(series, earlier);
+        // The reading and the base are checked before anything of the intent is forgotten (comment 8265059810 of #604): a series without the version
+        // the page had, or one that concludes nothing of the intent, is taken as incomplete.
+        if (
+          (base !== null && !series.some((one) => one.id === base.id)) ||
+          outcome === 'checkFailed'
+        ) {
+          fresh = null;
+        }
+
+        if (earlier !== null && fresh !== null && outcome !== null) {
+          learnt =
+            outcome === 'equivalent' || outcome === 'equivalentLater'
+              ? 'found'
+              : outcome === 'different'
+                ? 'gone'
+                : 'uncertain';
+          if (learnt !== 'uncertain') {
             uncertainIntent.current = null;
           }
         }
@@ -440,12 +472,16 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
     if (fresh === null) {
       // Incomplete: nothing changes; "Recargar" may be tried again.
       phaseRef.current = 'idle';
-      setRefused({ refusal: 'reloadFailed', supportCode: null });
+      setRefused({
+        refusal: 'reloadFailed',
+        supportCode: null,
+        earlierUncertain: uncertainIntent.current !== null,
+      });
       return;
     }
 
     setBase(fresh);
-    setEarlierFound(found);
+    setEarlierAfterReload(learnt);
     end();
   };
 
@@ -542,9 +578,13 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
           ? t(($) => $.page.structure.routes.nextVersion.sending)
           : checking
             ? t(($) => $.page.structure.routes.nextVersion.checking)
-            : earlierFound
+            : earlierAfterReload === 'found'
               ? t(($) => $.page.structure.routes.nextVersion.earlierFound)
-              : ''}
+              : earlierAfterReload === 'gone'
+                ? t(($) => $.page.structure.routes.nextVersion.earlierGone)
+                : earlierAfterReload === 'uncertain'
+                  ? t(($) => $.page.structure.routes.nextVersion.earlierStillUncertain)
+                  : ''}
       </p>
       {refused?.refusal === 'session' && (
         <div className="rounded-card border border-border p-4">

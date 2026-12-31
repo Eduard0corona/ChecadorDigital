@@ -562,6 +562,128 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
     },
   );
 
+  it.each([
+    ['still not there', 'notYet'],
+    ['another version followed the one it replaced', 'different'],
+  ] as const)(
+    'says, without locking, what "Recargar" learnt of the uncertain intent before: %s',
+    async (_case, what) => {
+      const user = userEvent.setup();
+      const { sent, store } = renderVersion(admin, (n) =>
+        n === 1 ? 'lose' : problem(409, 'EffectiveDateConflict'),
+      );
+      await fill(user);
+      await submit(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+      if (what === 'different') {
+        successor(store, { ...sentDraft, validFrom: '2027-02-01' });
+      }
+
+      await user.click(await alertButton('Recargar'));
+      await waitFor(() => {
+        expect(windowBox()).toBeEnabled();
+      });
+      const status = screen.getByRole('status', { name: 'Resultado de guardar la versión' });
+      expect(status).toHaveTextContent(
+        what === 'notYet'
+          ? 'Todavía no sabemos si tu envío anterior se guardó'
+          : 'Tu envío anterior no se guardó: la ruta ya tiene otra versión',
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // The next refusal says the one before only while it is still uncertain.
+      await fill(user);
+      await submit(user);
+      expect(await screen.findByText(/Elige otro día\./)).toBeVisible();
+      expect(screen.queryByText(/todavía no sabemos si tu envío anterior se guardó/) !== null).toBe(
+        what === 'notYet',
+      );
+      expect(puts(sent)).toHaveLength(2);
+    },
+  );
+
+  /** Readings that conclude nothing of the intent (comment 8265059810 of #604): empty, without the version replaced, or with it closed and alone. */
+  const inconclusive = {
+    empty: [],
+    withoutPredecessor: [{ ...v1, id: 'r7', version: 7, validFrom: '2026-09-01' }],
+    closedAlone: [{ ...v1, validTo: '2027-03-01' }],
+  } as const;
+  const pageOf = (items: readonly unknown[]): Reply => ({
+    status: 200,
+    body: { items, nextCursor: null },
+  });
+
+  it.each(Object.keys(inconclusive) as (keyof typeof inconclusive)[])(
+    'keeps the uncertain intent when "Revisar otra vez" reads a series that concludes nothing: %s',
+    async (which) => {
+      const user = userEvent.setup();
+      let reads = 0;
+      const { sent } = renderVersion(admin, () => 'lose', {
+        series: () => {
+          reads += 1;
+          return reads > 2 ? pageOf(inconclusive[which]) : undefined;
+        },
+      });
+      await fill(user);
+      await submit(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+      await user.click(await alertButton('Revisar otra vez'));
+
+      // Not a conflict: the answer is still unknown, with "Revisar otra vez" and the form locked.
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(alert).toHaveTextContent('no se pudo leer completa la ruta');
+      });
+      expect(alert).not.toHaveTextContent(DIFFERENT);
+      expect(within(alert).getByRole('button', { name: 'Revisar otra vez' })).toBeVisible();
+      expect(windowBox()).toBeDisabled();
+      expect(puts(sent)).toHaveLength(1);
+    },
+  );
+
+  it.each(Object.keys(inconclusive) as (keyof typeof inconclusive)[])(
+    'keeps the base and the uncertain intent when "Recargar" reads a series that concludes nothing: %s',
+    async (which) => {
+      const user = userEvent.setup();
+      let reads = 0;
+      const { sent } = renderVersion(admin, () => 'lose', {
+        series: () => {
+          reads += 1;
+          return reads > 2 ? pageOf(inconclusive[which]) : undefined;
+        },
+      });
+      await fill(user);
+      await submit(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+      await user.click(await alertButton('Recargar'));
+
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(alert).toHaveTextContent('No se pudo leer completa la ruta');
+      });
+      expect(alert).toHaveTextContent('todavía no sabemos si tu envío anterior se guardó');
+      expect(screen.getByText(/^Reemplaza a la versión 1/)).toBeVisible();
+      expect(windowBox()).toBeDisabled();
+      expect(screen.queryByText(/Tu envío anterior no se guardó/)).toBeNull();
+      expect(puts(sent)).toHaveLength(1);
+    },
+  );
+
+  it('keeps the base when "Recargar" reads a series without the version the page had, with no uncertain intent', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderVersion(admin, () => problem(409, 'EffectiveDateConflict'), {
+      series: () => pageOf(inconclusive.withoutPredecessor),
+    });
+    await fill(user);
+    await submit(user);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Elige otro día.');
+    await user.click(within(alert).getByRole('button', { name: 'Recargar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo leer completa la ruta');
+    expect(screen.getByText(/^Reemplaza a la versión 1/)).toBeVisible();
+    expect(puts(sent)).toHaveLength(1);
+  });
+
   it('keeps the base and the uncertain intent before when "Recargar" cannot read the series whole', async () => {
     const user = userEvent.setup();
     let failing = false;
@@ -578,6 +700,9 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
 
     // Nothing is promised: the form keeps the version it had, locked, and nothing of before is said as resolved.
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo leer completa la ruta');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'todavía no sabemos si tu envío anterior se guardó',
+    );
     expect(screen.getByText(/^Reemplaza a la versión 1/)).toBeVisible();
     expect(windowBox()).toBeDisabled();
     expect(screen.queryByText(/Ya existe una versión equivalente a tu envío anterior/)).toBeNull();
@@ -802,8 +927,17 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
         expect(puts(sent)).toHaveLength(2);
       });
       if (reconciles) {
-        // The earlier intent may have gone through: its series is read again, and it is still not there.
-        expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+        // The earlier intent may have gone through: its series is read again, and it is still not there. The new one is said refused for sure, with
+        // its own text, and the one before as uncertain (finding 5112552423 of the review of #604), never "no llegó la respuesta".
+        const alert = await screen.findByRole('alert');
+        await waitFor(() => {
+          expect(alert).toHaveTextContent(
+            reply.status === 412 ? STALE : 'Esta versión ya tiene una posterior.',
+          );
+        });
+        expect(alert).toHaveTextContent('todavía no sabemos si tu envío anterior se guardó');
+        expect(alert).not.toHaveTextContent(NOT_YET);
+        expect(within(alert).getByRole('button', { name: 'Recargar' })).toBeVisible();
         expect(seriesReads(sent).length - reads).toBe(2);
         expect(windowBox()).toBeDisabled();
         return;
