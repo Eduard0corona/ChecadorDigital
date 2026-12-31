@@ -63,6 +63,21 @@ public sealed class FullChartTests
     }
 
     [Fact]
+    public async Task SUPUESTO_224_the_day_of_an_adscription_is_the_local_date_in_its_zone_not_the_UTC_date()
+    {
+        // Review 5107519218 of #599: 21:00 of 17 January in Mexico City is 03:00 UTC of the 18th. G adscribed until the 18th (exclusive) still is on the
+        // 17th in its zone, so the chain ends at G (A-2 above G); the UTC date would read it as ended and fail closed.
+        var evening = Instant.FromUtc(2027, 1, 18, 3, 0);
+        var managers = new Dictionary<EmployeeId, EmployeeId> { [W] = M, [M] = G };
+        var untilEighteenth = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 18)) };
+        (await ChartAsync(managers, untilEighteenth, evening)).ManagerOf(G).ShouldBeNull();
+
+        // Control of the same shape: until the 17th (exclusive) it ended before the local day, and fails closed.
+        var untilSeventeenth = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 17)) };
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(managers, untilSeventeenth, evening));
+    }
+
+    [Fact]
     public async Task SUPUESTO_224_a_chain_that_closes_a_cycle_or_a_failed_read_fails_closed()
     {
         var cycle = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G, [G] = M }, Placed));
@@ -74,10 +89,11 @@ public sealed class FullChartTests
             W, At, person => person == M ? throw new TimeoutException() : ValueTask.FromResult<EmployeeId?>(M), person => ValueTask.FromResult(Placed[person])));
     }
 
-    private static Task<OrgChart> ChartAsync(Dictionary<EmployeeId, EmployeeId> managers, Dictionary<EmployeeId, EmployeePlacements?> placements) =>
+    private static Task<OrgChart> ChartAsync(
+        Dictionary<EmployeeId, EmployeeId> managers, Dictionary<EmployeeId, EmployeePlacements?> placements, Instant? at = null) =>
         OpenApprovalConsumer.FullChartAsync(
             W,
-            At,
+            at ?? At,
             person => ValueTask.FromResult<EmployeeId?>(managers.TryGetValue(person, out var manager) ? manager : null),
             person => ValueTask.FromResult(placements.GetValueOrDefault(person)));
 
