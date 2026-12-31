@@ -37,8 +37,7 @@ public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    [Trait("SEC", "SEC-002")]
-    public async Task SEC_002_the_table_belongs_to_the_platform_with_one_row_per_key_and_scope_and_the_application_only_reads_it()
+    public async Task SUPUESTO_217_the_table_belongs_to_the_platform_with_one_row_per_key_and_scope_and_the_application_only_reads_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withPlatform: true, withRoles: true);
         await using (var owner = await database.OpenAsync())
