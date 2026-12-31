@@ -4570,7 +4570,9 @@ export const esMX = {
             notFound:
               'La ruta o el usuario específico de un nivel ya no existe en la organización. Recarga la lista.',
             stale:
-              'Otra persona cambió esta ruta desde que la abriste. Recarga para ver la versión de ahora; no se guardó nada.',
+              'La ruta cambió desde que la abriste. Recarga para ver la versión de ahora; no se guardó nada.',
+            reloadFailed:
+              'No se pudo leer completa la ruta, así que el formulario sigue con la versión que tenía y nada de antes se da por resuelto. Vuelve a recargar.',
             replaced:
               'Esta versión ya tiene una posterior. Recarga para crear la nueva sobre la última; no se guardó nada.',
             dateConflict:

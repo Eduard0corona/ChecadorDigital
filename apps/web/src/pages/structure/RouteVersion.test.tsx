@@ -252,7 +252,7 @@ const SAVED = 'Se guardó la ruta; ya está en la lista.';
 const EQUIVALENT = 'La versión equivalente ya existe; aquí está en la lista.';
 const NOT_YET = 'No sabemos si la versión se guardó: no llegó la respuesta y todavía no aparece';
 const DIFFERENT = 'La ruta ya tiene otra versión después de la que reemplazabas';
-const STALE = 'Otra persona cambió esta ruta desde que la abriste.';
+const STALE = 'La ruta cambió desde que la abriste.';
 
 const alertButton = async (name: string) =>
   within(await screen.findByRole('alert')).getByRole('button', { name });
@@ -503,33 +503,129 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
     },
   );
 
-  it('keeps the uncertain intent before when "Recargar" cannot read its series whole', async () => {
+  it.each([
+    ['confirmed while "Recargar" reads, between the list and the series', 'between'],
+    ['confirmed before "Recargar" (the usual order)', 'before'],
+  ] as const)(
+    'takes the base and the judgement of "Recargar" from one reading: %s',
+    async (_case, when) => {
+      const user = userEvent.setup();
+      const gate = barrier();
+      let reads = 0;
+      const { sent, router, store } = renderVersion(admin, (n) => (n === 1 ? 'lose' : 'api'), {
+        series: async () => {
+          reads += 1;
+          if (when === 'between' && reads === 3) {
+            // The list was read again, with version 1 alone; the first request commits now, before the series is read (finding 5112441091 of #604).
+            await gate.held;
+          }
+
+          return undefined;
+        },
+      });
+      await fill(user);
+      await submit(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+      if (when === 'before') {
+        successor(store, sentDraft);
+      }
+
+      await user.click(await alertButton('Recargar'));
+      if (when === 'between') {
+        await waitFor(() => {
+          expect(reads).toBe(3);
+        });
+        successor(store, sentDraft);
+        gate.release();
+      }
+
+      await waitFor(() => {
+        expect(windowBox()).toBeEnabled();
+      });
+      // The base is the last version of that same reading: version 2, the one sent, with its etag.
+      expect(screen.getByText(/^Reemplaza a la versión 2/)).toBeVisible();
+      expect(windowBox()).toHaveValue('2:00');
+      expect(
+        screen.getByRole('status', { name: 'Resultado de guardar la versión' }),
+      ).toHaveTextContent('Ya existe una versión equivalente a tu envío anterior');
+      // B, explicit, with another window, on the last version and its etag.
+      await fill(user);
+      await user.clear(windowBox());
+      await user.type(windowBox(), '3:00');
+      await submit(user);
+
+      await backAtList(router, SAVED);
+      expect(puts(sent).map((one) => [one.path, one.headers.get('If-Match')])).toEqual([
+        [`${LIST}/r1`, 'W/"v1"'],
+        [`${LIST}/r2`, 'W/"r2"'],
+      ]);
+    },
+  );
+
+  it('keeps the base and the uncertain intent before when "Recargar" cannot read the series whole', async () => {
     const user = userEvent.setup();
-    const { sent, store } = renderVersion(
-      admin,
-      (n) => (n === 1 ? 'lose' : problem(409, 'EffectiveDateConflict')),
-      {
-        series: (search) =>
-          search.get('cursor') === null ? undefined : problem(503, 'Unavailable'),
-      },
-    );
+    let failing = false;
+    const { sent, store } = renderVersion(admin, () => 'lose', {
+      series: (search) =>
+        failing && search.get('cursor') !== null ? problem(503, 'Unavailable') : undefined,
+    });
     await fill(user);
     await submit(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('no se pudo leer completa la ruta');
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
     successor(store, sentDraft);
+    failing = true;
     await user.click(await alertButton('Recargar'));
+
+    // Nothing is promised: the form keeps the version it had, locked, and nothing of before is said as resolved.
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo leer completa la ruta');
+    expect(screen.getByText(/^Reemplaza a la versión 1/)).toBeVisible();
+    expect(windowBox()).toBeDisabled();
+    expect(screen.queryByText(/Ya existe una versión equivalente a tu envío anterior/)).toBeNull();
+    // Read whole the next time, it is resolved.
+    failing = false;
+    await user.click(await alertButton('Recargar'));
+    expect(await screen.findByText(/^Reemplaza a la versión 2/)).toBeVisible();
+    expect(
+      screen.getByRole('status', { name: 'Resultado de guardar la versión' }),
+    ).toHaveTextContent('Ya existe una versión equivalente a tu envío anterior');
+    expect(puts(sent)).toHaveLength(1);
+  });
+
+  it('says nothing of a "Recargar" whose reading ends in another epoch', async () => {
+    const user = userEvent.setup();
+    const gate = barrier();
+    let reads = 0;
+    const { sent, store, queryClient, now } = renderVersion(admin, () => 'lose', {
+      series: async () => {
+        reads += 1;
+        if (reads === 3) {
+          await gate.held;
+        }
+
+        return undefined;
+      },
+    });
+    await fill(user);
+    await submit(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+    await user.click(await alertButton('Recargar'));
+    await waitFor(() => {
+      expect(reads).toBe(3);
+    });
+    successor(store, sentDraft);
+    now.session = { ...admin, permissions: [...admin.permissions, 'Approval.Decide'] };
+    await queryClient.refetchQueries();
     await waitFor(() => {
       expect(windowBox()).toBeEnabled();
     });
-    await fill(user);
-    await submit(user);
+    gate.release();
 
-    await waitFor(() => {
-      expect(puts(sent)).toHaveLength(2);
-    });
-    expect(
-      await screen.findByText(/todavía no sabemos si tu envío anterior se guardó/),
-    ).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The new epoch reads the route as it is, on its own: nothing of the intent before, which it never had.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ya existe una versión equivalente a tu envío anterior/)).toBeNull();
+    expect(reads).toBe(3);
+    expect(puts(sent)).toHaveLength(1);
   });
 
   it('does not say a new intent with another body was saved because the one before was', async () => {

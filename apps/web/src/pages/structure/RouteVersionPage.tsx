@@ -51,7 +51,15 @@ import {
  * exists, and `EffectiveDateConflict`, the first day; no answer or a 5xx, which may have written it). A 400 with its fields goes to the fields.
  */
 type Refusal =
-  'session' | 'forbidden' | 'notFound' | 'stale' | 'replaced' | 'dateConflict' | 'fields' | 'other';
+  | 'session'
+  | 'forbidden'
+  | 'notFound'
+  | 'stale'
+  | 'replaced'
+  | 'dateConflict'
+  | 'fields'
+  | 'reloadFailed'
+  | 'other';
 
 function refusalOf(error: ApiProblem): Refusal | 'uncertain' {
   if (error.status === 401 || error.status === 403 || error.status === 404) {
@@ -388,24 +396,40 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
       return;
     }
 
-    // The uncertain intent before is resolved with the series read now (finding 5112324302 of the review of #604): an equivalent version, or another
-    // one after the version it replaced (which it can no longer follow), forgets it; not there yet, or a reading that failed, keeps it.
+    // One complete reading for both (finding 5112441091 of the review of #604 and recommendation of the authorized assistant of Eduardo, comment
+    // 8264469602 of #604): the exact series read now gives, in one step, the new base (its last version: id, number, etag and body) and the judgement
+    // of the uncertain intent before (finding 5112324302): an equivalent version, or another one after the version it replaced (which it can no longer
+    // follow), forgets it; not there yet keeps it. A page that failed keeps the intent and the base as they were, and promises no new base; the list
+    // invalidated above is the cache of the list alone and never sets the form.
     const earlier = uncertainIntent.current;
+    const key: SeriesKey | null =
+      earlier?.series ??
+      (base === null
+        ? null
+        : { subjectKind: base.subjectKind, scopeType: base.scopeType, scopeId: base.scopeId });
+    let fresh: ApprovalRouteView | null = null;
     let found = false;
-    if (earlier !== null) {
+    if (key !== null) {
       try {
-        const series = await readSeries(earlier.series, alive);
+        const series = await readSeries(key, alive);
         if (series === null) {
           return;
         }
 
-        const outcome = judge(series, earlier);
-        found = outcome === 'equivalent' || outcome === 'equivalentLater';
-        if (found || outcome === 'different') {
-          uncertainIntent.current = null;
+        fresh = series.reduce<ApprovalRouteView | null>(
+          (last, version) =>
+            last === null || Number(version.version) > Number(last.version) ? version : last,
+          null,
+        );
+        if (earlier !== null) {
+          const outcome = judge(series, earlier);
+          found = outcome === 'equivalent' || outcome === 'equivalentLater';
+          if (found || outcome === 'different') {
+            uncertainIntent.current = null;
+          }
         }
       } catch {
-        // Incomplete: the intent before stays uncertain.
+        fresh = null;
       }
 
       if (!alive()) {
@@ -413,7 +437,14 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
       }
     }
 
-    setBase(null);
+    if (fresh === null) {
+      // Incomplete: nothing changes; "Recargar" may be tried again.
+      phaseRef.current = 'idle';
+      setRefused({ refusal: 'reloadFailed', supportCode: null });
+      return;
+    }
+
+    setBase(fresh);
     setEarlierFound(found);
     end();
   };
@@ -553,6 +584,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
           {/* A first day refused may also be another version saved at the same time (the collision of `SaveAsync`): "Recargar" is the way out. */}
           {((attempt !== null && (unknown(refused.refusal) || outdated(refused.refusal))) ||
             refused.refusal === 'dateConflict' ||
+            refused.refusal === 'reloadFailed' ||
             refused.earlierUncertain === true) && (
             <div className="flex flex-wrap gap-2">
               {attempt !== null && unknown(refused.refusal) && (
