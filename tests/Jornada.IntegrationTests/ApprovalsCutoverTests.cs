@@ -347,7 +347,7 @@ public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
         await using var worker = Worker(identity.Database, clock, freeze: true, new FakeLogger<OpenApprovalConsumer>());
         await ForgedRouteAsync(identity.Database, worker, new ConfiguredLevel(2, LevelAssignee.HrOfScope));
         await ExecuteAsync(identity.Database, Insert + "(NEWID(), 'Approvals.v2_cutover_completed', 'Global', NULL, 1, N'\"2027-01-15T00:00:00Z\"', SYSUTCDATETIME());");
-        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-10' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo IS NULL;");
+        await ExecuteInTenantAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-10' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo IS NULL;");
         clock.Now = Later;
         var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
 
@@ -358,7 +358,7 @@ public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
         (await EventsAsync(identity.Database)).ShouldNotContain(static message => message.Type == nameof(ApprovalStepOpenedV1));
 
         // Control of the same shape: the same adscription in force again (ending after the day), and the retry opens with both levels for the boss.
-        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-02-01' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo = '2027-01-10';");
+        await ExecuteInTenantAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-02-01' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo = '2027-01-10';");
         clock.Now = clock.Now.Plus(Duration.FromHours(1));
         await DispatchAsync(worker);
         (await PendingAsync(identity.Database)).ShouldBeEmpty();
@@ -494,6 +494,13 @@ public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
     private static async Task ExecuteAsync(TestDatabase database, string sqlText)
     {
         await using var connection = await database.OpenAsync();
+        (await AppendOnlyTests.ExecuteAsync(connection, sqlText)).ShouldBeGreaterThan(0, sqlText);
+    }
+
+    // A statement over a table of a tenant: the connection carries the tenant in SESSION_CONTEXT, so RLS lets it reach the rows (review 5107616498).
+    private static async Task ExecuteInTenantAsync(TestDatabase database, string sqlText)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         (await AppendOnlyTests.ExecuteAsync(connection, sqlText)).ShouldBeGreaterThan(0, sqlText);
     }
 
