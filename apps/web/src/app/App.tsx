@@ -101,6 +101,7 @@ import { TerminationPage } from '../pages/people/TerminationPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
+import { ApprovalRoutesPage } from '../pages/structure/ApprovalRoutesPage';
 import { DelegationsPage } from '../pages/structure/DelegationsPage';
 import { NewDelegationPage } from '../pages/structure/NewDelegationPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
@@ -657,6 +658,16 @@ export const routes: RouteObject[] = [
           <RequireAll permissions={['Approval.Decide', 'Organization.Manage']}>
             <NewDelegationPage />
           </RequireAll>
+        ),
+      },
+      // The routes of approval (BLK-F2-004 part 4k-1): reading them asks for Policy.Configure (07: GET /approval-routes, "ADM"); the simulator inside
+      // asks for its own permissions, and the API decides anyway.
+      {
+        path: 'configuracion/estructura/rutas',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <ApprovalRoutesPage />
+          </RequirePermission>
         ),
       },
       // The members of a team are workers: reading them asks for Organization.Manage (07: GET /teams/{id}/members).

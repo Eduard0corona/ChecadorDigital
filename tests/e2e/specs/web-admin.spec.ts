@@ -211,6 +211,38 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expectAccessible(page);
   await capture(page, 'admin-delegaciones-registrada');
 
+  // The routes of approval, read only, and "¿A quién llegaría?" (UX-094, RN-200; BLK-F2-004 part 4k-1): the administrator reads the routes
+  // (Policy.Configure) and reassigns and finds people, so it has the tab and the simulator. The list is the routes the provisioning seeded, or its empty
+  // state while it runs; the preview of the vacations of the worker of the seed is its levels or "no route", both with axe. Nothing is written.
+  await page
+    .getByRole('navigation', { name: 'Secciones de Estructura' })
+    .getByRole('link', { name: 'Rutas' })
+    .click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Rutas' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/configuracion/estructura/rutas');
+  await expect(
+    page
+      .getByRole('heading', { name: 'Aún no hay rutas' })
+      .or(page.getByRole('article', { name: /^Vacaciones · / }).first()),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-rutas');
+  await page.getByRole('searchbox', { name: 'Buscar a la persona' }).fill(employeeNumber);
+  await page
+    .getByRole('group', { name: 'Persona' })
+    .getByRole('radio', { name: worker, exact: true })
+    .check();
+  await page.getByRole('combobox', { name: /^Tipo de solicitud/ }).selectOption('Vacation');
+  await page.getByRole('button', { name: 'Ver a quién llegaría' }).click();
+  const simulated = page.getByRole('heading', { level: 4, name: `Vacaciones de ${worker}` });
+  await expect(simulated).toBeFocused();
+  // The section of the result holds "no route" or the levels; on a failure, the text it holds is the evidence (an alert or the error state).
+  await expect(simulated.locator('xpath=..')).toContainText(
+    /No hay una ruta vigente hoy para este tipo de solicitud y esta persona\.|Llegaría a: /,
+  );
+  await expectAccessible(page);
+  await capture(page, 'admin-rutas-a-quien-llegaria');
+
   // 7. A worker with an e-mail, hired today, and their printed invitation (RF-ADM-008, BLK-F1-009 part 9c): chosen in the list by their whole number,
   // the page lists who and warns before issuing (new sheets replace the ones before), and the sheet carries the code, its QR and the number.
   const invited = { given: 'Invitada', family: word(7) };

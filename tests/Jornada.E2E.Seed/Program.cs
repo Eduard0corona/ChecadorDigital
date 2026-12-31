@@ -1,6 +1,8 @@
 using Jornada.Infrastructure;
+using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Identity;
 using Jornada.Modules.Compliance.Dpa;
+using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -70,6 +72,26 @@ foreach (var account in new[] { email, adminEmail, targetEmail, disputeEmail, hr
         Check(await users.DeleteAsync(existing).ConfigureAwait(false));
     }
 }
+
+// The tenant itself (06 ENT-Tenant), once: what the assisted onboarding writes (CreateTenantHandler, BLK-F1-002 part 2f), active, in Mexico Central, in
+// the default zone of the column (America/Mexico_City), with a free short code and the name of its KEK. Without this row the tenant has no zone, and
+// every read "en la zona del tenant" fails closed with a 500 (TenantCalendar, PA-F2-004-57): the preview of the routes of web-admin.spec.ts (BLK-F2-004
+// part 4k-1). Its provisioning (plat.TenantProvisioning) is not written: the E2E tests do not depend on the seeded routes ("no route" is accepted).
+await ExecuteInTenantAsync(connectionString, tenant, """
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (SELECT 1 FROM plat.Tenant WITH (UPDLOCK, HOLDLOCK) WHERE Id = @tenant)
+    BEGIN
+        DECLARE @alphabet char(32) = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+        DECLARE @code varchar(8);
+        WHILE @code IS NULL OR EXISTS (SELECT 1 FROM plat.Tenant WITH (UPDLOCK, HOLDLOCK) WHERE ShortCode = @code)
+            SET @code = SUBSTRING(@alphabet, 1 + CAST(CRYPT_GEN_RANDOM(1) AS int) % 32, 1) + SUBSTRING(@alphabet, 1 + CAST(CRYPT_GEN_RANDOM(1) AS int) % 32, 1)
+                + SUBSTRING(@alphabet, 1 + CAST(CRYPT_GEN_RANDOM(1) AS int) % 32, 1) + SUBSTRING(@alphabet, 1 + CAST(CRYPT_GEN_RANDOM(1) AS int) % 32, 1);
+        DECLARE @now datetime2(3) = SYSUTCDATETIME();
+        INSERT INTO plat.Tenant (Id, ShortCode, DisplayName, Status, KekKeyName, CreatedAtUtc) VALUES (@tenant, @code, N'Organización E2E', 'Active', @kek, @now);
+    END;
+    COMMIT;
+    """, ("@kek", TenantKekNames.Of(TenantId.From(tenant)))).ConfigureAwait(false);
 
 // The worker (06 ENT-Employee, ENT-Employment, ENT-EmployeeAssignment), hired since 2000-01-01 without end at the work site of the E2E tests in Mexico City
 // under its employer, both created once per tenant: what HR registers in the product (RF-ADM-004, RF-ADM-006). Its number is E2E:EmployeeNumber, new on
