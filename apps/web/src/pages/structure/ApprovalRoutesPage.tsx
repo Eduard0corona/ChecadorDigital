@@ -1,0 +1,166 @@
+import type { ApprovalRouteView } from '@jornada/api-client';
+import { EmptyState, ErrorState } from '@jornada/ui-web';
+import { Route as RouteIcon } from 'lucide-react';
+import { useId, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useHoldsOverOthers } from '../../app/session';
+import { ReauthNotice } from '../network/ReauthNotice';
+import { LoadingRows } from '../schedules/SchedulesPage';
+import { RoutePreview } from './RoutePreview';
+import {
+  PREVIEW_PERMISSIONS,
+  configuredLabel,
+  escalationLabel,
+  kindLabel,
+  seriesOf,
+  thresholdLabel,
+  useAllRoutes,
+  useScopeLabel,
+  validityLabel,
+} from './route';
+import { StructureTabs } from './StructureTabs';
+
+/**
+ * UX-094, "Rutas" (RF-ADM-009, RN-200, RN-203; BLK-F2-004 part 4k-1): every version of every route of approval of the organization (07: GET
+ * /approval-routes, all its pages, with Policy.Configure: the administrator only, `SUPUESTO` 151), read only, by kind and scope, each version with its
+ * days, its levels (who decides, and the threshold of an optional one), its escalation and, when it activates an optional level, the note of the
+ * cutover as the API says it. Above it, for whoever also holds Approval.Reassign and finds people, the simulator "¿A quién llegaría?" (07: GET
+ * /employees/{id}/approval-preview). The editor (POST, PUT) is part 4k-2. The API decides anyway: the tab only hides what the person cannot read.
+ */
+export function ApprovalRoutesPage() {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const sectionId = useId();
+  const listId = useId();
+  const sectionRef = useRef<HTMLHeadingElement>(null);
+  // Both, not either (review 5108583832 of #601): the preview asks for Approval.Reassign and finding the person for Organization.Manage.
+  const reassigns = useHoldsOverOthers(PREVIEW_PERMISSIONS[0]);
+  const findsPeople = useHoldsOverOthers(PREVIEW_PERMISSIONS[1]);
+  const simulates = reassigns && findsPeople;
+  const { query, items } = useAllRoutes();
+  const series = useMemo(() => seriesOf(items), [items]);
+  const targets = useMemo(
+    () => series.map((one) => ({ targetType: one.scopeType, targetId: one.scopeId })),
+    [series],
+  );
+  const scopeLabel = useScopeLabel(targets);
+  const session = {
+    title: t(($) => $.page.structure.delegations.session.title),
+    body: t(($) => $.page.structure.delegations.session.body),
+    expired: t(($) => $.page.structure.delegations.session.body),
+    action: t(($) => $.page.structure.delegations.session.action),
+  };
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <h1 className="text-title font-semibold" id={headingId}>
+        {t(($) => $.page.structure.title)}
+      </h1>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.structure.intro)}</p>
+      <StructureTabs />
+      <section aria-labelledby={sectionId} className="flex max-w-4xl flex-col gap-6">
+        <h2 className="text-heading font-semibold" id={sectionId} ref={sectionRef} tabIndex={-1}>
+          {t(($) => $.page.structure.routes.title)}
+        </h2>
+        <p className="max-w-prose text-muted-foreground">
+          {t(($) => $.page.structure.routes.intro)}
+        </p>
+        {simulates && <RoutePreview session={session} />}
+        <section aria-labelledby={listId} className="flex flex-col gap-4">
+          <h3 className="text-heading font-semibold" id={listId}>
+            {t(($) => $.page.structure.routes.list.title)}
+          </h3>
+          {query.isPending && <LoadingRows />}
+          {query.isError &&
+            (query.error.status === 401 ? (
+              <ReauthNotice expired sessionEnded texts={session} />
+            ) : (
+              <ErrorState
+                onRetry={() => {
+                  // The error goes away with its button once the list is read: the focus waits on the title of the section.
+                  sectionRef.current?.focus();
+                  void query.refetch();
+                }}
+                supportCode={query.error.supportCode}
+              />
+            ))}
+          {query.isSuccess && items.length === 0 && !query.hasNextPage && (
+            <EmptyState
+              body={t(($) => $.page.structure.routes.list.emptyBody)}
+              icon={RouteIcon}
+              title={t(($) => $.page.structure.routes.list.empty)}
+            />
+          )}
+          {series.map((one) => (
+            <article
+              aria-label={t(($) => $.page.structure.routes.list.series, {
+                kind: kindLabel(t, one.subjectKind),
+                scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
+              })}
+              className="flex flex-col gap-3 rounded-card border border-border p-4"
+              key={one.key}
+            >
+              <h4 className="text-body font-semibold">
+                {t(($) => $.page.structure.routes.list.series, {
+                  kind: kindLabel(t, one.subjectKind),
+                  scope: scopeLabel({ targetType: one.scopeType, targetId: one.scopeId }),
+                })}
+              </h4>
+              <ol
+                aria-label={t(($) => $.page.structure.routes.list.versions)}
+                className="flex flex-col gap-4"
+              >
+                {one.versions.map((version) => (
+                  <RouteVersion key={version.id} version={version} />
+                ))}
+              </ol>
+            </article>
+          ))}
+        </section>
+      </section>
+    </section>
+  );
+}
+
+/** One version: its number and days, its levels, its escalation and the note of the cutover. */
+function RouteVersion({ version }: { version: ApprovalRouteView }) {
+  const { t } = useTranslation();
+  return (
+    <li className="flex flex-col gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
+      <p className="font-medium">
+        {t(($) => $.page.structure.routes.version, { version: String(version.version) })}
+        {' · '}
+        <span className="tabular-nums">{validityLabel(t, version)}</span>
+      </p>
+      <ol aria-label={t(($) => $.page.structure.routes.levels)} className="flex flex-col gap-1">
+        {version.levels.map((level, index) => {
+          const threshold = thresholdLabel(t, level);
+          return (
+            <li key={`${String(level.level)}-${String(index)}`}>
+              {t(($) => $.page.structure.routes.level, {
+                level: String(level.level ?? index + 1),
+                who: configuredLabel(t, level),
+              })}
+              {threshold !== null && (
+                <span className="text-muted-foreground">
+                  {' · '}
+                  {t(($) => $.page.structure.routes.optional, { threshold })}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p>
+        <span className="font-medium">{t(($) => $.page.structure.routes.escalation.title)}</span>{' '}
+        {escalationLabel(t, version.escalation)}
+      </p>
+      {version.appliesAfterCutover && (
+        <p className="rounded-card border border-border bg-muted p-3 text-note">
+          <span className="font-medium">{t(($) => $.page.structure.routes.cutover)}</span>{' '}
+          {version.note}
+        </p>
+      )}
+    </li>
+  );
+}
