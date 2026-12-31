@@ -246,7 +246,10 @@ export function RouteVersionPage() {
         return;
       }
 
-      if (earlier !== null && (error.status === 409 || error.status === 412)) {
+      // Only a 412 or a later version (409 `InvalidStateTransition`) may mean the uncertain intent went through; a definite refusal of this one (409
+      // `EffectiveDateConflict`, a 400) says nothing of it and is said as it is (finding MAJOR 5112038535 of the review of #604). The uncertain intent is
+      // kept until a reading resolves it, so a later 412 still reconciles it.
+      if (earlier !== null && (refusal === 'stale' || refusal === 'replaced')) {
         await check(earlier, one);
         return;
       }

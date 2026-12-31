@@ -450,6 +450,57 @@ describe('UX-094, the next version of a route (part 4k-2b)', () => {
   });
 
   it.each([
+    ['409 EffectiveDateConflict', problem(409, 'EffectiveDateConflict'), false],
+    [
+      '400 under its field',
+      problem(400, 'ValidationFailed', { validFrom: ['Mañana o después.'] }),
+      false,
+    ],
+    ['409 InvalidStateTransition', problem(409, 'InvalidStateTransition'), true],
+    ['412', problem(412, 'ConcurrencyConflict'), true],
+  ] as const)(
+    'an uncertain intent that never commits, then "Recargar" and a new one with %s: reads the series only for a later version or a 412',
+    async (_case, reply, reconciles) => {
+      const user = userEvent.setup();
+      const { sent } = renderVersion(admin, (n) => (n === 1 ? 'lose' : reply));
+      await fill(user);
+      await submit(user);
+      await user.click(await alertButton('Recargar'));
+      await waitFor(() => {
+        expect(windowBox()).toBeEnabled();
+      });
+      const reads = seriesReads(sent).length;
+      await fill(user);
+      await submit(user);
+
+      await waitFor(() => {
+        expect(puts(sent)).toHaveLength(2);
+      });
+      if (reconciles) {
+        // The earlier intent may have gone through: its series is read again, and it is still not there.
+        expect(await screen.findByRole('alert')).toHaveTextContent(NOT_YET);
+        expect(seriesReads(sent).length - reads).toBe(2);
+        expect(windowBox()).toBeDisabled();
+        return;
+      }
+
+      // A definite refusal of the new intent is said as it is and unlocks the form, without reading the series.
+      if (reply.status === 409) {
+        expect(await screen.findByRole('alert')).toHaveTextContent('Elige otro día.');
+      } else {
+        await waitFor(() => {
+          expect(screen.getByLabelText(/^Vigente desde/)).toHaveAccessibleDescription(
+            /Mañana o después\.$/,
+          );
+        });
+      }
+
+      expect(windowBox()).toBeEnabled();
+      expect(seriesReads(sent).length).toBe(reads);
+    },
+  );
+
+  it.each([
     ['another administrator saved a version from another day', 'otherDay'],
     ['another administrator saved other levels', 'otherLevels'],
     ['another administrator saved another escalation', 'otherEscalation'],
