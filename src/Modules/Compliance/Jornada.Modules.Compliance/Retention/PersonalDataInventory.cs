@@ -391,6 +391,9 @@ internal static class PersonalDataInventory
             "org.VerificationRule",
             "org.WorkSiteEmployer",
             "plat.AuthorityExportTemplate",
+
+            // BLK-F2-004 part 4i-3b-1: the flags of the platform by plan, tenant or ring (a key, a scope and a JSON value, never a person).
+            "plat.FeatureFlag",
             "plat.Tenant",
 
             // SUPUESTO (BLK-F2-004 part 4h-1): the routes of approval are configuration by kind and scope (06 ENT-ApprovalRoute); a SpecificUser level

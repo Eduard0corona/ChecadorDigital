@@ -9,7 +9,8 @@ namespace Jornada.Modules.Platform.Persistence;
 /// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
 /// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f) and the state of their provisioning (06 §9.3, BLK-F2-004 part 4h-2b-3a), the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d), the
 /// municipalities of the local reverse geocoding (06 ENT-Municipality, BLK-F1-010 part 10c-2) and the public registry of verification
-/// (06 ENT-PublicVerificationRecord, BLK-F1-031 part 31d), which has a tenant but no row-level security; the plans join with their block. Its migrations
+/// (06 ENT-PublicVerificationRecord, BLK-F1-031 part 31d), which has a tenant but no row-level security, and the flags (06 ENT-FeatureFlag, brought forward
+/// without their API by BLK-F2-004 part 4i-3b-1); the plans join with their block. Its migrations
 /// live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with <c>HasData</c>: it changes by validity, so
 /// <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
@@ -48,6 +49,8 @@ internal sealed class PlatformDbContext : DbContext
     internal DbSet<MunicipalityRecord> Municipalities => Set<MunicipalityRecord>();
 
     internal DbSet<PublicVerificationRow> PublicVerificationRecords => Set<PublicVerificationRow>();
+
+    internal DbSet<FeatureFlagRecord> FeatureFlags => Set<FeatureFlagRecord>();
 
     /// <summary>
     /// The options with the <c>geography</c> type of SQL Server (NetTopologySuite, BLK-F1-010 part 10c-2: <c>plat.Municipality.Boundary</c>), wherever the
@@ -88,7 +91,31 @@ internal sealed class PlatformDbContext : DbContext
         ConfigureAnonymizerNetworks(modelBuilder);
         ConfigureMunicipalities(modelBuilder);
         ConfigurePublicVerificationRecords(modelBuilder);
+        ConfigureFeatureFlags(modelBuilder);
     }
+
+    // 06 ENT-FeatureFlag (BLK-F2-004 part 4i-3b-1, decision of the owner of 31 December 2026, option (a): the table of BLK-F3-007 without its API). The
+    // closed vocabulary of the scope and the value as any JSON value (06 §2; VALUE also takes a string, the shape of the mark of the cutover). The unique
+    // index has no filter: EF would add "[ScopeId] IS NOT NULL" to a unique index over a nullable column, and then two Global rows of one key (both with a
+    // null ScopeId) would pass; SQL Server compares the nulls of a unique index as equal, so there is at most one row per key and scope, Global included.
+    private static void ConfigureFeatureFlags(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<FeatureFlagRecord>(entity =>
+        {
+            entity.ToTable("FeatureFlag", static table =>
+            {
+                table.HasCheckConstraint("CK_FeatureFlag_ScopeType", "[ScopeType] IN ('Global', 'Ring', 'Plan', 'Tenant')");
+                table.HasCheckConstraint("CK_FeatureFlag_ValueJson", "[ValueJson] IS NULL OR ISJSON([ValueJson], VALUE) = 1");
+            });
+            entity.HasKey(static flag => flag.Id).HasName("PK_FeatureFlag");
+            entity.Property(static flag => flag.Id).ValueGeneratedNever();
+            entity.Property(static flag => flag.Key).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static flag => flag.ScopeType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static flag => flag.ScopeId).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static flag => flag.UpdatedAtUtc).HasPrecision(3);
+            entity.Property(static flag => flag.RowVersion).IsRowVersion();
+            entity.HasIndex(static flag => new { flag.Key, flag.ScopeType, flag.ScopeId }).IsUnique().HasFilter(null)
+                .HasDatabaseName("UQ_FeatureFlag_Key_ScopeType_ScopeId");
+        });
 
     // 06 ENT-PublicVerificationRecord (BLK-F1-031 part 31d): the public registry of the codes of verification, one row per code, written once by
     // RegisterPublicVerificationConsumer and never changed (no role has UPDATE or DELETE, db/security/060_platform.sql). The code and the kind are compared

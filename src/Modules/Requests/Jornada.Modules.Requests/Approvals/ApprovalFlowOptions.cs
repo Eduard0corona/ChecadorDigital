@@ -16,7 +16,9 @@ namespace Jornada.Modules.Requests.Approvals;
 /// </para>
 /// <para>
 /// On, the opening freezes the route of the date of creation of the subject and waits, as "aprovisionamiento pendiente", while the routes of the tenant
-/// are not ready that day; it never writes a null <c>DueAtUtc</c> nor opens a flow of more than one level (06 «Corte de 19h a 4i»).
+/// are not ready that day; it never writes a null <c>DueAtUtc</c> nor, before the mark of the cutover, opens a flow of more than one level (06 «Corte de
+/// 19h a 4i»). The mark itself is not this switch: it is the global row of <c>plat.FeatureFlag</c> that <c>IApprovalsCutover</c> reads (part 4i-3b-1),
+/// and it is read only while this switch is on.
 /// </para>
 /// </remarks>
 internal sealed class ApprovalFlowOptions

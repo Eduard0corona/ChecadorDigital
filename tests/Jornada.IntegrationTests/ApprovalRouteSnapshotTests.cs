@@ -317,7 +317,7 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         }
     }
 
-    private static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock, bool freeze, FakeLogger<OpenApprovalConsumer> logger) =>
+    internal static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock, bool freeze, FakeLogger<OpenApprovalConsumer> logger) =>
         RiskSignalAdditionTests.Worker(database, clock, services =>
         {
             services.AddRequestsModule();
@@ -326,12 +326,12 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
             services.AddSingleton<ILogger<OpenApprovalConsumer>>(logger);
         });
 
-    private static OpenApprovalV1 Open(Guid correction, Guid employee) => new(
+    internal static OpenApprovalV1 Open(Guid correction, Guid employee) => new(
         ApprovalSubjectModule.TimeTracking, ApprovalSubjectType.PunchCorrection, correction, EmployeeId.From(employee), ApprovalSubjectKind.PunchCorrection,
         UserId.From(Guid.CreateVersion7()), Workday, EffectiveTo: null);
 
     // A person hired and named direct manager of the worker from 2026 (D38).
-    private static async Task<Guid> ManagerAsync(IdentityServer identity, HttpClient admin, Guid employee)
+    internal static async Task<Guid> ManagerAsync(IdentityServer identity, HttpClient admin, Guid employee)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
@@ -343,7 +343,7 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
     }
 
     // Every message that is due, whatever its outcome (a pending opening fails and waits for its next attempt).
-    private static async Task DispatchAsync(ServiceProvider worker)
+    internal static async Task DispatchAsync(ServiceProvider worker)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
@@ -352,14 +352,14 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
     }
 
     // The OpenApprovalV1 not processed yet: their attempts and the type of their last error.
-    private static async Task<List<(int Attempts, string? LastError)>> PendingAsync(TestDatabase database) =>
+    internal static async Task<List<(int Attempts, string? LastError)>> PendingAsync(TestDatabase database) =>
         [.. (await EventsAsync(database)).Where(static message => message.Type == nameof(OpenApprovalV1) && message.ProcessedAtUtc is null)
             .Select(static message => ((int)message.Attempts, message.LastError))];
 
     private static List<(int Id, LogLevel Level)> Signals(FakeLogger<OpenApprovalConsumer> logger) =>
         [.. logger.Collector.GetSnapshot().Where(static record => record.Id.Id is 1917 or 1918).Select(static record => (record.Id.Id, record.Level))];
 
-    private static async Task<int> SnapshotsAsync(TestDatabase database, TenantId? tenant = null)
+    internal static async Task<int> SnapshotsAsync(TestDatabase database, TenantId? tenant = null)
     {
         await using var connection = await database.OpenAsync(tenant ?? TestDatabase.TenantA);
         return await CountAsync(connection, "SELECT COUNT(*) FROM req.ApprovalRouteSnapshot;");
@@ -393,7 +393,7 @@ public sealed class ApprovalRouteSnapshotTests(SqlServerFixture sql)
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
-    private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
+    internal static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
 
     /// <summary>An insert of a frozen route of tenant A (from <c>@tenant</c>): the opening of a new instance, changed by <paramref name="overrides"/>.</summary>
     private static string SnapshotOf(params (string Column, string Value)[] overrides)
