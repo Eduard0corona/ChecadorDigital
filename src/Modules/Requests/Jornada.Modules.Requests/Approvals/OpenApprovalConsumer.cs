@@ -342,7 +342,8 @@ internal sealed partial class OpenApprovalConsumer(
                 // GetDirectManagerAsync also answers null for a person without an adscription that day or outside the tenant: only a person placed that day
                 // truly has no manager (A-2).
                 var placements = await placementsOf(current).ConfigureAwait(false);
-                if (placements is null || !placements.Adscriptions.Any(adscription => adscription.ValidFrom <= at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date))
+                // Covers: in force that day, ValidTo exclusive (MAJOR 5107485168 and 5107487169 of the review of #599); an ended adscription is unknown too.
+                if (placements is null || !placements.Adscriptions.Any(adscription => adscription.Covers(at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date)))
                 {
                     throw new InvalidOperationException("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
                 }

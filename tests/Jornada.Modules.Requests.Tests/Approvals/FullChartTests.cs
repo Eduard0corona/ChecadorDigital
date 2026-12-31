@@ -39,7 +39,12 @@ public sealed class FullChartTests
     public async Task SUPUESTO_224_a_person_without_a_manager_whose_adscription_does_not_resolve_fails_closed_and_is_never_read_as_HR()
     {
         // Control of the same shape: G placed since 2026 ends the chain (above).
-        foreach (var unknown in new EmployeePlacements?[] { null, Placement(G, new LocalDate(2027, 1, 18)), Placement(G) })
+        // An adscription that ended before the day (ValidTo exclusive, on the day itself too) is unknown as well (MAJOR 5107485168 and 5107487169 of #599).
+        foreach (var unknown in new EmployeePlacements?[]
+                 {
+                     null, Placement(G, new LocalDate(2027, 1, 18)), Placement(G), Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)),
+                     Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 17)),
+                 })
         {
             var placements = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = unknown };
             var refused = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G }, placements));
@@ -48,6 +53,13 @@ public sealed class FullChartTests
 
         // The worker too: a worker whose adscription does not resolve is unknown, not A-2.
         await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync([], new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W) }));
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => ChartAsync([], new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)) }),
+            "the adscription of the worker ended before the day");
+
+        // Control of the same shape: an adscription that ends after the day still covers it, so G ends the chain (A-2 above G).
+        var open = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 18)) };
+        (await ChartAsync(new() { [W] = M, [M] = G }, open)).ManagerOf(G).ShouldBeNull();
     }
 
     [Fact]
@@ -69,7 +81,7 @@ public sealed class FullChartTests
             person => ValueTask.FromResult<EmployeeId?>(managers.TryGetValue(person, out var manager) ? manager : null),
             person => ValueTask.FromResult(placements.GetValueOrDefault(person)));
 
-    // A person adscribed in Mexico City from the date given; without one, never adscribed.
-    private static EmployeePlacements Placement(EmployeeId employee, LocalDate? from = null) =>
-        new(employee, [], from is { } first ? [new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", first, null)] : [], [], [], []);
+    // A person adscribed in Mexico City from the date given until the end given (exclusive); without a start, never adscribed.
+    private static EmployeePlacements Placement(EmployeeId employee, LocalDate? from = null, LocalDate? to = null) =>
+        new(employee, [], from is { } first ? [new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", first, to)] : [], [], [], []);
 }
