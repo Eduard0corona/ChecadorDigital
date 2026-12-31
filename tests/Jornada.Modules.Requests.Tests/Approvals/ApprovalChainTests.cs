@@ -35,6 +35,28 @@ public sealed class ApprovalChainTests
     }
 
     [Fact]
+    public void RN_204_a_counterproposal_at_any_level_ends_the_chain_approved_without_opening_the_next_one()
+    {
+        // Part 4i-3b-2 (PA-F2-004-67, option (A); SUPUESTO 225): with changes at level 1 of 2 the chain ends, final, and level 2 never opens.
+        var counterproposal = ApprovalChain.AfterDecision(1, 2, ApprovalDecision.Approved, withChanges: true);
+        counterproposal.ShouldBe(new ChainOutcome(ApprovalDecision.Approved, null, ClosedByCounterproposal: true));
+        counterproposal.Final.ShouldBeTrue();
+        counterproposal.NextLevel.ShouldBeNull();
+        ApprovalChain.AfterDecision(2, 3, ApprovalDecision.Approved, withChanges: true).ShouldBe(new ChainOutcome(ApprovalDecision.Approved, null, ClosedByCounterproposal: true));
+
+        // Control of the same shape: without changes, level 1 of 2 opens level 2, as in 4i-3a.
+        ApprovalChain.AfterDecision(1, 2, ApprovalDecision.Approved, withChanges: false).ShouldBe(new ChainOutcome(null, 2));
+
+        // At the last level (and in a route of one level) a counterproposal ends the chain as an approval of the last level does: not a closure before it.
+        ApprovalChain.AfterDecision(2, 2, ApprovalDecision.Approved, withChanges: true).ShouldBe(new ChainOutcome(ApprovalDecision.Approved, null));
+        ApprovalChain.AfterDecision(1, 1, ApprovalDecision.Approved, withChanges: true).ShouldBe(new ChainOutcome(ApprovalDecision.Approved, null));
+
+        // A rejection ends the chain rejected; the port never sends changes with one.
+        ApprovalChain.AfterDecision(1, 2, ApprovalDecision.Rejected, withChanges: true).ShouldBe(new ChainOutcome(ApprovalDecision.Rejected, null));
+        Should.Throw<ArgumentOutOfRangeException>(() => ApprovalChain.AfterDecision(3, 2, ApprovalDecision.Approved, withChanges: true));
+    }
+
+    [Fact]
     public void D14_only_a_person_approves_or_rejects_a_pending_step_and_the_system_only_cancels_or_supersedes_it()
     {
         var allowed = (
