@@ -54,6 +54,7 @@ function renderEditor(
   session: ReturnType<typeof tenantSession>,
   create?: (attempt: number) => Reply | typeof LOST | Promise<undefined> | undefined,
   path = NEW,
+  employers: (attempt: number) => Reply | undefined = () => undefined,
 ) {
   const sent: Sent[] = [];
   const stored: ApprovalRouteView[] = [];
@@ -77,8 +78,12 @@ function renderEditor(
     switch (`${method} ${parsed.pathname}`) {
       case 'GET /api/v1/bff/session':
         return reply({ status: 200, body: session });
-      case 'GET /api/v1/employers':
-        return page([{ id: 'er-1', legalName: 'Comercial del Norte' }]);
+      case 'GET /api/v1/employers': {
+        const answer = employers(sent.filter((one) => one.path === '/api/v1/employers').length);
+        return answer === undefined
+          ? page([{ id: 'er-1', legalName: 'Comercial del Norte' }])
+          : reply(answer);
+      }
       case `GET ${LIST}`:
         return page(stored);
       case `POST ${LIST}`: {
@@ -443,6 +448,31 @@ describe('UX-094, a new route of approval', () => {
     await submit(user);
 
     await backAtList(router, 'La ruta ya se había guardado; aquí está en la lista.');
+  });
+
+  it('says when the employers could not be read, and reads them again on retry', async () => {
+    const user = userEvent.setup();
+    // Review 5109460191 of #602: the first read of the employers is refused (a 4xx is never retried by the client; a 5xx is, twice, and then fails
+    // the same way); usePages never asks again by itself, so the page offers it.
+    const { sent } = renderEditor(admin, undefined, NEW, (attempt) =>
+      attempt === 1 ? problem(403, 'Forbidden') : undefined,
+    );
+    await choose(user, /^Tipo de solicitud/, 'Horas extra');
+    await choose(user, /^Alcance/, 'Razón social');
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('7F3K');
+    expect(
+      within(screen.getByRole('combobox', { name: /^Razón social/ }))
+        .getAllByRole('option')
+        .map((one) => one.textContent),
+    ).toEqual(['Elige uno']);
+
+    await user.click(within(failure).getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByRole('option', { name: 'Comercial del Norte' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sent.filter((one) => one.path === '/api/v1/employers')).toHaveLength(2);
+    expect(posts(sent)).toHaveLength(0);
   });
 
   it('asks to sign in again when the session ended, and offers no retry', async () => {

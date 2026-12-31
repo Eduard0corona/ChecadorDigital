@@ -5,7 +5,7 @@ import {
   type ApprovalRouteDraft,
   type ApprovalRouteView,
 } from '@jornada/api-client';
-import { Button, FormErrorSummary, FormField, controlClasses } from '@jornada/ui-web';
+import { Button, ErrorState, FormErrorSummary, FormField, controlClasses } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
@@ -323,10 +323,18 @@ export function RouteEditorPage() {
       >
         <ScopeFields
           choices={structure?.choices ?? null}
+          loading={structure?.query.isFetching ?? false}
           errorOf={errorOf}
           form={form}
           values={values}
         />
+        {structure?.query.isError && (
+          // The list of employers or groups failed: usePages never asks it again by itself (review 5109460191 of #602), so the page offers it.
+          <ErrorState
+            onRetry={() => void structure.query.refetch()}
+            supportCode={structure.query.error.supportCode}
+          />
+        )}
         <TextField
           description={t(($) => $.page.structure.routes.editor.validFromHelp)}
           error={errorOf('validFrom')}
@@ -420,7 +428,12 @@ function ScopeFields({
   errorOf,
   values,
   choices,
-}: FieldsProps & { values: RouteValues; choices: { id: string; label: string }[] | null }) {
+  loading,
+}: FieldsProps & {
+  values: RouteValues;
+  choices: { id: string; label: string }[] | null;
+  loading: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <>
@@ -446,14 +459,16 @@ function ScopeFields({
           options={SCOPES.map((one) => ({ value: one, label: levelLabel(t, one) }))}
         />
         {choices !== null && (
-          <SelectField
-            empty={t(($) => $.page.structure.routes.editor.chooseScope)}
-            error={errorOf('scopeId')}
-            form={form}
-            label={levelLabel(t, values.scopeType)}
-            name="scopeId"
-            options={choices.map((one) => ({ value: one.id, label: one.label }))}
-          />
+          <div aria-busy={loading}>
+            <SelectField
+              empty={t(($) => $.page.structure.routes.editor.chooseScope)}
+              error={errorOf('scopeId')}
+              form={form}
+              label={levelLabel(t, values.scopeType)}
+              name="scopeId"
+              options={choices.map((one) => ({ value: one.id, label: one.label }))}
+            />
+          </div>
         )}
       </div>
     </>
