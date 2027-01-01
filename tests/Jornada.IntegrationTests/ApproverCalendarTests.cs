@@ -65,7 +65,7 @@ public sealed class ApproverCalendarTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task An_approver_not_placed_is_not_placed_and_nothing_of_another_tenant_is_read()
+    public async Task Only_a_proved_absence_is_not_placed_and_an_approver_of_another_tenant_or_of_nobody_is_unknown_alike()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -86,30 +86,84 @@ public sealed class ApproverCalendarTests(SqlServerFixture sql)
         (await DaysAsync(api, TestDatabase.TenantB, other.Ana, new LocalDate(2027, 3, 16), new LocalDate(2027, 3, 16))).Single().Kind
             .ShouldBe(ApproverDayKind.Unscheduled, "nothing of tenant A reaches tenant B");
 
-        // A worker of tenant B read from tenant A, and an id of nobody, are no approvers of it: not placed, with no zone.
-        foreach (var stranger in new[] { other.Ana, Guid.CreateVersion7() })
+        // A worker of tenant B read from tenant A, and an id of nobody, are no approvers of it: unknown, the same answer, with no days, zone or hours
+        // (comentario 8270445382 de #606), never "not placed".
+        var strangers = new[]
         {
-            (await DaysAsync(api, TestDatabase.TenantA, stranger, new LocalDate(2027, 3, 15), new LocalDate(2027, 3, 16)))
-                .ShouldAllBe(static day => day.Kind == ApproverDayKind.NotPlaced && day.TimeZone == null && day.Hours.Count == 0);
-        }
+            await ResultAsync(api, TestDatabase.TenantA, other.Ana, new LocalDate(2027, 3, 15), new LocalDate(2027, 3, 16)),
+            await ResultAsync(api, TestDatabase.TenantA, Guid.CreateVersion7(), new LocalDate(2027, 3, 15), new LocalDate(2027, 3, 16)),
+        };
+        strangers.ShouldAllBe(static result => ReferenceEquals(result, ApproverCalendarResult.Unknown) && result.Days.Count == 0);
+        strangers[0].ShouldBe(strangers[1]);
+
+        // Carla: before her hire, a real gap between adscriptions and after her termination are not placed; the zone follows her work site.
+        var carla = await CarlaAsync(identity.Database, TestDatabase.TenantA, world);
+        var hers = await DaysAsync(api, TestDatabase.TenantA, carla, new LocalDate(2027, 2, 27), new LocalDate(2027, 3, 12));
+        hers.Select(static day => (day.Kind, day.TimeZone)).ShouldBe([
+            (ApproverDayKind.NotPlaced, null), (ApproverDayKind.NotPlaced, null),
+            (ApproverDayKind.Unscheduled, "America/Tijuana"), (ApproverDayKind.Unscheduled, "America/Tijuana"),
+            (ApproverDayKind.Unscheduled, "America/Tijuana"), (ApproverDayKind.Unscheduled, "America/Tijuana"),
+            (ApproverDayKind.NotPlaced, null), (ApproverDayKind.NotPlaced, null), (ApproverDayKind.NotPlaced, null),
+            (ApproverDayKind.Unscheduled, "America/Mexico_City"), (ApproverDayKind.Unscheduled, "America/Mexico_City"),
+            (ApproverDayKind.Unscheduled, "America/Mexico_City"),
+            (ApproverDayKind.NotPlaced, null), (ApproverDayKind.NotPlaced, null),
+        ]);
 
         // The range goes forward and is at most a leap year; the contract says so before it reads anything.
         await Should.ThrowAsync<ArgumentOutOfRangeException>(async () =>
-            await DaysAsync(api, TestDatabase.TenantA, world.Ana, new LocalDate(2027, 3, 16), new LocalDate(2027, 3, 15)));
+            await ResultAsync(api, TestDatabase.TenantA, world.Ana, new LocalDate(2027, 3, 16), new LocalDate(2027, 3, 15)));
         await Should.ThrowAsync<ArgumentOutOfRangeException>(async () =>
-            await DaysAsync(api, TestDatabase.TenantA, world.Ana, new LocalDate(2027, 1, 1), new LocalDate(2028, 1, 2)));
+            await ResultAsync(api, TestDatabase.TenantA, world.Ana, new LocalDate(2027, 1, 1), new LocalDate(2028, 1, 2)));
     }
 
     private static ApproverDay Day(IReadOnlyList<ApproverDay> days, int month, int date) => days.Single(day => day.Date == new LocalDate(2027, month, date));
 
     private static Instant At(string text) => InstantPattern.General.Parse(text).Value;
 
-    /// <summary>The calendar through the public contract, in a tenant scope as a job of Requests reads it.</summary>
+    /// <summary>The days of a proved calendar (<see cref="ApproverCalendarStatus.Known"/>).</summary>
     private static async Task<IReadOnlyList<ApproverDay>> DaysAsync(ApiServer api, TenantId tenant, Guid approver, LocalDate first, LocalDate last)
+    {
+        var result = await ResultAsync(api, tenant, approver, first, last);
+        result.Status.ShouldBe(ApproverCalendarStatus.Known);
+        return result.Days;
+    }
+
+    /// <summary>The calendar through the public contract, in a tenant scope as a job of Requests reads it.</summary>
+    private static async Task<ApproverCalendarResult> ResultAsync(ApiServer api, TenantId tenant, Guid approver, LocalDate first, LocalDate last)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(tenant);
         return await scope.ServiceProvider.GetRequiredService<IApproverCalendar>().GetDaysAsync(EmployeeId.From(approver), first, last, Token);
+    }
+
+    /// <summary>
+    /// Carla, with plain SQL in the tenant of <paramref name="world"/>: hired on 1-mar-2027 and terminated on 10-mar; adscribed to Tijuana from 1 to 4 March
+    /// (its <c>ValidTo</c>, 5-mar, is exclusive), with a real gap from 5 to 7 March, and to a work site of Mexico City from 8-mar.
+    /// </summary>
+    private static async Task<Guid> CarlaAsync(TestDatabase database, TenantId tenant, World world)
+    {
+        var carla = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.WorkSite (Id, TenantId, Code, Name, Kind, AddressJson, TimeZone, Status)
+            VALUES (@cdmx, @tenant, @code, N'Ciudad de México', 'Office', N'{}', 'America/Mexico_City', 'Active');
+            INSERT INTO org.WorkSiteEmployer (TenantId, WorkSiteId, EmployerId, ValidFrom) VALUES (@tenant, @cdmx, @alfa, '2026-01-01');
+            INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
+            VALUES (@carla, @tenant, N'Carla', N'Ruiz', N'Carla', 1, 0, 'Active');
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, TerminationDate, TerminationReasonCode, IsTrustedPosition, PayPeriodFrequency)
+            VALUES (NEWID(), @tenant, @carla, @alfa, 'E-003', '2027-03-01', '2027-03-01', '2027-03-10', NULL, 0, 'Weekly');
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, ValidTo)
+            VALUES (NEWID(), @tenant, @carla, @tijuana, '2027-03-01', '2027-03-05'), (NEWID(), @tenant, @carla, @cdmx, '2027-03-08', NULL);
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@alfa", world.Alfa);
+        command.Parameters.AddWithValue("@tijuana", world.Tijuana);
+        command.Parameters.AddWithValue("@cdmx", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@carla", carla);
+        command.Parameters.AddWithValue("@code", "CDMX-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
+        await command.ExecuteNonQueryAsync(Token);
+        return carla;
     }
 
     /// <summary>A holiday calendar of the work site with one company day, through the API.</summary>

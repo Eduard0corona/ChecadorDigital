@@ -338,7 +338,9 @@ public class RealSolutionTests
             .Where(static type => type.Namespace == Port || (type.Namespace?.StartsWith(Port + ".", StringComparison.Ordinal) ?? false))
             .ToList();
         types.Select(static type => type.Name).Order(StringComparer.Ordinal).ToList()
-            .ShouldBe(["ApproverCalendarLimits", "ApproverDay", "ApproverDayKind", "IApproverCalendar"], "the narrow contract, and nothing else of Scheduling");
+            .ShouldBe(
+                ["ApproverCalendarLimits", "ApproverCalendarResult", "ApproverCalendarStatus", "ApproverDay", "ApproverDayKind", "IApproverCalendar"],
+                "the narrow contract, and nothing else of Scheduling");
 
         // What the types of the port expose reaches no other type of Scheduling.Contracts (the context of a day, its work mode or its schedule).
         var exposed = types

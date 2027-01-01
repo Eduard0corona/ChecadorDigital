@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Approvers;
 using Jornada.Modules.Scheduling.Domain;
@@ -22,18 +23,25 @@ namespace Jornada.Modules.Scheduling.Approvers;
 internal sealed class ApproverCalendar(IOrganizationQueries organization, EffectiveSchedules schedules) : IApproverCalendar
 {
     /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<ApproverDay>> GetDaysAsync(EmployeeId approver, LocalDate first, LocalDate last, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The placements are read once; an approver that is no worker of the tenant, or whose placements do not agree, is unknown before the schedule is
+    /// read, and the effective days are checked against the same placements (<see cref="ApproverDays.Project"/>). A failure of either reading is thrown.
+    /// </remarks>
+    public async ValueTask<ApproverCalendarResult> GetDaysAsync(EmployeeId approver, LocalDate first, LocalDate last, CancellationToken cancellationToken)
     {
         ApproverDays.CheckRange(first, last);
         var placements = await organization.GetEmployeePlacementsAsync(approver, cancellationToken).ConfigureAwait(false);
-        var days = placements is null
-            ? []
-            : await schedules.GetDaysAsync(approver, placements, first, last, zone: null, cancellationToken).ConfigureAwait(false);
-        return ApproverDays.Project(first, last, days);
+        if (!ApproverDays.Coherent(approver, first, last, placements))
+        {
+            return ApproverCalendarResult.Unknown;
+        }
+
+        var days = await schedules.GetDaysAsync(approver, placements, first, last, zone: null, cancellationToken).ConfigureAwait(false);
+        return ApproverDays.Project(approver, first, last, placements, days);
     }
 }
 
-/// <summary>What the business clock of RN-203 counts of an effective day (pure).</summary>
+/// <summary>What the business clock of RN-203 counts of an effective day, and whether the calendar of an approver is proved (pure).</summary>
 internal static class ApproverDays
 {
     /// <summary>Fails when the range is reversed or longer than <see cref="ApproverCalendarLimits.MaxDays"/>.</summary>
@@ -49,24 +57,85 @@ internal static class ApproverDays
         }
     }
 
-    /// <summary>One day per date from <paramref name="first"/> to <paramref name="last"/>: the effective day of the date, or not placed without one.</summary>
+    /// <summary>
+    /// Whether the placements prove a worker of the tenant whose days of the range can be read (<c>SUPUESTO</c> 260 of the note): there are placements
+    /// (Organization answers null for an id that is no worker of the tenant, of nobody or of another tenant alike), they are of <paramref name="approver"/>,
+    /// no day of the range has two labour relations or two adscriptions in force, and every adscription in force in the range has a zone of tzdb.
+    /// </summary>
+    /// <param name="approver">The approver asked for.</param>
     /// <param name="first">The first day.</param>
     /// <param name="last">The last day.</param>
-    /// <param name="days">The effective days on which the approver is placed, as <see cref="EffectiveSchedules.GetDaysAsync(EmployeeId, EmployeePlacements, LocalDate, LocalDate, DateTimeZone?, CancellationToken)"/> gives them.</param>
-    public static IReadOnlyList<ApproverDay> Project(LocalDate first, LocalDate last, IReadOnlyList<EffectiveDay> days)
+    /// <param name="placements">What Organization answered.</param>
+    public static bool Coherent(EmployeeId approver, LocalDate first, LocalDate last, [NotNullWhen(true)] EmployeePlacements? placements)
+    {
+        if (placements is null || placements.Employee != approver)
+        {
+            return false;
+        }
+
+        for (var date = first; date <= last; date = date.PlusDays(1))
+        {
+            var day = date;
+            var adscriptions = placements.Adscriptions.Where(period => period.Covers(day)).ToList();
+            if (placements.Employments.Count(period => period.Covers(day)) > 1 || adscriptions.Count > 1
+                || adscriptions.Any(static period => JornadaTzdb.Provider.GetZoneOrNull(period.TimeZone) is null))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The calendar of the range from the effective days: one day per date, the effective day of a date on which the placements place the approver, and
+    /// <see cref="ApproverDayKind.NotPlaced"/> on a date on which they prove a labour relation or an adscription missing. Unknown when the placements are
+    /// not <see cref="Coherent"/>, or when the effective days do not agree with them: a date twice, out of the range or on which the approver is not
+    /// placed, a date on which they are placed without its effective day, or a day in another zone than that of the adscription in force.
+    /// </summary>
+    /// <param name="approver">The approver asked for.</param>
+    /// <param name="first">The first day.</param>
+    /// <param name="last">The last day.</param>
+    /// <param name="placements">Their placements.</param>
+    /// <param name="days">Their effective days, as <see cref="EffectiveSchedules.GetDaysAsync(EmployeeId, EmployeePlacements, LocalDate, LocalDate, DateTimeZone?, CancellationToken)"/> gives them.</param>
+    public static ApproverCalendarResult Project(EmployeeId approver, LocalDate first, LocalDate last, EmployeePlacements? placements, IReadOnlyList<EffectiveDay> days)
     {
         ArgumentNullException.ThrowIfNull(days);
         CheckRange(first, last);
+        if (!Coherent(approver, first, last, placements)
+            || days.Select(static day => day.Date).Distinct().Count() != days.Count
+            || days.Any(day => day.Date < first || day.Date > last))
+        {
+            return ApproverCalendarResult.Unknown;
+        }
+
         var byDate = days.ToDictionary(static day => day.Date);
         List<ApproverDay> result = [];
         for (var date = first; date <= last; date = date.PlusDays(1))
         {
-            result.Add(byDate.TryGetValue(date, out var day) ? Of(day) : new ApproverDay(date, ApproverDayKind.NotPlaced, null, []));
+            var adscription = placements.EmploymentOn(date) is null ? null : placements.AdscriptionOn(date);
+            byDate.TryGetValue(date, out var day);
+            if (adscription is null)
+            {
+                if (day is not null)
+                {
+                    return ApproverCalendarResult.Unknown;
+                }
+
+                result.Add(new ApproverDay(date, ApproverDayKind.NotPlaced, null, []));
+                continue;
+            }
+
+            if (day is null || day.Zone.Id != JornadaTzdb.Provider[adscription.TimeZone].Id)
+            {
+                return ApproverCalendarResult.Unknown;
+            }
+
+            result.Add(Of(day));
         }
 
-        return result;
+        return ApproverCalendarResult.Known(result);
     }
-
     /// <summary>
     /// The day for the business clock: a holiday first (RN-048, whatever the schedule says), then a day without schedule (RN-044), then the hours that
     /// count, or a day off without them.

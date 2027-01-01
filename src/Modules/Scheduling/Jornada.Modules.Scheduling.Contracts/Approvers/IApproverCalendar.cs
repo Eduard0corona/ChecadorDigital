@@ -10,22 +10,79 @@ namespace Jornada.Modules.Scheduling.Contracts.Approvers;
 /// subject of a step, nor the work mode, the assignment, the template or the breaks of the approver: only what the business clock of RN-203 counts.
 /// </summary>
 /// <remarks>
-/// Read only, in the tenant of the scope (row-level security and the tenant filter of EF): an approver of another tenant, or an id that is no worker of
-/// it, is <see cref="ApproverDayKind.NotPlaced"/> every day. What a caller does with a day without hours of its own (<see cref="ApproverDayKind.Unscheduled"/>
-/// and <see cref="ApproverDayKind.NotPlaced"/>: the fallback of <c>Approval.fallback_business_hours</c>, 03 §12.3 and S-18) is for the caller, not for
-/// this contract.
+/// <para>
+/// Read only, in the tenant of the scope (row-level security and the tenant filter of EF). The answer separates what is proved from what is not
+/// (recomendación técnica del asistente autorizado por Eduardo, comentario 8270445382 de #606; <c>SUPUESTO</c> 260 of the note of BLK-F2-004): an
+/// approver that is no worker of the tenant (an id of nobody, or of another tenant, answered alike) or whose placements cannot be read coherently is
+/// <see cref="ApproverCalendarStatus.Unknown"/>, with no days, no zone and no hours; only a worker of the tenant has days, and only a day proved to be
+/// before their hire, after their termination or in a real gap between adscriptions is <see cref="ApproverDayKind.NotPlaced"/>. A failure of the
+/// query is thrown, never turned into days.
+/// </para>
+/// <para>
+/// What a caller does with a day without hours of its own (<see cref="ApproverDayKind.Unscheduled"/> and <see cref="ApproverDayKind.NotPlaced"/>: the
+/// fallback of <c>Approval.fallback_business_hours</c>, 03 §12.3 and S-18) is for the caller, not for this contract; an
+/// <see cref="ApproverCalendarStatus.Unknown"/> answer is never a reason for that fallback, nor for a due date.
+/// </para>
 /// </remarks>
 public interface IApproverCalendar
 {
     /// <summary>
-    /// The days of <paramref name="approver"/> from <paramref name="first"/> to <paramref name="last"/>, both included, one per date and in order.
+    /// The days of <paramref name="approver"/> from <paramref name="first"/> to <paramref name="last"/>, both included, one per date and in order; or
+    /// <see cref="ApproverCalendarResult.Unknown"/> when the approver is not a worker of the tenant or their placements are not coherent.
     /// </summary>
     /// <param name="approver">The approver, a worker of the tenant (their <c>Employee</c>).</param>
     /// <param name="first">The first day.</param>
     /// <param name="last">The last day; at most <see cref="ApproverCalendarLimits.MaxDays"/> days in all.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="last"/> before <paramref name="first"/>, or more than the most days of one call.</exception>
-    ValueTask<IReadOnlyList<ApproverDay>> GetDaysAsync(EmployeeId approver, LocalDate first, LocalDate last, CancellationToken cancellationToken);
+    /// <remarks>Any failure of the reading (the database, a query) is thrown as it is.</remarks>
+    ValueTask<ApproverCalendarResult> GetDaysAsync(EmployeeId approver, LocalDate first, LocalDate last, CancellationToken cancellationToken);
+}
+
+/// <summary>Whether the calendar of the approver is proved (<see cref="IApproverCalendar.GetDaysAsync"/>).</summary>
+public enum ApproverCalendarStatus
+{
+    /// <summary>
+    /// Not proved: the approver is no worker of the tenant (an id of nobody or of another tenant, alike), or their placements or their effective days
+    /// do not agree. No days: a caller neither applies a fallback nor fixes a due date on it.
+    /// </summary>
+    Unknown,
+
+    /// <summary>A worker of the tenant, with one day per date of the range.</summary>
+    Known,
+}
+
+/// <summary>The answer of <see cref="IApproverCalendar.GetDaysAsync"/>: proved with its days, or unknown without any.</summary>
+public sealed record ApproverCalendarResult
+{
+    private ApproverCalendarResult(ApproverCalendarStatus status, IReadOnlyList<ApproverDay> days)
+    {
+        Status = status;
+        Days = days;
+    }
+
+    /// <summary>The answer that proves nothing: no days, no zone, no hours. The same for an id of nobody and for one of another tenant.</summary>
+    public static ApproverCalendarResult Unknown { get; } = new(ApproverCalendarStatus.Unknown, []);
+
+    /// <summary>Whether it is proved.</summary>
+    public ApproverCalendarStatus Status { get; }
+
+    /// <summary>One day per date of the range, in order, when <see cref="ApproverCalendarStatus.Known"/>; empty when unknown.</summary>
+    public IReadOnlyList<ApproverDay> Days { get; }
+
+    /// <summary>The proved calendar of a worker of the tenant.</summary>
+    /// <param name="days">One day per date of the range, in order; never empty.</param>
+    /// <exception cref="ArgumentException">No days.</exception>
+    public static ApproverCalendarResult Known(IReadOnlyList<ApproverDay> days)
+    {
+        ArgumentNullException.ThrowIfNull(days);
+        if (days.Count == 0 || days.Any(static day => day is null))
+        {
+            throw new ArgumentException("A proved calendar has one day per date of its range.", nameof(days));
+        }
+
+        return new ApproverCalendarResult(ApproverCalendarStatus.Known, days);
+    }
 }
 
 /// <summary>The bounds of one call to <see cref="IApproverCalendar.GetDaysAsync"/>.</summary>
@@ -39,8 +96,9 @@ public static class ApproverCalendarLimits
 public enum ApproverDayKind
 {
     /// <summary>
-    /// The approver is not placed that day (no labour relation or no adscription in force, or no worker of the tenant): no zone and no hours of their
-    /// own.
+    /// The approver, a worker of the tenant, is proved not placed that day: before their hire, after their termination, or in a real gap between two
+    /// adscriptions (no labour relation or no adscription in force). No zone and no hours of their own. Never said of an approver who is no worker of
+    /// the tenant: that is <see cref="ApproverCalendarStatus.Unknown"/>.
     /// </summary>
     NotPlaced,
 
