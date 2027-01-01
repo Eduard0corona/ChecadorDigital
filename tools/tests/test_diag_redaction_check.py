@@ -292,6 +292,31 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertNotIn("secret message", result.stdout)
         self.assert_nothing_published(result)  # the marker is in the output: code 3
 
+    def _late_link_cp(self, name):
+        # A late write between regular and cp -P: the copy of `name` leaves a broken link in the snapshot; the rest are real copies
+        # (hallazgo 5115813317 de la revisión de #610).
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "cp"
+        fake.write_text('#!/usr/bin/env bash\nsrc="${@: -2:1}" dst="${@: -1}"\n'
+                        f'if [ "$(basename -- "$src")" = "{name}" ]; then exec ln -s /nonexistent/late "$dst/{name}"; fi\n'
+                        'exec /bin/cp "$@"\n', encoding="utf-8")
+        fake.chmod(0o755)
+        return bin_dir
+
+    def test_a_broken_link_left_in_the_uncertified_snapshot_is_excluded_and_removed(self):
+        (self.legacy / "errorlog.9").write_bytes("ok".encode("utf-16-le"))
+        result = self.run_check(path=self._late_link_cp("errorlog.9"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("excluido(s)", result.stdout)
+        uncertified = self.snapshot / "sql-errorlog-no-certificado"
+        self.assertNotIn("errorlog.9", [p.name for p in uncertified.iterdir()], "el enlace roto quedaría en el artefacto")
+
+    def test_a_broken_link_left_in_the_certified_snapshot_fails_closed(self):
+        (self.certified / "sec006.txt").write_text("ok\n", encoding="utf-8")
+        result = self.run_check(path=self._late_link_cp("sec006.txt"))
+        self.assert_nothing_published(result, code=4)
+
 
 if __name__ == "__main__":
     unittest.main()
