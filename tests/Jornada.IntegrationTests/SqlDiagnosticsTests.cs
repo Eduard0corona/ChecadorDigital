@@ -169,7 +169,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             while (waiting.Elapsed < TimeSpan.FromSeconds(100) && !(sawError && sawBlock))
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
-                files = await sql.CollectDiagnosticsAsync(Cancellation);
+                files = await sql.CollectDiagnosticsAsync(since.AddSeconds(-1), Cancellation);
                 var events = files["xevents.txt"].Split('\n').Select(static line => line.Split('\t')).ToList();
                 sawError = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "error_reported" && cells[2] == "50000" && cells[3] == "17"
                     && cells[7] == database && cells[14] == holderSpid);
@@ -190,6 +190,8 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 $"capture active: {captured}; error seen: {sawError}; block seen: {sawBlock}; files: {files.Count}; lines: {files.Sum(static file => file.Value.Count(static c => c == '\n'))}; files with a leak: {leaks.Count}");
             leaks.ShouldBeEmpty("the marker or the text of a batch reached a file of the diagnosis");
             captured.ShouldBeTrue("the session of the diagnosis captured (an empty table would then mean no event, not no capture)");
+            files["xevents.txt"].Contains("partial: truncated", StringComparison.Ordinal)
+                .ShouldBeFalse("the read of the events of this test was not stopped by a limit (it would hide them, not a failed capture)");
             sawError.ShouldBeTrue("the diagnosis saw the error of class 17");
             sawBlock.ShouldBeTrue("the diagnosis saw the blocked process");
             files["sql-errors.txt"].Contains("\t50000\t", StringComparison.Ordinal).ShouldBeTrue("the first-chance record kept the error 50000");
@@ -249,7 +251,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             error.Number.ShouldBe(50000);
 
             // A failed query is said in its file, without throwing; a failed save keeps the teardown, which removes the session.
-            var files = await sql.CollectDiagnosticsAsync(Cancellation);
+            var files = await sql.CollectDiagnosticsAsync(cancellationToken: Cancellation);
             files["wait-stats.txt"].ShouldStartWith("diagnostic query failed: InvalidOperationException");
             await sql.FinishDiagnosticsAsync(folder, session, configuration: null);
             SqlDiagnostics.Fault.Value = null;

@@ -130,7 +130,10 @@ public sealed partial class SqlServerFixture
     /// The allowlist projection of the diagnosis, by file: the events of the session, the security and exception ring buffers, the top 30 waits, the SQL
     /// errors raised to our code and the version of the server. Never throws: a part that fails says so, with the numbers of its errors.
     /// </summary>
-    public async Task<IReadOnlyDictionary<string, string>> CollectDiagnosticsAsync(CancellationToken cancellationToken = default)
+    /// <param name="since">If set, only the events at or after this instant (by the clock of the server): a test reads its own events without the
+    /// limits of the read (rows, bytes, time) being spent on what the rest of the suite left (hallazgo 5116305030 de la revisión de #607).</param>
+    /// <param name="cancellationToken">Cancels the queries.</param>
+    public async Task<IReadOnlyDictionary<string, string>> CollectDiagnosticsAsync(DateTime? since = null, CancellationToken cancellationToken = default)
     {
         var files = new Dictionary<string, string>
         {
@@ -149,7 +152,12 @@ public sealed partial class SqlServerFixture
         // "capture" tells an empty table of a session that ran (no event) from a session that never ran (no capture).
         files["xevents.txt"] = $"capture\t{(DiagnosticsActive ? "active" : "inactive")}{Environment.NewLine}" + await SqlDiagnostics.QueryAsync(
             MasterConnectionString,
-            $"SELECT timestamp_utc, object_name, CAST(event_data AS nvarchar(max)) FROM sys.fn_xe_file_target_read_file(N'{DiagnosticsFile}*.xel', NULL, NULL, NULL);",
+            // The newest first: if a limit of the read stops it, what is left out is the oldest, never the events of the end of the run.
+            $"SELECT timestamp_utc, object_name, CAST(event_data AS nvarchar(max)) FROM sys.fn_xe_file_target_read_file(N'{DiagnosticsFile}*.xel', NULL, NULL, NULL)"
+                + (since is { } from
+                    ? $" WHERE timestamp_utc >= CONVERT(datetime2, '{from.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture)}', 126)"
+                    : string.Empty)
+                + " ORDER BY timestamp_utc DESC;",
             cancellationToken,
             static row => SqlDiagnostics.Event((DateTime)row[0]!, (string)row[1]!, (string)row[2]!),
             SqlDiagnostics.EventColumns);
