@@ -335,8 +335,8 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         }
 
         // The projection of the diagnosis of #606 (SqlServerFixture.Diagnostics.cs), then its teardown; neither throws.
-        await SaveDiagnosticsAsync(Environment.GetEnvironmentVariable("JORNADA_SQL_LOG_DIR"));
-        await StopDiagnosticsAsync();
+        await FinishDiagnosticsAsync(Environment.GetEnvironmentVariable("JORNADA_SQL_LOG_DIR"), _configurationBefore is null ? null : DiagnosticsSession, _configurationBefore);
+        StopRecordingSqlErrors();
         await _container.DisposeAsync();
     }
 }

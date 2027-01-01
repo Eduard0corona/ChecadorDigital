@@ -38,8 +38,11 @@ public static partial class SqlDiagnostics
         return text.Length == 0 || Allowed().IsMatch(text) ? text : Omitted;
     }
 
-    /// <summary>A table of tab-separated cells, each one through <see cref="Cell"/>, with the count of the omitted ones.</summary>
-    public static string Table(IReadOnlyList<string> columns, IEnumerable<object?[]> rows)
+    /// <summary>
+    /// A table of tab-separated cells, each one through <see cref="Cell"/>, with the count of the omitted ones and, if the read stopped at a limit, a
+    /// line that says the table is partial and which limit stopped it (rows, bytes or time).
+    /// </summary>
+    public static string Table(IReadOnlyList<string> columns, IEnumerable<object?[]> rows, string? truncated = null)
     {
         var text = new StringBuilder().AppendJoin('\t', columns.Select(Cell)).AppendLine();
         var omitted = 0;
@@ -50,7 +53,27 @@ public static partial class SqlDiagnostics
             text.AppendJoin('\t', cells).AppendLine();
         }
 
-        return omitted == 0 ? text.ToString() : text.AppendLine(CultureInfo.InvariantCulture, $"cells omitted by the allowlist: {omitted}").ToString();
+        if (omitted > 0)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"cells omitted by the allowlist: {omitted}");
+        }
+
+        return truncated is null ? text.ToString() : text.AppendLine(CultureInfo.InvariantCulture, $"partial: truncated by {Cell(truncated)}").ToString();
+    }
+
+    /// <summary>
+    /// A point where a test of the diagnosis makes it fail on purpose (only in the flow of that test: an <see cref="AsyncLocal{T}"/>), to prove that a
+    /// diagnosis that fails keeps the result of the test and the teardown. Null outside those tests.
+    /// </summary>
+    public static readonly AsyncLocal<Func<string, Exception?>?> Fault = new();
+
+    /// <summary>Throws the exception that <see cref="Fault"/> gives for <paramref name="point"/>, if any.</summary>
+    public static void Inject(string point)
+    {
+        if (Fault.Value?.Invoke(point) is { } exception)
+        {
+            throw exception;
+        }
     }
 
     /// <summary>Every error of a <see cref="SqlException"/> (number, state, class and line in its batch), never its message.</summary>
@@ -77,12 +100,13 @@ public static partial class SqlDiagnostics
     }
 
     /// <summary>Runs a query that selects only numbers and identifiers and returns its rows through the allowlist; never throws.</summary>
-    public static async Task<string> QueryAsync(string connectionString, string sql, CancellationToken cancellationToken)
+    public static async Task<string> QueryAsync(
+        string connectionString, string sql, CancellationToken cancellationToken, Func<object?[], object?[]>? project = null, IReadOnlyList<string>? columns = null)
     {
         try
         {
-            var (columns, rows) = await ReadAsync(connectionString, sql, cancellationToken);
-            return Table(columns, rows);
+            var (read, rows, truncated) = await ReadAsync(connectionString, sql, cancellationToken, project);
+            return Table(columns ?? read, rows, truncated);
         }
 #pragma warning disable CA1031 // A diagnosis that fails must not fail the suite or a test.
         catch (Exception exception)
@@ -92,25 +116,53 @@ public static partial class SqlDiagnostics
         }
     }
 
-    /// <summary>The raw rows of a query, for a projection in memory: callers never write them.</summary>
-    public static async Task<(IReadOnlyList<string> Columns, List<object?[]> Rows)> ReadAsync(string connectionString, string sql, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads at most <paramref name="maxRows"/> rows, <paramref name="maxBytes"/> of raw text and 20 s, and projects each row as it comes (<paramref
+    /// name="project"/>): a raw row (its XML) lives only while it is projected. Returns which limit stopped the read, if one did: a partial read is said,
+    /// never taken for the whole.
+    /// </summary>
+    public static async Task<(IReadOnlyList<string> Columns, List<object?[]> Rows, string? Truncated)> ReadAsync(
+        string connectionString, string sql, CancellationToken cancellationToken, Func<object?[], object?[]>? project = null, int maxRows = 5_000, long maxBytes = 8_000_000)
     {
+        Inject("query");
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        time.CancelAfter(TimeSpan.FromSeconds(20));
         await using var connection = new SqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
+        await connection.OpenAsync(time.Token);
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
-        command.CommandTimeout = 60;
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToList();
+        command.CommandTimeout = 30;
         var rows = new List<object?[]>();
-        while (await reader.ReadAsync(cancellationToken))
+        var columns = new List<string>();
+        var bytes = 0L;
+        try
         {
-            var row = new object?[reader.FieldCount];
-            reader.GetValues(row!);
-            rows.Add(row);
+            await using var reader = await command.ExecuteReaderAsync(time.Token);
+            columns.AddRange(Enumerable.Range(0, reader.FieldCount).Select(reader.GetName));
+            while (await reader.ReadAsync(time.Token))
+            {
+                if (rows.Count >= maxRows)
+                {
+                    return (columns, rows, "rows");
+                }
+
+                var row = new object?[reader.FieldCount];
+                reader.GetValues(row!);
+                bytes += row.Sum(static value => value is string text ? text.Length * 2L : 8L);
+                if (bytes > maxBytes)
+                {
+                    return (columns, rows, "bytes");
+                }
+
+                rows.Add(project is null ? row : project(row));
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or SqlException && time.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return (columns, rows, "time");
         }
 
-        return (columns, rows);
+        return (columns, rows, null);
     }
 
     /// <summary>The columns of <see cref="Event"/>.</summary>

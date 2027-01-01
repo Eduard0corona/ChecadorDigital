@@ -112,13 +112,17 @@ Reglas que el CI hace cumplir y que conviene conocer antes de abrir el PR:
 
 ### 6.1 Diagnóstico de SQL Server cuando falla `Backend` (#541, #606)
 
-Solo observa: no cambia candados, tiempos, reintentos, pruebas ni código de producción. Todo queda en el artefacto `sql-errorlog` (7 días), que se sube solo si el job falla. Las bases son sintéticas.
+Solo observa: no cambia candados, tiempos, reintentos, pruebas ni código de producción. Las bases son sintéticas. Si el job falla, y solo si pasó el canario de redacción, se suben dos artefactos por 7 días:
+- `sql-diagnostico`: la proyección con lista blanca;
+- `sql-errorlog-no-certificado`: los `errorlog*` crudos de #541, fuera de la garantía. Si uno no se puede leer o decodificar como UTF-16LE, se excluye.
+
+**Salida de `dotnet test`.** Se captura en un archivo y no llega al log de Actions. `tools/ci/diag-redaction-check.sh` la revisa junto con las dos carpetas. Busca el marcador en ASCII/UTF-8 y en UTF-16LE leyendo archivos completos, sin `grep -q` en una tubería. Si lo encuentra, borra todo antes de publicar y falla. Siempre imprime solo un resumen seguro: las pruebas `failed`/`skipped`, los marcos `at … in …:line N` y los totales. Los mensajes de las aserciones no se publican: para verlos, se corre la prueba en local. El paso termina con el código de `dotnet test` si falló y, si no, con el del canario. Sus autopruebas están en `tools/tests/test_diag_redaction_check.py` (`tools-selftest`).
 
 **Sin secretos.** El lote que firma los procedimientos de `retention` (`RetentionProceduresReader.CreateAndSign`) lleva una contraseña aleatoria en SQL dinámico, y los eventos, el XML de bloqueos y deadlocks, los planes, `inputbuf`, `sql_text` y los mensajes de error pueden traerlo. Por eso nada de eso sale crudo: `SqlDiagnostics` lo lee en memoria y exporta solo una proyección con lista blanca. Cada celda debe ser un número, una hora UTC, un código hexadecimal corto o un identificador; cualquier otra se reemplaza por `[omitted]` y se cuenta. De los errores salen `Number`, `State`, `Class` y `LineNumber`, nunca el mensaje.
 
 | Archivo | Quién lo escribe | Qué tiene |
 |---|---|---|
-| `errorlog*` | `SqlServerFixture.DisposeAsync` (#541) | log de errores del servidor: caídas del contenedor, `kill state`, `RESTORE` abortado |
+| `errorlog*` (no certificado) | `SqlServerFixture.DisposeAsync` (#541) | log de errores del servidor: caídas del contenedor, `kill state`, `RESTORE` abortado |
 | `xevents.txt` | sesión `JornadaDiagnostics` (`SqlServerFixture.Diagnostics.cs`) | por evento: hora, tipo, número, severidad, estado, duración, modo de candado, base, objeto, índice, `spid` bloqueado y bloqueador, espera y `tsql_frames` (nivel y línea de cada marco del lote, sin texto). Eventos: `blocked_process_report` (más de 10 s), `xml_deadlock_report`, `attention` (el cliente expiró) y `error_reported` 15000–15999 o severidad ≥ 17 |
 | `ring-buffers.txt` | ídem | `RING_BUFFER_SECURITY_ERROR` y `RING_BUFFER_EXCEPTION`: `spid`, error, severidad, estado, `ErrorCode` y nombres de API |
 | `sql-errors.txt` | ídem (excepciones de primera oportunidad) | cada `SqlException` de clase ≥ 17, de número 15000–15999 o lanzada bajo `RetentionProceduresReader`, en cada marco de nuestro código que la relanza (`Tipo_Método` y línea de C#), con todos sus errores |
@@ -127,17 +131,20 @@ Solo observa: no cambia candados, tiempos, reintentos, pruebas ni código de pro
 
 **SEC-006** escribe en la salida de la prueba, que se imprime cuando falla:
 - cada lote de la siembra (trabajador, lote, ordinal, inicio, fin y duración);
-- si un lote expira, todos los errores del `SqlException`, la fase y el ordinal;
+- si un lote expira, todos los errores del `SqlException` (directo, de la búsqueda de la cabeza, fase `lookup`, o dentro de un `DbUpdateException`, del `SaveChanges`, fase `save`) y el ordinal;
 - una sola vez, si un lote pasa de 10 s: `dm_exec_requests`, `dm_os_waiting_tasks` y `dm_tran_locks` de su base (con objeto e índice), `dm_os_schedulers` y los operadores del plan bloqueado (operador, tabla e índice).
 
 **TST-066: cómo leer la fase.** En `sql-errors.txt`, la línea de C# del marco `RetentionProceduresReader_ApplyAsync` dice qué lote falló: en `main` 7080e353, la 95 es `DropCertificate`, la 104 las definiciones de los procedimientos, la 107 `CreateAndSign` y la 111 los `GRANT EXECUTE` (las líneas cambian si se edita el archivo). El marco de `RetentionProceduresReader_RunAsync` siempre da la misma línea, la de `ExecuteNonQueryAsync`, y no identifica el lote. En `xevents.txt`, `tsql_frames` da la línea del lote externo: la 2 es `CREATE CERTIFICATE`, las siguientes `CREATE USER`, `REVOKE` y los `GRANT`, luego un `ADD SIGNATURE` por procedimiento y la última `REMOVE PRIVATE KEY`. No se declara ninguna causa. Si hace falta más precisión, se propone, en un PR aparte, etiquetar las sentencias del lote en `src/`.
+
+**Límites.** Cada lectura se detiene a las 5 000 filas, 8 MB de texto crudo o 20 s, y lo dice con una línea `partial: truncated by rows|bytes|time`. Cada fila cruda (su XML) vive solo mientras se proyecta. `xevents.txt` empieza con `capture active|inactive`: una tabla vacía con la captura activa significa que no hubo eventos, no que faltó la captura.
 
 **Solo la instancia efímera.** La sesión y `blocked process threshold` se activan solo si el servidor se identifica como el contenedor que la fixture creó (`MachineName` = id del contenedor, y no es Azure SQL). Se filtran a las bases de usuario, que en ese contenedor solo son las de las pruebas, con 4 archivos de 20 MB como máximo. La sesión se quita y la configuración se restaura al terminar, incluso si la suite falla. No se da ningún privilegio nuevo al host de la aplicación.
 
 **Pruebas del diagnóstico** (`SqlDiagnosticsTests`, en la suite normal, así que corren en el CI de cada PR):
 - **Reproducción controlada (< 1 s).** En una tabla sintética vacía con la clave de `ChainHead`, la primera búsqueda de una cabeza queda abierta como barrera. La segunda, de otra cabeza, espera `LCK_M_RS_U`; antes de liberar, se comprueba `KEY RangeS_U` concedido y en espera. Con las dos cabezas ya existentes, no hay candado de rango ni espera. Usa `LOCK_TIMEOUT` de 5 s y hace rollback y borra la base.
 - **Redacción, en memoria.** Eventos, *ring buffers* y planes con un marcador `DIAGSECRET<guid>` con forma de identificador (que la lista blanca de una celda aceptaría) como valor entero de cada campo crudo: la proyección conserva los números y nunca el marcador, porque solo toma campos con nombre; un texto con guion (`DIAG-SECRET-…`) lo deja fuera la celda.
-- **Redacción, de punta a punta (unos 20 s).** Un error de clase 17 y un bloqueo de más de 10 s en SQL dinámico con el marcador: el diagnóstico debe verlos, y ni el marcador ni el texto del lote deben aparecer en la proyección. Después, el paso "Redacción del diagnóstico" busca el marcador en la salida de `dotnet test` y en todo el artefacto, incluidos los `errorlog*` crudos de #541, que SQL Server escribe en UTF-16LE y se convierten a UTF-8 antes de buscar. La espera de los eventos está acotada a 100 s, dentro del `LOCK_TIMEOUT` de 150 s de la sesión bloqueada, así que si los eventos no llegan la prueba lo dice y aun así revisa la redacción de lo exportado. Si lo encuentra, borra la evidencia antes de subirla y falla el job.
+- **Redacción, de punta a punta (unos 20 s).** Un error de clase 17 y un bloqueo de más de 10 s en SQL dinámico con el marcador: el diagnóstico debe verlos con la captura activa, y ni el marcador ni el texto del lote deben aparecer en la proyección. A la salida de la prueba solo van contadores y booleanos, nunca los archivos. La espera está acotada a 100 s, dentro del `LOCK_TIMEOUT` de 150 s de la sesión bloqueada.
+- **Fallo inducido.** `SqlDiagnostics.Fault`, un `AsyncLocal` que solo afecta al flujo de esa prueba, hace fallar las consultas, el registro de primera oportunidad y el guardado. La prueba comprueba que el `SqlException` 50000 llega intacto, que la consulta fallida queda escrita en su archivo y que, aunque falle el guardado, el desmontaje quita una sesión de prueba.
 
 **Carga.** La instrumentación puede alterar un poco los tiempos, y se acota así:
 - los eventos son raros y filtrados, con latencia de despacho de 5 s;

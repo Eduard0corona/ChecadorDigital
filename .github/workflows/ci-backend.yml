@@ -106,7 +106,7 @@ jobs:
       - name: Muestreador de carga del runner
         continue-on-error: true
         env:
-          SAMPLES: ${{ runner.temp }}/sql-errorlog
+          SAMPLES: ${{ runner.temp }}/sql-diagnostico
         run: |
           nproc || true
           lscpu || true
@@ -120,41 +120,35 @@ jobs:
           done' > /dev/null 2>&1 &
           echo $! > "$RUNNER_TEMP/sampler.pid"
 
-      # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server antes de quitar el contenedor, para diagnosticar las caídas
-      # del contenedor ("session is in the kill state", "RESTORE DATABASE is terminating abnormally", "Connection was terminated"), y la
-      # proyección con lista blanca del diagnóstico de #606. La salida se guarda también fuera del artefacto para buscar en ella el marcador.
+      # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server (#541) y la proyección con lista blanca del diagnóstico
+      # de #606. La salida de dotnet test se captura en un archivo y no llega al log de Actions: el canario (tools/ci/diag-redaction-check.sh)
+      # la revisa junto con las dos carpetas antes de publicar nada e imprime solo un resumen seguro (recomendación 8274240016 de #607). Los
+      # errorlog* crudos van aparte, como evidencia no certificada. El paso termina con el código de dotnet test si falló, y si no, con el del canario.
       - name: Pruebas
+        id: tests
         env:
-          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-errorlog
+          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-diagnostico
+          LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
         run: |
-          set -o pipefail
-          dotnet test --solution Jornada.slnx -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          set +e
+          dotnet test --solution Jornada.slnx -c Release --no-build > "$RUNNER_TEMP/test-output.txt" 2>&1
+          code=$?
+          kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null
+          mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
+          docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$JORNADA_SQL_LOG_DIR/sql-image.txt"
+          mv "$JORNADA_SQL_LOG_DIR"/errorlog* "$LEGACY"/ 2>/dev/null
+          bash tools/ci/diag-redaction-check.sh "$RUNNER_TEMP/test-output.txt" "$JORNADA_SQL_LOG_DIR" "$LEGACY"
+          check=$?
+          rm -f "$RUNNER_TEMP/test-output.txt"
+          [ "$check" -eq 0 ] && echo "redaction=ok" >> "$GITHUB_OUTPUT"
+          echo "dotnet test: $code; canario: $check"
+          if [ "$code" -ne 0 ]; then exit "$code"; fi
+          exit "$check"
 
-      - name: Detener el muestreador e imagen de SQL Server
+      - name: Detener el muestreador
         if: always()
         continue-on-error: true
-        run: |
-          kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null || true
-          docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$RUNNER_TEMP/sql-errorlog/sql-image.txt" || true
-
-      # La prueba negativa de redacción (SqlDiagnosticsTests) mete un marcador sintético en SQL dinámico. Si llegó a la salida o al artefacto,
-      # la evidencia se omite (se borra la carpeta antes de subirla) y el job falla.
-      - name: Redacción del diagnóstico (marcador sintético)
-        if: always()
-        run: |
-          # Los errorlog* se copian crudos y SQL Server los escribe en UTF-16LE: grep los tomaría como binarios. Se buscan convertidos a UTF-8
-          # (hallazgo 5114898075 de la revisión de #607); el resto de la carpeta y la salida de las pruebas, tal cual.
-          marker='DIAG-?SECRET-?[0-9a-f]{32}'
-          found=0
-          for f in "$RUNNER_TEMP"/sql-errorlog/errorlog*; do
-            [ -f "$f" ] || continue
-            if iconv -f UTF-16LE -t UTF-8 "$f" 2>/dev/null | grep -qE "$marker" || grep -qaE "$marker" "$f"; then found=1; fi
-          done
-          if [ "$found" = 1 ] || grep -rIlE "$marker" "$RUNNER_TEMP/sql-errorlog" "$RUNNER_TEMP/test-output.txt" 2>/dev/null; then
-            rm -rf "$RUNNER_TEMP/sql-errorlog"
-            echo "::error::El marcador sintético del diagnóstico llegó a la salida de las pruebas o al artefacto: se omite la evidencia."
-            exit 1
-          fi
+        run: kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null || true
 
       - name: Disco libre (después de las pruebas)
         if: always()
@@ -170,12 +164,23 @@ jobs:
           free -m
           sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' || echo "Sin OOM en dmesg."
 
-      - name: Log de errores de SQL Server (si fallan)
-        if: failure()
+      # Solo si el canario pasó (las carpetas que no revisó no se suben). sql-diagnostico es la proyección con lista blanca; los errorlog*
+      # de #541 son crudos y van aparte, como evidencia no certificada.
+      - name: Diagnóstico de SQL Server (si fallan)
+        if: failure() && steps.tests.outputs.redaction == 'ok'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: sql-errorlog
-          path: ${{ runner.temp }}/sql-errorlog/
+          name: sql-diagnostico
+          path: ${{ runner.temp }}/sql-diagnostico/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Log de errores de SQL Server, no certificado (si fallan)
+        if: failure() && steps.tests.outputs.redaction == 'ok'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: sql-errorlog-no-certificado
+          path: ${{ runner.temp }}/sql-errorlog-no-certificado/
           if-no-files-found: warn
           retention-days: 7
 

@@ -349,7 +349,7 @@ public sealed class LedgerTests(SqlServerFixture sql)
                             });
                             result.IsSuccess.ShouldBeTrue();
                         }
-                        catch (SqlException exception) when (Log($"SEC-006 worker {worker} batch {batch} ordinal {ordinal}: {SqlDiagnostics.Describe(exception)} in phase append n={current} after {elapsed.ElapsedMilliseconds} ms"))
+                        catch (Exception exception) when (LogSqlFailure(exception, $"SEC-006 worker {worker} batch {batch} ordinal {ordinal} n={current} after {elapsed.ElapsedMilliseconds} ms"))
                         {
                         }
 
@@ -587,6 +587,26 @@ public sealed class LedgerTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// Records the errors of the <see cref="SqlException"/> inside <paramref name="exception"/> with its phase, and returns false (the exception goes on as it
+    /// was): the lookup of the head throws the SqlException itself; SaveChanges (the insert of the head or the entry, a RangeI-N against a RangeS-U) wraps it
+    /// in a DbUpdateException (finding 5114913923 of the review of #607).
+    /// </summary>
+    private static bool LogSqlFailure(Exception exception, string where)
+    {
+        var save = false;
+        for (Exception? inner = exception; inner is not null; inner = inner.InnerException)
+        {
+            save |= inner is Microsoft.EntityFrameworkCore.DbUpdateException;
+            if (inner is SqlException sql)
+            {
+                return Log($"{where}: {SqlDiagnostics.Describe(sql)} in phase {(save ? "save" : "lookup")}");
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// If the batch has not ended after 10 s, and no other batch of the test was watched, reads once, with another connection, the requests, waiting tasks and
     /// locks of this database, the schedulers and the operators of the plan of the blocked queries, as an allowlist projection, and writes them to the output
     /// of the test. Never throws.
@@ -642,12 +662,17 @@ public sealed class LedgerTests(SqlServerFixture sql)
         // The plan of the blocked lookups: its operators and the table and index each one reads (the XML stays in memory).
         try
         {
-            var (_, plans) = await SqlDiagnostics.ReadAsync(connectionString, """
+            var (_, plans, truncated) = await SqlDiagnostics.ReadAsync(
+                connectionString,
+                """
                 SELECT r.session_id, CAST(p.query_plan AS nvarchar(max)) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_query_plan(r.plan_handle) p
                 WHERE r.database_id = DB_ID() AND r.blocking_session_id <> 0 AND p.query_plan IS NOT NULL;
-                """, CancellationToken.None);
+                """,
+                CancellationToken.None,
+                static plan => [.. SqlDiagnostics.PlanOperators(plan[0], (string)plan[1]!)],
+                maxRows: 20);
             output?.WriteLine(SqlDiagnostics.Table(
-                ["session_id", "physical_op", "logical_op", "table", "index"], plans.SelectMany(static plan => SqlDiagnostics.PlanOperators(plan[0], (string)plan[1]!))));
+                ["session_id", "physical_op", "logical_op", "table", "index"], plans.SelectMany(static operators => operators.Cast<object?[]>()), truncated));
         }
 #pragma warning disable CA1031 // A diagnosis that fails must not fail the test.
         catch (Exception exception)

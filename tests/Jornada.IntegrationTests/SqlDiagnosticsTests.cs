@@ -144,23 +144,64 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
 
             await holding.RollbackAsync(Cancellation);
 
-            // The evidence is exported (and written to the output of the test), but neither the marker nor any text of the batches.
-            foreach (var (file, text) in files)
-            {
-                TestContext.Current.TestOutputHelper?.WriteLine($"== {file}{Environment.NewLine}{text}");
-                text.Contains("DIAGSECRET", StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"the marker reached {file}");
-                text.Contains("RAISERROR", StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"the text of a batch reached {file}");
-            }
-
+            // The evidence is exported, but neither the marker nor any text of the batches. Only counters and booleans reach the output of the test
+            // (recommendation 8274240016 of #607): never the files, whose content would reach the log of Actions before the canary of CI.
+            var leaks = files.Where(static file => file.Value.Contains("DIAGSECRET", StringComparison.OrdinalIgnoreCase)
+                || file.Value.Contains("RAISERROR", StringComparison.OrdinalIgnoreCase)).Select(static file => file.Key).ToList();
+            var captured = files["xevents.txt"].StartsWith("capture\tactive", StringComparison.Ordinal);
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"capture active: {captured}; error seen: {sawError}; block seen: {sawBlock}; files: {files.Count}; lines: {files.Sum(static file => file.Value.Count(static c => c == '\n'))}; files with a leak: {leaks.Count}");
+            leaks.ShouldBeEmpty("the marker or the text of a batch reached a file of the diagnosis");
+            captured.ShouldBeTrue("the session of the diagnosis captured (an empty table would then mean no event, not no capture)");
             sawError.ShouldBeTrue("the diagnosis saw the error of class 17");
             sawBlock.ShouldBeTrue("the diagnosis saw the blocked process");
-            files["sql-errors.txt"].ShouldContain("\t50000\t");
+            files["sql-errors.txt"].Contains("\t50000\t", StringComparison.Ordinal).ShouldBeTrue("the first-chance record kept the error 50000");
 
             // Only now the waiter: the holder rolled back, so its SELECT ends (after the redaction and the events were checked).
             await blocked;
         }
         finally
         {
+            await sql.DropDatabaseAsync(connectionString);
+        }
+    }
+
+    [Fact]
+    [Trait("Diagnostico", "BLK-F0-004")]
+    public async Task A_diagnosis_that_fails_on_purpose_keeps_the_result_of_the_test_and_the_teardown()
+    {
+        var connectionString = await sql.CreateDatabaseAsync();
+        var session = "JornadaDiagnosticsProbe_" + Guid.NewGuid().ToString("N");
+        var folder = Path.Combine(Path.GetTempPath(), session);
+        try
+        {
+            await using var connection = await OpenAsync(connectionString);
+            await ExecuteAsync(connection, $"CREATE EVENT SESSION {session} ON SERVER ADD EVENT sqlserver.attention;");
+
+            // Every point of the diagnosis fails, in the flow of this test only (an AsyncLocal): the queries, the first-chance record and the save.
+            SqlDiagnostics.Fault.Value = static point => new InvalidOperationException($"injected at {point}");
+
+            // The result of the test is the original: the SqlException of the server, whatever the first-chance record did.
+            var error = await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "RAISERROR (N'probe', 17, 1);"));
+            error.Number.ShouldBe(50000);
+
+            // A failed query is said in its file, without throwing; a failed save keeps the teardown, which removes the session.
+            var files = await sql.CollectDiagnosticsAsync(Cancellation);
+            files["wait-stats.txt"].ShouldStartWith("diagnostic query failed: InvalidOperationException");
+            await sql.FinishDiagnosticsAsync(folder, session, configuration: null);
+            SqlDiagnostics.Fault.Value = null;
+
+            Directory.Exists(folder).ShouldBeFalse("the save failed before writing");
+            (await ScalarAsync(connection, $"SELECT COUNT(*) FROM sys.server_event_sessions WHERE name = N'{session}';")).ShouldBe(0);
+        }
+        finally
+        {
+            SqlDiagnostics.Fault.Value = null;
+            await using (var connection = await OpenAsync(connectionString))
+            {
+                await ExecuteAsync(connection, $"IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = N'{session}') DROP EVENT SESSION {session} ON SERVER;");
+            }
+
             await sql.DropDatabaseAsync(connectionString);
         }
     }

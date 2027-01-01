@@ -35,7 +35,7 @@ public sealed partial class SqlServerFixture
     {
         try
         {
-            var (_, server) = await SqlDiagnostics.ReadAsync(MasterConnectionString, """
+            var (_, server, _) = await SqlDiagnostics.ReadAsync(MasterConnectionString, """
                 SELECT CONVERT(nvarchar(128), SERVERPROPERTY('MachineName')), CONVERT(int, SERVERPROPERTY('EngineEdition')),
                     (SELECT CONVERT(int, value_in_use) FROM sys.configurations WHERE name = N'show advanced options'),
                     (SELECT CONVERT(int, value_in_use) FROM sys.configurations WHERE name = N'blocked process threshold (s)');
@@ -75,23 +75,42 @@ public sealed partial class SqlServerFixture
         }
     }
 
-    /// <summary>Removes the session and restores the configuration of the server, even when the suite failed. Never throws.</summary>
-    private async Task StopDiagnosticsAsync()
+    /// <summary>
+    /// The end of the diagnosis: saves its projection and then, always (even when saving failed), removes <paramref name="session"/> and restores the
+    /// configuration that <paramref name="configuration"/> keeps. Never throws. DisposeAsync calls it with the session of the fixture; a test of the
+    /// diagnosis, with a session of its own and no configuration, to prove that a failed save keeps the teardown.
+    /// </summary>
+    internal async Task FinishDiagnosticsAsync(string? folder, string? session, (int Advanced, int Threshold)? configuration)
+    {
+        try
+        {
+            await SaveDiagnosticsAsync(folder);
+        }
+        finally
+        {
+            await RemoveDiagnosticsAsync(session, configuration);
+        }
+    }
+
+    private void StopRecordingSqlErrors()
     {
         AppDomain.CurrentDomain.FirstChanceException -= RecordSqlError;
         DiagnosticsActive = false;
-        if (_configurationBefore is not var (advanced, threshold))
+    }
+
+    private async Task RemoveDiagnosticsAsync(string? session, (int Advanced, int Threshold)? configuration)
+    {
+        if (session is null)
         {
             return;
         }
 
         try
         {
-            await ExecuteAsync($"""
-                IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = N'{DiagnosticsSession}') DROP EVENT SESSION {DiagnosticsSession} ON SERVER;
-                EXEC sys.sp_configure 'blocked process threshold', {threshold}; RECONFIGURE;
-                EXEC sys.sp_configure 'show advanced options', {advanced}; RECONFIGURE;
-                """);
+            await ExecuteAsync($"IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = N'{session}') DROP EVENT SESSION {session} ON SERVER;"
+                + (configuration is var (advanced, threshold)
+                    ? $"EXEC sys.sp_configure 'blocked process threshold', {threshold}; RECONFIGURE; EXEC sys.sp_configure 'show advanced options', {advanced}; RECONFIGURE;"
+                    : string.Empty));
         }
 #pragma warning disable CA1031 // A diagnosis that fails must not fail the suite.
         catch (Exception exception)
@@ -120,32 +139,20 @@ public sealed partial class SqlServerFixture
                 """, cancellationToken),
             ["sql-errors.txt"] = SqlDiagnostics.Table(["id", "frame", "frame_line", "number", "state", "class", "line"], SqlErrors),
         };
-        files["xevents.txt"] = await ProjectAsync(
+        // "capture" tells an empty table of a session that ran (no event) from a session that never ran (no capture).
+        files["xevents.txt"] = $"capture\t{(DiagnosticsActive ? "active" : "inactive")}{Environment.NewLine}" + await SqlDiagnostics.QueryAsync(
+            MasterConnectionString,
             $"SELECT timestamp_utc, object_name, CAST(event_data AS nvarchar(max)) FROM sys.fn_xe_file_target_read_file(N'{DiagnosticsFile}*.xel', NULL, NULL, NULL);",
-            SqlDiagnostics.EventColumns,
+            cancellationToken,
             static row => SqlDiagnostics.Event((DateTime)row[0]!, (string)row[1]!, (string)row[2]!),
-            cancellationToken);
-        files["ring-buffers.txt"] = await ProjectAsync(
+            SqlDiagnostics.EventColumns);
+        files["ring-buffers.txt"] = await SqlDiagnostics.QueryAsync(
+            MasterConnectionString,
             "SELECT ring_buffer_type, timestamp, record FROM sys.dm_os_ring_buffers WHERE ring_buffer_type IN (N'RING_BUFFER_SECURITY_ERROR', N'RING_BUFFER_EXCEPTION');",
-            SqlDiagnostics.RingBufferColumns,
+            cancellationToken,
             static row => SqlDiagnostics.RingBuffer((string)row[0]!, (long)row[1]!, (string)row[2]!),
-            cancellationToken);
+            SqlDiagnostics.RingBufferColumns);
         return files;
-    }
-
-    private async Task<string> ProjectAsync(string sql, string[] columns, Func<object?[], object?[]> project, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var (_, rows) = await SqlDiagnostics.ReadAsync(MasterConnectionString, sql, cancellationToken);
-            return SqlDiagnostics.Table(columns, rows.Select(project));
-        }
-#pragma warning disable CA1031 // A diagnosis that fails must not fail the suite.
-        catch (Exception exception)
-#pragma warning restore CA1031
-        {
-            return SqlDiagnostics.Failure(exception) + Environment.NewLine;
-        }
     }
 
     /// <summary>Writes the projection to the folder that CI uploads when the job fails (JORNADA_SQL_LOG_DIR), if it is set. Never throws.</summary>
@@ -158,8 +165,10 @@ public sealed partial class SqlServerFixture
 
         try
         {
+            var files = await CollectDiagnosticsAsync();
+            SqlDiagnostics.Inject("save");
             Directory.CreateDirectory(folder);
-            foreach (var (file, text) in await CollectDiagnosticsAsync())
+            foreach (var (file, text) in files)
             {
                 await File.WriteAllTextAsync(Path.Combine(folder, file), text);
             }
@@ -195,6 +204,7 @@ public sealed partial class SqlServerFixture
 
         try
         {
+            SqlDiagnostics.Inject("first-chance");
             Record(exception);
         }
 #pragma warning disable CA1031 // A handler of first-chance exceptions that throws would break the code under test.
