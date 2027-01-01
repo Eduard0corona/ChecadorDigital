@@ -214,8 +214,8 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 $"capture active: {captured}; error seen: {sawError}; block seen: {sawBlock}; files: {files.Count}; lines: {files.Sum(static file => file.Value.Count(static c => c == '\n'))}; files with a leak: {leaks.Count}");
             leaks.ShouldBeEmpty("the marker or the text of a batch reached a file of the diagnosis");
             captured.ShouldBeTrue("the session of the diagnosis captured (an empty table would then mean no event, not no capture)");
-            files["xevents.txt"].Contains("partial: truncated", StringComparison.Ordinal)
-                .ShouldBeFalse("the read of the events of this test was not stopped by a limit (it would hide them, not a failed capture)");
+            // No assertion that the read was not truncated: the read is newest first, so a limit leaves out the oldest events of the suite, never
+            // those of this test (hallazgo 5116305030); in the full suite the file of the session does reach the limits (revisión de 83c3f52f).
             sawError.ShouldBeTrue("the diagnosis saw the error of class 17");
             sawBlock.ShouldBeTrue("the diagnosis saw the blocked process");
             files["sql-errors.txt"].Contains("\t50000\t", StringComparison.Ordinal).ShouldBeTrue("the first-chance record kept the error 50000");
