@@ -1,4 +1,6 @@
 using System.Text.Json;
+using NodaTime;
+using NodaTime.Text;
 
 namespace Jornada.Modules.Organization.Domain.Policies;
 
@@ -127,4 +129,100 @@ internal sealed record RuleReferenceKind : PolicyValueKind
 internal sealed record LegalImprovementKind(string LegalKey, PolicyValueKind? Shape = null) : PolicyValueKind
 {
     public override string? Check(JsonElement value) => Shape?.Check(value);
+}
+
+/// <summary>A stretch of local time inside one day (<c>"14:00"</c>–<c>"15:00"</c>).</summary>
+/// <param name="Start">When it starts.</param>
+/// <param name="End">When it ends, later the same day.</param>
+internal readonly record struct LocalStretch(LocalTime Start, LocalTime End);
+
+/// <summary>A value of <see cref="BusinessHoursKind"/> as it was read.</summary>
+/// <param name="Days">The days of the week it covers, each once.</param>
+/// <param name="Hours">From when to when, the same every day it covers.</param>
+/// <param name="Breaks">The breaks that do not count, in order, inside <paramref name="Hours"/>.</param>
+internal sealed record BusinessHoursShape(IReadOnlyList<IsoDayOfWeek> Days, LocalStretch Hours, IReadOnlyList<LocalStretch> Breaks);
+
+/// <summary>
+/// The business hours of the fallback of RN-203 (<c>Approval.fallback_business_hours</c>, 03 §12.3, S-18; BLK-F2-004 part 4j-2):
+/// <c>{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}</c>.
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> 263 of the note of BLK-F2-004, adopted as the technical contract by the technical resolution of <c>PA-F2-004-76</c> (recomendación
+/// técnica del asistente autorizado por Eduardo, comentario 8275737556 de #609), without a documentary ratification: 03 gives the shape and its default,
+/// not its bounds. The days are <c>Mon</c> to <c>Sun</c>, at least one and
+/// each once; the times are <c>HH:mm</c> of 24 hours, with <c>start</c> before <c>end</c> on the same day (no stretch over midnight); each break is
+/// <c>{"start","end"}</c> in the same form, half-open, inside the hours, in order and without overlapping (contiguous ones are valid), at most
+/// <see cref="MaxBreaks"/> (a technical bound, not a labour criterion), and together they leave at least a minute that counts: a fallback without hours
+/// would stop the clock without end. Unknown or repeated properties and nulls are refused; no break is ever inferred.
+/// </remarks>
+internal sealed record BusinessHoursKind : PolicyValueKind
+{
+    /// <summary>The most breaks a value declares.</summary>
+    public const int MaxBreaks = 8;
+
+    private const string Shape =
+        "Lleva {\"days\": días de \"Mon\" a \"Sun\" sin repetir, \"start\" y \"end\" en HH:mm con start antes que end, \"breaks\": hasta 8 pausas "
+        + "{\"start\", \"end\"} en orden, sin traslaparse, dentro del horario y sin cubrirlo} (03 §12.3).";
+
+    private static readonly string[] DayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    private static readonly LocalTimePattern Time = LocalTimePattern.CreateWithInvariantCulture("HH':'mm");
+
+    public override string? Check(JsonElement value) => Read(value) is null ? Shape : null;
+
+    /// <summary>The value read, or null when it is not a value of this kind.</summary>
+    public static BusinessHoursShape? Read(JsonElement value)
+    {
+        if (!Exactly(value, "days", "start", "end", "breaks") || Stretch(value) is not { } hours)
+        {
+            return null;
+        }
+
+        var days = value.GetProperty("days");
+        var breaks = value.GetProperty("breaks");
+        if (days.ValueKind != JsonValueKind.Array || breaks.ValueKind != JsonValueKind.Array || breaks.GetArrayLength() > MaxBreaks)
+        {
+            return null;
+        }
+
+        List<IsoDayOfWeek> weekdays = [];
+        foreach (var day in days.EnumerateArray())
+        {
+            var index = day.ValueKind == JsonValueKind.String ? Array.IndexOf(DayNames, day.GetString()) : -1;
+            var weekday = (IsoDayOfWeek)(index + 1);
+            if (index < 0 || weekdays.Contains(weekday))
+            {
+                return null;
+            }
+
+            weekdays.Add(weekday);
+        }
+
+        List<LocalStretch> pauses = [];
+        var counted = hours.End.TickOfDay - hours.Start.TickOfDay;
+        foreach (var pause in breaks.EnumerateArray())
+        {
+            if (!Exactly(pause, "start", "end") || Stretch(pause) is not { } stretch || stretch.Start < (pauses.Count == 0 ? hours.Start : pauses[^1].End)
+                || stretch.End > hours.End)
+            {
+                return null;
+            }
+
+            counted -= stretch.End.TickOfDay - stretch.Start.TickOfDay;
+            pauses.Add(stretch);
+        }
+
+        // The order of the days says nothing: they are read Monday first, so two values with the same days mean the same (PA-F2-004-76).
+        return weekdays.Count > 0 && counted > 0 ? new BusinessHoursShape([.. weekdays.Order()], hours, pauses) : null;
+    }
+
+    private static bool Exactly(JsonElement value, params string[] names) =>
+        value.ValueKind == JsonValueKind.Object
+        && value.EnumerateObject().Select(static property => property.Name).Order(StringComparer.Ordinal).SequenceEqual(names.Order(StringComparer.Ordinal));
+
+    private static LocalStretch? Stretch(JsonElement value) =>
+        At(value.GetProperty("start")) is { } start && At(value.GetProperty("end")) is { } end && start < end ? new LocalStretch(start, end) : null;
+
+    private static LocalTime? At(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String && Time.Parse(value.GetString()!) is { Success: true } parsed ? parsed.Value : null;
 }
