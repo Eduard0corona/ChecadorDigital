@@ -101,6 +101,16 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         return ([.. locks.Where(row => row.Session == holderId).Select(static row => row.Lock)], [.. locks.Where(row => row.Session == waiterId).Select(static row => row.Lock)], waitType);
     }
 
+    /// <summary>Writes the stage, the type and, for a <see cref="SqlException"/>, the numbers and classes of its errors; never a message. False.</summary>
+    private static bool Probe(string stage, Exception exception)
+    {
+        var numbers = exception is SqlException sqlException
+            ? string.Join(",", sqlException.Errors.Cast<SqlError>().Select(static error => $"{error.Number}:{error.Class}"))
+            : string.Empty;
+        TestContext.Current.TestOutputHelper?.WriteLine($"diagnosis-probe: stage={stage}; type={exception.GetType().FullName}; numbers={numbers}");
+        return false;
+    }
+
     [Fact]
     [Trait("Diagnostico", "BLK-F0-004")]
     public async Task The_diagnosis_sees_an_error_and_a_block_of_dynamic_sql_and_exports_neither_their_text_nor_a_marker_in_it()
@@ -109,9 +119,13 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         // The marker has the shape of an identifier, which the allowlist of a cell accepts: only projecting named fields (never a raw text) keeps it
         // out (hallazgo 5114894002 de la revisión de #607). The message of the error and the value written are the marker alone.
         var marker = "DIAGSECRET" + Guid.NewGuid().ToString("N");
+        // The stage a failure happened in, said by a line of a closed alphabet that the safe summary of CI shows (diagnosis-probe: stage, type,
+        // numbers): never a message. The run of 9c273745 failed in 3 s with no cause in its summary.
+        var stage = "create-database";
         var connectionString = await sql.CreateDatabaseAsync();
         try
         {
+            stage = "prepare";
             await using var holder = await OpenAsync(connectionString);
             await ExecuteAsync(holder, "CREATE TABLE dbo.Probe (Id int NOT NULL PRIMARY KEY, Note nvarchar(100) NOT NULL); INSERT dbo.Probe VALUES (1, N'x');");
             var database = ((int)(await ScalarAsync(holder, "SELECT DB_ID();"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -120,11 +134,13 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             var since = (DateTime)(await ScalarAsync(holder, "SELECT SYSUTCDATETIME();"))!;
             var holderSpid = ((short)(await ScalarAsync(holder, "SELECT @@SPID;"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+            stage = "error";
             // An error of class 17 whose batch and message carry the marker.
             var error = await Should.ThrowAsync<SqlException>(() => ExecuteAsync(holder, $"EXEC (N'/* {marker} */ RAISERROR (N''{marker}'', 17, 1);');"));
             // Shouldly would print the errors (and their messages) if it failed: only a boolean.
             error.Errors.Cast<SqlError>().Any(static item => item.Number == 50000 && item.Class == 17).ShouldBeTrue("the error of class 17 reached the client");
 
+            stage = "block";
             // A block (more than the 10 s of the threshold) whose two batches carry the marker.
             await using var holding = (SqlTransaction)await holder.BeginTransactionAsync(Cancellation);
             await ExecuteAsync(holder, $"EXEC (N'UPDATE dbo.Probe SET Note = N''{marker}'' WHERE Id = 1; /* {marker} */');", holding);
@@ -139,6 +155,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) && at >= since.AddSeconds(-1);
             // Bounded by time, well inside the LOCK_TIMEOUT of the waiter: if the events never come, the assertions below say so (and still check
             // the redaction of what was exported) instead of the 1222 of the waiter (hallazgo 5114901134 de la revisión de #607).
+            stage = "wait-events";
             var waiting = System.Diagnostics.Stopwatch.StartNew();
             while (waiting.Elapsed < TimeSpan.FromSeconds(100) && !(sawError && sawBlock))
             {
@@ -151,7 +168,9 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                     && cells[10] == waiterSpid && cells[13] == holderSpid);
             }
 
+            stage = "rollback";
             await holding.RollbackAsync(Cancellation);
+            stage = "assert";
 
             // The evidence is exported, but neither the marker nor any text of the batches. Only counters and booleans reach the output of the test
             // (recommendation 8274240016 of #607): never the files, whose content would reach the log of Actions before the canary of CI.
@@ -166,8 +185,13 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             sawBlock.ShouldBeTrue("the diagnosis saw the blocked process");
             files["sql-errors.txt"].Contains("\t50000\t", StringComparison.Ordinal).ShouldBeTrue("the first-chance record kept the error 50000");
 
+            stage = "waiter";
             // Only now the waiter: the holder rolled back, so its SELECT ends (after the redaction and the events were checked).
             await blocked;
+        }
+        catch (Exception exception) when (Probe(stage, exception))
+        {
+            throw; // never: Probe only writes and returns false
         }
         finally
         {
