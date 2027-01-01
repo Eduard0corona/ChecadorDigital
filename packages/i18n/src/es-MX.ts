@@ -4460,8 +4460,14 @@ export const esMX = {
             'Las rutas de toda la organización se crean solas al darla de alta. Si no aparecen, todavía se están preparando.',
           add: 'Nueva ruta',
           resultLabel: 'Resultado del último cambio',
-          saved: 'Se guardó la ruta {{series}}.',
+          saved: 'Se guardó la ruta; ya está en la lista.',
           savedBefore: 'Ya existe una ruta equivalente; aquí está en la lista.',
+          equivalent: 'La versión equivalente ya existe; aquí está en la lista.',
+          equivalentLater:
+            'La versión equivalente ya existe, y la ruta ya tiene versiones posteriores; aquí están en la lista.',
+          unchanged: 'No hubo cambios; la versión ya existe.',
+          nextVersion: 'Nueva versión',
+          nextVersionOf: 'Nueva versión de {{series}}',
         },
         editor: {
           title: 'Nueva ruta',
@@ -4479,6 +4485,33 @@ export const esMX = {
           optional: 'Agregar el nivel {{level}} opcional',
           assignee: 'Quién decide el nivel opcional',
           chooseAssignee: 'Elige quién',
+          people: {
+            label: 'Usuario configurado del nivel opcional',
+            choose: 'Elige a la persona',
+            help: 'Son las personas activas de la organización. Elegir a una la deja como usuario configurado del nivel; la lista no dice quién puede aprobar.',
+            reading: 'Leyendo las personas activas de la organización…',
+            failed:
+              'No se pudo leer completa la lista de personas activas, así que no se muestra ninguna. Vuelve a leerla para elegir a una.',
+            unavailable:
+              'La lista de personas activas no está disponible aquí: tiene más personas de las que este editor muestra o no se pudo leer en orden, así que no se muestra ninguna. Puedes elegir otra opción para el nivel, como RH del alcance.',
+            retry: 'Leer otra vez las personas',
+            marker: {
+              gone: 'Usuario configurado que ya no está entre las personas activas',
+              keptHomonym: 'Usuario configurado de esta versión (su nombre se repite)',
+              chosenHomonym: 'Persona elegida cuyo nombre ahora se repite',
+            },
+            markerHelp: {
+              gone: 'Para guardar, elige a otra persona o cambia quién decide el nivel opcional.',
+              keptHomonym:
+                'Se conserva tal como está en la versión; para cambiarlo, elige a una persona cuyo nombre no se repita.',
+              chosenHomonym: 'Elige a una persona cuyo nombre no se repita.',
+            },
+            homonym: '{{name}} (más de una persona con este nombre)',
+            homonymsHelp:
+              'Hay personas con el mismo nombre: aquí no se distinguen, así que no se pueden elegir. Puedes elegir otra opción para el nivel, como RH del alcance.',
+            withoutPermission:
+              'Un usuario específico solo se puede elegir con el permiso para administrar los roles de las personas.',
+          },
           threshold: {
             days: 'Solo si son más de estos días',
             minutes: 'Solo si son más de estos minutos',
@@ -4509,6 +4542,12 @@ export const esMX = {
             scopeIdMissing: 'Elige la razón social o el grupo de políticas.',
             validFromMissing: 'Escribe el primer día.',
             assigneeMissing: 'Elige quién decide el nivel opcional.',
+            userMissing: 'Elige a la persona del nivel opcional.',
+            peopleUnavailable: 'Lee completa la lista de personas activas para elegir a una.',
+            userGone:
+              'La persona elegida ya no aparece entre las personas activas de la organización. Elige a otra.',
+            userAmbiguous:
+              'Hay más de una persona con ese nombre y aquí no se distinguen. Elige a una persona cuyo nombre no se repita, u otra opción para el nivel.',
             thresholdInvalid: 'El umbral es un número entero de 0 a 2147483647.',
             windowInvalid:
               'Escribe el plazo en horas y minutos, por ejemplo 48:00 (hasta 999999:59).',
@@ -4540,6 +4579,63 @@ export const esMX = {
             other: 'No se pudo guardar la ruta.',
           },
         },
+        nextVersion: {
+          title: 'Nueva versión',
+          intro:
+            'Reemplaza a la versión {{version}} ({{validity}}) desde el día que elijas; el tipo y el alcance no cambian. Empieza con sus niveles y su escalamiento.',
+          missing: 'Esta ruta ya no está en la lista. Vuelve a la lista y elige una.',
+          blocked: {
+            notEditable:
+              'Esta versión tiene algo que este editor todavía no cambia. Su versión siguiente aún no se puede crear desde aquí.',
+            noPeople:
+              'Esta versión tiene un nivel de un usuario específico. Verlo y elegirlo pide el permiso para administrar los roles de las personas, así que su versión siguiente no se puede crear desde aquí.',
+            reading:
+              'Leyendo las personas activas para mostrar el usuario específico de esta versión…',
+            peopleFailed:
+              'No se pudo leer completa la lista de personas activas. Esta versión tiene un usuario específico, así que no se muestra hasta leerla completa, para no cambiarlo sin que lo veas.',
+            peopleUnavailable:
+              'La lista de personas activas no está disponible aquí: tiene más personas de las que este editor muestra o no se pudo leer en orden. Esta versión tiene un usuario específico, así que no se muestra, para no cambiarlo sin que lo veas.',
+          },
+          validFromHelp:
+            'Mañana o después en la zona de la organización, y después del primer día de la versión que reemplazas. Lo revisa el servidor.',
+          submit: 'Guardar la versión',
+          sending: 'Guardando la versión…',
+          checking: 'Revisando la ruta…',
+          resultLabel: 'Resultado de guardar la versión',
+          earlierUncertain:
+            'Además, todavía no sabemos si tu envío anterior se guardó. Recarga para revisar la ruta antes de mandar otra.',
+          earlierFound:
+            'Ya existe una versión equivalente a tu envío anterior; aquí está la ruta como está ahora.',
+          earlierGone:
+            'Tu envío anterior no se guardó: la ruta ya tiene otra versión después de la que reemplazaba. Aquí está la ruta como está ahora.',
+          earlierStillUncertain:
+            'Todavía no sabemos si tu envío anterior se guardó: aún no aparece en la ruta. Recarga otra vez antes de mandar otra para saberlo.',
+          checkAgain: 'Revisar otra vez',
+          reload: 'Recargar',
+          refused: {
+            forbidden: 'No tienes permiso para cambiar rutas.',
+            notFound:
+              'La ruta o el usuario específico de un nivel ya no existe en la organización; no se guardó nada. Vuelve a la lista con «Cancelar».',
+            stale:
+              'La ruta cambió desde que la abriste. Recarga para ver la versión de ahora; no se guardó nada.',
+            reloadFailed:
+              'No se pudo leer completa la ruta, así que el formulario sigue con la versión que tenía y nada de antes se da por resuelto. Vuelve a recargar.',
+            replaced:
+              'Esta versión ya tiene una posterior. Recarga para crear la nueva sobre la última; no se guardó nada.',
+            dateConflict:
+              'La nueva versión debe empezar después del primer día de la que reemplaza. Elige otro día. Si otra versión de esta ruta se guardó al mismo tiempo, recarga para revisarla antes de mandar otra.',
+            fields: 'No se guardó: revisa los campos marcados.',
+            earlierSaved:
+              'Ya existe una versión equivalente a tu envío anterior; esta, distinta, no se guardó. Recarga para revisar la ruta antes de mandar otra.',
+            notYet:
+              'No sabemos si la versión se guardó: no llegó la respuesta y todavía no aparece; el envío puede seguir en camino. No se volverá a mandar. Revisa otra vez, o recarga para revisar la ruta antes de mandar otra.',
+            checkFailed:
+              'No sabemos si la versión se guardó: no se pudo leer completa la ruta. No se volverá a mandar. Revisa otra vez, o recarga.',
+            different:
+              'La ruta ya tiene otra versión después de la que reemplazabas, distinta de la que mandaste. Recarga para revisarla antes de mandar otra.',
+            other: 'No se pudo guardar la versión.',
+          },
+        },
         preview: {
           title: '¿A quién llegaría?',
           intro:
@@ -4561,6 +4657,11 @@ export const esMX = {
           person: '{{name}} ({{kind}})',
           fellBack:
             'No se resuelve como está configurado ({{configured}}): llegaría a quien sigue. La vista no dice el motivo.',
+          levelOnly: 'Nivel {{level}}',
+          fellBackReduced:
+            'No se resuelve como está configurado: llegaría a quien sigue. La vista no dice el motivo.',
+          inbox:
+            'Esta vista no muestra plazos ni escalamientos: los pasos y plazos reales de una solicitud se ven en la bandeja de aprobaciones.',
           assumed:
             'Condicional: solo si {{threshold}}. Se muestra como si se cumpliera, porque sin una solicitud no se conocen sus días ni sus minutos.',
           refused: {

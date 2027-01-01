@@ -118,6 +118,13 @@ internal sealed class ContractWhitelist
     public static IReadOnlyList<string> AttendanceQueriesOfNotifications { get; } = ["GetEscalatedOccurrenceAsync", "ListEscalatedOccurrencesAsync"];
 
     /// <summary>
+    /// The only namespace of <c>Scheduling.Contracts</c> that Requests may use: the calendar of an approver (ADR-020 §2, resolution of <c>PA-F2-004-4</c>;
+    /// BLK-F2-004 part 4j-1).
+    /// </summary>
+    /// <remarks>Declared before <see cref="Official"/>, which reads it while the type is initialized.</remarks>
+    public const string ApproverCalendarOfScheduling = "Approvers";
+
+    /// <summary>
     /// The table of 05 §3.4, row by row.
     /// SUPUESTO: the "Attendance" row lists Requests among the contracts it may consume, but rule 6 of the same section and TST-089 say
     /// that TimeTracking, Attendance and Scheduling use only <c>Requests.Contracts.Approvals</c>. The stricter reading is encoded
@@ -177,7 +184,12 @@ internal sealed class ContractWhitelist
             .Port("TimeTracking", "Compliance", retentionPart)
             .Port("TimeTracking", "Reporting", "Exports");
 
-        table.Core("Requests", "Platform", "Organization", "Scheduling")
+        // SUPUESTO 258 of the note of BLK-F2-004 (part 4j-1): the row of Requests says "Scheduling (para aprobar, solo el calendario del aprobador: ADR-020
+        // §2)", and ADR-020 §6 (e) asks that the engine use only that narrow contract. Requests has no other use of Scheduling yet, so the strict reading is
+        // encoded: a port to Scheduling.Contracts.Approvers. A block that needs more of Scheduling in Requests (the working days of a vacation, BLK-F2-008)
+        // proposes the change to 05 §3.4 first.
+        table.Core("Requests", "Platform", "Organization")
+            .Port("Requests", "Scheduling", ApproverCalendarOfScheduling)
             .Port("Requests", "Notifications", NotificationRequests)
             .Port("Requests", "Compliance", retentionPart);
 

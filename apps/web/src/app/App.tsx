@@ -103,6 +103,8 @@ import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
 import { ApprovalRoutesPage } from '../pages/structure/ApprovalRoutesPage';
 import { RouteEditorPage } from '../pages/structure/RouteEditorPage';
+import { RouteVersionPage } from '../pages/structure/RouteVersionPage';
+import { ROUTE_PERMISSION, useRoutesAccess } from '../pages/structure/route';
 import { DelegationsPage } from '../pages/structure/DelegationsPage';
 import { NewDelegationPage } from '../pages/structure/NewDelegationPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
@@ -168,6 +170,19 @@ function RequireAll({
   return permissions.reduceRight<ReactNode>(
     (inner, permission) => <RequirePermission permission={permission}>{inner}</RequirePermission>,
     children,
+  );
+}
+
+/**
+ * "Rutas" for whoever lists the routes (Policy.Configure) or simulates (both permissions of the simulator, part 4k-3, `PA-F2-004-68` (b)); anyone else
+ * gets "Sin acceso", as `RequirePermission` of Policy.Configure says it.
+ */
+function RequireRoutes({ children }: { children: ReactNode }) {
+  const { simulates } = useRoutesAccess();
+  return simulates ? (
+    children
+  ) : (
+    <RequirePermission permission={ROUTE_PERMISSION}>{children}</RequirePermission>
   );
 }
 
@@ -661,14 +676,14 @@ export const routes: RouteObject[] = [
           </RequireAll>
         ),
       },
-      // The routes of approval (BLK-F2-004 part 4k-1): reading them asks for Policy.Configure (07: GET /approval-routes, "ADM"); the simulator inside
-      // asks for its own permissions, and the API decides anyway.
+      // The routes of approval (BLK-F2-004 parts 4k-1 and 4k-3): the list asks for Policy.Configure (07: GET /approval-routes, "ADM") and the simulator
+      // for Approval.Reassign and Organization.Manage; the page is for whoever has either, mounts only its part, and the API decides anyway.
       {
         path: 'configuracion/estructura/rutas',
         element: (
-          <RequirePermission permission="Policy.Configure">
+          <RequireRoutes>
             <ApprovalRoutesPage />
-          </RequirePermission>
+          </RequireRoutes>
         ),
       },
       // A new route (part 4k-2): the API asks for Policy.Configure (07: POST /approval-routes, "ADM"); the search of a specific user asks for its own.
@@ -677,6 +692,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Configure">
             <RouteEditorPage />
+          </RequirePermission>
+        ),
+      },
+      // The next version of a route (part 4k-2b): the API asks for Policy.Configure and If-Match (07: PUT /approval-routes/{routeId}, "ADM").
+      {
+        path: 'configuracion/estructura/rutas/:routeId/version',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <RouteVersionPage />
           </RequirePermission>
         ),
       },

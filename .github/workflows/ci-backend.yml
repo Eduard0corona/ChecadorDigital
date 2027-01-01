@@ -47,6 +47,10 @@ jobs:
     # prueba (SqlServerFixture), las de integración bajaron en local (4 CPU) de 98 a 27 min. Los 90 min se quedan: vuelven a tener margen.
     timeout-minutes: 90
     steps:
+      # El inicio del job, para que dotnet test use lo que queda de los 90 min menos la reserva del canario y la subida (paso Pruebas).
+      - name: Inicio del job
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,12 +104,67 @@ jobs:
       - name: Disco libre (antes de las pruebas)
         run: df -h
 
-      # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server antes de quitar el contenedor, para diagnosticar las caídas
-      # del contenedor ("session is in the kill state", "RESTORE DATABASE is terminating abnormally", "Connection was terminated").
-      - name: Pruebas
+      # Diagnóstico de SEC-006 y TST-066 (#606): CPU del runner una vez y, mientras corren las pruebas, cada 10 s la hora, la carga, vmstat y
+      # docker stats del contenedor de SQL Server (solo CPU, memoria, E/S y procesos: ni nombres, ni comandos, ni entornos), en la carpeta que se
+      # sube si fallan. Nunca hace fallar el job; se detiene al final.
+      - name: Muestreador de carga del runner
+        continue-on-error: true
         env:
-          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-errorlog
-        run: dotnet test --solution Jornada.slnx -c Release --no-build
+          SAMPLES: ${{ runner.temp }}/sql-diagnostico
+        run: |
+          nproc || true
+          lscpu || true
+          mkdir -p "$SAMPLES"
+          nohup bash -c 'while true; do
+            { echo "=== $(date -u +%FT%TZ)"; uptime; vmstat 1 2 | tail -1
+              ids=$(docker ps --format "{{.ID}} {{.Image}}" | awk "/mssql/ {print \$1}")
+              [ -n "$ids" ] && docker stats --no-stream --format "cpu={{.CPUPerc}} mem={{.MemUsage}} ({{.MemPerc}}) net={{.NetIO}} block={{.BlockIO}} pids={{.PIDs}}" $ids
+            } >> "$SAMPLES/runner-load.txt" 2>&1
+            sleep 10
+          done' > /dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/sampler.pid"
+
+      # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server (#541) y la proyección con lista blanca del diagnóstico
+      # de #606. La salida de dotnet test se captura en un archivo y no llega al log de Actions: el canario (tools/ci/diag-redaction-check.sh)
+      # la revisa junto con las dos carpetas antes de publicar nada e imprime solo un resumen seguro (recomendación 8274240016 de #607). Los
+      # errorlog* crudos van aparte, como evidencia no certificada. El paso termina con el código de dotnet test si falló, y si no, con el del canario.
+      - name: Pruebas
+        id: tests
+        env:
+          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-diagnostico
+          LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
+        run: |
+          set +e
+          # Recomendación técnica del asistente autorizado por Eduardo, comentario 8276268078: el límite de dotnet test es lo que queda de los
+          # 90 min menos 8 min de reserva (canario, resumen, subida, OpenAPI y verificador Python) y los 60 s de gracia de --kill-after; si ya no
+          # queda presupuesto, no corren (98). Después se detiene y se espera al muestreador, y el canario revisa y publica un snapshot cerrado.
+          bash tools/ci/run-tests-with-budget.sh $((JOB_STARTED + 90 * 60)) 480 60 "$RUNNER_TEMP/test-output.txt" \
+            dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi --output Detailed
+          code=$?
+          instrumentation=$(date +%s)
+          sampler=$(cat "$RUNNER_TEMP/sampler.pid" 2>/dev/null)
+          kill "$sampler" 2>/dev/null
+          for _ in $(seq 50); do kill -0 "$sampler" 2>/dev/null || break; sleep 0.2; done
+          if kill -0 "$sampler" 2>/dev/null; then kill -9 "$sampler" 2>/dev/null; sleep 1; fi
+          mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
+          docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$JORNADA_SQL_LOG_DIR/sql-image.txt"
+          if kill -0 "$sampler" 2>/dev/null; then
+            echo "::error::El muestreador sigue vivo: no se puede cerrar el snapshot y no se publica el diagnóstico."
+            check=4
+          else
+            TESTS_CODE=$code bash tools/ci/diag-redaction-check.sh "$RUNNER_TEMP/test-output.txt" "$JORNADA_SQL_LOG_DIR" "$LEGACY" "$RUNNER_TEMP/snapshot"
+            check=$?
+          fi
+          rm -f "$RUNNER_TEMP/test-output.txt"
+          case $check in 0) echo "redaction=ok" >> "$GITHUB_OUTPUT" ;; 5) echo "redaction=partial" >> "$GITHUB_OUTPUT" ;; esac
+          echo "dotnet test: $code; canario: $check; instrumentación tras las pruebas: $(($(date +%s) - instrumentation)) s"
+          if [ "$code" -ne 0 ]; then exit "$code"; fi
+          exit "$check"
+
+      - name: Detener el muestreador
+        if: always()
+        continue-on-error: true
+        run: kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null || true
 
       - name: Disco libre (después de las pruebas)
         if: always()
@@ -121,12 +180,24 @@ jobs:
           free -m
           sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' || echo "Sin OOM en dmesg."
 
-      - name: Log de errores de SQL Server (si fallan)
-        if: failure()
+      # Solo si el canario pasó, y siempre el snapshot cerrado que revisó (recomendación 8276268078); con pruebas sin terminar, como parcial.
+      # sql-diagnostico es la proyección con lista blanca; los errorlog*
+      # de #541 son crudos y van aparte, como evidencia no certificada.
+      - name: Diagnóstico de SQL Server (si fallan)
+        if: failure() && (steps.tests.outputs.redaction == 'ok' || steps.tests.outputs.redaction == 'partial')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: sql-errorlog
-          path: ${{ runner.temp }}/sql-errorlog/
+          name: sql-diagnostico
+          path: ${{ runner.temp }}/snapshot/sql-diagnostico/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Log de errores de SQL Server, no certificado (si fallan)
+        if: failure() && (steps.tests.outputs.redaction == 'ok' || steps.tests.outputs.redaction == 'partial')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: sql-errorlog-no-certificado
+          path: ${{ runner.temp }}/snapshot/sql-errorlog-no-certificado/
           if-no-files-found: warn
           retention-days: 7
 
@@ -162,3 +233,60 @@ jobs:
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/platform-anchor-v1
+
+  # Solo los casos `Diagnostico` del proyecto de integración, con el mismo SDK, el mismo contenedor efímero de SQL Server, la salida capturada, el
+  # canario y un presupuesto propio (recomendación técnica del asistente autorizado por Eduardo, comentario 8279766873). Da en minutos la etapa y el
+  # tipo de un fallo de esos casos; no sustituye la corrida completa del job `backend` ni es un check requerido. No sube artefactos: el resumen seguro
+  # basta. La salida se borra al terminar.
+  diagnostico-sql:
+    name: Diagnóstico SQL aislado (casos Diagnostico)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Inicio del job
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # Solo restaura (nunca guarda): este job restaura un subconjunto de la solución y no debe dejarlo en caché con la llave de toda la
+      # solución, que el job `backend` ya no podría sobrescribir (hallazgo 5116294589 de la revisión de #607).
+      - name: Caché de NuGet (solo lectura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/Directory.Packages.props', '**/Directory.Build.*', 'global.json', 'nuget.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore (modo bloqueado)
+        run: dotnet restore tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj --locked-mode
+
+      - name: Build
+        run: dotnet build tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj -c Release --no-restore -warnaserror
+
+      - name: Pruebas Diagnostico
+        env:
+          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-diagnostico
+          LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
+        run: |
+          set +e
+          # 25 min del job menos 3 de reserva y 30 s de gracia de --kill-after.
+          bash tools/ci/run-tests-with-budget.sh $((JOB_STARTED + 25 * 60)) 180 30 "$RUNNER_TEMP/test-output.txt" \
+            dotnet test --project tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj -c Release --no-build --no-ansi \
+            --filter-trait "Diagnostico=BLK-F0-004"
+          code=$?
+          mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
+          TESTS_CODE=$code bash tools/ci/diag-redaction-check.sh "$RUNNER_TEMP/test-output.txt" "$JORNADA_SQL_LOG_DIR" "$LEGACY" "$RUNNER_TEMP/snapshot"
+          check=$?
+          rm -rf "$RUNNER_TEMP/test-output.txt" "$RUNNER_TEMP/snapshot"
+          echo "dotnet test: $code; canario: $check"
+          if [ "$code" -ne 0 ]; then exit "$code"; fi
+          exit "$check"

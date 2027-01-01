@@ -79,6 +79,7 @@ public sealed class PolicyCatalogTests
         { "Correction", "summary_delay_hours", "24" },
         { "Correction", "summary_response_days", "5" },
         { "Approval", "require_distinct_approvers", "true" },
+        { "Approval", "fallback_business_hours", """{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}""" },
         { "Travel", "trip_retroactive_max_days", "7" },
         { "Travel", "off_trip_destination_km", "100" },
         { "Travel", "normal_commute_minutes", "0" },
@@ -112,13 +113,14 @@ public sealed class PolicyCatalogTests
     [Fact]
     public void The_catalogue_has_each_key_once_and_a_default_for_every_key_that_is_not_legal()
     {
-        // The 51 rows of 03 §12.3 written as 67 keys, the 5 keys of 04 S-08, rule_id and two legal improvements.
-        PolicyCatalog.All.Count.ShouldBe(75);
+        // The 52 rows of 03 §12.3 written as 68 keys (fallback_business_hours since part 4j-2 of BLK-F2-004), the 5 keys of 04 S-08, rule_id and two
+        // legal improvements.
+        PolicyCatalog.All.Count.ShouldBe(76);
         PolicyCatalog.All.Select(static definition => definition.Key.ToString()).ShouldBeUnique();
         PolicyCatalog.All.Where(static definition => definition.Kind is not LegalImprovementKind).ShouldAllBe(definition => definition.Default != null);
         PolicyCatalog.All.Where(static definition => definition.Kind is LegalImprovementKind).Select(static definition => definition.Key.ToString())
             .ShouldBe(["Attendance.weekly_max_ordinary_hours", "Vacation.vacation_days_by_seniority"]);
-        
+
         // Each default is a value of its key, but rule_id: null there means "the default rule of the platform" (02 §4.1), never a value to save.
         PolicyCatalog.All.Where(static definition => definition.Default != null && definition.Kind is not RuleReferenceKind)
             .ShouldAllBe(definition => definition.Kind.Check(definition.Default!.Value) == null);
@@ -164,6 +166,41 @@ public sealed class PolicyCatalogTests
     [InlineData("Attendance", "rounding", """{"unit":15,"mode":"down"}""", false)]
     [InlineData("Attendance", "rounding", """{"unit":30,"mode":"up"}""", false)]
     [InlineData("Attendance", "rounding", """{"unit":5,"mode":"up","extra":1}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Sat"],"start":"07:30","end":"15:00","breaks":[{"start":"11:00","end":"11:30"},{"start":"13:00","end":"13:15"}]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"breaks":[],"end":"18:00","start":"09:00","days":["Sun"]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":[],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Mon"],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Monday"],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"9:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"22:00","end":"06:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"09:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00"}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[],"zone":"America/Tijuana"}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"08:00","end":"10:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"15:00","end":"16:00"},{"start":"14:00","end":"14:30"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00","end":"15:00"},{"start":"14:30","end":"16:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"09:00","end":"18:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", "\"L–V 09:00–18:00\"", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"13:00","end":"14:00"},{"start":"14:00","end":"14:30"}]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"09:00","end":"13:00"},{"start":"13:00","end":"18:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"09:02","breaks":[{"start":"09:00","end":"09:01"}]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"00:00","end":"23:59","breaks":[]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"24:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],"start":"09:00","end":"18:00","breaks":[]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Tue","Wed","Thu","Fri","Sat","Sun","Mon"],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":null,"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon",null],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":null,"end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":null,"breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":null}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[null]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":null,"end":"15:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[],"days":["Tue"]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00","end":"15:00","end":"16:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00","end":"14:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"17:00","end":"18:01"}]}""", false)]
     [InlineData("Correction", "reminders_days_before", "[]", true)]
     [InlineData("Correction", "reminders_days_before", "[7,3,1]", true)]
     [InlineData("Correction", "reminders_days_before", "[3,3]", false)]
@@ -191,6 +228,25 @@ public sealed class PolicyCatalogTests
             // A check says what the key takes and never repeats the value (IValidator).
             error.ShouldNotContain(value);
         }
+    }
+
+    [Fact]
+    public void PA_F2_004_76_the_order_of_the_days_says_nothing_and_at_most_eight_breaks_are_declared()
+    {
+        static BusinessHoursShape? Read(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            return BusinessHoursKind.Read(document.RootElement);
+        }
+
+        var forward = Read("""{"days":["Mon","Wed","Fri"],"start":"09:00","end":"18:00","breaks":[]}""").ShouldNotBeNull();
+        var backward = Read("""{"days":["Fri","Mon","Wed"],"start":"09:00","end":"18:00","breaks":[]}""").ShouldNotBeNull();
+        backward.Days.ShouldBe(forward.Days);
+        forward.Days.ShouldBe([NodaTime.IsoDayOfWeek.Monday, NodaTime.IsoDayOfWeek.Wednesday, NodaTime.IsoDayOfWeek.Friday]);
+
+        string Breaks(int count) => string.Join(",", Enumerable.Range(0, count).Select(static index => $$"""{"start":"{{9 + index:D2}}:00","end":"{{9 + index:D2}}:30"}"""));
+        Read($$"""{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{{Breaks(8)}}]}""").ShouldNotBeNull().Breaks.Count.ShouldBe(8);
+        Read($$"""{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{{Breaks(9)}}]}""").ShouldBeNull();
     }
 
     [Fact]

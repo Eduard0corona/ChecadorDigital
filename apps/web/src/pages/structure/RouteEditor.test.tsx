@@ -172,6 +172,9 @@ async function backAtList(router: ReturnType<typeof renderEditor>['router'], say
   });
 }
 
+/** The notice of the list once a route is saved: neutral, with no name of the route (comment 8260033446 of #603). */
+const SAVED = 'Se guardó la ruta; ya está en la lista.';
+
 const escalation = {
   mode: 'Escalation',
   window: 'PT1H30M',
@@ -265,7 +268,7 @@ describe('UX-094, a new route of approval', () => {
     );
     await submit(user);
 
-    await backAtList(router, 'Se guardó la ruta Horas extra · Razón social: Comercial del Norte.');
+    await backAtList(router, SAVED);
     const [post] = posts(sent);
     expect(post?.body).toEqual({
       subjectKind: 'Overtime',
@@ -437,7 +440,7 @@ describe('UX-094, a new route of approval', () => {
       });
       expect(result()).toHaveFocus();
       release();
-      await backAtList(router, 'Se guardó la ruta Horas extra');
+      await backAtList(router, SAVED);
       const [once, again] = keysOf(sent);
       expect(once).toMatch(UUID);
       expect(again).toBe(once);
@@ -463,7 +466,7 @@ describe('UX-094, a new route of approval', () => {
     expect(screen.getByRole('combobox', { name: /^Alcance/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Guardar la ruta' })).toBeDisabled();
     release();
-    await backAtList(router, 'Se guardó la ruta Horas extra · Razón social: Comercial del Norte.');
+    await backAtList(router, SAVED);
     expect(posts(sent)).toHaveLength(1);
   });
 
@@ -716,10 +719,7 @@ describe('UX-094, a new route of approval', () => {
 
       pause.release();
       if (change === 'same') {
-        await backAtList(
-          router,
-          'Se guardó la ruta Horas extra · Razón social: Comercial del Norte.',
-        );
+        await backAtList(router, SAVED);
         return;
       }
 
@@ -869,5 +869,97 @@ describe('UX-094, a new route of approval', () => {
     await waitFor(() => {
       expect(result()).toHaveFocus();
     });
+  });
+});
+
+describe('UX-094, the notice of a saved route and the epoch (part 4k-3, comment 8260033446 of #603)', () => {
+  const said = () => screen.getByRole('status', { name: 'Resultado del último cambio' });
+
+  it.each([
+    ['another tenant', { ...admin, tenantId: 't2' }],
+    ['another person', { ...admin, userId: '0190a000-0000-7000-8000-000000000002' }],
+  ])(
+    'never shows the notice to %s after the session changes on the list, nor back and forward',
+    async (_, next) => {
+      const user = userEvent.setup();
+      // The list of the new session is its own, held by the test and then empty, so the assertions see the tree of the new epoch and not the one of
+      // the session before (recomendación técnica del asistente autorizado por Eduardo, comentario 8275174704 de #608): the heading both lists
+      // share does not prove it.
+      let release: () => void = () => undefined;
+      const held = new Promise<undefined>((resolve) => {
+        release = () => {
+          resolve(undefined);
+        };
+      });
+      let changed = false;
+      const { router, now, queryClient } = renderEditor(
+        admin,
+        undefined,
+        NEW,
+        undefined,
+        async () => {
+          if (!changed) {
+            return undefined;
+          }
+
+          await held;
+          return { status: 200, body: { items: [], nextCursor: null } };
+        },
+      );
+      await fillOvertime(user);
+      await submit(user);
+      await backAtList(router, SAVED);
+      expect(screen.getAllByRole('article')).toHaveLength(1);
+      // Read once: the history keeps neither the notice nor a name.
+      await waitFor(() => {
+        expect(router.state.location.state).toBeNull();
+      });
+
+      changed = true;
+      now.session = next;
+      // Inside act, so React commits the new epoch (a new list) before the assertions (the Frontend of #607 failed on f9deb51f without it).
+      await act(async () => {
+        await queryClient.refetchQueries();
+      });
+      await waitFor(() => {
+        expect(screen.queryAllByRole('article')).toHaveLength(0);
+      });
+      expect(screen.queryByRole('heading', { name: 'Aún no hay rutas' })).not.toBeInTheDocument();
+      release();
+      expect(await screen.findByRole('heading', { name: 'Aún no hay rutas' })).toBeVisible();
+      expect(screen.queryAllByRole('article')).toHaveLength(0);
+      expect(said()).toHaveTextContent(/^$/);
+
+      await router.navigate(-1);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Nueva ruta' })).toBeVisible();
+      await router.navigate(1);
+      expect(
+        await screen.findByRole('heading', { level: 3, name: 'Rutas configuradas' }),
+      ).toBeVisible();
+      expect(router.state.location.pathname).toBe(ROUTES);
+      expect(said()).toHaveTextContent(/^$/);
+      expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the notice while the epoch is the same, and shows it once: not again back and forward', async () => {
+    const user = userEvent.setup();
+    const { router, now, queryClient } = renderEditor(admin);
+    await fillOvertime(user);
+    await submit(user);
+    await backAtList(router, SAVED);
+
+    now.session = { ...admin };
+    await queryClient.refetchQueries();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(said()).toHaveTextContent(SAVED);
+
+    await router.navigate(-1);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nueva ruta' })).toBeVisible();
+    await router.navigate(1);
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Rutas configuradas' }),
+    ).toBeVisible();
+    expect(said()).toHaveTextContent(/^$/);
   });
 });

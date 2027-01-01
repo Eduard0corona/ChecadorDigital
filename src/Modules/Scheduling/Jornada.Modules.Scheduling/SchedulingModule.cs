@@ -1,7 +1,9 @@
 using Jornada.Infrastructure;
 using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Scheduling.Approvers;
 using Jornada.Modules.Scheduling.Assignments;
 using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.Approvers;
 using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Overrides;
@@ -43,6 +45,9 @@ public static class SchedulingModule
         services.AddScoped<MinorChecks>();
         services.AddScoped<EffectiveWorkModes>();
         services.AddScoped<ISchedulingQueries, SchedulingQueries>();
+
+        // The calendar of an approver, the only query of Scheduling the approval engine of Requests reads (ADR-020 §2, PA-F2-004-4; BLK-F2-004 part 4j-1).
+        services.AddScoped<IApproverCalendar, ApproverCalendar>();
 
         // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Attendance, whose block removes this
         // line.

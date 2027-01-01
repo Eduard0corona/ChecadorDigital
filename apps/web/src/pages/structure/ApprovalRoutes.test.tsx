@@ -39,10 +39,20 @@ const readerReassigner = tenantSession(
   ['TenantAdmin'],
   ['Organization.View', 'Policy.Configure', 'Approval.Reassign'],
 );
+/** HR with both permissions of the simulator, without Policy.Configure: the simulator alone (part 4k-3). */
 const hr = tenantSession(
   ['HR'],
   ['Organization.View', 'Organization.Manage', 'Policy.View', 'Approval.Reassign'],
 );
+/** HR that finds people but does not reassign. */
+const hrFinder = tenantSession(['HR'], ['Organization.View', 'Organization.Manage', 'Policy.View']);
+/** HR that reassigns but does not find people. */
+const hrReassigner = tenantSession(
+  ['HR'],
+  ['Organization.View', 'Policy.View', 'Approval.Reassign'],
+);
+/** HR with neither. */
+const hrNeither = tenantSession(['HR'], ['Organization.View', 'Policy.View']);
 
 const escalation = {
   mode: 'Escalation',
@@ -200,6 +210,9 @@ const problem = (status: number, code: string): Reply => ({
   body: { status, code, traceId: '7f3k2qxa00000000' },
 });
 
+/** An answer that never arrives: the network failed. */
+const LOST = Symbol('lost');
+
 const LIST = '/api/v1/approval-routes';
 const PREVIEW = `/api/v1/employees/${ana.id}/approval-preview`;
 const ROUTES = '/configuracion/estructura/rutas';
@@ -211,13 +224,14 @@ function renderRoutes(
     routes?: ApprovalRouteView[];
     pageSize?: number;
     list?: (attempt: number) => Reply | undefined;
-    preview?: (attempt: number) => Reply | undefined;
+    preview?: (attempt: number) => Reply | typeof LOST | Promise<Reply> | undefined;
   } = {},
   path = ROUTES,
 ) {
   const sent: Sent[] = [];
+  const now = { session };
   const all = api.routes ?? stored;
-  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const parsed = new URL(url, 'https://web.test');
     sent.push({ path: parsed.pathname, search: parsed.searchParams });
     const reply = (answer: Reply) =>
@@ -236,7 +250,7 @@ function renderRoutes(
 
     switch (parsed.pathname) {
       case '/api/v1/bff/session':
-        return reply({ status: 200, body: session });
+        return reply({ status: 200, body: now.session });
       case '/api/v1/employers':
         return reply({
           status: 200,
@@ -266,15 +280,23 @@ function renderRoutes(
           body: { items: all.slice(start, start + size), nextCursor: next },
         });
       }
-      case PREVIEW:
-        return reply(api.preview?.(count(PREVIEW)) ?? { status: 200, body: preview });
+      case PREVIEW: {
+        // An answer held by the test (a promise) comes when the test releases it; a lost one is a failure of the network.
+        const answer = await api.preview?.(count(PREVIEW));
+        if (answer === LOST) {
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+
+        return reply(answer ?? { status: 200, body: preview });
+      }
       default:
         return reply({ status: 200, body: { items: [], nextCursor: null } });
     }
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, now, queryClient, router };
 }
 
 const ofPath = (sent: Sent[], path: string) => sent.filter((one) => one.path === path);
@@ -366,24 +388,16 @@ describe('UX-094, the routes of approval', () => {
     expect(await screen.findByRole('heading', { name: 'Aún no hay rutas' })).toBeVisible();
   });
 
-  it('is a section of Estructura for whoever reads the routes, and neither a section nor a page for HR', async () => {
+  it('is a section of Estructura for whoever reads the routes, with the list and the simulator', async () => {
     renderRoutes(admin);
     const tabs = await screen.findByRole('navigation', { name: 'Secciones de Estructura' });
     expect(within(tabs).getByRole('link', { name: 'Rutas' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-
-    cleanup();
-    renderRoutes(hr, {}, '/configuracion/estructura');
-    const hrTabs = await screen.findByRole('navigation', { name: 'Secciones de Estructura' });
-    expect(within(hrTabs).getByRole('link', { name: 'Equipos' })).toBeVisible();
-    expect(within(hrTabs).queryByRole('link', { name: 'Rutas' })).not.toBeInTheDocument();
-
-    cleanup();
-    const { sent } = renderRoutes(hr);
-    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
-    expect(ofPath(sent, LIST)).toHaveLength(0);
+    expect(await series('Vacaciones · Toda la organización')).toBeVisible();
+    expect(screen.getByRole('heading', { name: '¿A quién llegaría?' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Nueva ruta' })).toBeVisible();
   });
 
   it('asks to sign in again when the session of the list ended', async () => {
@@ -539,5 +553,353 @@ describe('UX-094, "¿A quién llegaría?"', () => {
     expect(await screen.findByText(/^Llegaría a: Beto Ruiz/)).toBeVisible();
     expect(await resultHeading()).toHaveFocus();
     expect(ofPath(sent, PREVIEW)).toHaveLength(2);
+  });
+});
+
+describe('UX-094, "¿A quién llegaría?" for HR (part 4k-3, PA-F2-004-68 (b))', () => {
+  const STRUCTURE = '/configuracion/estructura';
+  const NEW = `${ROUTES}/nueva`;
+
+  it('has the tab, and the page holds the simulator alone: no list, no "Nueva ruta" and not one read of the routes', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRoutes(hr, {}, STRUCTURE);
+    await user.click(
+      within(await screen.findByRole('navigation', { name: 'Secciones de Estructura' })).getByRole(
+        'link',
+        { name: 'Rutas' },
+      ),
+    );
+
+    expect(await screen.findByRole('heading', { name: '¿A quién llegaría?' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: 'Rutas' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Rutas configuradas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Nueva ruta' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+
+    await ask(user);
+    expect(await screen.findByText(/^Llegaría a: Beto Ruiz/)).toBeVisible();
+    expect(ofPath(sent, PREVIEW).map((one) => one.search.get('subjectKind'))).toEqual(['Vacation']);
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+
+  it('holds the simulator alone by the address too, without one read of the routes', async () => {
+    const { sent } = renderRoutes(hr);
+
+    expect(await screen.findByRole('heading', { name: '¿A quién llegaría?' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Sin acceso' })).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+
+  it('still gets "Sin acceso" for the editor, without one read of the routes', async () => {
+    const { sent } = renderRoutes(hr, {}, NEW);
+
+    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '¿A quién llegaría?' })).not.toBeInTheDocument();
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+
+  it.each([
+    ['finds people but does not reassign', hrFinder],
+    ['reassigns but does not find people', hrReassigner],
+    ['neither reassigns nor finds people', hrNeither],
+  ])(
+    'neither has the tab nor the page for HR that %s, and asks for nothing of the routes',
+    async (_, session) => {
+      renderRoutes(session, {}, STRUCTURE);
+      const tabs = await screen.findByRole('navigation', { name: 'Secciones de Estructura' });
+      expect(within(tabs).getByRole('link', { name: 'Equipos' })).toBeVisible();
+      expect(within(tabs).queryByRole('link', { name: 'Rutas' })).not.toBeInTheDocument();
+
+      cleanup();
+      const { sent } = renderRoutes(session);
+      expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: '¿A quién llegaría?' })).not.toBeInTheDocument();
+      expect(ofPath(sent, LIST)).toHaveLength(0);
+      expect(ofPath(sent, PREVIEW)).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    [404, 'NotFound', 'Esta persona ya no existe o está fuera de tu alcance. Búscala de nuevo.'],
+    [403, 'Forbidden', 'No tienes permiso para ver a quién llegaría una solicitud.'],
+  ])('says why a %i gave HR no preview, with nothing of the person', async (status, code, said) => {
+    const user = userEvent.setup();
+    const { sent } = renderRoutes(hr, { preview: () => problem(status, code) });
+
+    await ask(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(said);
+    const result = parentOf(await resultHeading());
+    expect(within(result).queryByRole('list', { name: 'Niveles' })).not.toBeInTheDocument();
+    expect(within(result).queryByText(/^Llegaría a:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+
+  it('offers to ask again when the network fails, and then shows the answer', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRoutes(hr, {
+      preview: (attempt) => (attempt <= 3 ? LOST : undefined),
+    });
+
+    await ask(user);
+
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }, { timeout: 6000 }));
+    expect(await screen.findByText(/^Llegaría a: Beto Ruiz/)).toBeVisible();
+    expect(await resultHeading()).toHaveFocus();
+    expect(ofPath(sent, PREVIEW)).toHaveLength(4);
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  }, 10_000);
+
+  /** A promise the test releases, and a way to release it. */
+  const barrier = () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<Reply>((resolve) => {
+      release = () => {
+        resolve({ status: 200, body: preview });
+      };
+    });
+    return { held, release };
+  };
+
+  it('never shows the late answer of a question asked before another one', async () => {
+    const user = userEvent.setup();
+    const gate = barrier();
+    renderRoutes(hr, {
+      preview: (attempt) =>
+        attempt === 1
+          ? gate.held
+          : {
+              status: 200,
+              body: { ...preview, subjectKind: 'MedicalLeave', route: null, levels: [] },
+            },
+    });
+
+    await ask(user);
+    await screen.findByRole('heading', { level: 4, name: /^Vacaciones de Ana López/ });
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: /^Tipo de solicitud/ }),
+      'Incapacidad',
+    );
+    await user.click(screen.getByRole('button', { name: 'Ver a quién llegaría' }));
+    expect(
+      await screen.findByText(
+        'No hay una ruta vigente hoy para este tipo de solicitud y esta persona.',
+      ),
+    ).toBeVisible();
+    gate.release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('heading', { level: 4, name: /de Ana López/ })).toHaveTextContent(
+      /^Incapacidad de Ana López/,
+    );
+    expect(screen.queryByText(/^Llegaría a:/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['another tenant', { ...hr, tenantId: 't2' }],
+    ['another person', { ...hr, userId: '0190a000-0000-7000-8000-000000000002' }],
+    [
+      'another role, as a change of scope shows in the session',
+      { ...hr, roles: ['HR', 'Manager'] },
+    ],
+    ['another permission', { ...hr, permissions: [...hr.permissions, 'Approval.Decide'] }],
+  ])(
+    'forgets the question when the session changes to %s, and never shows its late answer',
+    async (_, next) => {
+      const user = userEvent.setup();
+      const gate = barrier();
+      const { sent, now, queryClient } = renderRoutes(hr, {
+        preview: (attempt) => (attempt === 1 ? gate.held : undefined),
+      });
+
+      await ask(user);
+      await screen.findByRole('heading', { level: 4, name: /^Vacaciones de Ana López/ });
+      now.session = next;
+      await queryClient.refetchQueries();
+      // A new session mounts a new, empty simulator.
+      await waitFor(() => {
+        expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toHaveValue('');
+      });
+      gate.release();
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(
+        screen.queryByRole('heading', { level: 4, name: /de Ana López/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Llegaría a:/)).not.toBeInTheDocument();
+      expect(ofPath(sent, PREVIEW)).toHaveLength(1);
+      expect(ofPath(sent, LIST)).toHaveLength(0);
+    },
+  );
+
+  it('forgets the question and its late answer when the session loses a permission of the simulator', async () => {
+    const user = userEvent.setup();
+    const gate = barrier();
+    const { now, queryClient, sent } = renderRoutes(hr, {
+      preview: (attempt) => (attempt === 1 ? gate.held : undefined),
+    });
+
+    await ask(user);
+    await screen.findByRole('heading', { level: 4, name: /^Vacaciones de Ana López/ });
+    now.session = hrFinder;
+    await queryClient.refetchQueries();
+    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+    gate.release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('heading', { name: '¿A quién llegaría?' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Llegaría a:/)).not.toBeInTheDocument();
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+});
+
+describe('UX-094, the minimal view of the simulator without Policy.Configure (PA-F2-004-71 (b), comment 8260033446 of #603)', () => {
+  /** The preview of a route of an employer: the full view would read the names of the employers to say its scope. */
+  const ofEmployer: ApprovalPreviewView = {
+    ...preview,
+    route: {
+      id: 'r2',
+      version: 2,
+      scopeType: 'Employer',
+      scopeId: 'er-1',
+      validFrom: '2027-02-01',
+      validTo: null,
+      appliesAfterCutover: true,
+      note: CUTOVER_NOTE,
+    },
+  };
+  const EMPLOYERS = '/api/v1/employers';
+  const GROUPS = '/api/v1/policy-groups';
+
+  it('shows HR the chain alone, with the date, the zone, every assumption and every caution; nothing of the configuration and no read of names', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRoutes(hr, { preview: () => ({ status: 200, body: ofEmployer }) });
+
+    await ask(user);
+
+    const result = parentOf(await resultHeading());
+    await within(result).findByText(/^Llegaría a: Beto Ruiz/);
+    expect(
+      within(result).getByText(
+        /^Con la ruta vigente el 10\/02\/2027 \(zona America\/Mexico_City\)/,
+      ),
+    ).toBeVisible();
+    expect(within(result).getByText('Las delegaciones no se aplican.')).toBeVisible();
+    expect(
+      within(result).getByText('Cada nivel condicional se muestra como si su umbral se cumpliera.'),
+    ).toBeVisible();
+    const [first, second] = within(
+      within(result).getByRole('list', { name: 'Niveles' }),
+    ).getAllByRole('listitem');
+    expect(first).toHaveTextContent(/^Nivel 1Llegaría a: Beto Ruiz \(Jefe directo\)$/);
+    expect(second).toHaveTextContent('Llegaría a: RH del alcance');
+    expect(second).toHaveTextContent(
+      'No se resuelve como está configurado: llegaría a quien sigue. La vista no dice el motivo.',
+    );
+    expect(second).toHaveTextContent(
+      'Condicional: solo si son más de 5 días. Se muestra como si se cumpliera',
+    );
+    expect(within(result).getByText(CUTOVER_NOTE)).toBeVisible();
+    expect(within(result).getByText(/se ven en la bandeja de aprobaciones\.$/)).toBeVisible();
+    // Nothing of the configuration: no version, days, configured kind, scope nor escalation.
+    expect(result).not.toHaveTextContent(/Ruta: versión|Vigente|Si nadie decide|Jefe del jefe/);
+    expect(result).not.toHaveTextContent(/Razón social|Comercial del Norte|Toda la organización/);
+    expect(ofPath(sent, EMPLOYERS)).toHaveLength(0);
+    expect(ofPath(sent, GROUPS)).toHaveLength(0);
+    expect(ofPath(sent, LIST)).toHaveLength(0);
+  });
+
+  it('keeps the full view for whoever also holds Policy.Configure', async () => {
+    const user = userEvent.setup();
+    renderRoutes(admin, { preview: () => ({ status: 200, body: ofEmployer }) });
+
+    await ask(user);
+
+    const result = parentOf(await resultHeading());
+    expect(
+      await within(result).findByText(/^Ruta: versión 2 de Razón social: Comercial del Norte/),
+    ).toHaveTextContent('Vigente desde el 01/02/2027');
+    expect(within(result).getByText('Nivel 1: Jefe directo')).toBeVisible();
+    expect(within(result).getByText(/^Si nadie decide:/)).toBeVisible();
+    expect(result).not.toHaveTextContent(/bandeja de aprobaciones/);
+  });
+
+  it('says there is no route, with what the API assumes', async () => {
+    const user = userEvent.setup();
+    renderRoutes(hr, {
+      preview: () => ({
+        status: 200,
+        body: {
+          ...preview,
+          assumptions: [
+            { code: 'RoutesNotProvisioned', text: 'Las rutas todavía no están listas.' },
+          ],
+          route: null,
+          levels: [],
+          escalation: null,
+        },
+      }),
+    });
+
+    await ask(user, 'Incapacidad');
+
+    const result = parentOf(await resultHeading());
+    expect(
+      await within(result).findByText(
+        'No hay una ruta vigente hoy para este tipo de solicitud y esta persona.',
+      ),
+    ).toBeVisible();
+    expect(within(result).getByText('Las rutas todavía no están listas.')).toBeVisible();
+    expect(within(result).queryByRole('list', { name: 'Niveles' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'gains Policy.Configure: the full view',
+      hr,
+      tenantSession(['HR'], [...hr.permissions, 'Policy.Configure']),
+      true,
+    ],
+    [
+      'loses Policy.Configure: the minimal view',
+      admin,
+      tenantSession(
+        ['TenantAdmin'],
+        admin.permissions.filter((one) => one !== 'Policy.Configure'),
+      ),
+      false,
+    ],
+    ['moves to another tenant: the minimal view again', hr, { ...hr, tenantId: 't2' }, false],
+  ])('forgets the answer when the session %s', async (_, first, next, full) => {
+    const user = userEvent.setup();
+    const { now, queryClient, sent } = renderRoutes(first, {
+      preview: () => ({ status: 200, body: ofEmployer }),
+    });
+    await ask(user);
+    await within(parentOf(await resultHeading())).findByText(/^Llegaría a: Beto Ruiz/);
+
+    now.session = next;
+    await queryClient.refetchQueries();
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: /^Tipo de solicitud/ })).toHaveValue('');
+    });
+    expect(screen.queryByText(/^Llegaría a:/)).not.toBeInTheDocument();
+    const employersBefore = ofPath(sent, EMPLOYERS).length;
+    await ask(user);
+
+    const result = parentOf(await resultHeading());
+    await within(result).findByText(/^Llegaría a: Beto Ruiz/);
+    if (full) {
+      expect(
+        await within(result).findByText(/^Ruta: versión 2 de Razón social: Comercial del Norte/),
+      ).toBeVisible();
+    } else {
+      expect(result).not.toHaveTextContent(/Ruta: versión|Vigente|Si nadie decide|Razón social/);
+      expect(ofPath(sent, EMPLOYERS)).toHaveLength(employersBefore);
+      expect(screen.queryByRole('heading', { name: 'Rutas configuradas' })).not.toBeInTheDocument();
+    }
   });
 });
