@@ -155,8 +155,11 @@ summary() {
   # de Shouldly y «Xunit.MicrosoftTestingPlatform.XunitException: Tipo : mensaje» para las demás (verificado en local; en 9c273745 faltó el tipo).
   grep -aE '^[[:space:]]*(Xunit\.MicrosoftTestingPlatform\.XunitException: )?[A-Za-z_][A-Za-z0-9_.]*(Exception|Error) :' "$plain" \
     | sed -E 's/^([[:space:]]*)(Xunit\.MicrosoftTestingPlatform\.XunitException: )?([A-Za-z_][A-Za-z0-9_.]*(Exception|Error)) :.*$/\1\3/' >> "$work/summary" || true
-  # Las líneas de etapa que una prueba escribe a propósito (diagnosis-probe:), con un alfabeto cerrado: nombres de etapa, tipos y números.
-  grep -aE '^[[:space:]]*diagnosis-probe: [A-Za-z0-9_.=,;: -]{1,200}$' "$plain" >> "$work/summary" || true
+  # Las líneas de etapa que una prueba escribe a propósito, solo con su forma exacta: una etapa de la lista, un identificador de tipo y pares
+  # número:clase (recomendación técnica del asistente autorizado por Eduardo, comentario 8279766873). Una línea de otra forma no se publica.
+  local stages='fixture-active|create-database|prepare|error|block|wait-events|rollback|assert|waiter|drop-database'
+  grep -aE "^[[:space:]]*diagnosis-probe: stage=($stages); type=[A-Za-z_][A-Za-z0-9_.]{0,199}; numbers=([0-9]{1,6}:[0-9]{1,2}(,[0-9]{1,6}:[0-9]{1,2}){0,15})?\$" \
+    "$plain" >> "$work/summary" || true
   grep -avE "$marker" "$work/summary"
   # Cuántas líneas de resultado `failed` no pudo mostrar la lista blanca (un formato nuevo): solo el número, nunca la línea.
   local all shown

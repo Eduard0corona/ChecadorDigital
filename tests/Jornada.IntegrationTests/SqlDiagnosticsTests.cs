@@ -101,7 +101,10 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         return ([.. locks.Where(row => row.Session == holderId).Select(static row => row.Lock)], [.. locks.Where(row => row.Session == waiterId).Select(static row => row.Lock)], waitType);
     }
 
-    /// <summary>Writes the stage, the type and, for a <see cref="SqlException"/>, the numbers and classes of its errors; never a message. False.</summary>
+    /// <summary>
+    /// Writes the stage (one of a fixed list), the type and, for a <see cref="SqlException"/>, the numbers and classes of its errors; never a
+    /// message. False. The safe summary of CI only shows a line of exactly this shape (tools/ci/diag-redaction-check.sh).
+    /// </summary>
     private static bool Probe(string stage, Exception exception)
     {
         var numbers = exception is SqlException sqlException
@@ -115,16 +118,20 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
     [Trait("Diagnostico", "BLK-F0-004")]
     public async Task The_diagnosis_sees_an_error_and_a_block_of_dynamic_sql_and_exports_neither_their_text_nor_a_marker_in_it()
     {
-        sql.DiagnosticsActive.ShouldBeTrue("the Extended Events session of the diagnosis runs on the ephemeral instance of the tests");
         // The marker has the shape of an identifier, which the allowlist of a cell accepts: only projecting named fields (never a raw text) keeps it
         // out (hallazgo 5114894002 de la revisión de #607). The message of the error and the value written are the marker alone.
         var marker = "DIAGSECRET" + Guid.NewGuid().ToString("N");
         // The stage a failure happened in, said by a line of a closed alphabet that the safe summary of CI shows (diagnosis-probe: stage, type,
-        // numbers): never a message. The run of 9c273745 failed in 3 s with no cause in its summary.
-        var stage = "create-database";
-        var connectionString = await sql.CreateDatabaseAsync();
+        // numbers): never a message. The run of 9c273745 failed in 3 s with no cause in its summary. Every step is inside the capture, the check of
+        // the fixture and the creation of the database included (recomendación técnica del asistente autorizado por Eduardo, comentario 8279766873).
+        var stage = "fixture-active";
+        string? connectionString = null;
+        Exception? dropFailure = null;
         try
         {
+            sql.DiagnosticsActive.ShouldBeTrue("the Extended Events session of the diagnosis runs on the ephemeral instance of the tests");
+            stage = "create-database";
+            connectionString = await sql.CreateDatabaseAsync();
             stage = "prepare";
             await using var holder = await OpenAsync(connectionString);
             await ExecuteAsync(holder, "CREATE TABLE dbo.Probe (Id int NOT NULL PRIMARY KEY, Note nvarchar(100) NOT NULL); INSERT dbo.Probe VALUES (1, N'x');");
@@ -189,13 +196,34 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             // Only now the waiter: the holder rolled back, so its SELECT ends (after the redaction and the events were checked).
             await blocked;
         }
+        // Never caught: Probe only writes and returns false, so the exception of the test is the original one.
         catch (Exception exception) when (Probe(stage, exception))
         {
-            throw; // never: Probe only writes and returns false
+            throw;
         }
         finally
         {
-            await sql.DropDatabaseAsync(connectionString);
+            // Only the database this test created; a failed drop is said by its own stage and never replaces the original exception of the test.
+            if (connectionString is not null)
+            {
+                try
+                {
+                    await sql.DropDatabaseAsync(connectionString);
+                }
+#pragma warning disable CA1031 // The teardown of a diagnosis must not replace the result of the test.
+                catch (Exception exception)
+#pragma warning restore CA1031
+                {
+                    Probe("drop-database", exception);
+                    dropFailure = exception;
+                }
+            }
+        }
+
+        // Reached only when the test itself passed: then a failed drop fails it, as before.
+        if (dropFailure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(dropFailure);
         }
     }
 

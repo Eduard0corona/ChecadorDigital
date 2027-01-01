@@ -233,3 +233,58 @@ jobs:
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/platform-anchor-v1
+
+  # Solo los casos `Diagnostico` del proyecto de integración, con el mismo SDK, el mismo contenedor efímero de SQL Server, la salida capturada, el
+  # canario y un presupuesto propio (recomendación técnica del asistente autorizado por Eduardo, comentario 8279766873). Da en minutos la etapa y el
+  # tipo de un fallo de esos casos; no sustituye la corrida completa del job `backend` ni es un check requerido. No sube artefactos: el resumen seguro
+  # basta. La salida se borra al terminar.
+  diagnostico-sql:
+    name: Diagnóstico SQL aislado (casos Diagnostico)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Inicio del job
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Caché de NuGet
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/Directory.Packages.props', '**/Directory.Build.*', 'global.json', 'nuget.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore (modo bloqueado)
+        run: dotnet restore tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj --locked-mode
+
+      - name: Build
+        run: dotnet build tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj -c Release --no-restore -warnaserror
+
+      - name: Pruebas Diagnostico
+        env:
+          JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-diagnostico
+          LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
+        run: |
+          set +e
+          # 25 min del job menos 3 de reserva y 30 s de gracia de --kill-after.
+          bash tools/ci/run-tests-with-budget.sh $((JOB_STARTED + 25 * 60)) 180 30 "$RUNNER_TEMP/test-output.txt" \
+            dotnet test --project tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj -c Release --no-build --no-ansi \
+            --filter-trait "Diagnostico=BLK-F0-004"
+          code=$?
+          mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
+          TESTS_CODE=$code bash tools/ci/diag-redaction-check.sh "$RUNNER_TEMP/test-output.txt" "$JORNADA_SQL_LOG_DIR" "$LEGACY" "$RUNNER_TEMP/snapshot"
+          check=$?
+          rm -rf "$RUNNER_TEMP/test-output.txt" "$RUNNER_TEMP/snapshot"
+          echo "dotnet test: $code; canario: $check"
+          if [ "$code" -ne 0 ]; then exit "$code"; fi
+          exit "$check"
