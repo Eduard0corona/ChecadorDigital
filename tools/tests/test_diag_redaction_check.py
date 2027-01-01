@@ -80,6 +80,21 @@ class RedactionCheckTests(unittest.TestCase):
                 target.write_bytes(("\ufeff" + self.marker + "\n" + FILLER).encode("utf-16-le"))
                 self.assert_nothing_published(self.run_check())
 
+    def test_a_utf16_marker_at_an_odd_byte_is_found_in_the_certified_folder_and_excludes_the_uncertified_errorlog(self):
+        # The second alignment (hallazgo 5115492732 de la revisión de #610): one stray byte before the UTF-16LE text.
+        odd = b"x" + (self.marker + "\n" + FILLER).encode("utf-16-le")
+        (self.certified / "ring-buffers.txt").write_bytes(odd)
+        self.assert_nothing_published(self.run_check())
+
+        # In the uncertified folder the strict decoding of a whole errorlog already fails on the odd length: it is excluded, never published.
+        self.setUp()
+        (self.legacy / "errorlog.1").write_bytes(odd)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No certificado: errorlog.1", result.stdout)
+        self.assertFalse((self.snapshot / "sql-errorlog-no-certificado" / "errorlog.1").exists())
+        self.assertNotIn(self.marker, result.stdout + result.stderr)
+
     def test_a_marker_in_a_summary_line_of_the_output_is_not_printed(self):
         self.output.write_text(f"  failed Jornada.{self.marker.replace('-', '')}.Test (1s)\n" + SUITE, encoding="utf-8")
         self.assert_nothing_published(self.run_check())
