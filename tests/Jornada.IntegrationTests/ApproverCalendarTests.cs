@@ -152,7 +152,7 @@ public sealed class ApproverCalendarTests(SqlServerFixture sql)
             INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
             VALUES (@carla, @tenant, N'Carla', N'Ruiz', N'Carla', 1, 0, 'Active');
             INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, TerminationDate, TerminationReasonCode, IsTrustedPosition, PayPeriodFrequency)
-            VALUES (NEWID(), @tenant, @carla, @alfa, 'E-003', '2027-03-01', '2027-03-01', '2027-03-10', NULL, 0, 'Weekly');
+            VALUES (NEWID(), @tenant, @carla, @alfa, 'E-003', '2027-03-01', '2027-03-01', '2027-03-10', 'Resignation', 0, 'Weekly');
             INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, ValidTo)
             VALUES (NEWID(), @tenant, @carla, @tijuana, '2027-03-01', '2027-03-05'), (NEWID(), @tenant, @carla, @cdmx, '2027-03-08', NULL);
             """;
