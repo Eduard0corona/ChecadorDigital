@@ -170,19 +170,27 @@ internal sealed class WeeklyBusinessHours
     {
         for (var date = from.InZone(zone).Date; ; date = date.PlusDays(1))
         {
-            if (holidays.Contains(date) || !week.TryGetValue(date.DayOfWeek, out var ranges))
+            foreach (var interval in On(date))
             {
-                continue;
-            }
-
-            foreach (var range in ranges)
-            {
-                var interval = new Interval(At(date + range.Start), At(date + range.End));
                 if (interval.End > from)
                 {
                     yield return interval;
                 }
             }
+        }
+    }
+
+    /// <summary>The business hours of <paramref name="date"/> in the zone, in order; none on a holiday or a day of the week without hours.</summary>
+    public IEnumerable<Interval> On(LocalDate date)
+    {
+        if (holidays.Contains(date) || !week.TryGetValue(date.DayOfWeek, out var ranges))
+        {
+            yield break;
+        }
+
+        foreach (var range in ranges)
+        {
+            yield return new Interval(At(date + range.Start), At(date + range.End));
         }
     }
 

@@ -79,6 +79,7 @@ public sealed class PolicyCatalogTests
         { "Correction", "summary_delay_hours", "24" },
         { "Correction", "summary_response_days", "5" },
         { "Approval", "require_distinct_approvers", "true" },
+        { "Approval", "fallback_business_hours", """{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}""" },
         { "Travel", "trip_retroactive_max_days", "7" },
         { "Travel", "off_trip_destination_km", "100" },
         { "Travel", "normal_commute_minutes", "0" },
@@ -112,13 +113,14 @@ public sealed class PolicyCatalogTests
     [Fact]
     public void The_catalogue_has_each_key_once_and_a_default_for_every_key_that_is_not_legal()
     {
-        // The 51 rows of 03 §12.3 written as 67 keys, the 5 keys of 04 S-08, rule_id and two legal improvements.
-        PolicyCatalog.All.Count.ShouldBe(75);
+        // The 52 rows of 03 §12.3 written as 68 keys (fallback_business_hours since part 4j-2 of BLK-F2-004), the 5 keys of 04 S-08, rule_id and two
+        // legal improvements.
+        PolicyCatalog.All.Count.ShouldBe(76);
         PolicyCatalog.All.Select(static definition => definition.Key.ToString()).ShouldBeUnique();
         PolicyCatalog.All.Where(static definition => definition.Kind is not LegalImprovementKind).ShouldAllBe(definition => definition.Default != null);
         PolicyCatalog.All.Where(static definition => definition.Kind is LegalImprovementKind).Select(static definition => definition.Key.ToString())
             .ShouldBe(["Attendance.weekly_max_ordinary_hours", "Vacation.vacation_days_by_seniority"]);
-        
+
         // Each default is a value of its key, but rule_id: null there means "the default rule of the platform" (02 §4.1), never a value to save.
         PolicyCatalog.All.Where(static definition => definition.Default != null && definition.Kind is not RuleReferenceKind)
             .ShouldAllBe(definition => definition.Kind.Check(definition.Default!.Value) == null);
@@ -164,6 +166,22 @@ public sealed class PolicyCatalogTests
     [InlineData("Attendance", "rounding", """{"unit":15,"mode":"down"}""", false)]
     [InlineData("Attendance", "rounding", """{"unit":30,"mode":"up"}""", false)]
     [InlineData("Attendance", "rounding", """{"unit":5,"mode":"up","extra":1}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Sat"],"start":"07:30","end":"15:00","breaks":[{"start":"11:00","end":"11:30"},{"start":"13:00","end":"13:15"}]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"breaks":[],"end":"18:00","start":"09:00","days":["Sun"]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":[],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Mon"],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Monday"],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"9:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"22:00","end":"06:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"09:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00"}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[],"zone":"America/Tijuana"}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"08:00","end":"10:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"15:00","end":"16:00"},{"start":"14:00","end":"14:30"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00","end":"15:00"},{"start":"14:30","end":"16:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"09:00","end":"18:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", "\"L–V 09:00–18:00\"", false)]
     [InlineData("Correction", "reminders_days_before", "[]", true)]
     [InlineData("Correction", "reminders_days_before", "[7,3,1]", true)]
     [InlineData("Correction", "reminders_days_before", "[3,3]", false)]

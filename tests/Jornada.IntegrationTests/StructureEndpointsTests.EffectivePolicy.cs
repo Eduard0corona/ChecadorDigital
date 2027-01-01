@@ -65,7 +65,7 @@ public sealed partial class StructureEndpointsTests
         read.ShouldBe(HttpStatusCode.OK, october.ToJsonString());
         ((string?)october["employeeId"]).ShouldBe(ana);
         ((string?)october["date"]).ShouldBe("2026-10-15");
-        october["items"]!.AsArray().Count.ShouldBe(75, "every key of the catalogue");
+        october["items"]!.AsArray().Count.ShouldBe(76, "every key of the catalogue (Approval.fallback_business_hours since part 4j-2 of BLK-F2-004)");
         Origin(october, "Attendance", "grace_in_minutes").ShouldBe(("PolicyGroup", vendedores, 12, false));
         ((string?)Item(october, "Attendance", "grace_in_minutes")["policyValueId"]).ShouldBe(values[$"PolicyGroup.{vendedores}"]);
         Origin(october, "Attendance", "reminder_in_minutes").ShouldBe(("Default", null, 10, false), "no level sets it");
