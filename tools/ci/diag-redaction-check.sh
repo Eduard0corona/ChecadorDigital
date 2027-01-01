@@ -12,6 +12,10 @@
 #   completos y en la salida sin ANSI. Un errorlog* que no se lee o no se decodifica se excluye; una inspección fallida en la certificada o
 #   en la salida falla cerrado;
 # - imprime solo un resumen seguro de la salida, nunca la salida cruda.
+# - solo copia archivos regulares de las dos carpetas (recomendación técnica del asistente autorizado por Eduardo, comentario 8276803523 de
+#   #610): un enlace simbólico (también roto), un FIFO, un dispositivo o un subdirectorio no se sigue ni se lee; la copia y la inspección
+#   están acotadas en bytes (DIAG_MAX_BYTES, 64 MiB) y tiempo, y los diagnósticos dicen categorías y cuentas, nunca un nombre de archivo;
+# - no afirma que no haya secretos: solo que el marcador sintético no apareció en lo revisado.
 # Sale con 0 (certificado), 5 (limpio pero parcial: las pruebas no terminaron; no certificado), 3 (marcador) o 4 (inspección fallida).
 # Con 3 y 4 borra el snapshot y la salida: no queda nada que publicar.
 set -uo pipefail
@@ -19,16 +23,26 @@ set -uo pipefail
 output=$1 certified=$2 legacy=$3 snapshot=$4
 marker='DIAG-?SECRET-?[0-9a-f]{32}'
 allowed=' xevents.txt ring-buffers.txt sql-errors.txt wait-stats.txt server.txt sql-image.txt sec006.txt runner-load.txt '
+max_bytes=${DIAG_MAX_BYTES:-67108864}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-found=() failures=() partial=0 why=""
+found=() failures=() partial=0 why="" excluded=0
+
+# Las carpetas de origen y el snapshot: directorios reales (no enlaces), acreditados por el workflow.
+for dir in "$certified" "$legacy"; do
+  if [ -L "$dir" ] || ! [ -d "$dir" ]; then failures+=("carpeta-no-valida"); fi
+done
+if [ -L "$snapshot" ]; then failures+=("snapshot-enlace"); fi
+
+# Un archivo regular (no enlace), dentro del tope de bytes.
+regular() { [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c %s -- "$1" 2> /dev/null || echo "$max_bytes")" -le "$max_bytes" ]; }
 
 # 0 encontrado, 1 ausente, 2 inspección fallida (con el paso y su código en $why, nunca el contenido).
 inspect() {
   local rc
   why="lectura"
-  [ -f "$1" ] && [ -r "$1" ] || return 2
-  grep -qaE "$marker" "$1"; rc=$?
+  regular "$1" && [ -r "$1" ] || return 2
+  timeout 60s grep -qaE "$marker" "$1"; rc=$?
   [ "$rc" -eq 1 ] || { why="grep:$rc"; return $((rc == 0 ? 0 : 2)); }
   iconv -c -f UTF-16LE -t UTF-8 "$1" > "$work/even" 2> /dev/null; rc=$?
   [ "$rc" -le 1 ] || { why="iconv:$rc"; return 2; }
@@ -44,19 +58,28 @@ inspect() {
 # El snapshot cerrado.
 snap_c="$snapshot/sql-diagnostico" snap_l="$snapshot/sql-errorlog-no-certificado"
 { rm -rf "$snapshot" && mkdir -p "$snap_c" "$snap_l"; } || failures+=("snapshot")
+inventory=0 irregular=0 copies=0
 for file in "$certified"/* "$legacy"/*; do
-  [ -e "$file" ] || continue
-  name=$(basename "$file")
+  [ -e "$file" ] || [ -L "$file" ] || continue
+  name=$(basename -- "$file")
   case "$name" in
     errorlog*) target=$snap_l ;;
-    *) if [ "$(dirname "$file")" != "${certified%/}" ] || [[ "$allowed" != *" $name "* ]]; then
-         failures+=("inventario:$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')")
+    *) if [ "$(dirname -- "$file")" != "${certified%/}" ] || [[ "$allowed" != *" $name "* ]]; then
+         inventory=$((inventory + 1))
          continue
        fi
        target=$snap_c ;;
   esac
-  cp "$file" "$target/" 2> /dev/null || failures+=("copia:$?")
+  if ! regular "$file"; then
+    # En la no certificada se excluye; en la certificada falla cerrado. Nunca se sigue ni se lee.
+    if [ "$target" = "$snap_l" ]; then excluded=$((excluded + 1)); else irregular=$((irregular + 1)); fi
+    continue
+  fi
+  timeout 60s cp -P -- "$file" "$target/" 2> /dev/null || copies=$((copies + 1))
 done
+[ "$inventory" -eq 0 ] || failures+=("inventario:$inventory")
+[ "$irregular" -eq 0 ] || failures+=("no-regular:$irregular")
+[ "$copies" -eq 0 ] || failures+=("copia:$copies")
 
 # La salida sin secuencias ANSI ni retornos de carro: el resumen se arma sobre ella y el marcador se busca también ahí.
 plain="$work/plain"
@@ -64,7 +87,9 @@ plain="$work/plain"
 # 2 es que alguna prueba falló; cualquier otro código (TESTS_CODE ausente, 98 sin presupuesto, 124/137 del límite, 143 por cancelación,
 # 3/7/8/13 de MTP, 125-127 de timeout) dice que las pruebas no terminaron, y la evidencia queda como parcial, nunca certificada.
 case "${TESTS_CODE:-ausente}" in 0 | 2) ;; *) partial=1 ;; esac
-if [ -f "$output" ]; then
+if [ -L "$output" ]; then
+  failures+=("salida-enlace")
+elif [ -f "$output" ]; then
   sed -E -e $'s/\x1B\[[0-9;?]*[ -/]*[@-~]//g' -e $'s/\x1B\][^\x07]*(\x07|\x1B\\\\)//g' -e $'s/\r$//' "$output" > "$plain" || failures+=("sed:$?")
   for file in "$output" "$plain"; do
     inspect "$file"
@@ -75,18 +100,20 @@ else
 fi
 for file in "$snap_l"/*; do
   [ -e "$file" ] || continue
-  if ! iconv -f UTF-16LE -t UTF-8 "$file" > /dev/null 2>&1; then
-    echo "No certificado: $(basename "$file") no se pudo leer o decodificar como UTF-16LE; se excluye."
+  if ! timeout 60s iconv -f UTF-16LE -t UTF-8 "$file" > /dev/null 2>&1; then
+    excluded=$((excluded + 1))
     rm -rf "$file"
     continue
   fi
   inspect "$file"
-  case $? in 0) found+=("$(basename "$file")") ;; 2) echo "No certificado: $(basename "$file") excluido ($why)." && rm -rf "$file" ;; esac
+  case $? in 0) found+=("no-certificada") ;; 2) excluded=$((excluded + 1)) && rm -rf "$file" ;; esac
 done
+[ "$excluded" -eq 0 ] || echo "No certificado: ${excluded} errorlog excluido(s) (no regular, demasiado grande, ilegible o no decodificable); nunca se publican."
 for file in "$snap_c"/*; do
   [ -e "$file" ] || continue
+  # Solo nombres del inventario llegan aquí, así que el nombre se puede decir.
   inspect "$file"
-  case $? in 0) found+=("$(basename "$file")") ;; 2) failures+=("$(basename "$file"):$why") ;; esac
+  case $? in 0) found+=("certificada:$(basename -- "$file")") ;; 2) failures+=("$(basename -- "$file"):$why") ;; esac
 done
 
 # Resumen seguro: solo líneas que casan con la lista blanca, y nunca una con el marcador.

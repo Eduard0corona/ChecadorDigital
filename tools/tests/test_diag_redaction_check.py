@@ -91,7 +91,7 @@ class RedactionCheckTests(unittest.TestCase):
         (self.legacy / "errorlog.1").write_bytes(odd)
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("No certificado: errorlog.1", result.stdout)
+        self.assertIn("No certificado: 1 errorlog excluido(s)", result.stdout)
         self.assertFalse((self.snapshot / "sql-errorlog-no-certificado" / "errorlog.1").exists())
         self.assertNotIn(self.marker, result.stdout + result.stderr)
 
@@ -151,21 +151,25 @@ class RedactionCheckTests(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.published("sql-errorlog-no-certificado"), ["errorlog"])
-        self.assertIn("errorlog.2 no se pudo leer o decodificar", result.stdout)
+        self.assertIn("No certificado: 1 errorlog excluido(s)", result.stdout)
+        self.assertNotIn("errorlog.2", result.stdout)
 
     def test_an_unreadable_file_a_failed_conversion_or_a_failed_copy_fails_closed(self):
         fake = self.root / "bin"
         fake.mkdir()
         (fake / "iconv").write_text("#!/bin/sh\nexit 2\n")
         (fake / "iconv").chmod(0o755)
-        for case in ("directory", "iconv", "errorlog-copy"):
+        failing_cp = self.root / "bin-cp"
+        failing_cp.mkdir()
+        (failing_cp / "cp").write_text("#!/bin/sh\nexit 1\n")
+        (failing_cp / "cp").chmod(0o755)
+        for case in ("directory", "iconv", "copy"):
             with self.subTest(case=case):
                 self.setUp()
                 if case == "directory":  # como root, chmod 000 no impide leer: un directorio con un nombre permitido
                     (self.certified / "sec006.txt").mkdir()
-                elif case == "errorlog-copy":  # un traslado que falla no deja el errorlog en la certificada
-                    (self.certified / "errorlog.1").mkdir()
-                result = self.run_check(tests_code=1, path=fake if case == "iconv" else None)
+                path = {"iconv": fake, "copy": failing_cp}.get(case)  # una copia que falla no deja nada que publicar
+                result = self.run_check(tests_code=1, path=path)
                 self.assert_nothing_published(result, code=4)
                 self.assertIn("Inspección fallida", result.stdout)
 
@@ -177,7 +181,8 @@ class RedactionCheckTests(unittest.TestCase):
         (self.certified / "notas.txt").write_text("x", encoding="utf-8")
         result = self.run_check()
         self.assert_nothing_published(result, code=4)
-        self.assertIn("inventario:notas.txt", result.stdout)
+        self.assertIn("inventario:1", result.stdout)
+        self.assertNotIn("notas.txt", result.stdout)
 
     def test_a_late_write_to_the_folders_does_not_reach_the_snapshot_that_is_uploaded(self):
         result = self.run_check()
@@ -212,6 +217,56 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
         self.assertNotIn("Canario de redacción: sin marcador.", result.stdout)
         self.assertIn("PARCIAL-NO-CERTIFICADO.txt", self.published())
+
+    # Entradas que no son archivos regulares (recomendación técnica del asistente autorizado por Eduardo, comentario 8276803523 de #610).
+    def test_a_link_a_broken_link_or_a_fifo_with_an_allowed_name_is_never_followed_nor_read(self):
+        outside = self.root / "fuera.txt"
+        outside.write_text(self.marker + "\n", encoding="utf-8")
+        for case in ("link", "broken", "fifo"):
+            with self.subTest(case=case):
+                self.setUp()
+                outside = self.root / "fuera.txt"
+                outside.write_text(self.marker + "\n", encoding="utf-8")
+                entry = self.certified / "sec006.txt"
+                if case == "link":
+                    entry.symlink_to(outside)
+                elif case == "broken":
+                    entry.symlink_to(self.root / "no-existe")
+                else:
+                    os.mkfifo(entry)  # sin escritor: leerlo bloquearía
+                result = subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)],
+                                        capture_output=True, text=True, check=False, timeout=30, env={**os.environ, "TESTS_CODE": "2"})
+                self.assert_nothing_published(result, code=4)
+                self.assertIn("no-regular:1", result.stdout)
+                self.assertNotIn(self.marker, result.stdout + result.stderr)
+
+    def test_an_uncertified_link_or_fifo_is_excluded_without_reading_it(self):
+        outside = self.root / "fuera.txt"
+        outside.write_bytes((self.marker + "\n").encode("utf-16-le"))
+        (self.legacy / "errorlog.1").symlink_to(outside)
+        os.mkfifo(self.legacy / "errorlog.2")
+        result = subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)],
+                                capture_output=True, text=True, check=False, timeout=30, env={**os.environ, "TESTS_CODE": "2"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.published("sql-errorlog-no-certificado"), ["errorlog"])
+        self.assertIn("No certificado: 2 errorlog excluido(s)", result.stdout)
+
+    def test_a_file_name_with_the_marker_is_never_printed(self):
+        (self.certified / f"notas-{self.marker}.txt").write_text("x", encoding="utf-8")
+        (self.legacy / f"errorlog.{self.marker}").write_bytes(b"\x00\xd8\x41")
+        result = self.run_check()
+        self.assert_nothing_published(result, code=4)
+        self.assertNotIn(self.marker, result.stdout + result.stderr)
+        self.assertNotIn(self.marker.replace("-", ""), result.stdout + result.stderr)
+
+    def test_a_file_over_the_byte_limit_is_not_copied(self):
+        big = ("x" * 2048 + "\n").encode("utf-8")
+        (self.certified / "sec006.txt").write_bytes(big)
+        result = subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)],
+                                capture_output=True, text=True, check=False, timeout=30,
+                                env={**os.environ, "TESTS_CODE": "2", "DIAG_MAX_BYTES": "1024"})
+        self.assert_nothing_published(result, code=4)
+        self.assertIn("no-regular:", result.stdout)
 
 
 if __name__ == "__main__":
