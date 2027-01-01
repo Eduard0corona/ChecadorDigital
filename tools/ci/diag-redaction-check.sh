@@ -108,9 +108,11 @@ elif [ -f "$output" ]; then
 else
   partial=1
 fi
+# Como en la copia (hallazgo 5115813317 de la revisión de #610): un enlace roto que dejara una escritura tardía entre regular y cp -P no se salta;
+# regular (dentro de inspect) lo rechaza: en la no certificada se excluye y se borra, en la certificada falla cerrado.
 for file in "$snap_l"/*; do
-  [ -e "$file" ] || continue
-  if ! timeout 60s iconv -f UTF-16LE -t UTF-8 "$file" > /dev/null 2>&1; then
+  [ -e "$file" ] || [ -L "$file" ] || continue
+  if [ -L "$file" ] || ! timeout 60s iconv -f UTF-16LE -t UTF-8 "$file" > /dev/null 2>&1; then
     excluded=$((excluded + 1))
     rm -rf "$file"
     continue
@@ -120,7 +122,7 @@ for file in "$snap_l"/*; do
 done
 [ "$excluded" -eq 0 ] || echo "No certificado: ${excluded} errorlog excluido(s) (no regular, demasiado grande, ilegible o no decodificable); nunca se publican."
 for file in "$snap_c"/*; do
-  [ -e "$file" ] || continue
+  [ -e "$file" ] || [ -L "$file" ] || continue
   # Solo nombres del inventario llegan aquí, así que el nombre se puede decir.
   inspect "$file"
   case $? in 0) found+=("certificada:$(basename -- "$file")") ;; 2) failures+=("$(basename -- "$file"):$why") ;; esac
