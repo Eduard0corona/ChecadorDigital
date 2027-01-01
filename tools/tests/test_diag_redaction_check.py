@@ -374,6 +374,55 @@ class RedactionCheckTests(unittest.TestCase):
         for wrong in ("notanumber", "stage=unknown", "extra=alphanumeric", "stage=x"):
             self.assertNotIn(wrong, result.stdout)
 
+    def _slowest(self, body, tests_code=2, env=None):
+        self.output.write_text(body, encoding="utf-8")
+        extra = {k: v for k, v in os.environ.items() if k != "TESTS_CODE"}
+        extra["TESTS_CODE"] = str(tests_code)
+        extra.update(env or {})
+        result = subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)],
+                                capture_output=True, text=True, check=False, env=extra)
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("slowest ")]
+        header = [line for line in result.stdout.splitlines() if line.startswith("Pruebas más lentas")]
+        return result, lines, header
+
+    def test_the_slowest_tests_are_listed_by_name_and_milliseconds_only(self):
+        # Recomendación técnica del asistente autorizado por Eduardo, comentario 8285320681: the arguments of a row are dropped before anything
+        # else (a tab or a fake duration in them changes nothing), the units are read token by token, with or without spaces.
+        result, lines, header = self._slowest(
+            "passed Jornada.Tests.A.Fast (56ms)\n"
+            "passed Jornada.Tests.A.Slow(value: \"secret\targument\") (1m 41s 100ms)\n"
+            "passed Jornada.Tests.A.Fake(value: \") (9h)\") (2s)\n"
+            "failed Jornada.Tests.A.Middle (2s 10ms)\n"
+            "passed Jornada.Tests.A.Contiguous (1m41s100ms)\n"
+            "passed Jornada.Tests.A.Long (1h 2m 3s 4ms)\n"
+            "passed Jornada.Tests.A.Unknown (about a minute)\n"
+            "passed Jornada.Tests.A.Empty ()\n"
+            "  total: 8\n  failed: 1\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(lines, [
+            "slowest 3723004 Jornada.Tests.A.Long",
+            "slowest 101100 Jornada.Tests.A.Contiguous",
+            "slowest 101100 Jornada.Tests.A.Slow(…)",
+            "slowest 2010 Jornada.Tests.A.Middle",
+            "slowest 2000 Jornada.Tests.A.Fake(…)",
+            "slowest 56 Jornada.Tests.A.Fast",
+        ])
+        self.assertEqual(header, ["Pruebas más lentas (ms; orientativo, no es tiempo de pared): filas leídas 6, omitidas 2."])
+        self.assertNotIn("secret", result.stdout)
+        self.assertNotIn("argument", result.stdout)
+
+    def test_the_ranking_is_bounded_and_says_when_it_is_partial(self):
+        body = "".join(f"passed Jornada.Tests.B.T{n:03d} ({n}ms)\n" for n in range(1, 131)) + "  total: 130\n"
+        _, lines, _ = self._slowest(body, tests_code=0)
+        self.assertEqual(len(lines), 25)
+        self.assertEqual(lines[0], "slowest 130 Jornada.Tests.B.T130")
+        for top, expected in (("0", 25), ("-3", 25), ("abc", 25), ("007", 25), ("3", 3), ("500", 100)):
+            _, lines, _ = self._slowest(body, tests_code=0, env={"DIAG_SLOWEST": top})
+            self.assertEqual(len(lines), expected, top)
+        result, _, header = self._slowest(body, tests_code=124)
+        self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+        self.assertIn("ranking parcial (las pruebas no terminaron)", header[0])
+
 
 if __name__ == "__main__":
     unittest.main()

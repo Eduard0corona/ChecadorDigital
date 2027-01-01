@@ -139,7 +139,7 @@ jobs:
           # 90 min menos 8 min de reserva (canario, resumen, subida, OpenAPI y verificador Python) y los 60 s de gracia de --kill-after; si ya no
           # queda presupuesto, no corren (98). Después se detiene y se espera al muestreador, y el canario revisa y publica un snapshot cerrado.
           bash tools/ci/run-tests-with-budget.sh $((JOB_STARTED + 90 * 60)) 480 60 "$RUNNER_TEMP/test-output.txt" \
-            dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi
+            dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi --output Detailed
           code=$?
           instrumentation=$(date +%s)
           sampler=$(cat "$RUNNER_TEMP/sampler.pid" 2>/dev/null)
