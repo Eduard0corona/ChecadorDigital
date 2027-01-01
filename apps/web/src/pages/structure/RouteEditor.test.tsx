@@ -892,7 +892,11 @@ describe('UX-094, the notice of a saved route and the epoch (part 4k-3, comment 
       });
 
       now.session = next;
-      await queryClient.refetchQueries();
+      // Inside act, so React commits the new epoch (a new list) before the assertions: the heading of the old list is already there, and waiting
+      // for it alone could read the notice of the old epoch before the change is rendered (the Frontend of #607 failed that way on f9deb51f).
+      await act(async () => {
+        await queryClient.refetchQueries();
+      });
       await waitFor(() => {
         expect(screen.getByRole('heading', { level: 3, name: 'Rutas configuradas' })).toBeVisible();
       });
