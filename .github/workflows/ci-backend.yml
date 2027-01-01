@@ -135,22 +135,29 @@ jobs:
           LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
         run: |
           set +e
-          # Su propio límite (hallazgos 5115386647 y 5115395890 de la revisión de #607): lo que queda de los 90 min del job menos una reserva de
-          # 5 min para el canario, el resumen y la subida, así que si la suite se cuelga corren igual sobre la salida parcial en vez de que
-          # Actions mate el paso sin dejar rastro. No sube el timeout global (recomendación 8273325462): las pruebas pierden solo esa reserva.
-          budget=$(( 90 * 60 - ($(date +%s) - JOB_STARTED) - 300 ))
-          timeout --signal=TERM --kill-after=60s "${budget}s" dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi > "$RUNNER_TEMP/test-output.txt" 2>&1
+          # Recomendación técnica del asistente autorizado por Eduardo, comentario 8276268078: el límite de dotnet test es lo que queda de los
+          # 90 min menos 8 min de reserva (canario, resumen, subida, OpenAPI y verificador Python) y los 60 s de gracia de --kill-after; si ya no
+          # queda presupuesto, no corren (98). Después se detiene y se espera al muestreador, y el canario revisa y publica un snapshot cerrado.
+          bash tools/ci/run-tests-with-budget.sh $((JOB_STARTED + 90 * 60)) 480 60 "$RUNNER_TEMP/test-output.txt" \
+            dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi
           code=$?
-          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then echo "::error::dotnet test alcanzó su límite de $((budget / 60)) min (código $code); el resumen y el diagnóstico son de una corrida parcial."; fi
-          kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null
+          instrumentation=$(date +%s)
+          sampler=$(cat "$RUNNER_TEMP/sampler.pid" 2>/dev/null)
+          kill "$sampler" 2>/dev/null
+          for _ in $(seq 50); do kill -0 "$sampler" 2>/dev/null || break; sleep 0.2; done
+          if kill -0 "$sampler" 2>/dev/null; then kill -9 "$sampler" 2>/dev/null; sleep 1; fi
           mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
           docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$JORNADA_SQL_LOG_DIR/sql-image.txt"
-          mv "$JORNADA_SQL_LOG_DIR"/errorlog* "$LEGACY"/ 2>/dev/null
-          bash tools/ci/diag-redaction-check.sh "$RUNNER_TEMP/test-output.txt" "$JORNADA_SQL_LOG_DIR" "$LEGACY"
-          check=$?
+          if kill -0 "$sampler" 2>/dev/null; then
+            echo "::error::El muestreador sigue vivo: no se puede cerrar el snapshot y no se publica el diagnóstico."
+            check=4
+          else
+            TESTS_CODE=$code bash tools/ci/diag-redaction-check.sh "$RUNNER_TEMP/test-output.txt" "$JORNADA_SQL_LOG_DIR" "$LEGACY" "$RUNNER_TEMP/snapshot"
+            check=$?
+          fi
           rm -f "$RUNNER_TEMP/test-output.txt"
-          [ "$check" -eq 0 ] && echo "redaction=ok" >> "$GITHUB_OUTPUT"
-          echo "dotnet test: $code; canario: $check"
+          case $check in 0) echo "redaction=ok" >> "$GITHUB_OUTPUT" ;; 5) echo "redaction=partial" >> "$GITHUB_OUTPUT" ;; esac
+          echo "dotnet test: $code; canario: $check; instrumentación tras las pruebas: $(($(date +%s) - instrumentation)) s"
           if [ "$code" -ne 0 ]; then exit "$code"; fi
           exit "$check"
 
@@ -173,23 +180,24 @@ jobs:
           free -m
           sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' || echo "Sin OOM en dmesg."
 
-      # Solo si el canario pasó (las carpetas que no revisó no se suben). sql-diagnostico es la proyección con lista blanca; los errorlog*
+      # Solo si el canario pasó, y siempre el snapshot cerrado que revisó (recomendación 8276268078); con pruebas sin terminar, como parcial.
+      # sql-diagnostico es la proyección con lista blanca; los errorlog*
       # de #541 son crudos y van aparte, como evidencia no certificada.
       - name: Diagnóstico de SQL Server (si fallan)
-        if: failure() && steps.tests.outputs.redaction == 'ok'
+        if: failure() && (steps.tests.outputs.redaction == 'ok' || steps.tests.outputs.redaction == 'partial')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: sql-diagnostico
-          path: ${{ runner.temp }}/sql-diagnostico/
+          path: ${{ runner.temp }}/snapshot/sql-diagnostico/
           if-no-files-found: warn
           retention-days: 7
 
       - name: Log de errores de SQL Server, no certificado (si fallan)
-        if: failure() && steps.tests.outputs.redaction == 'ok'
+        if: failure() && (steps.tests.outputs.redaction == 'ok' || steps.tests.outputs.redaction == 'partial')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: sql-errorlog-no-certificado
-          path: ${{ runner.temp }}/sql-errorlog-no-certificado/
+          path: ${{ runner.temp }}/snapshot/sql-errorlog-no-certificado/
           if-no-files-found: warn
           retention-days: 7
 

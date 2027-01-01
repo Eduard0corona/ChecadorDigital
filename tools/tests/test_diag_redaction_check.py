@@ -2,8 +2,10 @@
 
 Hallazgo 5114920007 y recomendación 8274240016 de #607: el marcador ASCII y el UTF-16LE, en un archivo largo (más de 64 KB) con la
 coincidencia al principio y solo caracteres permitidos, se detectan; y la prueba comprueba que nada se publicaría (las carpetas y la salida
-capturada ya no existen y el resumen no trae el marcador), no solo el código de salida.
+capturada ya no existen y el resumen no trae el marcador), no solo el código de salida. Recomendación técnica del asistente autorizado por
+Eduardo, comentario 8276268078: se sube un snapshot cerrado; inventario de la carpeta certificada; una inspección fallida falla cerrado.
 """
+import os
 import shutil
 import subprocess
 import tempfile
@@ -31,21 +33,29 @@ class RedactionCheckTests(unittest.TestCase):
         (self.certified / "xevents.txt").write_text("capture\tactive\n" + FILLER, encoding="utf-8")
         (self.legacy / "errorlog").write_bytes(("\ufeff" + FILLER).encode("utf-16-le"))
         self.marker = "DIAG-SECRET-" + uuid.uuid4().hex
+        self.snapshot = self.root / "snapshot"
 
-    def run_check(self):
-        return subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy)],
-                              capture_output=True, text=True, check=False)
+    def run_check(self, tests_code=0, path=None):
+        env = {**os.environ, "TESTS_CODE": str(tests_code)}
+        if path:
+            env["PATH"] = f"{path}:{env['PATH']}"
+        return subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)],
+                              capture_output=True, text=True, check=False, env=env)
 
-    def assert_nothing_published(self, result):
-        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
-        self.assertFalse(self.certified.exists() or self.legacy.exists() or self.output.exists(), "algo quedaría para publicar")
+    def published(self, folder="sql-diagnostico"):
+        return sorted(p.name for p in (self.snapshot / folder).iterdir()) if (self.snapshot / folder).exists() else []
+
+    def assert_nothing_published(self, result, code=3):
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertFalse(self.snapshot.exists() or self.output.exists(), "algo quedaría para publicar")
         self.assertNotIn(self.marker, result.stdout + result.stderr)
         self.assertNotIn(self.marker.replace("-", ""), result.stdout + result.stderr)
 
     def test_a_clean_run_keeps_everything_and_prints_only_the_safe_summary(self):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertTrue((self.certified / "xevents.txt").exists() and (self.legacy / "errorlog").exists())
+        self.assertEqual(self.published(), ["xevents.txt"])
+        self.assertEqual(self.published("sql-errorlog-no-certificado"), ["errorlog"])
         self.assertIn("failed Jornada.IntegrationTests.SomeTests.Some_test (1s 20ms)", result.stdout)
         self.assertIn("in /src/SomeTests.cs:line 12", result.stdout)
         self.assertIn("total: 3", result.stdout)
@@ -123,9 +133,53 @@ class RedactionCheckTests(unittest.TestCase):
         (self.legacy / "errorlog.2").write_bytes(b"\x00\xd8\x41")  # un sustituto UTF-16 sin pareja y un byte suelto
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse((self.legacy / "errorlog.2").exists())
-        self.assertTrue((self.legacy / "errorlog").exists())
+        self.assertEqual(self.published("sql-errorlog-no-certificado"), ["errorlog"])
         self.assertIn("errorlog.2 no se pudo leer o decodificar", result.stdout)
+
+    def test_an_unreadable_file_a_failed_conversion_or_a_failed_copy_fails_closed(self):
+        fake = self.root / "bin"
+        fake.mkdir()
+        (fake / "iconv").write_text("#!/bin/sh\nexit 2\n")
+        (fake / "iconv").chmod(0o755)
+        for case in ("directory", "iconv", "errorlog-copy"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case == "directory":  # como root, chmod 000 no impide leer: un directorio con un nombre permitido
+                    (self.certified / "sec006.txt").mkdir()
+                elif case == "errorlog-copy":  # un traslado que falla no deja el errorlog en la certificada
+                    (self.certified / "errorlog.1").mkdir()
+                result = self.run_check(tests_code=1, path=fake if case == "iconv" else None)
+                self.assert_nothing_published(result, code=4)
+                self.assertIn("Inspección fallida", result.stdout)
+
+    def test_a_file_outside_the_inventory_fails_closed_and_an_errorlog_is_never_certified(self):
+        (self.certified / "errorlog").write_bytes(("\ufeff" + FILLER).encode("utf-16-le"))
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.published(), ["xevents.txt"])
+        (self.certified / "notas.txt").write_text("x", encoding="utf-8")
+        result = self.run_check()
+        self.assert_nothing_published(result, code=4)
+        self.assertIn("inventario:notas.txt", result.stdout)
+
+    def test_a_late_write_to_the_folders_does_not_reach_the_snapshot_that_is_uploaded(self):
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with open(self.certified / "xevents.txt", "a", encoding="utf-8") as late:
+            late.write(self.marker)
+        self.assertNotIn(self.marker, (self.snapshot / "sql-diagnostico" / "xevents.txt").read_text(encoding="utf-8"))
+
+    def test_a_cancelled_run_is_partial_and_not_certified(self):
+        self.output.write_text("  total: 3\n  failed: 0\n", encoding="utf-8")
+        for code, missing in ((124, False), (137, False), (98, True)):
+            with self.subTest(code=code):
+                if missing:
+                    self.output.unlink()
+                result = self.run_check(tests_code=code)
+                self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+                self.assertNotIn("Canario de redacción: sin marcador.", result.stdout)
+                self.assertIn("Cancelación sin ninguna prueba fallida", result.stdout) if not missing else None
+                self.assertIn("PARCIAL-NO-CERTIFICADO.txt", self.published())
 
 
 if __name__ == "__main__":
