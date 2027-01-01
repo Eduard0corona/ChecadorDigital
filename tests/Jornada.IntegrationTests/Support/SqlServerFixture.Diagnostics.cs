@@ -31,6 +31,9 @@ public sealed partial class SqlServerFixture
     /// <summary>Whether the Extended Events session of the diagnosis runs (on the ephemeral instance of the tests).</summary>
     public bool DiagnosticsActive { get; private set; }
 
+    // Why the diagnosis is on or off, as a fixed code (server.txt): an inactive capture in CI then says its cause, never a name or a message.
+    private string _diagnosticsState = "not-started";
+
     private async Task StartDiagnosticsAsync()
     {
         try
@@ -45,6 +48,7 @@ public sealed partial class SqlServerFixture
                 || server[0][1] is 5 or 8)
             {
                 await Console.Error.WriteLineAsync("The diagnosis of SQL Server is off: the server is not the container of the tests.");
+                _diagnosticsState = server[0][1] is 5 or 8 ? "off-azure" : server[0][0] is string { Length: > 0 } ? "off-machine-name" : "off-no-machine-name";
                 return;
             }
 
@@ -66,12 +70,14 @@ public sealed partial class SqlServerFixture
                 """);
             AppDomain.CurrentDomain.FirstChanceException += RecordSqlError;
             DiagnosticsActive = true;
+            _diagnosticsState = "active";
         }
 #pragma warning disable CA1031 // A diagnosis that fails must not fail the suite.
         catch (Exception exception)
 #pragma warning restore CA1031
         {
             await Console.Error.WriteLineAsync($"The diagnosis of SQL Server could not start: {SqlDiagnostics.Failure(exception)}");
+            _diagnosticsState = "off-start-failed";
         }
     }
 
@@ -129,6 +135,7 @@ public sealed partial class SqlServerFixture
         var files = new Dictionary<string, string>
         {
             ["server.txt"] = $"image\t{SqlDiagnostics.Cell(Image.Replace(':', '_').Replace('/', '_').Replace('.', '_').Replace('-', '_'))}{Environment.NewLine}"
+                + $"diagnostics\t{SqlDiagnostics.Cell(_diagnosticsState.Replace('-', '_'))}{Environment.NewLine}"
                 + await SqlDiagnostics.QueryAsync(MasterConnectionString, """
                     SELECT SERVERPROPERTY('ProductVersion') AS product_version, SERVERPROPERTY('ProductLevel') AS product_level,
                         SERVERPROPERTY('ProductUpdateLevel') AS product_update_level, SERVERPROPERTY('EngineEdition') AS engine_edition;
