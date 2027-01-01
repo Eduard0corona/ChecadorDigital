@@ -321,6 +321,48 @@ public class RealSolutionTests
     }
 
     [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_requests_reaches_scheduling_only_through_the_calendar_of_the_approver_which_says_nothing_else_of_scheduling()
+    {
+        // ADR-020 §2 and §6 (e), 05 §3.4 (resolution of PA-F2-004-4; BLK-F2-004 part 4j-1): the engine of approvals reads of Scheduling only the calendar of
+        // the approver, by a narrow contract that gives nothing of the subject. R6_the_contract_graph_matches_the_table_… checks every type Requests uses
+        // against the port; here, that the port is that one namespace and that the namespace stays narrow.
+        var edge = ContractWhitelist.Official.Find("Requests", "Scheduling").ShouldNotBeNull();
+        edge.Kind.ShouldBe(ContractEdgeKind.Port, "Requests is no arrow of the whole contracts of Scheduling");
+        edge.PortNamespaces.ShouldBe([ContractWhitelist.ApproverCalendarOfScheduling]);
+        edge.PortMethods.ShouldBeEmpty();
+
+        const string Port = "Jornada.Modules.Scheduling.Contracts.Approvers";
+        typeof(Jornada.Modules.Scheduling.Contracts.Approvers.IApproverCalendar).Namespace.ShouldBe(Port, "the port names the namespace of the contract");
+        var types = typeof(Jornada.Modules.Scheduling.Contracts.SchedulingContracts).Assembly.GetExportedTypes()
+            .Where(static type => type.Namespace == Port || (type.Namespace?.StartsWith(Port + ".", StringComparison.Ordinal) ?? false))
+            .ToList();
+        types.Select(static type => type.Name).Order(StringComparer.Ordinal).ToList()
+            .ShouldBe(["ApproverCalendarLimits", "ApproverDay", "ApproverDayKind", "IApproverCalendar"], "the narrow contract, and nothing else of Scheduling");
+
+        // What the types of the port expose reaches no other type of Scheduling.Contracts (the context of a day, its work mode or its schedule).
+        var exposed = types
+            .SelectMany(static type => type.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly))
+            .SelectMany(static member => member switch
+            {
+                System.Reflection.PropertyInfo property => [property.PropertyType],
+                System.Reflection.FieldInfo field => [field.FieldType],
+                System.Reflection.MethodInfo method => [method.ReturnType, .. method.GetParameters().Select(static parameter => parameter.ParameterType)],
+                System.Reflection.ConstructorInfo constructor => constructor.GetParameters().Select(static parameter => parameter.ParameterType),
+                _ => [],
+            })
+            .SelectMany(Unwrap)
+            .Where(static type => type.Assembly == typeof(Jornada.Modules.Scheduling.Contracts.SchedulingContracts).Assembly)
+            .Select(static type => type.FullName)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        exposed.ShouldAllBe(name => name != null && name.StartsWith(Port + ".", StringComparison.Ordinal), string.Join(", ", exposed));
+
+        static IEnumerable<Type> Unwrap(Type type) =>
+            type.HasElementType ? Unwrap(type.GetElementType()!) : [type, .. type.GenericTypeArguments.SelectMany(Unwrap)];
+    }
+
+    [Fact]
     public void R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too()
     {
         // 05 §3.4: the retention part of Compliance.Contracts (ILegalHoldQueries and the events LegalHoldPlacedV1/LegalHoldReleasedV1) is consumable by
