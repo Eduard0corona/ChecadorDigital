@@ -47,6 +47,10 @@ jobs:
     # prueba (SqlServerFixture), las de integración bajaron en local (4 CPU) de 98 a 27 min. Los 90 min se quedan: vuelven a tener margen.
     timeout-minutes: 90
     steps:
+      # El inicio del job, para que dotnet test use lo que queda de los 90 min menos la reserva del canario y la subida (paso Pruebas).
+      - name: Inicio del job
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,11 +135,13 @@ jobs:
           LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
         run: |
           set +e
-          # Su propio límite, por debajo de los 90 min del job (hallazgo 5115386647 de la revisión de #607): si la suite se cuelga, el canario, el
-          # resumen seguro y la subida corren igual sobre la salida parcial, en vez de que Actions mate el paso sin dejar rastro. 124 = límite.
-          timeout --signal=TERM --kill-after=60s 75m dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi > "$RUNNER_TEMP/test-output.txt" 2>&1
+          # Su propio límite (hallazgos 5115386647 y 5115395890 de la revisión de #607): lo que queda de los 90 min del job menos una reserva de
+          # 5 min para el canario, el resumen y la subida, así que si la suite se cuelga corren igual sobre la salida parcial en vez de que
+          # Actions mate el paso sin dejar rastro. No sube el timeout global (recomendación 8273325462): las pruebas pierden solo esa reserva.
+          budget=$(( 90 * 60 - ($(date +%s) - JOB_STARTED) - 300 ))
+          timeout --signal=TERM --kill-after=60s "${budget}s" dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi > "$RUNNER_TEMP/test-output.txt" 2>&1
           code=$?
-          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then echo "::error::dotnet test alcanzó su límite de 75 min (código $code); el resumen y el diagnóstico son de una corrida parcial."; fi
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then echo "::error::dotnet test alcanzó su límite de $((budget / 60)) min (código $code); el resumen y el diagnóstico son de una corrida parcial."; fi
           kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null
           mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
           docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$JORNADA_SQL_LOG_DIR/sql-image.txt"
