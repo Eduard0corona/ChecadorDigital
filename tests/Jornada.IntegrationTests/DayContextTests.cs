@@ -173,7 +173,7 @@ public sealed class DayContextTests(SqlServerFixture sql)
     /// The structure of a tenant with plain SQL (as the owner, through RLS): employer Alfa and Tijuana; team Picking; Ana at Alfa in Tijuana since 2026 and
     /// in Picking from 1-jan-2027; Bruno hired on 10-mar-2027 at Alfa, adscribed to Tijuana from 12-mar.
     /// </summary>
-    private static async Task<World> WorldAsync(TestDatabase database, TenantId tenant)
+    internal static async Task<World> WorldAsync(TestDatabase database, TenantId tenant)
     {
         var world = new World(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await using var connection = await database.OpenAsync(tenant);
@@ -208,5 +208,5 @@ public sealed class DayContextTests(SqlServerFixture sql)
         return world;
     }
 
-    private sealed record World(Guid Alfa, Guid Tijuana, Guid Picking, Guid Ana, Guid Bruno);
+    internal sealed record World(Guid Alfa, Guid Tijuana, Guid Picking, Guid Ana, Guid Bruno);
 }
