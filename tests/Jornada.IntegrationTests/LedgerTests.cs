@@ -319,7 +319,7 @@ public sealed class LedgerTests(SqlServerFixture sql)
         // once at the waits and locks of this database when a batch passes 10 s. Only counters reach the output of the test (finding 5114994206 of the review
         // of #607). It only observes: the locks, the volume, the concurrency and the timeout are the same.
         var diagnosis = DiagnosticFile.InLogFolder("sec006.txt");
-        diagnosis.Row("kind", "worker", "batch", "ordinal", "start", "end_or_n", "duration_ms", "phase", "number", "state", "class", "line");
+        diagnosis.Row("kind", "worker", "batch", "ordinal", "start", "end_or_n", "duration_ms", "phase", "number", "state", "class", "line", "frame", "frame_line");
         var failures = 0;
         var ordinals = 0;
         var watched = 0;
@@ -599,6 +599,9 @@ public sealed class LedgerTests(SqlServerFixture sql)
     /// </summary>
     internal static bool LogSqlFailure(DiagnosticFile diagnosis, Exception exception, object?[] batch, ref int failures)
     {
+        // Where in IntegrityLedger the failure came from, by the innermost frame of it in the trace (its method and line): the lookup of the head, the
+        // FindAsync after the lock and the begin/commit of the unit of work are told apart (hallazgo 5116324536 de la revisión de #607).
+        var (frame, frameLine) = LedgerFrame(exception);
         var save = false;
         for (Exception? inner = exception; inner is not null; inner = inner.InnerException)
         {
@@ -608,7 +611,8 @@ public sealed class LedgerTests(SqlServerFixture sql)
                 Interlocked.Increment(ref failures);
                 foreach (var error in sql.Errors.Cast<SqlError>())
                 {
-                    diagnosis.Row(["failure", .. batch, save ? "save" : "lookup", error.Number, error.State, error.Class, error.LineNumber]);
+                    diagnosis.Row(["failure", .. batch, save ? "save" : frame is null ? "other" : "ledger", error.Number, error.State, error.Class, error.LineNumber,
+                        frame, frameLine]);
                 }
 
                 return false;
@@ -616,6 +620,27 @@ public sealed class LedgerTests(SqlServerFixture sql)
         }
 
         return false;
+    }
+
+    /// <summary>The method and line of the innermost frame of IntegrityLedger in the trace of <paramref name="exception"/>, if any (an async method
+    /// shows as its state machine, whose name carries the method).</summary>
+    internal static (string? Method, int? Line) LedgerFrame(Exception exception)
+    {
+        foreach (var frame in new System.Diagnostics.StackTrace(exception, fNeedFileInfo: true).GetFrames())
+        {
+            var type = frame.GetMethod()?.DeclaringType;
+            if (type?.Name == "IntegrityLedger")
+            {
+                return (frame.GetMethod()!.Name, frame.GetFileLineNumber() is > 0 and var line ? line : null);
+            }
+
+            if (type?.DeclaringType?.Name == "IntegrityLedger" && type.Name.StartsWith('<') && type.Name.IndexOf('>', StringComparison.Ordinal) is > 1 and var end)
+            {
+                return (type.Name[1..end], frame.GetFileLineNumber() is > 0 and var line ? line : null);
+            }
+        }
+
+        return (null, null);
     }
 
     /// <summary>

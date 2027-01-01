@@ -282,6 +282,24 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("Diagnostico", "BLK-F0-004")]
+    public void A_failure_without_a_frame_of_the_ledger_is_told_apart_from_one_in_it()
+    {
+        // A failure that never went through IntegrityLedger (the begin or the commit of the unit of work) has no frame of it: phase other, not the lookup.
+        Exception thrown;
+        try
+        {
+            throw new InvalidOperationException("outside the ledger");
+        }
+        catch (InvalidOperationException exception)
+        {
+            thrown = exception;
+        }
+
+        LedgerTests.LedgerFrame(thrown).ShouldBe((null, null));
+    }
+
+    [Fact]
+    [Trait("Diagnostico", "BLK-F0-004")]
     public void The_diagnosis_of_SEC_006_goes_through_the_allowlist_to_its_file_in_the_folder_given_and_stops_at_its_limit()
     {
         var folder = Path.Combine(Path.GetTempPath(), "JornadaDiagnostics_" + Guid.NewGuid().ToString("N"));
