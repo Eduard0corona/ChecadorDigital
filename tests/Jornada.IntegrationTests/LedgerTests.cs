@@ -652,16 +652,20 @@ public sealed class LedgerTests(SqlServerFixture sql)
             FROM sys.dm_os_waiting_tasks w JOIN sys.dm_exec_sessions s ON s.session_id = w.session_id WHERE s.database_id = DB_ID();
             """,
             """
+            SELECT scheduler_id, current_tasks_count, runnable_tasks_count, active_workers_count, work_queue_count, pending_disk_io_count, load_factor
+            FROM sys.dm_os_schedulers WHERE status = N'VISIBLE ONLINE';
+            """,
+            // Grouped, with its count: one row per lock would fill the 2 000 lines of sec006.txt with a batch of 100 facts per transaction and 10
+            // workers (3 KEY X per fact); last, so a truncation never hides the schedulers (hallazgo 5115816472 de la revisión de #607).
+            """
             SELECT l.request_session_id, l.resource_type, REPLACE(l.request_mode, '-', '_') AS request_mode, l.request_status, l.request_owner_type,
-                OBJECT_NAME(p.object_id) AS object_name, i.name AS index_name
+                OBJECT_NAME(p.object_id) AS object_name, i.name AS index_name, COUNT_BIG(*) AS locks
             FROM sys.dm_tran_locks l
             LEFT JOIN sys.partitions p ON p.hobt_id = l.resource_associated_entity_id
             LEFT JOIN sys.indexes i ON i.object_id = p.object_id AND i.index_id = p.index_id
-            WHERE l.resource_database_id = DB_ID();
-            """,
-            """
-            SELECT scheduler_id, current_tasks_count, runnable_tasks_count, active_workers_count, work_queue_count, pending_disk_io_count, load_factor
-            FROM sys.dm_os_schedulers WHERE status = N'VISIBLE ONLINE';
+            WHERE l.resource_database_id = DB_ID()
+            GROUP BY l.request_session_id, l.resource_type, l.request_mode, l.request_status, l.request_owner_type, p.object_id, i.name
+            ORDER BY l.request_session_id, locks DESC;
             """,
         ];
         diagnosis.Row("watch", ordinal);
