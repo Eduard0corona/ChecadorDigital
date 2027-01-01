@@ -106,7 +106,9 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
     public async Task The_diagnosis_sees_an_error_and_a_block_of_dynamic_sql_and_exports_neither_their_text_nor_a_marker_in_it()
     {
         sql.DiagnosticsActive.ShouldBeTrue("the Extended Events session of the diagnosis runs on the ephemeral instance of the tests");
-        var marker = "DIAG-SECRET-" + Guid.NewGuid().ToString("N");
+        // The marker has the shape of an identifier, which the allowlist of a cell accepts: only projecting named fields (never a raw text) keeps it
+        // out (hallazgo 5114894002 de la revisión de #607). The message of the error and the value written are the marker alone.
+        var marker = "DIAGSECRET" + Guid.NewGuid().ToString("N");
         var connectionString = await sql.CreateDatabaseAsync();
         try
         {
@@ -144,7 +146,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             foreach (var (file, text) in files)
             {
                 TestContext.Current.TestOutputHelper?.WriteLine($"== {file}{Environment.NewLine}{text}");
-                text.Contains("DIAG-SECRET", StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"the marker reached {file}");
+                text.Contains("DIAGSECRET", StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"the marker reached {file}");
                 text.Contains("RAISERROR", StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"the text of a batch reached {file}");
             }
 
@@ -162,7 +164,9 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
     [Trait("Diagnostico", "BLK-F0-004")]
     public void The_projection_keeps_numbers_and_identifiers_of_events_ring_buffers_and_plans_and_drops_their_texts()
     {
-        var marker = "DIAG-SECRET-" + Guid.NewGuid().ToString("N");
+        // A marker the allowlist of a cell would accept (an identifier), as the whole value of every raw field: it stays out only because the
+        // projection never takes those fields (hallazgo 5114894002 de la revisión de #607). A text with a hyphen is left out by the cell itself.
+        var marker = "DIAGSECRET" + Guid.NewGuid().ToString("N");
         var blockedXml = $"""
             <event name="blocked_process_report"><data name="duration"><value>12000000</value></data><data name="database_id"><value>7</value></data>
             <data name="blocked_process"><value><blocked-process-report><blocked-process><process spid="57" waittime="12000" lockMode="RangeS-U"
@@ -177,17 +181,17 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         var record = $"<Record><Exception><Error>15581</Error><Severity>16</Severity><State>3</State></Exception><Stack><frame>{marker}</frame></Stack></Record>";
         var plan = $"""
             <ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan"><StmtSimple StatementText="{marker}"><RelOp PhysicalOp="Clustered Index Seek"
-            LogicalOp="Clustered Index Seek"><IndexScan><Object Table="[ChainHead]" Index="[PK_ChainHead]"/><ScalarOperator ScalarString="'{marker}'"/></IndexScan></RelOp>
-            <ColumnReference Column="@p0" ParameterRuntimeValue="'{marker}'"/></StmtSimple></ShowPlanXML>
+            LogicalOp="Clustered Index Seek"><IndexScan><Object Table="[ChainHead]" Index="[PK_ChainHead]"/><ScalarOperator ScalarString="{marker}"/></IndexScan></RelOp>
+            <ColumnReference Column="@p0" ParameterRuntimeValue="{marker}"/></StmtSimple></ShowPlanXML>
             """;
         var text = SqlDiagnostics.Table(SqlDiagnostics.EventColumns, [
                 SqlDiagnostics.Event(DateTime.UnixEpoch, "blocked_process_report", blockedXml), SqlDiagnostics.Event(DateTime.UnixEpoch, "error_reported", errorXml),
                 SqlDiagnostics.Event(DateTime.UnixEpoch, "attention", $"<event>{marker}")])
             + SqlDiagnostics.Table(SqlDiagnostics.RingBufferColumns, [SqlDiagnostics.RingBuffer("RING_BUFFER_EXCEPTION", 1, record)])
             + SqlDiagnostics.Table(["session_id", "physical_op", "logical_op", "table", "index"], SqlDiagnostics.PlanOperators(55, plan))
-            + SqlDiagnostics.Cell(marker);
+            + SqlDiagnostics.Cell("DIAG-SECRET-" + marker);
 
-        text.Contains("DIAG-SECRET", StringComparison.OrdinalIgnoreCase).ShouldBeFalse("the marker reached the projection");
+        text.Contains("DIAGSECRET", StringComparison.OrdinalIgnoreCase).ShouldBeFalse("the marker reached the projection");
         text.ShouldContain("blocked_process_report\t\t\t\t12000000\t\t7\t\t\t57\t12000\tRangeS_U\t56");
         text.ShouldContain("error_reported\t15581\t16\t");
         text.ShouldContain("lvl1line2");

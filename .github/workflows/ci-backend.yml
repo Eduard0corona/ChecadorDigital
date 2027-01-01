@@ -142,7 +142,7 @@ jobs:
       - name: Redacción del diagnóstico (marcador sintético)
         if: always()
         run: |
-          if grep -rIlE 'DIAG-SECRET-[0-9a-f]{32}' "$RUNNER_TEMP/sql-errorlog" "$RUNNER_TEMP/test-output.txt" 2>/dev/null; then
+          if grep -rIlE 'DIAG-?SECRET-?[0-9a-f]{32}' "$RUNNER_TEMP/sql-errorlog" "$RUNNER_TEMP/test-output.txt" 2>/dev/null; then
             rm -rf "$RUNNER_TEMP/sql-errorlog"
             echo "::error::El marcador sintético del diagnóstico llegó a la salida de las pruebas o al artefacto: se omite la evidencia."
             exit 1
