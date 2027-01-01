@@ -349,14 +349,20 @@ class RedactionCheckTests(unittest.TestCase):
             "  Xunit.MicrosoftTestingPlatform.XunitException: Microsoft.Data.SqlClient.SqlException : secret message\n"
             "    at Jornada.Tests.SomeTests.Some_test() in /src/SomeTests.cs:8\n"
             "  Standard output\n"
-            "    diagnosis-probe: stage=create; type=Microsoft.Data.SqlClient.SqlException; numbers=262\n"
+            "    diagnosis-probe: stage=create-database; type=Microsoft.Data.SqlClient.SqlException; numbers=262:14,5701:0\n"
             "    diagnosis-probe: stage=x; note=secret message (with parentheses)\n"
+            "    diagnosis-probe: stage=prepare; type=System.Exception; numbers=notanumber\n"
+            "    diagnosis-probe: stage=unknown; type=System.Exception; numbers=\n"
+            "    diagnosis-probe: stage=prepare; type=System.Exception; numbers=; extra=alphanumeric\n"
             "  total: 1\n  failed: 1\n", encoding="utf-8")
         result = self.run_check(tests_code=2)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("  Microsoft.Data.SqlClient.SqlException\n", result.stdout)
-        self.assertIn("diagnosis-probe: stage=create; type=Microsoft.Data.SqlClient.SqlException; numbers=262", result.stdout)
+        self.assertIn("diagnosis-probe: stage=create-database; type=Microsoft.Data.SqlClient.SqlException; numbers=262:14,5701:0\n", result.stdout)
         self.assertNotIn("secret message", result.stdout)
+        # A line of another shape is never published, even with harmless alphanumeric text (recomendación 8279766873).
+        for wrong in ("notanumber", "stage=unknown", "extra=alphanumeric", "stage=x"):
+            self.assertNotIn(wrong, result.stdout)
 
 
 if __name__ == "__main__":
