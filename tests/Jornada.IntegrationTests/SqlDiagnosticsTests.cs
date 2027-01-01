@@ -132,8 +132,8 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             var (sawError, sawBlock) = (false, false);
             // Bounded by time, well inside the LOCK_TIMEOUT of the waiter: if the events never come, the assertions below say so (and still check
             // the redaction of what was exported) instead of the 1222 of the waiter (hallazgo 5114901134 de la revisión de #607).
-            var until = DateTime.UtcNow.AddSeconds(100);
-            while (DateTime.UtcNow < until && !(sawError && sawBlock))
+            var waiting = System.Diagnostics.Stopwatch.StartNew();
+            while (waiting.Elapsed < TimeSpan.FromSeconds(100) && !(sawError && sawBlock))
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
                 files = await sql.CollectDiagnosticsAsync(Cancellation);
