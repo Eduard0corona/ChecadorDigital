@@ -135,11 +135,13 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             stage = "prepare";
             await using var holder = await OpenAsync(connectionString);
             await ExecuteAsync(holder, "CREATE TABLE dbo.Probe (Id int NOT NULL PRIMARY KEY, Note nvarchar(100) NOT NULL); INSERT dbo.Probe VALUES (1, N'x');");
-            var database = ((int)(await ScalarAsync(holder, "SELECT DB_ID();"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // DB_ID() does not come back as an int (InvalidCastException in the stage prepare, job diagnostico-sql of 0be1e155): a conversion that
+            // does not depend on the integer type the server returns, for it and for @@SPID.
+            var database = Number(await ScalarAsync(holder, "SELECT DB_ID();"));
             // database_id is reused after a DROP DATABASE, and the Extended Events session keeps what earlier tests produced: the events of this test
             // are the ones of its sessions (spids) in its database after it started, by the clock of the server (hallazgo 5114992955 de la revisión de #607).
             var since = (DateTime)(await ScalarAsync(holder, "SELECT SYSUTCDATETIME();"))!;
-            var holderSpid = ((short)(await ScalarAsync(holder, "SELECT @@SPID;"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var holderSpid = Number(await ScalarAsync(holder, "SELECT @@SPID;"));
 
             stage = "error";
             // An error of class 17 whose batch and message carry the marker.
@@ -152,7 +154,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             await using var holding = (SqlTransaction)await holder.BeginTransactionAsync(Cancellation);
             await ExecuteAsync(holder, $"EXEC (N'UPDATE dbo.Probe SET Note = N''{marker}'' WHERE Id = 1; /* {marker} */');", holding);
             await using var waiter = await OpenAsync(connectionString);
-            var waiterSpid = ((short)(await ScalarAsync(waiter, "SELECT @@SPID;"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var waiterSpid = Number(await ScalarAsync(waiter, "SELECT @@SPID;"));
             await ExecuteAsync(waiter, "SET LOCK_TIMEOUT 150000;"); // longer than the waiting loop below (at most 100 s), so the block outlives it
             var blocked = ExecuteAsync(waiter, $"EXEC (N'SELECT Note FROM dbo.Probe WHERE Id = 1; /* {marker} */');");
 
@@ -362,6 +364,11 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         command.CommandText = "SELECT CONVERT(int, @@SPID);";
         return (int)(await command.ExecuteScalarAsync(Cancellation))!;
     }
+
+    /// <summary>An integer the server returned (smallint, int or bigint), as the invariant text the projection of the events uses.</summary>
+    private static string Number(object? value) =>
+        Convert.ToInt64(value ?? throw new InvalidOperationException("the server returned no value"), System.Globalization.CultureInfo.InvariantCulture)
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static async Task<object?> ScalarAsync(SqlConnection connection, string sql)
     {
