@@ -114,7 +114,11 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         {
             await using var holder = await OpenAsync(connectionString);
             await ExecuteAsync(holder, "CREATE TABLE dbo.Probe (Id int NOT NULL PRIMARY KEY, Note nvarchar(100) NOT NULL); INSERT dbo.Probe VALUES (1, N'x');");
-            var database = (int)(await ScalarAsync(holder, "SELECT DB_ID();"))!;
+            var database = ((int)(await ScalarAsync(holder, "SELECT DB_ID();"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // database_id is reused after a DROP DATABASE, and the Extended Events session keeps what earlier tests produced: the events of this test
+            // are the ones of its sessions (spids) in its database after it started, by the clock of the server (hallazgo 5114992955 de la revisión de #607).
+            var since = (DateTime)(await ScalarAsync(holder, "SELECT SYSUTCDATETIME();"))!;
+            var holderSpid = ((short)(await ScalarAsync(holder, "SELECT @@SPID;"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
             // An error of class 17 whose batch and message carry the marker.
             var error = await Should.ThrowAsync<SqlException>(() => ExecuteAsync(holder, $"EXEC (N'/* {marker} */ RAISERROR (N''{marker}'', 17, 1);');"));
@@ -125,11 +129,14 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             await using var holding = (SqlTransaction)await holder.BeginTransactionAsync(Cancellation);
             await ExecuteAsync(holder, $"EXEC (N'UPDATE dbo.Probe SET Note = N''{marker}'' WHERE Id = 1; /* {marker} */');", holding);
             await using var waiter = await OpenAsync(connectionString);
+            var waiterSpid = ((short)(await ScalarAsync(waiter, "SELECT @@SPID;"))!).ToString(System.Globalization.CultureInfo.InvariantCulture);
             await ExecuteAsync(waiter, "SET LOCK_TIMEOUT 150000;"); // longer than the waiting loop below (at most 100 s), so the block outlives it
             var blocked = ExecuteAsync(waiter, $"EXEC (N'SELECT Note FROM dbo.Probe WHERE Id = 1; /* {marker} */');");
 
             IReadOnlyDictionary<string, string> files = new Dictionary<string, string>();
             var (sawError, sawBlock) = (false, false);
+            bool Since(string cell) => DateTime.TryParse(cell, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) && at >= since.AddSeconds(-1);
             // Bounded by time, well inside the LOCK_TIMEOUT of the waiter: if the events never come, the assertions below say so (and still check
             // the redaction of what was exported) instead of the 1222 of the waiter (hallazgo 5114901134 de la revisión de #607).
             var waiting = System.Diagnostics.Stopwatch.StartNew();
@@ -138,8 +145,10 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
                 files = await sql.CollectDiagnosticsAsync(Cancellation);
                 var events = files["xevents.txt"].Split('\n').Select(static line => line.Split('\t')).ToList();
-                sawError = events.Any(cells => cells.Length > 7 && cells[1] == "error_reported" && cells[2] == "50000" && cells[3] == "17" && cells[7] == database.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                sawBlock = events.Any(cells => cells.Length > 7 && cells[1] == "blocked_process_report" && cells[7] == database.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                sawError = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "error_reported" && cells[2] == "50000" && cells[3] == "17"
+                    && cells[7] == database && cells[14] == holderSpid);
+                sawBlock = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "blocked_process_report" && cells[7] == database
+                    && cells[10] == waiterSpid && cells[13] == holderSpid);
             }
 
             await holding.RollbackAsync(Cancellation);
