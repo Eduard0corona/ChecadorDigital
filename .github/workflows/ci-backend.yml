@@ -131,8 +131,11 @@ jobs:
           LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
         run: |
           set +e
-          dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi > "$RUNNER_TEMP/test-output.txt" 2>&1
+          # Su propio límite, por debajo de los 90 min del job (hallazgo 5115386647 de la revisión de #607): si la suite se cuelga, el canario, el
+          # resumen seguro y la subida corren igual sobre la salida parcial, en vez de que Actions mate el paso sin dejar rastro. 124 = límite.
+          timeout --signal=TERM --kill-after=60s 75m dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi > "$RUNNER_TEMP/test-output.txt" 2>&1
           code=$?
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then echo "::error::dotnet test alcanzó su límite de 75 min (código $code); el resumen y el diagnóstico son de una corrida parcial."; fi
           kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null
           mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"
           docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$JORNADA_SQL_LOG_DIR/sql-image.txt"
