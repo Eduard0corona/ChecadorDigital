@@ -266,3 +266,63 @@ public static partial class SqlDiagnostics
         }
     }
 }
+
+/// <summary>
+/// A file of diagnosis of one test in the folder that CI checks with the canary and uploads (JORNADA_SQL_LOG_DIR, sql-diagnostico), such as the one of
+/// SEC-006 (finding 5114994206 of the review of #607): the output of a test only reaches the captured output of dotnet test, which is never published.
+/// Rows go through <see cref="SqlDiagnostics.Cell"/>; text only as <see cref="SqlDiagnostics.Table"/> or <see cref="SqlDiagnostics.Failure"/> wrote it.
+/// Appends from several threads under a lock, stops at <paramref name="maxLines"/> with a line <c>partial: truncated</c>, writes nothing without a folder
+/// and never throws: a failed write never changes the result of the test.
+/// </summary>
+public sealed class DiagnosticFile(string? folder, string name, int maxLines = 2_000)
+{
+    private readonly Lock _gate = new();
+
+    private int _lines;
+
+    /// <summary>The file, or null when no folder was given (a local run without JORNADA_SQL_LOG_DIR).</summary>
+    public string? Path { get; } = folder is { Length: > 0 } ? System.IO.Path.Combine(folder, name) : null;
+
+    /// <summary>The file of <paramref name="name"/> in JORNADA_SQL_LOG_DIR, if it is set.</summary>
+    public static DiagnosticFile InLogFolder(string name) => new(Environment.GetEnvironmentVariable("JORNADA_SQL_LOG_DIR"), name);
+
+    /// <summary>One line of tab-separated cells, each one through the allowlist.</summary>
+    public void Row(params object?[] cells) => Append([string.Join('\t', cells.Select(SqlDiagnostics.Cell))]);
+
+    /// <summary>The lines of a text that the projection already wrote (a table or a failure).</summary>
+    public void Projected(string text) => Append(text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private void Append(IEnumerable<string> lines)
+    {
+        if (Path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            lock (_gate)
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+                var text = new StringBuilder();
+                foreach (var line in lines)
+                {
+                    if (_lines > maxLines)
+                    {
+                        break;
+                    }
+
+                    text.AppendLine(++_lines > maxLines ? "partial: truncated" : line);
+                }
+
+                File.AppendAllText(Path, text.ToString());
+            }
+        }
+#pragma warning disable CA1031 // A diagnosis that fails must not fail the test.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // The line is lost; the test goes on as it was.
+        }
+    }
+}

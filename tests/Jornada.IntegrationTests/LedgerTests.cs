@@ -314,10 +314,13 @@ public sealed class LedgerTests(SqlServerFixture sql)
         // 10 workers with 1,000 facts each, chained at the same time: per worker, 10 commands of 100 facts, like batches of an offline sync. The first fact of
         // a worker locks the key of its head while it does not exist (HOLDLOCK), until its command ends: short commands keep the wait of the other new
         // workers short.
-        // Diagnosis of the intermittent timeout of this seeding (#606): each batch is written to the output of the test (worker, batch, ordinal, start, end,
-        // duration; on a SqlException its number, phase and ordinal), and a read-only watcher looks once at the waits and locks of this database when a batch
-        // passes 10 s. It only observes: the locks, the volume, the concurrency and the timeout are the same.
-        var output = TestContext.Current.TestOutputHelper;
+        // Diagnosis of the intermittent timeout of this seeding (#606): each batch is written to sec006.txt in JORNADA_SQL_LOG_DIR, through the allowlist
+        // (batch: worker, batch, ordinal, start, end, duration; failure: also the phase and every error of the SqlException), and a read-only watcher looks
+        // once at the waits and locks of this database when a batch passes 10 s. Only counters reach the output of the test (finding 5114994206 of the review
+        // of #607). It only observes: the locks, the volume, the concurrency and the timeout are the same.
+        var diagnosis = DiagnosticFile.InLogFolder("sec006.txt");
+        diagnosis.Row("kind", "worker", "batch", "ordinal", "start", "end_or_n", "duration_ms", "phase", "number", "state", "class", "line");
+        var failures = 0;
         var ordinals = 0;
         var watched = 0;
         var watchers = new ConcurrentBag<Task>();
@@ -334,7 +337,7 @@ public sealed class LedgerTests(SqlServerFixture sql)
                         var started = SystemClock.Instance.GetCurrentInstant();
                         var elapsed = Stopwatch.StartNew();
                         using var done = new CancellationTokenSource();
-                        watchers.Add(WatchSlowBatchAsync(database.ConnectionString, ordinal, () => Interlocked.Exchange(ref watched, 1) == 0, done.Token));
+                        watchers.Add(WatchSlowBatchAsync(diagnosis, database.ConnectionString, ordinal, () => Interlocked.Exchange(ref watched, 1) == 0, done.Token));
                         try
                         {
                             var result = await RunAsync(services, async (ledger, cancellationToken) =>
@@ -349,12 +352,12 @@ public sealed class LedgerTests(SqlServerFixture sql)
                             });
                             result.IsSuccess.ShouldBeTrue();
                         }
-                        catch (Exception exception) when (LogSqlFailure(exception, $"SEC-006 worker {worker} batch {batch} ordinal {ordinal} n={current} after {elapsed.ElapsedMilliseconds} ms"))
+                        catch (Exception exception) when (LogSqlFailure(diagnosis, exception, [worker, batch, ordinal, started, current, elapsed.ElapsedMilliseconds], ref failures))
                         {
                         }
 
                         await done.CancelAsync();
-                        output?.WriteLine($"SEC-006 worker {worker} batch {batch} ordinal {ordinal}: {started} -> {SystemClock.Instance.GetCurrentInstant()} ({elapsed.ElapsedMilliseconds} ms)");
+                        diagnosis.Row("batch", worker, batch, ordinal, started, SystemClock.Instance.GetCurrentInstant(), elapsed.ElapsedMilliseconds);
                     }
                 },
                 Cancellation)));
@@ -362,6 +365,8 @@ public sealed class LedgerTests(SqlServerFixture sql)
         finally
         {
             await Task.WhenAll(watchers);
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"SEC-006 diagnosis: {ordinals} batches, {failures} SQL failures, watcher {(watched == 1 ? "ran" : "not needed")}, file {(diagnosis.Path is null ? "off" : "sec006.txt")}");
         }
 
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
@@ -579,19 +584,12 @@ public sealed class LedgerTests(SqlServerFixture sql)
         return await request.ServiceProvider.GetRequiredService<IIntegrityLedger>().GetEntryHashesAsync(employee, seqs, Cancellation);
     }
 
-    /// <summary>Writes to the output of the test and returns false: an exception filter that records and lets the exception go as it was.</summary>
-    private static bool Log(string message)
-    {
-        TestContext.Current.TestOutputHelper?.WriteLine(message);
-        return false;
-    }
-
     /// <summary>
-    /// Records the errors of the <see cref="SqlException"/> inside <paramref name="exception"/> with its phase, and returns false (the exception goes on as it
-    /// was): the lookup of the head throws the SqlException itself; SaveChanges (the insert of the head or the entry, a RangeI-N against a RangeS-U) wraps it
-    /// in a DbUpdateException (finding 5114913923 of the review of #607).
+    /// Writes to <paramref name="diagnosis"/> every error of the <see cref="SqlException"/> inside <paramref name="exception"/>, with the batch and its phase,
+    /// and returns false (the exception goes on as it was): the lookup of the head throws the SqlException itself; SaveChanges (the insert of the head or the
+    /// entry, a RangeI-N against a RangeS-U) wraps it in a DbUpdateException (finding 5114913923 of the review of #607).
     /// </summary>
-    private static bool LogSqlFailure(Exception exception, string where)
+    internal static bool LogSqlFailure(DiagnosticFile diagnosis, Exception exception, object?[] batch, ref int failures)
     {
         var save = false;
         for (Exception? inner = exception; inner is not null; inner = inner.InnerException)
@@ -599,7 +597,13 @@ public sealed class LedgerTests(SqlServerFixture sql)
             save |= inner is Microsoft.EntityFrameworkCore.DbUpdateException;
             if (inner is SqlException sql)
             {
-                return Log($"{where}: {SqlDiagnostics.Describe(sql)} in phase {(save ? "save" : "lookup")}");
+                Interlocked.Increment(ref failures);
+                foreach (var error in sql.Errors.Cast<SqlError>())
+                {
+                    diagnosis.Row(["failure", .. batch, save ? "save" : "lookup", error.Number, error.State, error.Class, error.LineNumber]);
+                }
+
+                return false;
             }
         }
 
@@ -608,10 +612,10 @@ public sealed class LedgerTests(SqlServerFixture sql)
 
     /// <summary>
     /// If the batch has not ended after 10 s, and no other batch of the test was watched, reads once, with another connection, the requests, waiting tasks and
-    /// locks of this database, the schedulers and the operators of the plan of the blocked queries, as an allowlist projection, and writes them to the output
-    /// of the test. Never throws.
+    /// locks of this database, the schedulers and the operators of the plan of the blocked queries, as an allowlist projection, and writes them to
+    /// <paramref name="diagnosis"/>. Never throws.
     /// </summary>
-    private static async Task WatchSlowBatchAsync(string connectionString, int ordinal, Func<bool> first, CancellationToken done)
+    private static async Task WatchSlowBatchAsync(DiagnosticFile diagnosis, string connectionString, int ordinal, Func<bool> first, CancellationToken done)
     {
         try
         {
@@ -652,11 +656,10 @@ public sealed class LedgerTests(SqlServerFixture sql)
             FROM sys.dm_os_schedulers WHERE status = N'VISIBLE ONLINE';
             """,
         ];
-        var output = TestContext.Current.TestOutputHelper;
-        output?.WriteLine($"SEC-006 batch ordinal {ordinal} passed 10 s: waits and locks of the database");
+        diagnosis.Row("watch", ordinal);
         foreach (var query in queries)
         {
-            output?.WriteLine(await SqlDiagnostics.QueryAsync(connectionString, query, CancellationToken.None));
+            diagnosis.Projected(await SqlDiagnostics.QueryAsync(connectionString, query, CancellationToken.None));
         }
 
         // The plan of the blocked lookups: its operators and the table and index each one reads (the XML stays in memory).
@@ -671,14 +674,14 @@ public sealed class LedgerTests(SqlServerFixture sql)
                 CancellationToken.None,
                 static plan => [.. SqlDiagnostics.PlanOperators(plan[0], (string)plan[1]!)],
                 maxRows: 20);
-            output?.WriteLine(SqlDiagnostics.Table(
+            diagnosis.Projected(SqlDiagnostics.Table(
                 ["session_id", "physical_op", "logical_op", "table", "index"], plans.SelectMany(static operators => operators.Cast<object?[]>()), truncated));
         }
 #pragma warning disable CA1031 // A diagnosis that fails must not fail the test.
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            output?.WriteLine(SqlDiagnostics.Failure(exception));
+            diagnosis.Projected(SqlDiagnostics.Failure(exception));
         }
     }
 

@@ -217,6 +217,34 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("Diagnostico", "BLK-F0-004")]
+    public void The_diagnosis_of_SEC_006_goes_through_the_allowlist_to_its_file_in_the_folder_given_and_stops_at_its_limit()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "JornadaDiagnostics_" + Guid.NewGuid().ToString("N"));
+        var marker = "DIAG-SECRET-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var file = new DiagnosticFile(folder, "sec006.txt", maxLines: 3);
+            file.Row("failure", 3, marker, "lookup", 1222);
+            file.Projected(SqlDiagnostics.Table(["session_id"], [[marker]]));
+            file.Row("batch", 1);
+
+            file.Path.ShouldBe(Path.Combine(folder, "sec006.txt"));
+            var text = File.ReadAllText(file.Path!);
+            text.Contains("DIAG-SECRET", StringComparison.Ordinal).ShouldBeFalse("the marker reached the file of SEC-006");
+            text.ShouldBe(string.Join(Environment.NewLine, "failure\t3\t[omitted]\tlookup\t1222", "session_id", "[omitted]", "partial: truncated", string.Empty));
+            new DiagnosticFile(null, "sec006.txt").Path.ShouldBeNull("without JORNADA_SQL_LOG_DIR nothing is written");
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Diagnostico", "BLK-F0-004")]
     public void The_projection_keeps_numbers_and_identifiers_of_events_ring_buffers_and_plans_and_drops_their_texts()
     {
         // A marker the allowlist of a cell would accept (an identifier), as the whole value of every raw field: it stays out only because the
