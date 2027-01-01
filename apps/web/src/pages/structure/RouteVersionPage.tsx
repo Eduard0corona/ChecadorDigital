@@ -25,6 +25,8 @@ import {
   ids,
   issuesOf,
   placeErrors,
+  refreshPeopleAfter,
+  useRecheckUser,
   type Field,
 } from './RouteEditorPage';
 import {
@@ -41,10 +43,10 @@ import {
   emptyValues,
   escalationOf,
   levelsOf,
-  valuesOf,
   type RouteSaved,
   type RouteValues,
 } from './routeDraft';
+import { hasSpecificUser, keptUserOf, preloadOf, usePeople, type Blocked } from './routePeople';
 
 /**
  * Why the API did not write it (07: 401; 403; 404 of the route or of a user; 412 the etag changed; 409 `InvalidStateTransition`, a later version
@@ -209,19 +211,50 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
     setBase(latest);
   }
 
-  const editable = useMemo(() => (base === null ? null : valuesOf(base)), [base]);
+  // The people are read once a version with a `SpecificUser` level is read, or one is chosen, and only with `Role.Manage` (part 4k-2c).
+  const [wantsPeople, setWantsPeople] = useState(false);
+  const people = usePeople(wantsPeople);
+  if (!wantsPeople && base !== null && hasSpecificUser(base)) {
+    setWantsPeople(true);
+  }
+
+  // The values of a version are taken once, when it may be written back as it is (`preloadOf`, `SUPUESTO` 251), and kept for that version: reading the
+  // people again (after a 404) never resets what the person is writing. "Recargar" reads another version and the form starts again from it.
+  const decision = base === null ? null : preloadOf(base, people);
+  const [preloaded, setPreloaded] = useState<{
+    base: ApprovalRouteView;
+    values: RouteValues;
+  } | null>(null);
+  if (
+    base !== null &&
+    preloaded?.base !== base &&
+    decision !== null &&
+    typeof decision !== 'string'
+  ) {
+    setPreloaded({ base, values: decision });
+  }
+
+  const editable = preloaded !== null && preloaded.base === base ? preloaded.values : null;
+  // The user the version kept, which goes again as it is even when its name is shared (comment 8268320770 of #605); a new choice must be unique.
+  const kept = keptUserOf(editable);
+  const blocked: Blocked | null =
+    editable === null && typeof decision === 'string' ? decision : null;
   const form = useForm<RouteValues>({
     mode: 'onTouched',
     defaultValues: emptyValues,
     shouldFocusError: false,
     resolver: (values) => {
-      const errors = issuesOf(t, values);
+      const errors = issuesOf(t, values, people, kept);
       return Object.keys(errors).length === 0 ? { values, errors: {} } : { values: {}, errors };
     },
   });
   const values = useWatch({ control: form.control }) as RouteValues;
+  if (!wantsPeople && values.optionalAssignee === 'SpecificUser') {
+    setWantsPeople(true);
+  }
+
+  useRecheckUser(form, people);
   useEffect(() => {
-    // The values of the version read: "Recargar" reads another and the form starts again from it.
     if (editable !== null) {
       form.reset(editable);
     }
@@ -338,6 +371,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
         end();
       }
 
+      refreshPeopleAfter(error, one.draft.levels, people);
       if (error.status === 400 && placeErrors(form, error, one.series.subjectKind, setGeneral)) {
         // The errors go under their fields, with the focus on the first; an uncertain intent before is still said, with "Recargar" (finding 5112220832
         // of the review of #604).
@@ -525,12 +559,29 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
           </p>
         </>
       )}
-      {base !== null && editable === null && (
-        <p className="max-w-prose rounded-card border border-border p-4" role="alert">
-          {t(($) => $.page.structure.routes.nextVersion.notEditable)}
+      {blocked === 'reading' && (
+        <p className="text-muted-foreground" role="status">
+          {t(($) => $.page.structure.routes.nextVersion.blocked.reading)}
         </p>
       )}
-      <FormErrorSummary errors={summary} />
+      {blocked !== null && blocked !== 'reading' && (
+        // Nothing of the version is rewritten (`SUPUESTO` 251): the form is not offered, and the page says why without naming the user nor its id.
+        <div
+          className="flex max-w-prose flex-col gap-3 rounded-card border border-border p-4"
+          role="alert"
+        >
+          <p>{t(($) => $.page.structure.routes.nextVersion.blocked[blocked])}</p>
+          {(blocked === 'peopleFailed' || blocked === 'peopleUnavailable') && (
+            <div>
+              <Button onClick={people.refresh} type="button" variant="outline">
+                {t(($) => $.page.structure.routes.editor.people.retry)}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {/* Only with the form: a version that is not offered (`blocked`) has no fields to link to. */}
+      <FormErrorSummary errors={editable === null ? [] : summary} />
       {base !== null && editable !== null && kind !== null && (
         <form
           className="flex flex-col gap-6"
@@ -551,7 +602,14 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
               name="validFrom"
               type="date"
             />
-            <LevelFields errorOf={errorOf} form={form} kind={kind} values={values} />
+            <LevelFields
+              errorOf={errorOf}
+              form={form}
+              kept={kept}
+              kind={kind}
+              people={people}
+              values={values}
+            />
             <EscalationFields errorOf={errorOf} form={form} kind={kind} />
             <Messages messages={general} />
             <div>

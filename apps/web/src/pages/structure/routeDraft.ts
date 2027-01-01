@@ -82,6 +82,8 @@ export interface RouteValues {
   validFrom: string;
   optional: boolean;
   optionalAssignee: string;
+  /** The user of a `SpecificUser` optional level, chosen from the active people of the tenant (part 4k-2c); empty otherwise. */
+  optionalUserId: string;
   threshold: string;
   window: string;
   clock: string;
@@ -115,6 +117,7 @@ export function windowMinutesOf(text: string): number | null {
 export type RouteIssue =
   | 'thresholdInvalid'
   | 'assigneeMissing'
+  | 'userMissing'
   | 'windowInvalid'
   | 'windowZero'
   | 'clockMissing'
@@ -124,7 +127,13 @@ export type RouteIssue =
 
 /** The fields of those reasons: the window and the destinations are each one field of two controls. */
 export type RouteIssueField =
-  'optionalAssignee' | 'threshold' | 'window' | 'clock' | 'destinations' | 'lead';
+  | 'optionalAssignee'
+  | 'optionalUserId'
+  | 'threshold'
+  | 'window'
+  | 'clock'
+  | 'destinations'
+  | 'lead';
 
 export function routeIssues(
   kind: SubjectKind,
@@ -132,9 +141,11 @@ export function routeIssues(
 ): { field: RouteIssueField; issue: RouteIssue }[] {
   const issues: { field: RouteIssueField; issue: RouteIssue }[] = [];
   if (values.optional && factOf(kind) !== null) {
-    // A `SpecificUser` also needs its user, which this form does not choose (`SUPUESTO` 237): it is not offered.
     if (!optionalOf(kind).includes(values.optionalAssignee)) {
       issues.push({ field: 'optionalAssignee', issue: 'assigneeMissing' });
+    } else if (values.optionalAssignee === 'SpecificUser' && values.optionalUserId === '') {
+      // `RouteRules`: a `SpecificUser` always carries its user, and only it (part 4k-2c).
+      issues.push({ field: 'optionalUserId', issue: 'userMissing' });
     }
 
     const threshold = whole(values.threshold);
@@ -203,7 +214,7 @@ export function levelsOf(kind: SubjectKind, values: RouteValues): ApprovalRouteL
     levels.push({
       level: levels.length + 1,
       assignee: values.optionalAssignee,
-      userId: null,
+      userId: values.optionalAssignee === 'SpecificUser' ? values.optionalUserId : null,
       policy: null,
       when: { [fact]: { gt: Number(values.threshold.trim()) } },
     });
@@ -244,6 +255,7 @@ export const emptyValues: RouteValues = {
   validFrom: '',
   optional: false,
   optionalAssignee: '',
+  optionalUserId: '',
   threshold: '',
   window: '',
   clock: '',
@@ -284,8 +296,8 @@ export const canonical = (value: unknown) =>
 /**
  * The values of the form for the next version of a route (part 4k-2b): the levels and the escalation of the version it replaces, and an empty first
  * day, which the person writes and the API decides (`SUPUESTO` 247). Null when the form would not write them back exactly as they are: a kind this
- * web does not know, a level of a specific user (part 4k-2c) or anything else this form does not edit; nothing of a version is dropped or changed
- * without the person seeing it.
+ * web does not know or anything else this form does not edit; nothing of a version is dropped or changed without the person seeing it. The user of a
+ * `SpecificUser` level comes back as it is; whether the session may see and choose it is decided by `preloadOf` (part 4k-2c, `SUPUESTO` 251).
  */
 export function valuesOf(view: ApprovalRouteView): RouteValues | null {
   if (!isSubjectKind(view.subjectKind)) {
@@ -306,6 +318,7 @@ export function valuesOf(view: ApprovalRouteView): RouteValues | null {
     validFrom: '',
     optional: optional !== undefined,
     optionalAssignee: optional?.assignee ?? '',
+    optionalUserId: optional?.userId ?? '',
     threshold: threshold === undefined || threshold === null ? '' : String(threshold),
     window:
       minutes === null

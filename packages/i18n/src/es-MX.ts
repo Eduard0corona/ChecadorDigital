@@ -4485,6 +4485,33 @@ export const esMX = {
           optional: 'Agregar el nivel {{level}} opcional',
           assignee: 'Quién decide el nivel opcional',
           chooseAssignee: 'Elige quién',
+          people: {
+            label: 'Usuario configurado del nivel opcional',
+            choose: 'Elige a la persona',
+            help: 'Son las personas activas de la organización. Elegir a una la deja como usuario configurado del nivel; la lista no dice quién puede aprobar.',
+            reading: 'Leyendo las personas activas de la organización…',
+            failed:
+              'No se pudo leer completa la lista de personas activas, así que no se muestra ninguna. Vuelve a leerla para elegir a una.',
+            unavailable:
+              'La lista de personas activas no está disponible aquí: tiene más personas de las que este editor muestra o no se pudo leer en orden, así que no se muestra ninguna. Puedes elegir otra opción para el nivel, como RH del alcance.',
+            retry: 'Leer otra vez las personas',
+            marker: {
+              gone: 'Usuario configurado que ya no está entre las personas activas',
+              keptHomonym: 'Usuario configurado de esta versión (su nombre se repite)',
+              chosenHomonym: 'Persona elegida cuyo nombre ahora se repite',
+            },
+            markerHelp: {
+              gone: 'Para guardar, elige a otra persona o cambia quién decide el nivel opcional.',
+              keptHomonym:
+                'Se conserva tal como está en la versión; para cambiarlo, elige a una persona cuyo nombre no se repita.',
+              chosenHomonym: 'Elige a una persona cuyo nombre no se repita.',
+            },
+            homonym: '{{name}} (más de una persona con este nombre)',
+            homonymsHelp:
+              'Hay personas con el mismo nombre: aquí no se distinguen, así que no se pueden elegir. Puedes elegir otra opción para el nivel, como RH del alcance.',
+            withoutPermission:
+              'Un usuario específico solo se puede elegir con el permiso para administrar los roles de las personas.',
+          },
           threshold: {
             days: 'Solo si son más de estos días',
             minutes: 'Solo si son más de estos minutos',
@@ -4515,6 +4542,12 @@ export const esMX = {
             scopeIdMissing: 'Elige la razón social o el grupo de políticas.',
             validFromMissing: 'Escribe el primer día.',
             assigneeMissing: 'Elige quién decide el nivel opcional.',
+            userMissing: 'Elige a la persona del nivel opcional.',
+            peopleUnavailable: 'Lee completa la lista de personas activas para elegir a una.',
+            userGone:
+              'La persona elegida ya no aparece entre las personas activas de la organización. Elige a otra.',
+            userAmbiguous:
+              'Hay más de una persona con ese nombre y aquí no se distinguen. Elige a una persona cuyo nombre no se repita, u otra opción para el nivel.',
             thresholdInvalid: 'El umbral es un número entero de 0 a 2147483647.',
             windowInvalid:
               'Escribe el plazo en horas y minutos, por ejemplo 48:00 (hasta 999999:59).',
@@ -4551,8 +4584,18 @@ export const esMX = {
           intro:
             'Reemplaza a la versión {{version}} ({{validity}}) desde el día que elijas; el tipo y el alcance no cambian. Empieza con sus niveles y su escalamiento.',
           missing: 'Esta ruta ya no está en la lista. Vuelve a la lista y elige una.',
-          notEditable:
-            'Esta versión tiene algo que este editor todavía no cambia, como un usuario específico. Su versión siguiente aún no se puede crear desde aquí.',
+          blocked: {
+            notEditable:
+              'Esta versión tiene algo que este editor todavía no cambia. Su versión siguiente aún no se puede crear desde aquí.',
+            noPeople:
+              'Esta versión tiene un nivel de un usuario específico. Verlo y elegirlo pide el permiso para administrar los roles de las personas, así que su versión siguiente no se puede crear desde aquí.',
+            reading:
+              'Leyendo las personas activas para mostrar el usuario específico de esta versión…',
+            peopleFailed:
+              'No se pudo leer completa la lista de personas activas. Esta versión tiene un usuario específico, así que no se muestra hasta leerla completa, para no cambiarlo sin que lo veas.',
+            peopleUnavailable:
+              'La lista de personas activas no está disponible aquí: tiene más personas de las que este editor muestra o no se pudo leer en orden. Esta versión tiene un usuario específico, así que no se muestra, para no cambiarlo sin que lo veas.',
+          },
           validFromHelp:
             'Mañana o después en la zona de la organización, y después del primer día de la versión que reemplazas. Lo revisa el servidor.',
           submit: 'Guardar la versión',

@@ -6,7 +6,7 @@ import {
 } from '@jornada/api-client';
 import { Button, ErrorState, FormErrorSummary, FormField, controlClasses } from '@jornada/ui-web';
 import { useMutation } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -34,8 +34,12 @@ import {
   type RouteValues,
 } from './routeDraft';
 import { readSeries, useFrozenAttempt, type FrozenAttempt } from './routeAttempt';
+import { nameKey, personOf, usePeople, type People } from './routePeople';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** The value of the disabled choice of a shared name: never an id, so it is never sent (`issuesOf`). */
+const HOMONYM = 'homonimo:';
 
 /** The ids of the controls, which the summary of errors links to. */
 export const ids = {
@@ -45,6 +49,7 @@ export const ids = {
   validFrom: 'ruta-editor-desde',
   levels: 'ruta-editor-niveles',
   optionalAssignee: 'ruta-editor-opcional',
+  optionalUserId: 'ruta-editor-persona',
   threshold: 'ruta-editor-umbral',
   escalation: 'ruta-editor-escalamiento',
   window: 'ruta-editor-plazo',
@@ -78,7 +83,9 @@ function fieldOf(path: string, optionalIndex: number): Field | null {
       ? 'levels'
       : level[2] === 'when'
         ? 'threshold'
-        : 'optionalAssignee';
+        : level[2] === 'userId'
+          ? 'optionalUserId'
+          : 'optionalAssignee';
   }
 
   return PATHS[path] ?? (path.startsWith('escalation') ? 'escalation' : null);
@@ -156,13 +163,24 @@ type Issue =
   | 'kindMissing'
   | 'scopeMissing'
   | 'scopeIdMissing'
-  | 'validFromMissing';
+  | 'validFromMissing'
+  | 'peopleUnavailable'
+  | 'userGone'
+  | 'userAmbiguous';
 
 const issueText = (t: Translate, issue: Issue) =>
   t(($) => $.page.structure.routes.editor.issues[issue]);
 
-/** The errors of the values, by field, as the API would give them (`routeDraft.ts`); the first of each field. */
-export function issuesOf(t: Translate, values: RouteValues) {
+/**
+ * The errors of the values, by field, as the API would give them (`routeDraft.ts`); the first of each field. The user of a `SpecificUser` level is
+ * one of the active people read whole (part 4k-2c): while they are not, or once it is not among them, nothing is sent; the API checks it anyway (404).
+ */
+export function issuesOf(
+  t: Translate,
+  values: RouteValues,
+  people: Pick<People, 'allowed' | 'state' | 'people' | 'homonyms'>,
+  kept = '',
+) {
   const errors: Partial<Record<Field, { type: string; message: string }>> = {};
   const set = (field: Field, issue: Issue) => {
     errors[field] ??= { type: 'custom', message: issueText(t, issue) };
@@ -179,6 +197,31 @@ export function issuesOf(t: Translate, values: RouteValues) {
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(values.validFrom)) {
     set('validFrom', 'validFromMissing');
+  }
+
+  if (
+    values.optional &&
+    values.optionalAssignee === 'SpecificUser' &&
+    isSubjectKind(values.subjectKind) &&
+    optionalOf(values.subjectKind).includes('SpecificUser')
+  ) {
+    if (!people.allowed) {
+      set('optionalAssignee', 'assigneeMissing');
+    } else if (people.state !== 'complete') {
+      set('optionalUserId', 'peopleUnavailable');
+    } else if (values.optionalUserId !== '') {
+      // A name another person shares does not tell who it is (`PA-F2-004-73`, comment 8268320770 of #605): only the user a version kept goes again
+      // as it is; a new choice is of a name that no one else has.
+      const found = personOf(people, values.optionalUserId);
+      if (found === null) {
+        set(
+          'optionalUserId',
+          values.optionalUserId.startsWith(HOMONYM) ? 'userAmbiguous' : 'userGone',
+        );
+      } else if (found.homonym && kept.toLowerCase() !== values.optionalUserId.toLowerCase()) {
+        set('optionalUserId', 'userAmbiguous');
+      }
+    }
   }
 
   if (isSubjectKind(values.subjectKind)) {
@@ -245,16 +288,24 @@ export function RouteEditorPage() {
   const [checking, setChecking] = useState(false);
   const [general, setGeneral] = useState<string[]>([]);
   const resultRef = useRef<HTMLParagraphElement>(null);
+  // The people are read only once a `SpecificUser` is chosen, and only with `Role.Manage` (part 4k-2c).
+  const [wantsPeople, setWantsPeople] = useState(false);
+  const people = usePeople(wantsPeople);
   const form = useForm<RouteValues>({
     mode: 'onTouched',
     defaultValues: emptyValues,
     shouldFocusError: false,
     resolver: (values) => {
-      const errors = issuesOf(t, values);
+      const errors = issuesOf(t, values, people);
       return Object.keys(errors).length === 0 ? { values, errors: {} } : { values: {}, errors };
     },
   });
   const values = useWatch({ control: form.control }) as RouteValues;
+  if (!wantsPeople && values.optionalAssignee === 'SpecificUser') {
+    setWantsPeople(true);
+  }
+
+  useRecheckUser(form, people);
   const kind = isSubjectKind(values.subjectKind) ? values.subjectKind : null;
   const structure = useStructureChoices(values.scopeType);
 
@@ -285,6 +336,8 @@ export function RouteEditorPage() {
       if (!uncertain(refusal)) {
         end();
       }
+
+      refreshPeopleAfter(error, one.draft.levels, people);
 
       if (error.status === 400 && place(error, one.draft)) {
         return;
@@ -444,7 +497,13 @@ export function RouteEditorPage() {
             type="date"
           />
           {kind !== null && (
-            <LevelFields errorOf={errorOf} form={form} kind={kind} values={values} />
+            <LevelFields
+              errorOf={errorOf}
+              form={form}
+              kind={kind}
+              people={people}
+              values={values}
+            />
           )}
           {kind !== null && <EscalationFields errorOf={errorOf} form={form} kind={kind} />}
           <Messages messages={general} />
@@ -591,12 +650,15 @@ export function LevelFields({
   errorOf,
   kind,
   values,
-}: FieldsProps & { kind: SubjectKind; values: RouteValues }) {
+  people,
+  kept = '',
+}: FieldsProps & { kind: SubjectKind; values: RouteValues; people: People; kept?: string }) {
   const { t } = useTranslation();
   const mandatory = mandatoryOf(kind);
   const fact = factOf(kind);
-  // A specific user is chosen and named with the people of the tenant (GET /users), with the next version (part 4k-2b; `SUPUESTO` 237).
-  const assignees = optionalOf(kind).filter((one) => one !== 'SpecificUser');
+  // A specific user is chosen among the active people of the tenant (GET /users), which only `Role.Manage` reads (part 4k-2c, `SUPUESTO` 251).
+  const assignees = optionalOf(kind).filter((one) => one !== 'SpecificUser' || people.allowed);
+  const withoutPeople = !people.allowed && optionalOf(kind).includes('SpecificUser');
   const levelsError = errorOf('levels');
   return (
     <fieldset className="flex flex-col gap-3" id={ids.levels} tabIndex={-1}>
@@ -641,8 +703,27 @@ export function LevelFields({
                 form={form}
                 label={t(($) => $.page.structure.routes.editor.assignee)}
                 name="optionalAssignee"
+                onChange={() => {
+                  // Another kind of approver forgets the person: none is sent unless it is a `SpecificUser` chosen again.
+                  form.setValue('optionalUserId', '');
+                  form.clearErrors('optionalUserId');
+                }}
                 options={assignees.map((one) => ({ value: one, label: assigneeLabel(t, one) }))}
               />
+              {withoutPeople && (
+                <p className="text-note text-muted-foreground">
+                  {t(($) => $.page.structure.routes.editor.people.withoutPermission)}
+                </p>
+              )}
+              {assignees.includes('SpecificUser') && values.optionalAssignee === 'SpecificUser' && (
+                <PersonField
+                  error={errorOf('optionalUserId')}
+                  form={form}
+                  kept={kept}
+                  people={people}
+                  value={values.optionalUserId}
+                />
+              )}
               <TextField
                 description={t(($) => $.page.structure.routes.editor.thresholdHelp)}
                 error={errorOf('threshold')}
@@ -657,6 +738,129 @@ export function LevelFields({
       <Messages id={`${ids.levels}-error`} messages={levelsError ? [levelsError] : []} />
     </fieldset>
   );
+}
+
+/**
+ * The user configured in a `SpecificUser` level, among the active people read whole, by name (part 4k-2c, `SUPUESTO` 251 to 253): never a partial
+ * list, never an id as a name, and never a claim that the person may approve (comment 8268320770 of #605). A name another person shares is not chosen
+ * anew; the user a version kept, and one chosen that is no longer among them, stay chosen, said neutrally without their name, and only the kept one
+ * goes again as it is (`issuesOf`).
+ */
+function PersonField({
+  form,
+  error,
+  people,
+  value,
+  kept,
+}: {
+  form: UseFormReturn<RouteValues>;
+  error?: string;
+  people: People;
+  value: string;
+  kept: string;
+}) {
+  const { t } = useTranslation();
+  const texts = (key: 'reading' | 'failed' | 'unavailable') =>
+    t(($) => $.page.structure.routes.editor.people[key]);
+  if (people.state !== 'complete') {
+    const refused = people.state === 'failed' || people.state === 'unavailable';
+    return (
+      <div className="flex flex-col gap-2" id={ids.optionalUserId} tabIndex={-1}>
+        <p
+          className={refused ? undefined : 'text-muted-foreground'}
+          role={refused ? 'alert' : 'status'}
+        >
+          {texts(refused ? (people.state as 'failed' | 'unavailable') : 'reading')}
+        </p>
+        {refused && (
+          <div>
+            <Button onClick={people.refresh} type="button" variant="outline">
+              {t(($) => $.page.structure.routes.editor.people.retry)}
+            </Button>
+          </div>
+        )}
+        <Messages id={`${ids.optionalUserId}-error`} messages={error ? [error] : []} />
+      </div>
+    );
+  }
+
+  const found = value === '' ? null : personOf(people, value);
+  const isKept = value !== '' && kept.toLowerCase() === value.toLowerCase();
+  // What is chosen now but cannot be said by its name: no longer among the active people, or with a name another one shares.
+  const marker =
+    value === '' || value.startsWith(HOMONYM)
+      ? null
+      : found === null
+        ? 'gone'
+        : !found.homonym
+          ? null
+          : isKept
+            ? 'keptHomonym'
+            : 'chosenHomonym';
+  const unique = people.people.filter((one) => !people.homonyms.has(one.id.toLowerCase()));
+  // One choice, disabled, for each name several people share: it is said, never offered.
+  const sharedNames = new Map<string, string>();
+  for (const one of people.people) {
+    const key = nameKey(one.displayName);
+    if (people.homonyms.has(one.id.toLowerCase()) && !sharedNames.has(key)) {
+      // The name as the first one writes it, without its extra spaces.
+      sharedNames.set(key, one.displayName.trim().replace(/\s+/gu, ' '));
+    }
+  }
+
+  const shared = [...sharedNames.entries()];
+  const description = [
+    t(($) => $.page.structure.routes.editor.people.help),
+    ...(marker === null
+      ? []
+      : [t(($) => $.page.structure.routes.editor.people.markerHelp[marker])]),
+    ...(shared.length === 0 ? [] : [t(($) => $.page.structure.routes.editor.people.homonymsHelp)]),
+  ].join(' ');
+  return (
+    <SelectField
+      description={description}
+      empty={t(($) => $.page.structure.routes.editor.people.choose)}
+      error={error}
+      form={form}
+      label={t(($) => $.page.structure.routes.editor.people.label)}
+      name="optionalUserId"
+      options={[
+        ...(marker === null
+          ? []
+          : [{ value, label: t(($) => $.page.structure.routes.editor.people.marker[marker]) }]),
+        ...unique.map((one) => ({ value: one.id, label: one.displayName })),
+        ...shared.map(([key, name]) => ({
+          value: `${HOMONYM}${key}`,
+          label: t(($) => $.page.structure.routes.editor.people.homonym, { name }),
+          disabled: true,
+        })),
+      ]}
+    />
+  );
+}
+
+/**
+ * Checks the user chosen again once the people read change (part 4k-2c): an error said before the people were read whole, or a person that is no longer
+ * among them after reading them again, never stays as it was under the field.
+ */
+export function useRecheckUser(form: UseFormReturn<RouteValues>, people: People) {
+  const { state, people: read } = people;
+  useEffect(() => {
+    if (form.formState.isSubmitted || form.getFieldState('optionalUserId').error !== undefined) {
+      void form.trigger('optionalUserId');
+    }
+  }, [form, state, read]);
+}
+
+/** After a 404, which may be the user of a `SpecificUser` level that stopped being active (07), the people are read again, whole. */
+export function refreshPeopleAfter(
+  error: ApiProblem,
+  levels: readonly { assignee?: string | null }[] | null | undefined,
+  people: People,
+) {
+  if (error.status === 404 && (levels ?? []).some((level) => level.assignee === 'SpecificUser')) {
+    people.refresh();
+  }
 }
 
 /** The escalation of the kind: the notice of `MedicalLeave`, as it is; or the window, its clock, up to two destinations in order and the lead. */
@@ -757,6 +961,7 @@ function SelectField({
   empty,
   options,
   error,
+  description,
   required = true,
   onChange,
 }: {
@@ -764,15 +969,16 @@ function SelectField({
   name: TextName;
   label: string;
   empty: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; disabled?: boolean }[];
   error?: string;
+  description?: string;
   required?: boolean;
   onChange?: () => void;
 }) {
   const registered = form.register(name);
   const id = name in ids ? ids[name as Field] : `ruta-editor-${name}`;
   return (
-    <FormField error={error} id={id} label={label} required={required}>
+    <FormField description={description} error={error} id={id} label={label} required={required}>
       {(control) => (
         <select
           className={controlClasses}
@@ -785,7 +991,7 @@ function SelectField({
         >
           <option value="">{empty}</option>
           {options.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option disabled={option.disabled} key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
