@@ -105,13 +105,35 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
     /// Writes the stage (one of a fixed list), the type and, for a <see cref="SqlException"/>, the numbers and classes of its errors; never a
     /// message. False. The safe summary of CI only shows a line of exactly this shape (tools/ci/diag-redaction-check.sh).
     /// </summary>
-    private static bool Probe(string stage, Exception exception)
+    private static bool Probe(string stage, Exception exception, string? counts = null)
     {
         var numbers = exception is SqlException sqlException
             ? string.Join(",", sqlException.Errors.Cast<SqlError>().Select(static error => $"{error.Number}:{error.Class}"))
             : string.Empty;
-        TestContext.Current.TestOutputHelper?.WriteLine($"diagnosis-probe: stage={stage}; type={exception.GetType().FullName}; numbers={numbers}");
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"diagnosis-probe: stage={stage}; type={exception.GetType().FullName}; numbers={numbers}{(counts is null ? string.Empty : $"; counts={counts}")}");
         return false;
+    }
+
+    /// <summary>
+    /// How many rows of the events pass each filter of the test, one by one (keys of a closed list, numbers only): which filter leaves the event of the
+    /// test out is then seen in the safe summary of CI without any text of the events (job diagnostico-sql of fc4adf82: the error was never seen).
+    /// </summary>
+    private static string EventCounts(List<string[]> events, Func<string, bool> since, string database, string holderSpid, string waiterSpid)
+    {
+        var rows = events.Where(static cells => cells.Length > 14).ToList();
+        var errors = rows.Where(static cells => cells[1] == "error_reported").ToList();
+        var blocks = rows.Where(static cells => cells[1] == "blocked_process_report").ToList();
+        return string.Join(",",
+            $"ev:{rows.Count}",
+            $"err:{errors.Count}",
+            $"err50000:{errors.Count(static cells => cells[2] == "50000" && cells[3] == "17")}",
+            $"errdb:{errors.Count(cells => cells[7] == database)}",
+            $"errspid:{errors.Count(cells => cells[14] == holderSpid)}",
+            $"errsince:{errors.Count(cells => since(cells[0]))}",
+            $"blk:{blocks.Count}",
+            $"blkdb:{blocks.Count(cells => cells[7] == database)}",
+            $"blkspids:{blocks.Count(cells => cells[10] == waiterSpid && cells[13] == holderSpid)}");
     }
 
     [Fact]
@@ -127,6 +149,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         var stage = "fixture-active";
         string? connectionString = null;
         Exception? dropFailure = null;
+        string? counts = null;
         try
         {
             sql.DiagnosticsActive.ShouldBeTrue("the Extended Events session of the diagnosis runs on the ephemeral instance of the tests");
@@ -171,6 +194,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
                 files = await sql.CollectDiagnosticsAsync(since.AddSeconds(-1), Cancellation);
                 var events = files["xevents.txt"].Split('\n').Select(static line => line.Split('\t')).ToList();
+                counts = EventCounts(events, Since, database, holderSpid, waiterSpid);
                 sawError = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "error_reported" && cells[2] == "50000" && cells[3] == "17"
                     && cells[7] == database && cells[14] == holderSpid);
                 sawBlock = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "blocked_process_report" && cells[7] == database
@@ -201,7 +225,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             await blocked;
         }
         // Never caught: Probe only writes and returns false, so the exception of the test is the original one.
-        catch (Exception exception) when (Probe(stage, exception))
+        catch (Exception exception) when (Probe(stage, exception, counts))
         {
             throw;
         }
