@@ -423,6 +423,19 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
         self.assertIn("ranking parcial (las pruebas no terminaron)", header[0])
 
+    def test_the_wall_time_of_each_assembly_is_listed_by_name_only(self):
+        # The line MTP prints when an assembly ends; only its name and milliseconds, never its path (recomendación 8285320681).
+        result, _, _ = self._slowest(
+            "passed Jornada.Tests.A.Fast (56ms)\n"
+            "/home/runner/work/x/tests/Jornada.IntegrationTests/bin/Release/net10.0/Jornada.IntegrationTests.dll (net10.0|x64) passed (1h 14m 2s 5ms)\n"
+            "/home/runner/work/x/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64) failed with 1 error(s) (11m 3s)\n"
+            "/secret/path/Jornada.Other.Tests.dll (net10.0|x64) passed (about an hour)\n"
+            "  total: 1\n")
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("assembly ")]
+        self.assertEqual(lines, ["assembly 4442005 Jornada.IntegrationTests passed", "assembly 663000 Jornada.Repo.Tests failed"])
+        self.assertNotIn("/home/runner", result.stdout)
+        self.assertNotIn("secret", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -170,7 +170,34 @@ summary() {
   if [ "$all" -gt "$shown" ]; then echo "failed lines not shown: $((all - shown))"; fi
   if [ "$partial" = 1 ] && [ "$all" -eq 0 ]; then echo "Cancelación sin ninguna prueba fallida en la salida parcial."; fi
   slowest
+  assemblies
   return 0
+}
+
+# El tiempo de pared de cada ensamblado de pruebas, como lo imprime Microsoft.Testing.Platform al cerrarlo («<ruta>/<Nombre>.dll (<tfm>|<arq>)
+# passed|failed … (<duración>)»): solo el nombre del ensamblado y los milisegundos, nunca la ruta ni otra cosa de la línea. Los ensamblados
+# corren en paralelo, así que el tiempo del job lo marca el más largo (recomendación técnica del asistente autorizado por Eduardo, comentario
+# 8285320681: medir por proyecto antes de optimizar).
+assemblies() {
+  local duration='(([0-9]+(h|ms|m|s)) ?){1,4}'
+  grep -aE "^[^[:space:]].*/[A-Za-z_][A-Za-z0-9_.]*\.dll \([A-Za-z0-9.|]+\) (passed|failed)( with [0-9]+ error\(s\))? \($duration\)\$" "$plain" \
+    | sed -E "s#^.*/([A-Za-z_][A-Za-z0-9_.]*)\.dll \([A-Za-z0-9.|]+\) (passed|failed)( with [0-9]+ error\(s\))? \(($duration)\)\$#\1\t\2\t\4#" \
+    | awk -F '\t' 'NF == 3 {
+        d = $3; gsub(/ /, "", d); ms = 0
+        while (d != "") {
+          if (match(d, /^[0-9]+ms/)) { ms += substr(d, 1, RLENGTH - 2) + 0 }
+          else if (match(d, /^[0-9]+h/)) { ms += substr(d, 1, RLENGTH - 1) * 3600000 }
+          else if (match(d, /^[0-9]+m/)) { ms += substr(d, 1, RLENGTH - 1) * 60000 }
+          else if (match(d, /^[0-9]+s/)) { ms += substr(d, 1, RLENGTH - 1) * 1000 }
+          else { ms = -1; break }
+          d = substr(d, RLENGTH + 1)
+        }
+        if (ms >= 0) printf "%d\t%s\t%s\n", ms, $1, $2
+      }' \
+    | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/assemblies" || true
+  [ -s "$work/assemblies" ] || return 0
+  echo "Ensamblados (tiempo de pared, ms; corren en paralelo):"
+  head -n 50 "$work/assemblies" | awk -F '\t' '{ printf "  assembly %d %s %s\n", $1, $2, $3 }'
 }
 
 # Las pruebas más lentas (dotnet test con --output Detailed imprime cada una con su duración). Se proyecta antes de cualquier otro paso: solo el
