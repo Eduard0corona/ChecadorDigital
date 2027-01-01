@@ -173,30 +173,40 @@ summary() {
   return 0
 }
 
-# Las pruebas más lentas (dotnet test con --output Detailed imprime cada una con su duración): solo el nombre (de una fila de [Theory], con
-# sus argumentos reemplazados por (…)) y los milisegundos, nunca otra cosa de la línea. Sirve para ver qué consume el presupuesto de tiempo
-# del job sin publicar la salida (main 7c5bdb11: 4 657 s de un límite de 4 699 s).
+# Las pruebas más lentas (dotnet test con --output Detailed imprime cada una con su duración). Se proyecta antes de cualquier otro paso: solo el
+# nombre (identificador de .NET), una marca T si era una fila de [Theory] y la duración final; los argumentos nunca se copian, ni a un
+# archivo intermedio. Las unidades se leen token por token (h, m, s, ms, con o sin espacios); una línea de resultado que no casa se cuenta como
+# omitida, nunca se imprime (recomendación técnica del asistente autorizado por Eduardo, comentario 8285320681). El top es orientativo: con
+# pruebas en paralelo la suma de duraciones no es el tiempo de pared.
 slowest() {
-  local top=${DIAG_SLOWEST:-25}
-  grep -aE '^[[:space:]]*(passed|failed) [A-Za-z_][A-Za-z0-9_.+`]*(\(.*\))? \(([0-9]+h ?)?([0-9]+m ?)?([0-9]+s ?)?([0-9]+ms)?\)$' "$plain" \
-    | sed -E 's/^[[:space:]]*(passed|failed) ([A-Za-z_][A-Za-z0-9_.+`]*)(\(.*\))? \((.*)\)$/\2\t\3\t\4/' \
-    | awk -F '\t' '{
-        ms = 0; n = split($3, parts, " ")
-        for (i = 1; i <= n; i++) {
-          v = parts[i]
-          if (v ~ /ms$/) { sub(/ms$/, "", v); ms += v }
-          else if (v ~ /h$/) { sub(/h$/, "", v); ms += v * 3600000 }
-          else if (v ~ /m$/) { sub(/m$/, "", v); ms += v * 60000 }
-          else if (v ~ /s$/) { sub(/s$/, "", v); ms += v * 1000 }
+  local top=${DIAG_SLOWEST:-25} name='[A-Za-z_][A-Za-z0-9_.+`]*' duration='(([0-9]+(h|ms|m|s)) ?){1,4}'
+  case "$top" in '' | *[!0-9]* | 0*) top=25 ;; esac
+  [ "$top" -le 100 ] || top=100
+  grep -aE "^[[:space:]]*(passed|failed) $name(\\(.*\\))? \\($duration\\)\$" "$plain" \
+    | sed -E -e "s/^[[:space:]]*(passed|failed) ($name)\\(.*\\) \\(($duration)\\)\$/\\2\tT\t\\3/" -e 't' \
+             -e "s/^[[:space:]]*(passed|failed) ($name) \\(($duration)\\)\$/\\2\t\t\\3/" \
+    | awk -F '\t' 'NF == 3 && $1 != "" && $3 != "" {
+        d = $3; gsub(/ /, "", d); ms = 0
+        while (d != "") {
+          if (match(d, /^[0-9]+ms/)) { ms += substr(d, 1, RLENGTH - 2) + 0 }
+          else if (match(d, /^[0-9]+h/)) { ms += substr(d, 1, RLENGTH - 1) * 3600000 }
+          else if (match(d, /^[0-9]+m/)) { ms += substr(d, 1, RLENGTH - 1) * 60000 }
+          else if (match(d, /^[0-9]+s/)) { ms += substr(d, 1, RLENGTH - 1) * 1000 }
+          else { ms = -1; break }
+          d = substr(d, RLENGTH + 1)
         }
-        printf "%d\t%s%s\n", ms, $1, ($2 == "" ? "" : "(…)")
+        if (ms >= 0) printf "%d\t%s%s\n", ms, $1, ($2 == "T" ? "(…)" : "")
       }' \
-    | sort -t "$(printf '\t')" -k1,1nr | head -n "$top" > "$work/slowest" || true
-  [ -s "$work/slowest" ] || return 0
-  echo "Pruebas más lentas (ms):"
-  grep -avE "$marker" "$work/slowest" | awk -F '\t' '{ printf "  slowest %d %s\n", $1, $2 }'
+    | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/slowest" || true
+  local results parsed
+  results=$(grep -acE '^[[:space:]]*(passed|failed) [^:]' "$plain" || true)
+  parsed=$(wc -l < "$work/slowest" | tr -d ' ')
+  [ "$results" -gt 0 ] || return 0
+  echo "Pruebas más lentas (ms; orientativo, no es tiempo de pared): filas leídas $parsed, omitidas $((results - parsed))$([ "$partial" = 1 ] && echo '; ranking parcial (las pruebas no terminaron)')."
+  head -n "$top" "$work/slowest" | awk -F '\t' '{ printf "  slowest %d %s\n", $1, $2 }'
 }
 
+[ -f "$plain" ] && echo "Salida capturada: $(stat -c %s -- "$output" 2> /dev/null || echo 0) bytes."
 echo "Resumen de las pruebas (solo líneas de la lista blanca; la salida completa no se publica):"
 summary
 if [ "${#found[@]}" -gt 0 ]; then
