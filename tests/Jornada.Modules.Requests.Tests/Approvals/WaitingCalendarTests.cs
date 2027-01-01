@@ -132,11 +132,12 @@ public sealed class WaitingCalendarTests
 
         var unscheduled = await Reader(new Calendar(date => Unscheduled(date, MexicoCity)), new Fallbacks(withLunch, withLunch))
             .ReadAsync(Manager(M), monday, Duration.FromHours(6), Token);
-        var scheduled = await Reader(new Calendar(date => Working(date, MexicoCity, (9, 14), (15, 18))), new Fallbacks(withLunch, withLunch))
+        // Continuous hours over the break of the fallback (hallazgo 5115259324 de la revisión de #609): cutting the break again would end at 16:00.
+        var scheduled = await Reader(new Calendar(date => Working(date, MexicoCity, (9, 18))), new Fallbacks(withLunch, withLunch))
             .ReadAsync(Manager(M), tuesday, Duration.FromHours(6), Token);
 
         BusinessTime.Advance(monday, Duration.FromHours(6), unscheduled.Hours).ShouldBe(Local(MexicoCity, 2027, 1, 11, 16), "09–14 and 15–16");
-        BusinessTime.Advance(tuesday, Duration.FromHours(6), scheduled.Hours).ShouldBe(Local(MexicoCity, 2027, 1, 12, 16), "its hours already exclude the lunch");
+        BusinessTime.Advance(tuesday, Duration.FromHours(6), scheduled.Hours).ShouldBe(Local(MexicoCity, 2027, 1, 12, 15), "its hours are its own: the break of the fallback is not taken from them");
     }
 
     [Fact]
