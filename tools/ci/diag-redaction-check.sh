@@ -170,7 +170,52 @@ summary() {
   if [ "$all" -gt "$shown" ]; then echo "failed lines not shown: $((all - shown))"; fi
   if [ "$partial" = 1 ] && [ "$all" -eq 0 ]; then echo "Cancelación sin ninguna prueba fallida en la salida parcial."; fi
   slowest
+  assemblies
   return 0
+}
+
+# El tiempo de pared de cada ensamblado de pruebas, como lo imprime Microsoft.Testing.Platform al cerrarlo («<ruta>/<Nombre>.dll (<tfm>|<arq>)
+# passed|failed … (<duración>)»): solo el nombre del ensamblado y los milisegundos, nunca la ruta ni otra cosa de la línea. Los ensamblados
+# corren en paralelo, así que el tiempo del job lo marca el más largo (recomendación técnica del asistente autorizado por Eduardo, comentario
+# 8285320681: medir por proyecto antes de optimizar).
+assemblies() {
+  local duration='(([0-9]+(h|ms|m|s)) ?){1,4}'
+  grep -aE "^[^[:space:]].*/[A-Za-z_][A-Za-z0-9_.]*\.dll \([A-Za-z0-9.|]+\) (passed|failed)( with [0-9]+ error\(s\))? \($duration\)\$" "$plain" \
+    | sed -E "s#^.*/([A-Za-z_][A-Za-z0-9_.]*)\.dll \([A-Za-z0-9.|]+\) (passed|failed)( with [0-9]+ error\(s\))? \(($duration)\)\$#\1\t\2\t\4#" \
+    | awk -F '\t' 'NF == 3 {
+        d = $3; gsub(/ /, "", d); ms = 0
+        while (d != "") {
+          if (match(d, /^[0-9]+ms/)) { ms += substr(d, 1, RLENGTH - 2) + 0 }
+          else if (match(d, /^[0-9]+h/)) { ms += substr(d, 1, RLENGTH - 1) * 3600000 }
+          else if (match(d, /^[0-9]+m/)) { ms += substr(d, 1, RLENGTH - 1) * 60000 }
+          else if (match(d, /^[0-9]+s/)) { ms += substr(d, 1, RLENGTH - 1) * 1000 }
+          else { ms = -1; break }
+          d = substr(d, RLENGTH + 1)
+        }
+        if (ms >= 0) printf "%d\t%s\t%s\n", ms, $1, $2
+      }' \
+    | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/assemblies" || true
+  # Inventario de la misma salida: los ensamblados que arrancaron («Running tests from <ruta>/<Nombre>.dll …»). Los que arrancaron y no cerraron
+  # se dicen por nombre, sin ruta y sin inferir su resultado (recomendación técnica del asistente autorizado por Eduardo, comentario 8287120925).
+  grep -aE '^Running tests from [^[:space:]]*/[A-Za-z_][A-Za-z0-9_.]*\.dll( |$)' "$plain" \
+    | sed -E 's#^Running tests from [^[:space:]]*/([A-Za-z_][A-Za-z0-9_.]*)\.dll( .*)?$#\1#' | grep -avE "$marker" | sort -u > "$work/started" || true
+  # Cerrado es cualquier línea de cierre leída, aunque su duración no se pueda proyectar: un cierre omitido no convierte al ensamblado en no
+  # finalizado (revisión 5118051142).
+  grep -aE '^[^[:space:]].*/[A-Za-z_][A-Za-z0-9_.]*\.dll \([^)]*\) (passed|failed)' "$plain" \
+    | sed -E 's#^[^[:space:]].*/([A-Za-z_][A-Za-z0-9_.]*)\.dll \([^)]*\) (passed|failed).*$#\1#' | grep -avE "$marker" | sort -u > "$work/finished" || true
+  local closing parsed started unfinished
+  closing=$(grep -acE '^[^[:space:]].*\.dll \([^)]*\) (passed|failed)' "$plain" || true)
+  parsed=$(wc -l < "$work/assemblies" | tr -d ' ')
+  started=$(wc -l < "$work/started" | tr -d ' ')
+  unfinished=$(comm -23 "$work/started" "$work/finished")
+  [ "$closing" -gt 0 ] || [ "$started" -gt 0 ] || return 0
+  echo "Ensamblados (tiempo de pared, ms; corren en paralelo y el más largo es solo una cota inferior del tramo de pruebas): cierres leídos $parsed, omitidos $((closing - parsed))$([ "$parsed" -gt 50 ] && echo ', se muestran 50')$([ "$partial" = 1 ] && echo '; parcial: solo los que cerraron')."
+  head -n 50 "$work/assemblies" | awk -F '\t' '{ printf "  assembly %d %s %s\n", $1, $2, $3 }'
+  if [ "$started" -eq 0 ]; then
+    echo "  inventario de ensamblados: desconocido (la salida no dice cuáles arrancaron)."
+  elif [ -n "$unfinished" ]; then
+    printf '%s\n' "$unfinished" | awk '{ printf "  assembly-unfinished %s\n", $1 }'
+  fi
 }
 
 # Las pruebas más lentas (dotnet test con --output Detailed imprime cada una con su duración). Se proyecta antes de cualquier otro paso: solo el

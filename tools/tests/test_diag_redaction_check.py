@@ -423,6 +423,52 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
         self.assertIn("ranking parcial (las pruebas no terminaron)", header[0])
 
+    def test_the_wall_time_of_each_assembly_is_listed_by_name_only(self):
+        # The line MTP prints when an assembly ends; only its name and milliseconds, never its path (recomendación 8285320681).
+        result, _, _ = self._slowest(
+            "passed Jornada.Tests.A.Fast (56ms)\n"
+            "/home/runner/work/x/tests/Jornada.IntegrationTests/bin/Release/net10.0/Jornada.IntegrationTests.dll (net10.0|x64) passed (1h 14m 2s 5ms)\n"
+            "/home/runner/work/x/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64) failed with 1 error(s) (11m 3s)\n"
+            "/secret/path/Jornada.Other.Tests.dll (net10.0|x64) passed (about an hour)\n"
+            "  total: 1\n")
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("assembly ")]
+        self.assertEqual(lines, ["assembly 4442005 Jornada.IntegrationTests passed", "assembly 663000 Jornada.Repo.Tests failed"])
+        self.assertNotIn("/home/runner", result.stdout)
+        self.assertNotIn("secret", result.stdout)
+
+    def test_an_assembly_that_did_not_close_is_named_and_the_ranking_is_partial(self):
+        # Recomendación técnica del asistente autorizado por Eduardo, comentario 8287120925: code 124 with one assembly closed and one not.
+        result, _, _ = self._slowest(
+            "Running tests from /r/tests/Jornada.IntegrationTests/bin/Release/net10.0/Jornada.IntegrationTests.dll (net10.0|x64)\n"
+            "Running tests from /r/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64)\n"
+            "Running tests from /r/tests/Jornada.Other.Tests/bin/Release/net10.0/Jornada.Other.Tests.dll (net10.0|x64)\n"
+            "/r/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64) passed (11m 3s)\n"
+            "/r/tests/Jornada.Other.Tests/bin/Release/net10.0/Jornada.Other.Tests.dll (net10.0|x64) passed (about an hour)\n",
+            tests_code=124)
+        self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+        self.assertIn("cierres leídos 1, omitidos 1; parcial: solo los que cerraron.", result.stdout)
+        self.assertIn("assembly 663000 Jornada.Repo.Tests passed", result.stdout)
+        self.assertIn("assembly-unfinished Jornada.IntegrationTests", result.stdout)
+        # Jornada.Other.Tests closed with a duration that cannot be read: omitted, but not unfinished (revisión 5118051142).
+        self.assertNotIn("assembly-unfinished Jornada.Other.Tests", result.stdout)
+        self.assertNotIn("/r/tests", result.stdout)
+
+    def test_the_assembly_list_is_bounded_and_never_names_a_path_or_a_marker(self):
+        # The marker goes in the assembly name (which the projection keeps) with the longest duration, closed and started but not closed.
+        closings = "".join(f"/p/Jornada.T{n:02d}.Tests.dll (net10.0|x64) passed ({n}s)\n" for n in range(1, 61))
+        secret = self.marker.replace("-", "")
+        result, _, _ = self._slowest(
+            f"Running tests from /p/Jornada.{secret}.Open.Tests.dll (net10.0|x64)\n"
+            f"Running tests from /p/Jornada.T01.Tests.dll (net10.0|x64)\n"
+            + closings + f"/p/Jornada.{secret}.Tests.dll (net10.0|x64) passed (2h)\n", tests_code=0)
+        self.assertNotIn(secret, result.stdout)
+        self.assertNotIn("assembly-unfinished", result.stdout)
+        lines = [line for line in result.stdout.splitlines() if line.strip().startswith("assembly ")]
+        self.assertEqual(len(lines), 50)
+        self.assertIn("se muestran 50", result.stdout)
+        self.assertIn("cierres leídos 60, omitidos 1, se muestran 50", result.stdout)  # the row with the marker is dropped and counted
+        self.assertNotIn("/p/", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
