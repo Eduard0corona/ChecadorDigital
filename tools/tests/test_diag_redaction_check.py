@@ -485,7 +485,9 @@ class RedactionCheckTests(unittest.TestCase):
             "class 154500 Jornada.IntegrationTests.StructureEndpointsTests 2",
             "class 60000 Jornada.IntegrationTests.LedgerTests 1",
             "class 5000 Jornada.Repo.Tests.Outer+Inner 1"])
-        self.assertIn("3 clases.", result.stdout)
+        # Reconciliation (8292816744): 5 rows in the ranking (the marked one and the unknown duration never reach it); NoNamespace has no class.
+        self.assertIn("filas leídas 5, omitidas 2", result.stdout)
+        self.assertIn("filas agrupadas 4, no agrupables 1; 3 clases.", result.stdout)
         self.assertNotIn("day:", result.stdout)  # the arguments of a Theory row never reach the class
         self.assertNotIn(secret, result.stdout)
 
@@ -494,7 +496,12 @@ class RedactionCheckTests(unittest.TestCase):
         result, _, _ = self._slowest(rows, tests_code=124)
         lines = [line for line in result.stdout.splitlines() if line.strip().startswith("class ")]
         self.assertEqual(len(lines), 40)
-        self.assertIn("45 clases, se muestran 40; parcial: solo las pruebas que terminaron.", result.stdout)
+        self.assertIn("filas agrupadas 45, no agrupables 0; 45 clases, se muestran 40; parcial: solo las pruebas que terminaron.", result.stdout)
+
+    def test_without_rows_that_have_a_class_the_coverage_is_unknown(self):
+        result, _, _ = self._slowest("passed NoNamespace (1s)\npassed Other (2s)\n", tests_code=0)
+        self.assertIn("Clases: cobertura desconocida (ninguna fila del ranking tiene clase; no agrupables 2).", result.stdout)
+        self.assertNotIn("  class ", result.stdout)
 
 
 if __name__ == "__main__":

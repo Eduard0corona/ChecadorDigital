@@ -181,16 +181,25 @@ summary() {
 # Eduardo, comentario 8285320681; decisión del dueño: medir por clase antes de repartir).
 classes() {
   [ -s "$work/slowest" ] || return 0
+  # Cada fila agrupada se marca en la primera columna para reconciliar el conteo: agrupadas + no agrupables = filas del ranking (8292816744).
   awk -F '\t' '{
       n = $2; sub(/\(…\)$/, "", n)
-      if (!match(n, /\.[^.]+$/)) next
-      c = substr(n, 1, RSTART - 1); ms[c] += $1; count[c]++
-    } END { for (c in ms) printf "%d\t%s\t%d\n", ms[c], c, count[c] }' "$work/slowest" \
-    | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/classes" || true
-  [ -s "$work/classes" ] || return 0
-  local total
+      if (!match(n, /\.[^.]+$/)) { skipped++; next }
+      c = substr(n, 1, RSTART - 1); ms[c] += $1; count[c]++; grouped++
+    } END {
+      printf "#\t%d\t%d\n", grouped, skipped
+      for (c in ms) printf "%d\t%s\t%d\n", ms[c], c, count[c]
+    }' "$work/slowest" > "$work/classes.raw" || true
+  local grouped skipped total
+  grouped=$(awk -F '\t' '$1 == "#" { print $2 + 0 }' "$work/classes.raw")
+  skipped=$(awk -F '\t' '$1 == "#" { print $3 + 0 }' "$work/classes.raw")
+  awk -F '\t' '$1 != "#"' "$work/classes.raw" | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/classes" || true
   total=$(wc -l < "$work/classes" | tr -d ' ')
-  echo "Clases (suma de duraciones de sus pruebas, ms; en serie dentro de la clase, sin fixture; no es tiempo de pared): $total clases$([ "$total" -gt 40 ] && echo ', se muestran 40')$([ "$partial" = 1 ] && echo '; parcial: solo las pruebas que terminaron')."
+  if [ "$total" -eq 0 ]; then
+    echo "Clases: cobertura desconocida (ninguna fila del ranking tiene clase; no agrupables ${skipped:-0})."
+    return 0
+  fi
+  echo "Clases (duraciones observadas, sumadas por el prefijo del nombre; ms; en serie dentro de la clase, sin fixture; no es tiempo de pared ni un inventario completo): filas agrupadas ${grouped:-0}, no agrupables ${skipped:-0}; $total clases$([ "$total" -gt 40 ] && echo ', se muestran 40')$([ "$partial" = 1 ] && echo '; parcial: solo las pruebas que terminaron')."
   head -n 40 "$work/classes" | awk -F '\t' '{ printf "  class %d %s %d\n", $1, $2, $3 }'
 }
 
