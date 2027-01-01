@@ -1172,13 +1172,24 @@ Convenciones: toda transición es un **evento append-only** con actor, hora conf
 | `Correction.reauth_on_accept` | false | RN-161 |
 | `Correction.weekly_summary_enabled` / `summary_delay_hours` / `summary_response_days` | true / 6 (máximo 24, D37; sin fila vigente ni excepción aplicable se hereda este valor desde la vigencia del cambio, sin fabricar una fila, y no se siembra por tenant, 06 §9.3) / 5 días naturales (D21, D37) | RN-169 |
 | `Approval.require_distinct_approvers` | true | RN-201 |
-| `Approval.fallback_business_hours` | L–V 09:00–18:00 (`{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}`), sin pausas no computables salvo las declaradas en `breaks`; en la zona IANA del aprobador o, para RH del alcance como grupo o un aprobador sin expediente, en `Tenant.DefaultTimeZone` (PA-F2-004-45) y con únicamente los festivos nacionales (PA-F2-004-49). Se resuelve (RN-220) para el aprobador que es una persona con expediente, nunca para el trabajador del sujeto; para RH del alcance como grupo o un aprobador sin expediente, solo el valor de nivel `Tenant` (`SUPUESTO`, revisión del PR #497, comentario 5025892373) | RN-203 (S-18) |
+| `Approval.fallback_business_hours` | L–V 09:00–18:00 (`{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}`), sin pausas no computables salvo las declaradas en `breaks`; en la zona IANA del aprobador o, para RH del alcance como grupo o un aprobador sin expediente, en `Tenant.DefaultTimeZone` (PA-F2-004-45) y con únicamente los festivos nacionales (PA-F2-004-49). Se resuelve (RN-220) para el aprobador que es una persona con expediente, nunca para el trabajador del sujeto; para RH del alcance como grupo o un aprobador sin expediente, solo el valor de nivel `Tenant` (`SUPUESTO`, revisión del PR #497, comentario 5025892373). Forma y límites: nota bajo esta tabla | RN-203 (S-18) |
 | `Travel.trip_retroactive_max_days` | 7 | RN-145 |
 | `Travel.off_trip_destination_km` | 100 | RN-147 |
 | `Travel.normal_commute_minutes` / `field_home_legs` | 0 / `count_over_commute` | RN-148 |
 | `Travel.trip_travel_outside_schedule` / `standby_response_minutes` | `count` / 30 | RN-148 |
 | `Travel.trip_day_without_punch` | `absence_candidate` | RN-130 |
 | `PayPeriod.close_with_pending` | `export_as_pending` | RN-225 |
+
+**Forma de `Approval.fallback_business_hours`** (resolución técnica de PA-F2-004-76: recomendación técnica del asistente autorizado por Eduardo, comentario 8275737556 de #609, que adopta el `SUPUESTO` 263 de la nota de BLK-F2-004 como contrato técnico; `SUPUESTO` pendiente de la aprobación del dueño, sin ratificación y sin `D##`):
+
+- Objeto exacto `{"days":[…],"start":"HH:mm","end":"HH:mm","breaks":[…]}`, sin otras propiedades.
+- `days`: de 1 a 7 días ISO `Mon`…`Sun`, cada uno una vez; el orden en que se escriben no cambia el significado.
+- `start` y `end`: horas locales `HH:mm` estrictas, de 00:00 a 23:59, con `start < end` el mismo día; sin 24:00, sin tramo nocturno y sin segundos.
+- `breaks`: obligatorio, de 0 a 8 objetos exactos `{"start":"HH:mm","end":"HH:mm"}`, intervalos semiabiertos de duración positiva, dentro de la jornada, en orden ascendente y sin traslapes (las pausas contiguas son válidas); su unión deja al menos un minuto computable. El límite de 8 es técnico, no un criterio laboral.
+- Se rechazan las propiedades desconocidas o duplicadas, los `null`, los días inválidos y las pausas que cubren todo el horario.
+- No se infiere una pausa de comida: el valor por defecto conserva `breaks:[]`.
+- Se valida al escribir, y un valor guardado inválido falla cerrado al leerse (nunca un calendario adivinado); no se normaliza ni se reescribe la historia. Un cambio de forma exige una clave nueva o una migración revisada.
+- No cambia los horarios efectivos de nómina ni concede autoridad.
 
 ---
 
