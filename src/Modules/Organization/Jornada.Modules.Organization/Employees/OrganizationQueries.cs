@@ -47,7 +47,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 from assignment in context.EmployeeAssignments.AsNoTracking()
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
+                select new Adscription(assignment.Id, assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         if (InForce(adscriptions, instant) is not (var adscription, var date))
@@ -108,32 +108,52 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     }
 
     /// <summary>
-    /// The adscription in force at the instant and its local date, exactly as <see cref="GetPunchContextAsync"/> reads them (<see cref="InForce"/>: an
-    /// adscription that has ended in its zone without a successor from that day gives none), then the manager of the assignment of the worker in force on
-    /// that date. Without an adscription in force there is no date of the worker, so no manager (the contract: A-2).
+    /// The legacy reading of <see cref="ReadDirectManagerAsync"/>: the manager only when it accredits one; null both without a manager (A-2) and without an
+    /// adscription in force or outside the tenant, which the callers before the cutover read alike (HR).
     /// </summary>
-    public async ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken)
+    public async ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+        (await ReadDirectManagerAsync(employee, instant, cancellationToken).ConfigureAwait(false)).Manager;
+
+    /// <summary>
+    /// One statement (<see cref="DirectManagerRows"/>): the person in the tenant, their adscriptions with the zone of each work site and their assignments
+    /// of a manager, so both come from the same version of the data of the person under RCSI. Then the adscription in force at the instant and its local
+    /// date, exactly as <see cref="GetPunchContextAsync"/> reads them (<see cref="InForce"/>), and the assignment in force on that date.
+    /// </summary>
+    public async ValueTask<DirectManagerReading> ReadDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken)
     {
-        var id = employee.Value;
-        var adscriptions = await (
-                from assignment in context.EmployeeAssignments.AsNoTracking()
-                join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
-                where assignment.EmployeeId == id
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        if (InForce(adscriptions, instant) is not (_, var date))
+        var person = await DirectManagerRows(context, employee.Value).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return person is null ? DirectManagerReading.NotPlaced : DirectManagerOn(person.Adscriptions, person.Managers, instant);
+    }
+
+    /// <summary>The rows of <see cref="ReadDirectManagerAsync"/> in one statement (<c>AsSingleQuery</c>); none outside the tenant (RLS and the filter of EF).</summary>
+    internal static IQueryable<PersonRows> DirectManagerRows(OrganizationDbContext context, Guid id) =>
+        context.Employees.AsNoTracking()
+            .Where(row => row.Id == id)
+            .Select(row => new PersonRows(
+                (from assignment in context.EmployeeAssignments
+                 join site in context.WorkSites on assignment.WorkSiteId equals site.Id
+                 where assignment.EmployeeId == id
+                 select new Adscription(assignment.Id, assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
+                    .ToList(),
+                context.ManagerAssignments
+                    .Where(manager => manager.EmployeeId == id)
+                    .Select(static manager => new ManagerRow(manager.Id, manager.ManagerEmployeeId, manager.ValidFrom, manager.ValidTo))
+                    .ToList()))
+            .AsSingleQuery();
+
+    /// <summary>The reading over the rows of one person: not placed without an adscription in force, else with or without the manager of its date.</summary>
+    internal static DirectManagerReading DirectManagerOn(List<Adscription> adscriptions, IReadOnlyList<ManagerRow> managers, Instant instant)
+    {
+        if (InForce(adscriptions, instant) is not (var adscription, var date))
         {
-            return null;
+            return DirectManagerReading.NotPlaced;
         }
 
         var day = date.ToDateOnly();
-        var manager = await context.ManagerAssignments.AsNoTracking()
-            .Where(row => row.EmployeeId == id && row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo > day))
-            .Select(static row => (Guid?)row.ManagerEmployeeId)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return manager is { } managerId ? EmployeeId.From(managerId) : null;
+        var manager = managers.Where(row => row.ValidFrom <= day && (row.ValidTo is not { } to || to > day)).MaxBy(static row => row.ValidFrom);
+        return manager is null
+            ? DirectManagerReading.WithoutManager(adscription.Id, date)
+            : DirectManagerReading.WithManager(adscription.Id, date, manager.Id, EmployeeId.From(manager.ManagerEmployeeId));
     }
 
     /// <summary>The direct manager now (<see cref="GetDirectManagerAsync"/>) and, only when there is one, the one of the date: two reads at most.</summary>
@@ -494,7 +514,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
                 orderby assignment.ValidFrom
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
+                select new Adscription(assignment.Id, assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var teams = await context.TeamMemberships.AsNoTracking()
@@ -554,7 +574,13 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
 
-    internal sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName, Guid? DepartmentId);
+    /// <summary>The rows of one person that <see cref="ReadDirectManagerAsync"/> reads.</summary>
+    internal sealed record PersonRows(List<Adscription> Adscriptions, List<ManagerRow> Managers);
+
+    /// <summary>An assignment of a manager (06 ENT-ManagerAssignment), <c>ValidTo</c> exclusive.</summary>
+    internal sealed record ManagerRow(Guid Id, Guid ManagerEmployeeId, DateOnly ValidFrom, DateOnly? ValidTo);
+
+    internal sealed record Adscription(Guid Id, Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName, Guid? DepartmentId);
 
     /// <summary>
     /// The adscription in force at <paramref name="instant"/> and its local date (the rule of <see cref="GetPunchContextAsync"/>): each adscription is read

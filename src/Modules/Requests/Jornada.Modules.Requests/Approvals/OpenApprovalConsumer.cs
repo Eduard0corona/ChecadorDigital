@@ -312,62 +312,48 @@ internal sealed partial class OpenApprovalConsumer(
 
     // After the cutover (SUPUESTO 224): the direct manager of the worker at the instant of the envelope and every one above, until the chain ends, whoever is
     // in conflict; ApprovalRoutes.Freeze resolves each level over it (ManagerOfManager, A-1 and require_distinct_approvers climb it). Unknown data is never
-    // read as A-2 (recommendation of the authorized assistant, comment 8248616210): a person whose lack of a manager cannot be told apart from an
-    // adscription that does not resolve, or a chain that closes a cycle (Organization refuses one when it is written, ManagerCycleDetected), fails closed
-    // without freezing, with the containment of every other failure of the freezing; a failed read throws and is retried the same way.
+    // read as A-2 (recommendation of the authorized assistant, comment 8248616210): each link is the reading of Organization that tells a manager, a person
+    // placed without one and data that accredit nothing apart (SUPUESTO 271, comment 8251795516 on #600), and a chain that closes a cycle (Organization
+    // refuses one when it is written, ManagerCycleDetected) fails closed too, without freezing, with the containment of every other failure of the
+    // freezing; a failed read throws and is retried the same way.
     private Task<OrgChart> FullChartAsync(EmployeeId employee, Instant at, CancellationToken cancellationToken) =>
-        FullChartAsync(
-            employee,
-            at,
-            person => organization.GetDirectManagerAsync(person, at, cancellationToken),
-            person => organization.GetEmployeePlacementsAsync(person, cancellationToken));
+        FullChartAsync(employee, person => organization.ReadDirectManagerAsync(person, at, cancellationToken));
 
-    /// <summary>The whole chain of managers above <paramref name="employee"/> at <paramref name="at"/> (<c>SUPUESTO</c> 224), failing closed on unknown data.</summary>
+    /// <summary>The whole chain of managers above <paramref name="employee"/> (<c>SUPUESTO</c> 224 and 271), failing closed on unknown data.</summary>
     /// <param name="employee">The worker.</param>
-    /// <param name="at">The instant of the envelope.</param>
-    /// <param name="managerOf">The direct manager of a person at <paramref name="at"/> (<c>IOrganizationQueries.GetDirectManagerAsync</c>).</param>
-    /// <param name="placementsOf">Where a person is placed (<c>IOrganizationQueries.GetEmployeePlacementsAsync</c>).</param>
-    /// <exception cref="InvalidOperationException">A person without a manager whose adscription does not resolve at the instant, or a cycle.</exception>
-    internal static async Task<OrgChart> FullChartAsync(
-        EmployeeId employee, Instant at, Func<EmployeeId, ValueTask<EmployeeId?>> managerOf, Func<EmployeeId, ValueTask<EmployeePlacements?>> placementsOf)
+    /// <param name="readingOf">The direct manager of a person at the instant of the subject, with what accredits it
+    /// (<c>IOrganizationQueries.ReadDirectManagerAsync</c>): the adscription in force and its local date as the context of a punch reads them, and the
+    /// assignment of that date, in one statement per person.</param>
+    /// <exception cref="InvalidOperationException">A person of the chain that the reading does not place at the instant, or a cycle.</exception>
+    internal static async Task<OrgChart> FullChartAsync(EmployeeId employee, Func<EmployeeId, ValueTask<DirectManagerReading>> readingOf)
     {
-        ArgumentNullException.ThrowIfNull(managerOf);
-        ArgumentNullException.ThrowIfNull(placementsOf);
+        ArgumentNullException.ThrowIfNull(readingOf);
         Dictionary<EmployeeId, EmployeeId> managers = [];
         HashSet<EmployeeId> seen = [employee];
         for (var current = employee; ;)
         {
             // Recommendation of the authorized assistant, comment 8249225527: every link of the chain, the worker and every manager above, is accredited
-            // before its edge or its end is accepted. GetDirectManagerAsync reads the latest adscription that started by the instant (in its own zone) and
-            // the manager on that local date; it is accepted only when that same adscription covers the day (ValidTo exclusive), so the date of the edge
-            // and the adscription validated are the same. Anything else is unknown data and fails closed, never A-2.
-            var placements = await placementsOf(current).ConfigureAwait(false);
-            var latest = placements?.Adscriptions
-                .Where(adscription => adscription.ValidFrom <= DayOf(adscription, at))
-                .MaxBy(static adscription => adscription.ValidFrom);
-            if (latest is null || !latest.Covers(DayOf(latest, at)))
+            // before its edge or its end is accepted, by the same reading that gives the edge (no second read that could see another version).
+            var reading = await readingOf(current).ConfigureAwait(false);
+            switch (reading.Standing)
             {
-                throw new InvalidOperationException("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
-            }
+                case DirectManagerStanding.NoManager:
+                    // Placed that day without a manager: A-2 above this person.
+                    return new OrgChart(managers);
+                case DirectManagerStanding.Manager when reading.Manager is { } manager:
+                    if (!seen.Add(manager))
+                    {
+                        throw new InvalidOperationException("The chain of managers closes a cycle at the instant of the subject; the route is not frozen.");
+                    }
 
-            if (await managerOf(current).ConfigureAwait(false) is not { } manager)
-            {
-                // Placed that day without a manager: A-2 above this person.
-                return new OrgChart(managers);
+                    managers[current] = manager;
+                    current = manager;
+                    break;
+                default:
+                    throw new InvalidOperationException("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
             }
-
-            if (!seen.Add(manager))
-            {
-                throw new InvalidOperationException("The chain of managers closes a cycle at the instant of the subject; the route is not frozen.");
-            }
-
-            managers[current] = manager;
-            current = manager;
         }
     }
-
-    // The local date of the instant in the zone of the work site of the adscription.
-    private static LocalDate DayOf(AdscriptionPeriod adscription, Instant at) => at.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date;
 
     [LoggerMessage(EventId = 1901, Level = LogLevel.Warning, Message = "An OpenApprovalV1 was dropped: {Reason}.")]
     private static partial void LogDropped(ILogger logger, DropReason reason);

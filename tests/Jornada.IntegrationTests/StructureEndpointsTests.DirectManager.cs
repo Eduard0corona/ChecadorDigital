@@ -59,6 +59,17 @@ public sealed partial class StructureEndpointsTests
 
         // Another tenant sees none of it (SEC-002).
         (await DirectManagerAsync(api, carla, ManagersToday, TestDatabase.TenantB)).ShouldBeNull();
+
+        // The reading that tells the three apart (SUPUESTO 271), in one statement against SQL Server: Ana accredits nothing (never "without a manager"),
+        // Carla her manager with the row of her adscription, the local date and the row of the assignment, and her manager, placed, has none (A-2).
+        (await ReadingAsync(api, ana, ManagersToday)).ShouldBe(DirectManagerReading.NotPlaced);
+        var reading = await ReadingAsync(api, carla, ManagersToday);
+        (reading.Standing, reading.Manager?.Value.ToString(), reading.Date).ShouldBe((DirectManagerStanding.Manager, jefa, new LocalDate(2026, 12, 3)));
+        reading.AdscriptionId.ShouldBe(await IdAsync(identity.Database, "SELECT Id FROM org.EmployeeAssignment WHERE EmployeeId = @id;", carla));
+        reading.ManagerAssignmentId.ShouldBe(await IdAsync(identity.Database, "SELECT Id FROM org.ManagerAssignment WHERE EmployeeId = @id;", carla));
+        var alone = await ReadingAsync(api, jefa, ManagersToday);
+        (alone.Standing, alone.Manager, alone.Date).ShouldBe((DirectManagerStanding.NoManager, null, new LocalDate(2026, 12, 3)));
+        (await ReadingAsync(api, carla, ManagersToday, TestDatabase.TenantB)).ShouldBe(DirectManagerReading.NotPlaced, "outside the tenant");
     }
 
     [Fact]
@@ -100,6 +111,22 @@ public sealed partial class StructureEndpointsTests
             (await DirectManagerAsync(api, ana, instant)).ShouldBe(anaManager, $"Ana, {why}");
             (await DirectManagerAsync(api, eva, instant)).ShouldBe(evaManager, $"Eva, {why}");
         }
+    }
+
+    private static async Task<DirectManagerReading> ReadingAsync(ApiServer api, string employee, Instant instant, TenantId? tenant = null)
+    {
+        await using var scope = api.Factory.Services.CreateAsyncScope();
+        using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
+        return await scope.ServiceProvider.GetRequiredService<IOrganizationQueries>().ReadDirectManagerAsync(EmployeeId.From(Guid.Parse(employee)), instant, Token);
+    }
+
+    private static async Task<Guid> IdAsync(TestDatabase database, string query, string employee)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        command.Parameters.AddWithValue("@id", Guid.Parse(employee));
+        return (Guid)(await command.ExecuteScalarAsync(Token))!;
     }
 
     /// <summary>The direct manager through the public contract, in a tenant scope as Requests reads it.</summary>

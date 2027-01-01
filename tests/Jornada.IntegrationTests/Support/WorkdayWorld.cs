@@ -312,6 +312,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
             (await GetEmployeePlacementsAsync(employee, cancellationToken))?.EmploymentOn(day) is null ? null : world.Timesheets;
 
         /// <summary>Her direct manager of <see cref="Managers"/> on the date of <paramref name="instant"/> in Mexico City, as Organization reads it.</summary>
+        public ValueTask<DirectManagerReading> ReadDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
             ValueTask.FromResult(employee == Ana && world.Placed
                 ? world.Managers.LastOrDefault(period => period.Covers(instant.InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date))?.Manager

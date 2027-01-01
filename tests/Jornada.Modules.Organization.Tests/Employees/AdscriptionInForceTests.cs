@@ -49,5 +49,5 @@ public sealed class AdscriptionInForceTests
     }
 
     private static OrganizationQueries.Adscription Of(string zone, int year, int month, int day, LocalDate? validTo) =>
-        new(Guid.NewGuid(), new DateOnly(year, month, day), validTo?.ToDateOnly(), zone, "Centro", null);
+        new(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(year, month, day), validTo?.ToDateOnly(), zone, "Centro", null);
 }
