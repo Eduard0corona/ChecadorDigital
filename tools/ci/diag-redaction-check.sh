@@ -195,9 +195,24 @@ assemblies() {
         if (ms >= 0) printf "%d\t%s\t%s\n", ms, $1, $2
       }' \
     | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/assemblies" || true
-  [ -s "$work/assemblies" ] || return 0
-  echo "Ensamblados (tiempo de pared, ms; corren en paralelo):"
+  # Inventario de la misma salida: los ensamblados que arrancaron («Running tests from <ruta>/<Nombre>.dll …»). Los que arrancaron y no cerraron
+  # se dicen por nombre, sin ruta y sin inferir su resultado (recomendación técnica del asistente autorizado por Eduardo, comentario 8287120925).
+  grep -aE '^Running tests from [^[:space:]]*/[A-Za-z_][A-Za-z0-9_.]*\.dll( |$)' "$plain" \
+    | sed -E 's#^Running tests from [^[:space:]]*/([A-Za-z_][A-Za-z0-9_.]*)\.dll( .*)?$#\1#' | grep -avE "$marker" | sort -u > "$work/started" || true
+  cut -f2 "$work/assemblies" | sort -u > "$work/finished"
+  local closing parsed started unfinished
+  closing=$(grep -acE '^[^[:space:]].*\.dll \([^)]*\) (passed|failed)' "$plain" || true)
+  parsed=$(wc -l < "$work/assemblies" | tr -d ' ')
+  started=$(wc -l < "$work/started" | tr -d ' ')
+  unfinished=$(comm -23 "$work/started" "$work/finished")
+  [ "$closing" -gt 0 ] || [ "$started" -gt 0 ] || return 0
+  echo "Ensamblados (tiempo de pared, ms; corren en paralelo y el más largo es solo una cota inferior del tramo de pruebas): cierres leídos $parsed, omitidos $((closing - parsed))$([ "$parsed" -gt 50 ] && echo ', se muestran 50')$([ "$partial" = 1 ] && echo '; parcial: solo los que cerraron')."
   head -n 50 "$work/assemblies" | awk -F '\t' '{ printf "  assembly %d %s %s\n", $1, $2, $3 }'
+  if [ "$started" -eq 0 ]; then
+    echo "  inventario de ensamblados: desconocido (la salida no dice cuáles arrancaron)."
+  elif [ -n "$unfinished" ]; then
+    printf '%s\n' "$unfinished" | awk '{ printf "  assembly-unfinished %s\n", $1 }'
+  fi
 }
 
 # Las pruebas más lentas (dotnet test con --output Detailed imprime cada una con su duración). Se proyecta antes de cualquier otro paso: solo el

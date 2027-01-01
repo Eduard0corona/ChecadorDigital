@@ -436,6 +436,30 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertNotIn("/home/runner", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
+    def test_an_assembly_that_did_not_close_is_named_and_the_ranking_is_partial(self):
+        # Recomendación técnica del asistente autorizado por Eduardo, comentario 8287120925: code 124 with one assembly closed and one not.
+        result, _, _ = self._slowest(
+            "Running tests from /r/tests/Jornada.IntegrationTests/bin/Release/net10.0/Jornada.IntegrationTests.dll (net10.0|x64)\n"
+            "Running tests from /r/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64)\n"
+            "/r/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64) passed (11m 3s)\n"
+            "/r/tests/Jornada.Other.Tests/bin/Release/net10.0/Jornada.Other.Tests.dll (net10.0|x64) passed (about an hour)\n",
+            tests_code=124)
+        self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+        self.assertIn("cierres leídos 1, omitidos 1; parcial: solo los que cerraron.", result.stdout)
+        self.assertIn("assembly 663000 Jornada.Repo.Tests passed", result.stdout)
+        self.assertIn("assembly-unfinished Jornada.IntegrationTests", result.stdout)
+        self.assertNotIn("/r/tests", result.stdout)
+
+    def test_the_assembly_list_is_bounded_and_never_names_a_path_or_a_marker(self):
+        closings = "".join(f"/p/Jornada.T{n:02d}.Tests.dll (net10.0|x64) passed ({n}s)\n" for n in range(1, 61))
+        result, _, _ = self._slowest(
+            closings + f"/p/{self.marker.replace('-', '')}/Jornada.Secret.Tests.dll (net10.0|x64) passed (1s)\n", tests_code=0)
+        lines = [line for line in result.stdout.splitlines() if line.strip().startswith("assembly ")]
+        self.assertEqual(len(lines), 50)
+        self.assertIn("se muestran 50", result.stdout)
+        self.assertIn("inventario de ensamblados: desconocido", result.stdout)
+        self.assertNotIn("/p/", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
