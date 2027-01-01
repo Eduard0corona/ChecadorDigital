@@ -451,13 +451,19 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertNotIn("/r/tests", result.stdout)
 
     def test_the_assembly_list_is_bounded_and_never_names_a_path_or_a_marker(self):
+        # The marker goes in the assembly name (which the projection keeps) with the longest duration, closed and started but not closed.
         closings = "".join(f"/p/Jornada.T{n:02d}.Tests.dll (net10.0|x64) passed ({n}s)\n" for n in range(1, 61))
+        secret = self.marker.replace("-", "")
         result, _, _ = self._slowest(
-            closings + f"/p/{self.marker.replace('-', '')}/Jornada.Secret.Tests.dll (net10.0|x64) passed (1s)\n", tests_code=0)
+            f"Running tests from /p/Jornada.{secret}.Open.Tests.dll (net10.0|x64)\n"
+            f"Running tests from /p/Jornada.T01.Tests.dll (net10.0|x64)\n"
+            + closings + f"/p/Jornada.{secret}.Tests.dll (net10.0|x64) passed (2h)\n", tests_code=0)
+        self.assertNotIn(secret, result.stdout)
+        self.assertNotIn("assembly-unfinished", result.stdout)
         lines = [line for line in result.stdout.splitlines() if line.strip().startswith("assembly ")]
         self.assertEqual(len(lines), 50)
         self.assertIn("se muestran 50", result.stdout)
-        self.assertIn("inventario de ensamblados: desconocido", result.stdout)
+        self.assertIn("cierres leídos 60, omitidos 1, se muestran 50", result.stdout)  # the row with the marker is dropped and counted
         self.assertNotIn("/p/", result.stdout)
 
 
