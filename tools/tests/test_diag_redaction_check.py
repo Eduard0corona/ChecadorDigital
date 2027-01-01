@@ -441,6 +441,7 @@ class RedactionCheckTests(unittest.TestCase):
         result, _, _ = self._slowest(
             "Running tests from /r/tests/Jornada.IntegrationTests/bin/Release/net10.0/Jornada.IntegrationTests.dll (net10.0|x64)\n"
             "Running tests from /r/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64)\n"
+            "Running tests from /r/tests/Jornada.Other.Tests/bin/Release/net10.0/Jornada.Other.Tests.dll (net10.0|x64)\n"
             "/r/tests/Jornada.Repo.Tests/bin/Release/net10.0/Jornada.Repo.Tests.dll (net10.0|x64) passed (11m 3s)\n"
             "/r/tests/Jornada.Other.Tests/bin/Release/net10.0/Jornada.Other.Tests.dll (net10.0|x64) passed (about an hour)\n",
             tests_code=124)
@@ -448,6 +449,8 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertIn("cierres leídos 1, omitidos 1; parcial: solo los que cerraron.", result.stdout)
         self.assertIn("assembly 663000 Jornada.Repo.Tests passed", result.stdout)
         self.assertIn("assembly-unfinished Jornada.IntegrationTests", result.stdout)
+        # Jornada.Other.Tests closed with a duration that cannot be read: omitted, but not unfinished (revisión 5118051142).
+        self.assertNotIn("assembly-unfinished Jornada.Other.Tests", result.stdout)
         self.assertNotIn("/r/tests", result.stdout)
 
     def test_the_assembly_list_is_bounded_and_never_names_a_path_or_a_marker(self):

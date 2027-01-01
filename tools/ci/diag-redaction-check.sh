@@ -199,7 +199,10 @@ assemblies() {
   # se dicen por nombre, sin ruta y sin inferir su resultado (recomendación técnica del asistente autorizado por Eduardo, comentario 8287120925).
   grep -aE '^Running tests from [^[:space:]]*/[A-Za-z_][A-Za-z0-9_.]*\.dll( |$)' "$plain" \
     | sed -E 's#^Running tests from [^[:space:]]*/([A-Za-z_][A-Za-z0-9_.]*)\.dll( .*)?$#\1#' | grep -avE "$marker" | sort -u > "$work/started" || true
-  cut -f2 "$work/assemblies" | sort -u > "$work/finished"
+  # Cerrado es cualquier línea de cierre leída, aunque su duración no se pueda proyectar: un cierre omitido no convierte al ensamblado en no
+  # finalizado (revisión 5118051142).
+  grep -aE '^[^[:space:]].*/[A-Za-z_][A-Za-z0-9_.]*\.dll \([^)]*\) (passed|failed)' "$plain" \
+    | sed -E 's#^[^[:space:]].*/([A-Za-z_][A-Za-z0-9_.]*)\.dll \([^)]*\) (passed|failed).*$#\1#' | grep -avE "$marker" | sort -u > "$work/finished" || true
   local closing parsed started unfinished
   closing=$(grep -acE '^[^[:space:]].*\.dll \([^)]*\) (passed|failed)' "$plain" || true)
   parsed=$(wc -l < "$work/assemblies" | tr -d ' ')
