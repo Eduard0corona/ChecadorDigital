@@ -36,7 +36,9 @@ class RedactionCheckTests(unittest.TestCase):
         self.snapshot = self.root / "snapshot"
 
     def run_check(self, tests_code=0, path=None):
-        env = {**os.environ, "TESTS_CODE": str(tests_code)}
+        env = {k: v for k, v in os.environ.items() if k != "TESTS_CODE"}
+        if tests_code is not None:
+            env["TESTS_CODE"] = str(tests_code)
         if path:
             env["PATH"] = f"{path}:{env['PATH']}"
         return subprocess.run(["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)],
@@ -180,6 +182,12 @@ class RedactionCheckTests(unittest.TestCase):
                 self.assertNotIn("Canario de redacción: sin marcador.", result.stdout)
                 self.assertIn("Cancelación sin ninguna prueba fallida", result.stdout) if not missing else None
                 self.assertIn("PARCIAL-NO-CERTIFICADO.txt", self.published())
+
+    def test_a_missing_tests_code_is_partial_never_certified(self):
+        result = self.run_check(tests_code=None)
+        self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+        self.assertNotIn("Canario de redacción: sin marcador.", result.stdout)
+        self.assertIn("PARCIAL-NO-CERTIFICADO.txt", self.published())
 
 
 if __name__ == "__main__":

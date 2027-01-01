@@ -60,7 +60,8 @@ done
 
 # La salida sin secuencias ANSI ni retornos de carro: el resumen se arma sobre ella y el marcador se busca también ahí.
 plain="$work/plain"
-case "${TESTS_CODE:-0}" in 124 | 137 | 98) partial=1 ;; esac
+# Sin TESTS_CODE no se sabe si las pruebas terminaron: cuenta como parcial, nunca como completa (hallazgo 5115471663 de la revisión de #610).
+case "${TESTS_CODE:-ausente}" in 124 | 137 | 98 | ausente) partial=1 ;; esac
 if [ -f "$output" ]; then
   sed -E -e $'s/\x1B\[[0-9;?]*[ -/]*[@-~]//g' -e $'s/\x1B\][^\x07]*(\x07|\x1B\\\\)//g' -e $'s/\r$//' "$output" > "$plain" || failures+=("sed:$?")
   for file in "$output" "$plain"; do
@@ -123,7 +124,7 @@ if [ "${#failures[@]}" -gt 0 ]; then
   exit 4
 fi
 if [ "$partial" = 1 ]; then
-  echo "parcial: las pruebas no terminaron (código ${TESTS_CODE:-sin salida}); evidencia no certificada." > "$snap_c/PARCIAL-NO-CERTIFICADO.txt"
+  echo "parcial: las pruebas no terminaron (código ${TESTS_CODE:-ausente}); evidencia no certificada." > "$snap_c/PARCIAL-NO-CERTIFICADO.txt"
   echo "Canario: sin marcador en una evidencia parcial (las pruebas no terminaron); no certificada."
   exit 5
 fi
