@@ -182,6 +182,25 @@ public sealed class PolicyCatalogTests
     [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"09:00","end":"18:00"}]}""", false)]
     [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00"}]}""", false)]
     [InlineData("Approval", "fallback_business_hours", "\"L–V 09:00–18:00\"", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"13:00","end":"14:00"},{"start":"14:00","end":"14:30"}]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"09:00","end":"13:00"},{"start":"13:00","end":"18:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"09:02","breaks":[{"start":"09:00","end":"09:01"}]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"00:00","end":"23:59","breaks":[]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"24:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],"start":"09:00","end":"18:00","breaks":[]}""", true)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon","Tue","Wed","Thu","Fri","Sat","Sun","Mon"],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":null,"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon",null],"start":"09:00","end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":null,"end":"18:00","breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":null,"breaks":[]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":null}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[null]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":null,"end":"15:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[],"days":["Tue"]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00","end":"15:00","end":"16:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"14:00","end":"14:00"}]}""", false)]
+    [InlineData("Approval", "fallback_business_hours", """{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{"start":"17:00","end":"18:01"}]}""", false)]
     [InlineData("Correction", "reminders_days_before", "[]", true)]
     [InlineData("Correction", "reminders_days_before", "[7,3,1]", true)]
     [InlineData("Correction", "reminders_days_before", "[3,3]", false)]
@@ -209,6 +228,25 @@ public sealed class PolicyCatalogTests
             // A check says what the key takes and never repeats the value (IValidator).
             error.ShouldNotContain(value);
         }
+    }
+
+    [Fact]
+    public void PA_F2_004_76_the_order_of_the_days_says_nothing_and_at_most_eight_breaks_are_declared()
+    {
+        static BusinessHoursShape? Read(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            return BusinessHoursKind.Read(document.RootElement);
+        }
+
+        var forward = Read("""{"days":["Mon","Wed","Fri"],"start":"09:00","end":"18:00","breaks":[]}""").ShouldNotBeNull();
+        var backward = Read("""{"days":["Fri","Mon","Wed"],"start":"09:00","end":"18:00","breaks":[]}""").ShouldNotBeNull();
+        backward.Days.ShouldBe(forward.Days);
+        forward.Days.ShouldBe([NodaTime.IsoDayOfWeek.Monday, NodaTime.IsoDayOfWeek.Wednesday, NodaTime.IsoDayOfWeek.Friday]);
+
+        string Breaks(int count) => string.Join(",", Enumerable.Range(0, count).Select(static index => $$"""{"start":"{{9 + index:D2}}:00","end":"{{9 + index:D2}}:30"}"""));
+        Read($$"""{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{{Breaks(8)}}]}""").ShouldNotBeNull().Breaks.Count.ShouldBe(8);
+        Read($$"""{"days":["Mon"],"start":"09:00","end":"18:00","breaks":[{{Breaks(9)}}]}""").ShouldBeNull();
     }
 
     [Fact]

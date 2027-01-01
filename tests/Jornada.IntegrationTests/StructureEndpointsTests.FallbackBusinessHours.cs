@@ -36,6 +36,19 @@ public sealed partial class StructureEndpointsTests
         // A value that is not of its kind is refused when it is saved (the end before the start).
         var (refused, _, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Approval/fallback_business_hours", Value("Tenant", null, "2026-10-01", Hours("18:00", "09:00")));
         refused.ShouldBe(HttpStatusCode.BadRequest);
+        var (unnamed, _, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Approval/fallback_business_hours", Value("Tenant", null, "2026-10-01", new JsonObject
+        {
+            ["days"] = new JsonArray("Mon"),
+            ["start"] = "09:00",
+            ["end"] = "18:00",
+            ["breaks"] = new JsonArray(),
+            ["zone"] = "America/Tijuana",
+        }));
+        unnamed.ShouldBe(HttpStatusCode.BadRequest, "an unknown property is refused (PA-F2-004-76)");
+
+        // Only whoever configures the policies saves it (Policy.Configure, TenantAdmin; 07: PUT /policies/{policy}/{key} "ADM"): HR reads, never writes.
+        var (forbidden, _, _) = await SendAsync(hr, HttpMethod.Put, $"{Policies}/Approval/fallback_business_hours", Value("Tenant", null, "2026-10-01", Hours("08:00", "17:00")));
+        forbidden.ShouldBe(HttpStatusCode.Forbidden);
 
         // From 1-oct: 08:00–17:00 for the tenant and 10:00–14:00 with a break for the employer of Ana only.
         await SaveAsync(Value("Tenant", null, "2026-10-01", Hours("08:00", "17:00")));

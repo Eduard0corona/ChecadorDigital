@@ -147,10 +147,13 @@ internal sealed record BusinessHoursShape(IReadOnlyList<IsoDayOfWeek> Days, Loca
 /// <c>{"days":["Mon","Tue","Wed","Thu","Fri"],"start":"09:00","end":"18:00","breaks":[]}</c>.
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO</c> 263 of the note of BLK-F2-004: 03 gives the shape and its default, not its bounds. The days are <c>Mon</c> to <c>Sun</c>, at least one and
+/// <c>SUPUESTO</c> 263 of the note of BLK-F2-004, adopted as the technical contract by the technical resolution of <c>PA-F2-004-76</c> (recomendación
+/// técnica del asistente autorizado por Eduardo, comentario 8275737556 de #609), without a documentary ratification: 03 gives the shape and its default,
+/// not its bounds. The days are <c>Mon</c> to <c>Sun</c>, at least one and
 /// each once; the times are <c>HH:mm</c> of 24 hours, with <c>start</c> before <c>end</c> on the same day (no stretch over midnight); each break is
-/// <c>{"start","end"}</c> in the same form, inside the hours, in order and without overlapping, at most <see cref="MaxBreaks"/>, and together they leave
-/// some time that counts: a fallback without hours would stop the clock without end.
+/// <c>{"start","end"}</c> in the same form, half-open, inside the hours, in order and without overlapping (contiguous ones are valid), at most
+/// <see cref="MaxBreaks"/> (a technical bound, not a labour criterion), and together they leave at least a minute that counts: a fallback without hours
+/// would stop the clock without end. Unknown or repeated properties and nulls are refused; no break is ever inferred.
 /// </remarks>
 internal sealed record BusinessHoursKind : PolicyValueKind
 {
@@ -209,7 +212,8 @@ internal sealed record BusinessHoursKind : PolicyValueKind
             pauses.Add(stretch);
         }
 
-        return weekdays.Count > 0 && counted > 0 ? new BusinessHoursShape(weekdays, hours, pauses) : null;
+        // The order of the days says nothing: they are read Monday first, so two values with the same days mean the same (PA-F2-004-76).
+        return weekdays.Count > 0 && counted > 0 ? new BusinessHoursShape([.. weekdays.Order()], hours, pauses) : null;
     }
 
     private static bool Exactly(JsonElement value, params string[] names) =>
