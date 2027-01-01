@@ -10,6 +10,12 @@ set -uo pipefail
 
 deadline=$1 reserve=$2 grace=$3 output=$4
 shift 4
+# Enteros, y una gracia mayor que 0 (hallazgo 5115472176 de la revisión de #610): `--kill-after=0s` apaga el KILL de GNU timeout y unas
+# pruebas que ignoran TERM colgarían el paso hasta el límite del job. Un parámetro inválido tampoco corre nada.
+if ! [[ $deadline =~ ^[0-9]+$ && $reserve =~ ^[0-9]+$ && $grace =~ ^[0-9]+$ ]] || [ "$grace" -le 0 ]; then
+  echo "::error::Parámetros inválidos del presupuesto (fin, reserva y gracia enteros; gracia mayor que 0): no se corren las pruebas."
+  exit 98
+fi
 start=$(date +%s)
 budget=$((deadline - start - reserve - grace))
 if [ "$budget" -le 0 ]; then
