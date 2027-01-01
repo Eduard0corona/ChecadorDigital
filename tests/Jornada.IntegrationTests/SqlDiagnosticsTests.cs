@@ -235,6 +235,8 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
     [Trait("Diagnostico", "BLK-F0-004")]
     public async Task A_diagnosis_that_fails_on_purpose_keeps_the_result_of_the_test_and_the_teardown()
     {
+        // The first-chance record only listens while the diagnosis runs: without it this test would not reach that point (hallazgo 5116313807).
+        sql.DiagnosticsActive.ShouldBeTrue("the Extended Events session of the diagnosis runs on the ephemeral instance of the tests");
         var connectionString = await sql.CreateDatabaseAsync();
         var session = "JornadaDiagnosticsProbe_" + Guid.NewGuid().ToString("N");
         var folder = Path.Combine(Path.GetTempPath(), session);
@@ -244,7 +246,13 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             await ExecuteAsync(connection, $"CREATE EVENT SESSION {session} ON SERVER ADD EVENT sqlserver.attention;");
 
             // Every point of the diagnosis fails, in the flow of this test only (an AsyncLocal): the queries, the first-chance record and the save.
-            SqlDiagnostics.Fault.Value = static point => new InvalidOperationException($"injected at {point}");
+            // The points reached are recorded, so the test proves each one failed and was swallowed (hallazgo 5116313807 de la revisión de #607).
+            var reached = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+            SqlDiagnostics.Fault.Value = point =>
+            {
+                reached.TryAdd(point, 0);
+                return new InvalidOperationException($"injected at {point}");
+            };
 
             // The result of the test is the original: the SqlException of the server, whatever the first-chance record did.
             var error = await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "RAISERROR (N'probe', 17, 1);"));
@@ -256,6 +264,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             await sql.FinishDiagnosticsAsync(folder, session, configuration: null);
             SqlDiagnostics.Fault.Value = null;
 
+            string.Join(",", reached.Keys.Order(StringComparer.Ordinal)).ShouldBe("first-chance,query,save", "every point of the diagnosis was reached and failed");
             Directory.Exists(folder).ShouldBeFalse("the save failed before writing");
             (await ScalarAsync(connection, $"SELECT COUNT(*) FROM sys.server_event_sessions WHERE name = N'{session}';")).ShouldBe(0);
         }
