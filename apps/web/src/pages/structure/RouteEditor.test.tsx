@@ -882,24 +882,52 @@ describe('UX-094, the notice of a saved route and the epoch (part 4k-3, comment 
     'never shows the notice to %s after the session changes on the list, nor back and forward',
     async (_, next) => {
       const user = userEvent.setup();
-      const { router, now, queryClient } = renderEditor(admin);
+      // The list of the new session is its own, held by the test and then empty, so the assertions see the tree of the new epoch and not the one of
+      // the session before (recomendación técnica del asistente autorizado por Eduardo, comentario 8275174704 de #608): the heading both lists
+      // share does not prove it.
+      let release: () => void = () => undefined;
+      const held = new Promise<undefined>((resolve) => {
+        release = () => {
+          resolve(undefined);
+        };
+      });
+      let changed = false;
+      const { router, now, queryClient } = renderEditor(
+        admin,
+        undefined,
+        NEW,
+        undefined,
+        async () => {
+          if (!changed) {
+            return undefined;
+          }
+
+          await held;
+          return { status: 200, body: { items: [], nextCursor: null } };
+        },
+      );
       await fillOvertime(user);
       await submit(user);
       await backAtList(router, SAVED);
+      expect(screen.getAllByRole('article')).toHaveLength(1);
       // Read once: the history keeps neither the notice nor a name.
       await waitFor(() => {
         expect(router.state.location.state).toBeNull();
       });
 
+      changed = true;
       now.session = next;
-      // Inside act, so React commits the new epoch (a new list) before the assertions: the heading of the old list is already there, and waiting
-      // for it alone could read the notice of the old epoch before the change is rendered (the Frontend of #607 failed that way on f9deb51f).
+      // Inside act, so React commits the new epoch (a new list) before the assertions (the Frontend of #607 failed on f9deb51f without it).
       await act(async () => {
         await queryClient.refetchQueries();
       });
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 3, name: 'Rutas configuradas' })).toBeVisible();
+        expect(screen.queryAllByRole('article')).toHaveLength(0);
       });
+      expect(screen.queryByRole('heading', { name: 'Aún no hay rutas' })).not.toBeInTheDocument();
+      release();
+      expect(await screen.findByRole('heading', { name: 'Aún no hay rutas' })).toBeVisible();
+      expect(screen.queryAllByRole('article')).toHaveLength(0);
       expect(said()).toHaveTextContent(/^$/);
 
       await router.navigate(-1);
