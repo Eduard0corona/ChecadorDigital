@@ -60,8 +60,10 @@ done
 
 # La salida sin secuencias ANSI ni retornos de carro: el resumen se arma sobre ella y el marcador se busca también ahí.
 plain="$work/plain"
-# Sin TESTS_CODE no se sabe si las pruebas terminaron: cuenta como parcial, nunca como completa (hallazgo 5115471663 de la revisión de #610).
-case "${TESTS_CODE:-ausente}" in 124 | 137 | 98 | ausente) partial=1 ;; esac
+# Lista blanca de corridas completas (hallazgos 5115471663 y 5115482242 de la revisión de #610): con Microsoft.Testing.Platform, 0 es éxito y
+# 2 es que alguna prueba falló; cualquier otro código (TESTS_CODE ausente, 98 sin presupuesto, 124/137 del límite, 143 por cancelación,
+# 3/7/8/13 de MTP, 125-127 de timeout) dice que las pruebas no terminaron, y la evidencia queda como parcial, nunca certificada.
+case "${TESTS_CODE:-ausente}" in 0 | 2) ;; *) partial=1 ;; esac
 if [ -f "$output" ]; then
   sed -E -e $'s/\x1B\[[0-9;?]*[ -/]*[@-~]//g' -e $'s/\x1B\][^\x07]*(\x07|\x1B\\\\)//g' -e $'s/\r$//' "$output" > "$plain" || failures+=("sed:$?")
   for file in "$output" "$plain"; do

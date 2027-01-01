@@ -173,7 +173,7 @@ class RedactionCheckTests(unittest.TestCase):
 
     def test_a_cancelled_run_is_partial_and_not_certified(self):
         self.output.write_text("  total: 3\n  failed: 0\n", encoding="utf-8")
-        for code, missing in ((124, False), (137, False), (98, True)):
+        for code, missing in ((124, False), (137, False), (7, False), (143, False), (3, False), (98, True)):
             with self.subTest(code=code):
                 if missing:
                     self.output.unlink()
@@ -182,6 +182,15 @@ class RedactionCheckTests(unittest.TestCase):
                 self.assertNotIn("Canario de redacción: sin marcador.", result.stdout)
                 self.assertIn("Cancelación sin ninguna prueba fallida", result.stdout) if not missing else None
                 self.assertIn("PARCIAL-NO-CERTIFICADO.txt", self.published())
+
+    def test_only_a_complete_run_0_or_2_is_certified(self):
+        for code in (0, 2):
+            with self.subTest(code=code):
+                self.setUp()
+                result = self.run_check(tests_code=code)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Canario de redacción: sin marcador.", result.stdout)
+                self.assertNotIn("PARCIAL-NO-CERTIFICADO.txt", self.published())
 
     def test_a_missing_tests_code_is_partial_never_certified(self):
         result = self.run_check(tests_code=None)
