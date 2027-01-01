@@ -6,6 +6,7 @@ import { fireEvent } from '@testing-library/react';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { readPeople } from './routePeople';
 
 /** A session of the tenant with the permissions given, all held over others. */
 const tenantSession = (permissions: string[], tenantId = 't') => ({
@@ -49,6 +50,17 @@ const person = (id: string, displayName: string) => ({
 });
 const ANA = person('u-1', 'Ana Ruiz');
 const BEATRIZ = person('u-2', 'Beatriz Soto');
+/** Two people whose names differ only by their case and their spaces: they cannot be told apart (`PA-F2-004-73`). */
+const CARLA = person('u-3', 'Carla Díaz');
+const CARLA_TOO = person('u-4', '  carla   DÍAZ ');
+
+/** The people in two pages, `first` then `second`. */
+const pagesOf =
+  (first: unknown[], second: unknown[]) =>
+  (cursor: string | null): Reply =>
+    cursor === null
+      ? { status: 200, body: { items: first, nextCursor: 'p2' } }
+      : { status: 200, body: { items: second, nextCursor: null } };
 
 /** The active people in two pages: Ana, then Beatriz. */
 const twoPages = (cursor: string | null): Reply =>
@@ -94,14 +106,26 @@ function renderApp(
     write?: (attempt: number) => Answer;
   } = {},
 ) {
-  const sent: { method: string; path: string; body: unknown; search: URLSearchParams }[] = [];
+  const sent: {
+    method: string;
+    path: string;
+    body: unknown;
+    search: URLSearchParams;
+    headers: Headers;
+  }[] = [];
   const now = { session };
   const store = (options.store ?? []).map((one) => ({ ...one }));
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
-    sent.push({ method, path: parsed.pathname, body, search: parsed.searchParams });
+    sent.push({
+      method,
+      path: parsed.pathname,
+      body,
+      search: parsed.searchParams,
+      headers: new Headers(init.headers),
+    });
     const reply = (answer: Reply) => {
       const json = answer.body === undefined ? null : JSON.stringify(answer.body);
       const type = answer.status < 400 ? 'application/json' : 'application/problem+json';
@@ -154,7 +178,7 @@ type User = ReturnType<typeof userEvent.setup>;
 
 const box = (name: RegExp) => screen.findByRole('combobox', { name });
 const ASSIGNEE = /^Quién decide el nivel opcional/;
-const PERSON = /^Usuario que decide el nivel opcional/;
+const PERSON = /^Usuario configurado del nivel opcional/;
 
 /** Overtime of the employer from a day, with its optional level over 60 minutes and an escalation to HR; who decides it is left to the test. */
 async function fillOvertime(user: User) {
@@ -190,6 +214,11 @@ const barrier = () => {
 
 /** What is said under the person: under its select, or under the notice of the people while they are not read whole. */
 const personError = () => document.getElementById('ruta-editor-persona-error')?.textContent ?? '';
+
+const AMBIGUOUS =
+  'Hay más de una persona con ese nombre y aquí no se distinguen. Elige a una persona cuyo nombre no se repita, u otra opción para el nivel.';
+const UNAVAILABLE = 'La lista de personas activas no está disponible aquí';
+const MARKER_GONE = 'Usuario configurado que ya no está entre las personas activas';
 
 const GONE =
   'La persona elegida ya no aparece entre las personas activas de la organización. Elige a otra.';
@@ -266,7 +295,7 @@ describe('UX-094, a specific user in the editor of a route (part 4k-2c)', () => 
     expect(await optionsOf(PERSON)).toEqual(['Elige a la persona', 'Ana Ruiz', 'Beatriz Soto']);
     // The error said before the people were whole does not stay: the field says what is missing now.
     await waitFor(() => {
-      expect(personError()).toBe('Elige a la persona que decide el nivel opcional.');
+      expect(personError()).toBe('Elige a la persona del nivel opcional.');
     });
     expect(
       screen.queryByText('Lee completa la lista de personas activas para elegir a una.'),
@@ -299,7 +328,7 @@ describe('UX-094, a specific user in the editor of a route (part 4k-2c)', () => 
     });
     const field = await box(PERSON);
     expect(within(field).getByRole('option', { selected: true })).toHaveTextContent(
-      'Una persona que ya no aparece entre las activas',
+      'Usuario configurado que ya no está entre las personas activas',
     );
     await waitFor(() => {
       expect(personError()).toBe(GONE);
@@ -362,6 +391,110 @@ describe('UX-094, a specific user in the editor of a route (part 4k-2c)', () => 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(userReads(sent).map((one) => one.search.get('cursor'))).toEqual([null]);
     expect(screen.queryByText('Ana Ruiz')).not.toBeInTheDocument();
+  });
+});
+
+describe('UX-094, the people of a specific user: names that repeat and the limit (comment 8268320770 of #605)', () => {
+  it('offers no new choice of two people whose names only differ by case and spaces, on different pages, and a unique name is chosen', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderApp(manager, { users: pagesOf([ANA, CARLA], [CARLA_TOO]) });
+    await fillOvertime(user);
+    await user.selectOptions(await box(ASSIGNEE), 'Usuario específico');
+
+    expect(await optionsOf(PERSON)).toEqual([
+      'Elige a la persona',
+      'Ana Ruiz',
+      'Carla Díaz (más de una persona con este nombre)',
+    ]);
+    const field = await box(PERSON);
+    const shared = within(field).getByRole('option', {
+      name: 'Carla Díaz (más de una persona con este nombre)',
+    });
+    expect(shared).toBeDisabled();
+    expect(field).toHaveAccessibleDescription(/Hay personas con el mismo nombre/);
+    expect(field).toHaveAccessibleDescription(/la lista no dice quién puede aprobar/);
+
+    fireEvent.change(field, { target: { value: shared.getAttribute('value') } });
+    await user.click(screen.getByRole('button', { name: 'Guardar la ruta' }));
+    await waitFor(() => {
+      expect(personError()).toBe(AMBIGUOUS);
+    });
+    expect(writes(sent)).toHaveLength(0);
+
+    await user.selectOptions(field, 'Ana Ruiz');
+    await user.click(screen.getByRole('button', { name: 'Guardar la ruta' }));
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect((writes(sent)[0]?.body as { levels: { userId: unknown }[] }).levels[1]?.userId).toBe(
+      'u-1',
+    );
+  });
+
+  it.each([
+    [
+      'more pages than the editor reads',
+      (cursor: string | null): Reply => ({
+        status: 200,
+        body: { items: [ANA], nextCursor: `c${String(Number((cursor ?? 'c0').slice(1)) + 1)}` },
+      }),
+      10,
+    ],
+    [
+      'more people than the editor reads',
+      (): Reply => ({
+        status: 200,
+        body: {
+          items: Array.from({ length: 2001 }, (_, n) =>
+            person(`x-${String(n)}`, `Persona ${String(n)}`),
+          ),
+          nextCursor: null,
+        },
+      }),
+      1,
+    ],
+    [
+      'a cursor that repeats',
+      (cursor: string | null): Reply => ({
+        status: 200,
+        body: { items: cursor === null ? [ANA] : [BEATRIZ], nextCursor: 'p2' },
+      }),
+      2,
+    ],
+  ])('says the people are not available with %s, and offers none', async (_case, users, reads) => {
+    const user = userEvent.setup();
+    const { sent } = renderApp(manager, { users });
+    await fillOvertime(user);
+    await user.selectOptions(await box(ASSIGNEE), 'Usuario específico');
+
+    expect(await screen.findByText(new RegExp(UNAVAILABLE))).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: PERSON })).not.toBeInTheDocument();
+    expect(screen.queryByText('Ana Ruiz')).not.toBeInTheDocument();
+    expect(userReads(sent)).toHaveLength(reads);
+    await user.click(screen.getByRole('button', { name: 'Guardar la ruta' }));
+    await waitFor(() => {
+      expect(personError()).toBe('Lee completa la lista de personas activas para elegir a una.');
+    });
+    expect(writes(sent)).toHaveLength(0);
+  });
+
+  it('keeps of each person only their id, name and state', async () => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            items: [
+              { ...ANA, hasMfa: true, employeeId: 'e-1', roles: [{ roleCode: 'TenantAdmin' }] },
+            ],
+            nextCursor: null,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    expect(await readPeople(() => true)).toEqual({
+      people: [{ id: 'u-1', displayName: 'Ana Ruiz', status: 'Active' }],
+    });
   });
 });
 
@@ -430,27 +563,125 @@ describe('UX-094, the next version of a route with a specific user (part 4k-2c)'
     expect(userReads(sent)).toHaveLength(0);
   });
 
-  it('does not preload a version whose user is no longer among the active people, and offers to read them again', async () => {
+  it('preloads a version whose user is no longer active with a neutral marker, and a user chosen then goes in one PUT with the rest as it was', async () => {
     const user = userEvent.setup();
     const { sent } = renderApp(manager, {
       path: EDIT,
       store: [specific],
-      users: (cursor, attempt) =>
-        attempt === 1
-          ? { status: 200, body: { items: cursor === null ? [ANA] : [], nextCursor: null } }
-          : undefined,
+      users: pagesOf([ANA], []),
     });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'El usuario específico de esta versión ya no aparece entre las personas activas',
-    );
-    expect(screen.queryByRole('button', { name: 'Guardar la versión' })).not.toBeInTheDocument();
-    expect(screen.queryByText('u-2')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Leer otra vez las personas' }));
+    const field = await box(PERSON);
     await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: PERSON })).toHaveValue('u-2');
+      expect(field).toHaveValue('u-2');
     });
-    expect(writes(sent)).toHaveLength(0);
+    expect(within(field).getByRole('option', { selected: true })).toHaveTextContent(MARKER_GONE);
+    expect(screen.queryByText('u-2')).not.toBeInTheDocument();
+    expect(screen.queryByText('Beatriz Soto')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Plazo para decidir/ })).toHaveValue('1:30');
+    expect(screen.getByRole('textbox', { name: /^Solo si son más de estos minutos/ })).toHaveValue(
+      '60',
+    );
+    fireEvent.change(screen.getByLabelText(/^Vigente desde/), { target: { value: '2027-03-01' } });
+    await user.selectOptions(field, 'Ana Ruiz');
+    await user.click(screen.getByRole('button', { name: 'Guardar la versión' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    const [put] = writes(sent);
+    expect(put?.path).toBe('/api/v1/approval-routes/r1');
+    expect(put?.headers.get('If-Match')).toBe('W/"v1"');
+    expect(put?.body).toEqual({
+      validFrom: '2027-03-01',
+      levels: [
+        { level: 1, assignee: 'DirectManager', userId: null, policy: null, when: null },
+        {
+          level: 2,
+          assignee: 'SpecificUser',
+          userId: 'u-1',
+          policy: null,
+          when: { minutes: { gt: 60 } },
+        },
+      ],
+      escalation: { ...escalation, leadBeforeStart: null, notify: null },
+    });
+  });
+
+  it.each(['without choosing', 'with a shared name', 'with a member that left'] as const)(
+    'sends no PUT for a version whose user is no longer active %s',
+    async (how) => {
+      const user = userEvent.setup();
+      const { sent } = renderApp(manager, {
+        path: EDIT,
+        store: [specific],
+        users: (cursor, attempt) =>
+          how === 'with a member that left' && attempt > 2
+            ? pagesOf([], [])(cursor)
+            : pagesOf([ANA, CARLA], [CARLA_TOO])(cursor),
+        write: how === 'with a member that left' ? () => problem(404, 'NotFound') : undefined,
+      });
+      const field = await box(PERSON);
+      await waitFor(() => {
+        expect(field).toHaveValue('u-2');
+      });
+      fireEvent.change(screen.getByLabelText(/^Vigente desde/), {
+        target: { value: '2027-03-01' },
+      });
+      const shared = within(field).getByRole('option', {
+        name: 'Carla Díaz (más de una persona con este nombre)',
+      });
+      expect(shared).toBeDisabled();
+      if (how === 'with a shared name') {
+        // Forced on the disabled choice, as a script could: it is not an id and is never sent.
+        fireEvent.change(field, { target: { value: shared.getAttribute('value') } });
+      } else if (how === 'with a member that left') {
+        await user.selectOptions(field, 'Ana Ruiz');
+        await user.click(screen.getByRole('button', { name: 'Guardar la versión' }));
+        await waitFor(() => {
+          expect(userReads(sent)).toHaveLength(4);
+        });
+      }
+
+      await user.click(screen.getByRole('button', { name: 'Guardar la versión' }));
+      await waitFor(() => {
+        expect(personError()).toBe(how === 'with a shared name' ? AMBIGUOUS : GONE);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(writes(sent)).toHaveLength(how === 'with a member that left' ? 1 : 0);
+    },
+  );
+
+  it('keeps a user whose name is shared as the version has it, without naming it, and sends it again as it is', async () => {
+    const user = userEvent.setup();
+    const kept = {
+      ...specific,
+      levels: [
+        specific.levels[0],
+        { level: 2, assignee: 'SpecificUser', userId: 'u-3', when: { minutes: { gt: 60 } } },
+      ],
+    } as ApprovalRouteView;
+    const { sent } = renderApp(manager, {
+      path: EDIT,
+      store: [kept],
+      users: pagesOf([ANA, CARLA], [CARLA_TOO]),
+    });
+    const field = await box(PERSON);
+    await waitFor(() => {
+      expect(field).toHaveValue('u-3');
+    });
+    expect(within(field).getByRole('option', { selected: true })).toHaveTextContent(
+      'Usuario configurado de esta versión (su nombre se repite)',
+    );
+    expect(within(field).queryByRole('option', { name: 'Carla Díaz' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Vigente desde/), { target: { value: '2027-03-01' } });
+    await user.click(screen.getByRole('button', { name: 'Guardar la versión' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect((writes(sent)[0]?.body as { levels: { userId: unknown }[] }).levels[1]?.userId).toBe(
+      'u-3',
+    );
   });
 
   it('does not preload it while the people are read incompletely, and preloads it once read whole', async () => {

@@ -46,7 +46,7 @@ import {
   type RouteSaved,
   type RouteValues,
 } from './routeDraft';
-import { hasSpecificUser, preloadOf, usePeople, type Blocked } from './routePeople';
+import { hasSpecificUser, keptUserOf, preloadOf, usePeople, type Blocked } from './routePeople';
 
 /**
  * Why the API did not write it (07: 401; 403; 404 of the route or of a user; 412 the etag changed; 409 `InvalidStateTransition`, a later version
@@ -235,6 +235,8 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
   }
 
   const editable = preloaded !== null && preloaded.base === base ? preloaded.values : null;
+  // The user the version kept, which goes again as it is even when its name is shared (comment 8268320770 of #605); a new choice must be unique.
+  const kept = keptUserOf(editable);
   const blocked: Blocked | null =
     editable === null && typeof decision === 'string' ? decision : null;
   const form = useForm<RouteValues>({
@@ -242,7 +244,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
     defaultValues: emptyValues,
     shouldFocusError: false,
     resolver: (values) => {
-      const errors = issuesOf(t, values, people);
+      const errors = issuesOf(t, values, people, kept);
       return Object.keys(errors).length === 0 ? { values, errors: {} } : { values: {}, errors };
     },
   });
@@ -569,7 +571,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
           role="alert"
         >
           <p>{t(($) => $.page.structure.routes.nextVersion.blocked[blocked])}</p>
-          {(blocked === 'peopleFailed' || blocked === 'userGone') && (
+          {(blocked === 'peopleFailed' || blocked === 'peopleUnavailable') && (
             <div>
               <Button onClick={people.refresh} type="button" variant="outline">
                 {t(($) => $.page.structure.routes.editor.people.retry)}
@@ -603,6 +605,7 @@ function RouteVersionEditor({ routeId }: { routeId: string }) {
             <LevelFields
               errorOf={errorOf}
               form={form}
+              kept={kept}
               kind={kind}
               people={people}
               values={values}

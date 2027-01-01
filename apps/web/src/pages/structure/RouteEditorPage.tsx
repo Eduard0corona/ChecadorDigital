@@ -34,9 +34,12 @@ import {
   type RouteValues,
 } from './routeDraft';
 import { readSeries, useFrozenAttempt, type FrozenAttempt } from './routeAttempt';
-import { samePerson, usePeople, type People } from './routePeople';
+import { nameKey, personOf, usePeople, type People } from './routePeople';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** The value of the disabled choice of a shared name: never an id, so it is never sent (`issuesOf`). */
+const HOMONYM = 'homonimo:';
 
 /** The ids of the controls, which the summary of errors links to. */
 export const ids = {
@@ -162,7 +165,8 @@ type Issue =
   | 'scopeIdMissing'
   | 'validFromMissing'
   | 'peopleUnavailable'
-  | 'userGone';
+  | 'userGone'
+  | 'userAmbiguous';
 
 const issueText = (t: Translate, issue: Issue) =>
   t(($) => $.page.structure.routes.editor.issues[issue]);
@@ -174,7 +178,8 @@ const issueText = (t: Translate, issue: Issue) =>
 export function issuesOf(
   t: Translate,
   values: RouteValues,
-  people: Pick<People, 'allowed' | 'state' | 'people'>,
+  people: Pick<People, 'allowed' | 'state' | 'people' | 'homonyms'>,
+  kept = '',
 ) {
   const errors: Partial<Record<Field, { type: string; message: string }>> = {};
   const set = (field: Field, issue: Issue) => {
@@ -204,11 +209,18 @@ export function issuesOf(
       set('optionalAssignee', 'assigneeMissing');
     } else if (people.state !== 'complete') {
       set('optionalUserId', 'peopleUnavailable');
-    } else if (
-      values.optionalUserId !== '' &&
-      !people.people.some((one) => samePerson(one.id, values.optionalUserId))
-    ) {
-      set('optionalUserId', 'userGone');
+    } else if (values.optionalUserId !== '') {
+      // A name another person shares does not tell who it is (`PA-F2-004-73`, comment 8268320770 of #605): only the user a version kept goes again
+      // as it is; a new choice is of a name that no one else has.
+      const found = personOf(people, values.optionalUserId);
+      if (found === null) {
+        set(
+          'optionalUserId',
+          values.optionalUserId.startsWith(HOMONYM) ? 'userAmbiguous' : 'userGone',
+        );
+      } else if (found.homonym && kept.toLowerCase() !== values.optionalUserId.toLowerCase()) {
+        set('optionalUserId', 'userAmbiguous');
+      }
     }
   }
 
@@ -639,7 +651,8 @@ export function LevelFields({
   kind,
   values,
   people,
-}: FieldsProps & { kind: SubjectKind; values: RouteValues; people: People }) {
+  kept = '',
+}: FieldsProps & { kind: SubjectKind; values: RouteValues; people: People; kept?: string }) {
   const { t } = useTranslation();
   const mandatory = mandatoryOf(kind);
   const fact = factOf(kind);
@@ -706,6 +719,7 @@ export function LevelFields({
                 <PersonField
                   error={errorOf('optionalUserId')}
                   form={form}
+                  kept={kept}
                   people={people}
                   value={values.optionalUserId}
                 />
@@ -727,33 +741,38 @@ export function LevelFields({
 }
 
 /**
- * The user of a `SpecificUser` level, among the active people read whole, by name (part 4k-2c, `SUPUESTO` 251): never a partial list, never an id as a
- * name. A user chosen that is no longer among them stays chosen, said as such, and is not sent (`issuesOf`); the person chooses another.
+ * The user configured in a `SpecificUser` level, among the active people read whole, by name (part 4k-2c, `SUPUESTO` 251 to 253): never a partial
+ * list, never an id as a name, and never a claim that the person may approve (comment 8268320770 of #605). A name another person shares is not chosen
+ * anew; the user a version kept, and one chosen that is no longer among them, stay chosen, said neutrally without their name, and only the kept one
+ * goes again as it is (`issuesOf`).
  */
 function PersonField({
   form,
   error,
   people,
   value,
+  kept,
 }: {
   form: UseFormReturn<RouteValues>;
   error?: string;
   people: People;
   value: string;
+  kept: string;
 }) {
   const { t } = useTranslation();
+  const texts = (key: 'reading' | 'failed' | 'unavailable') =>
+    t(($) => $.page.structure.routes.editor.people[key]);
   if (people.state !== 'complete') {
+    const refused = people.state === 'failed' || people.state === 'unavailable';
     return (
       <div className="flex flex-col gap-2" id={ids.optionalUserId} tabIndex={-1}>
         <p
-          className={people.state === 'failed' ? undefined : 'text-muted-foreground'}
-          role={people.state === 'failed' ? 'alert' : 'status'}
+          className={refused ? undefined : 'text-muted-foreground'}
+          role={refused ? 'alert' : 'status'}
         >
-          {people.state === 'failed'
-            ? t(($) => $.page.structure.routes.editor.people.failed)
-            : t(($) => $.page.structure.routes.editor.people.reading)}
+          {texts(refused ? (people.state as 'failed' | 'unavailable') : 'reading')}
         </p>
-        {people.state === 'failed' && (
+        {refused && (
           <div>
             <Button onClick={people.refresh} type="button" variant="outline">
               {t(($) => $.page.structure.routes.editor.people.retry)}
@@ -765,17 +784,56 @@ function PersonField({
     );
   }
 
-  const gone = value !== '' && !people.people.some((one) => samePerson(one.id, value));
+  const found = value === '' ? null : personOf(people, value);
+  const isKept = value !== '' && kept.toLowerCase() === value.toLowerCase();
+  // What is chosen now but cannot be said by its name: no longer among the active people, or with a name another one shares.
+  const marker =
+    value === '' || value.startsWith(HOMONYM)
+      ? null
+      : found === null
+        ? 'gone'
+        : !found.homonym
+          ? null
+          : isKept
+            ? 'keptHomonym'
+            : 'chosenHomonym';
+  const unique = people.people.filter((one) => !people.homonyms.has(one.id.toLowerCase()));
+  // One choice, disabled, for each name several people share: it is said, never offered.
+  const sharedNames = new Map<string, string>();
+  for (const one of people.people) {
+    const key = nameKey(one.displayName);
+    if (people.homonyms.has(one.id.toLowerCase()) && !sharedNames.has(key)) {
+      // The name as the first one writes it, without its extra spaces.
+      sharedNames.set(key, one.displayName.trim().replace(/\s+/gu, ' '));
+    }
+  }
+
+  const shared = [...sharedNames.entries()];
+  const description = [
+    t(($) => $.page.structure.routes.editor.people.help),
+    ...(marker === null
+      ? []
+      : [t(($) => $.page.structure.routes.editor.people.markerHelp[marker])]),
+    ...(shared.length === 0 ? [] : [t(($) => $.page.structure.routes.editor.people.homonymsHelp)]),
+  ].join(' ');
   return (
     <SelectField
+      description={description}
       empty={t(($) => $.page.structure.routes.editor.people.choose)}
       error={error}
       form={form}
       label={t(($) => $.page.structure.routes.editor.people.label)}
       name="optionalUserId"
       options={[
-        ...(gone ? [{ value, label: t(($) => $.page.structure.routes.editor.people.gone) }] : []),
-        ...people.people.map((one) => ({ value: one.id, label: one.displayName })),
+        ...(marker === null
+          ? []
+          : [{ value, label: t(($) => $.page.structure.routes.editor.people.marker[marker]) }]),
+        ...unique.map((one) => ({ value: one.id, label: one.displayName })),
+        ...shared.map(([key, name]) => ({
+          value: `${HOMONYM}${key}`,
+          label: t(($) => $.page.structure.routes.editor.people.homonym, { name }),
+          disabled: true,
+        })),
       ]}
     />
   );
@@ -903,6 +961,7 @@ function SelectField({
   empty,
   options,
   error,
+  description,
   required = true,
   onChange,
 }: {
@@ -910,15 +969,16 @@ function SelectField({
   name: TextName;
   label: string;
   empty: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; disabled?: boolean }[];
   error?: string;
+  description?: string;
   required?: boolean;
   onChange?: () => void;
 }) {
   const registered = form.register(name);
   const id = name in ids ? ids[name as Field] : `ruta-editor-${name}`;
   return (
-    <FormField error={error} id={id} label={label} required={required}>
+    <FormField description={description} error={error} id={id} label={label} required={required}>
       {(control) => (
         <select
           className={controlClasses}
@@ -931,7 +991,7 @@ function SelectField({
         >
           <option value="">{empty}</option>
           {options.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option disabled={option.disabled} key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
