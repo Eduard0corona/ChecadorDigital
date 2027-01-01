@@ -338,25 +338,33 @@ public sealed class LedgerTests(SqlServerFixture sql)
                         var elapsed = Stopwatch.StartNew();
                         using var done = new CancellationTokenSource();
                         watchers.Add(WatchSlowBatchAsync(diagnosis, database.ConnectionString, ordinal, () => Interlocked.Exchange(ref watched, 1) == 0, done.Token));
+                        // The watcher of a batch that fails before 10 s is cancelled too, so it never photographs a batch that is not slow nor takes the
+                        // single turn of watching (hallazgo 5115054772 de la revisión de #607).
                         try
                         {
-                            var result = await RunAsync(services, async (ledger, cancellationToken) =>
+                            try
                             {
-                                for (var n = first; n < first + 100; n++)
+                                var result = await RunAsync(services, async (ledger, cancellationToken) =>
                                 {
-                                    current = n;
-                                    await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
-                                }
+                                    for (var n = first; n < first + 100; n++)
+                                    {
+                                        current = n;
+                                        await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
+                                    }
 
-                                return 100;
-                            });
-                            result.IsSuccess.ShouldBeTrue();
+                                    return 100;
+                                });
+                                result.IsSuccess.ShouldBeTrue();
+                            }
+                            catch (Exception exception) when (LogSqlFailure(diagnosis, exception, [worker, batch, ordinal, started, current, elapsed.ElapsedMilliseconds], ref failures))
+                            {
+                            }
                         }
-                        catch (Exception exception) when (LogSqlFailure(diagnosis, exception, [worker, batch, ordinal, started, current, elapsed.ElapsedMilliseconds], ref failures))
+                        finally
                         {
+                            await done.CancelAsync();
                         }
 
-                        await done.CancelAsync();
                         diagnosis.Row("batch", worker, batch, ordinal, started, SystemClock.Instance.GetCurrentInstant(), elapsed.ElapsedMilliseconds);
                     }
                 },
