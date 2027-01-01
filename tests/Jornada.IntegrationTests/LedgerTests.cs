@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -312,25 +314,68 @@ public sealed class LedgerTests(SqlServerFixture sql)
         // 10 workers with 1,000 facts each, chained at the same time: per worker, 10 commands of 100 facts, like batches of an offline sync. The first fact of
         // a worker locks the key of its head while it does not exist (HOLDLOCK), until its command ends: short commands keep the wait of the other new
         // workers short.
-        await Task.WhenAll(employees.Select(employee => Task.Run(
-            async () =>
-            {
-                for (var batch = 0; batch < 10; batch++)
+        // Diagnosis of the intermittent timeout of this seeding (#606): each batch is written to sec006.txt in JORNADA_SQL_LOG_DIR, through the allowlist
+        // (batch: worker, batch, ordinal, start, end, duration; failure: also the phase and every error of the SqlException), and a read-only watcher looks
+        // once at the waits and locks of this database when a batch passes 10 s. Only counters reach the output of the test (finding 5114994206 of the review
+        // of #607). It only observes: the locks, the volume, the concurrency and the timeout are the same.
+        var diagnosis = DiagnosticFile.InLogFolder("sec006.txt");
+        diagnosis.Row("kind", "worker", "batch", "ordinal", "start", "end_or_n", "duration_ms", "phase", "number", "state", "class", "line", "frame", "frame_line");
+        var failures = 0;
+        var ordinals = 0;
+        var watched = 0;
+        var watchers = new ConcurrentBag<Task>();
+        try
+        {
+            await Task.WhenAll(employees.Select((employee, worker) => Task.Run(
+                async () =>
                 {
-                    var first = (batch * 100) + 1;
-                    var result = await RunAsync(services, async (ledger, cancellationToken) =>
+                    for (var batch = 0; batch < 10; batch++)
                     {
-                        for (var n = first; n < first + 100; n++)
+                        var first = (batch * 100) + 1;
+                        var ordinal = Interlocked.Increment(ref ordinals);
+                        var current = first;
+                        var started = SystemClock.Instance.GetCurrentInstant();
+                        var elapsed = Stopwatch.StartNew();
+                        using var done = new CancellationTokenSource();
+                        watchers.Add(WatchSlowBatchAsync(diagnosis, database.ConnectionString, ordinal, () => Interlocked.Exchange(ref watched, 1) == 0, done.Token));
+                        // The watcher of a batch that fails before 10 s is cancelled too, so it never photographs a batch that is not slow nor takes the
+                        // single turn of watching (hallazgo 5115054772 de la revisión de #607).
+                        try
                         {
-                            await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
+                            try
+                            {
+                                var result = await RunAsync(services, async (ledger, cancellationToken) =>
+                                {
+                                    for (var n = first; n < first + 100; n++)
+                                    {
+                                        current = n;
+                                        await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
+                                    }
+
+                                    return 100;
+                                });
+                                result.IsSuccess.ShouldBeTrue();
+                            }
+                            catch (Exception exception) when (LogSqlFailure(diagnosis, exception, [worker, batch, ordinal, started, current, elapsed.ElapsedMilliseconds], ref failures))
+                            {
+                            }
+                        }
+                        finally
+                        {
+                            await done.CancelAsync();
                         }
 
-                        return 100;
-                    });
-                    result.IsSuccess.ShouldBeTrue();
-                }
-            },
-            Cancellation)));
+                        diagnosis.Row("batch", worker, batch, ordinal, started, SystemClock.Instance.GetCurrentInstant(), elapsed.ElapsedMilliseconds);
+                    }
+                },
+                Cancellation)));
+        }
+        finally
+        {
+            await Task.WhenAll(watchers);
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"SEC-006 diagnosis: {ordinals} batches, {failures} SQL failures, watcher {(watched == 1 ? "ran" : "not needed")}, file {(diagnosis.Path is null ? "off" : "sec006.txt")}");
+        }
 
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
         {
@@ -545,6 +590,136 @@ public sealed class LedgerTests(SqlServerFixture sql)
         using var scope = TenantScope.Begin(tenant);
         await using var request = services.CreateAsyncScope();
         return await request.ServiceProvider.GetRequiredService<IIntegrityLedger>().GetEntryHashesAsync(employee, seqs, Cancellation);
+    }
+
+    /// <summary>
+    /// Writes to <paramref name="diagnosis"/> every error of the <see cref="SqlException"/> inside <paramref name="exception"/>, with the batch and its phase,
+    /// and returns false (the exception goes on as it was): the lookup of the head throws the SqlException itself; SaveChanges (the insert of the head or the
+    /// entry, a RangeI-N against a RangeS-U) wraps it in a DbUpdateException (finding 5114913923 of the review of #607).
+    /// </summary>
+    internal static bool LogSqlFailure(DiagnosticFile diagnosis, Exception exception, object?[] batch, ref int failures)
+    {
+        // Where in IntegrityLedger the failure came from, by the innermost frame of it in the trace (its method and line): the lookup of the head, the
+        // FindAsync after the lock and the begin/commit of the unit of work are told apart (hallazgo 5116324536 de la revisión de #607).
+        var (frame, frameLine) = LedgerFrame(exception);
+        var save = false;
+        for (Exception? inner = exception; inner is not null; inner = inner.InnerException)
+        {
+            save |= inner is Microsoft.EntityFrameworkCore.DbUpdateException;
+            if (inner is SqlException sql)
+            {
+                Interlocked.Increment(ref failures);
+                foreach (var error in sql.Errors.Cast<SqlError>())
+                {
+                    diagnosis.Row(["failure", .. batch, save ? "save" : frame is null ? "other" : "ledger", error.Number, error.State, error.Class, error.LineNumber,
+                        frame, frameLine]);
+                }
+
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The method and line of the innermost frame of IntegrityLedger in the trace of <paramref name="exception"/>, if any (an async method
+    /// shows as its state machine, whose name carries the method).</summary>
+    internal static (string? Method, int? Line) LedgerFrame(Exception exception)
+    {
+        foreach (var frame in new System.Diagnostics.StackTrace(exception, fNeedFileInfo: true).GetFrames())
+        {
+            var type = frame.GetMethod()?.DeclaringType;
+            if (type?.Name == "IntegrityLedger")
+            {
+                return (frame.GetMethod()!.Name, frame.GetFileLineNumber() is > 0 and var line ? line : null);
+            }
+
+            if (type?.DeclaringType?.Name == "IntegrityLedger" && type.Name.StartsWith('<') && type.Name.IndexOf('>', StringComparison.Ordinal) is > 1 and var end)
+            {
+                return (type.Name[1..end], frame.GetFileLineNumber() is > 0 and var line ? line : null);
+            }
+        }
+
+        return (null, null);
+    }
+
+    /// <summary>
+    /// If the batch has not ended after 10 s, and no other batch of the test was watched, reads once, with another connection, the requests, waiting tasks and
+    /// locks of this database, the schedulers and the operators of the plan of the blocked queries, as an allowlist projection, and writes them to
+    /// <paramref name="diagnosis"/>. Never throws.
+    /// </summary>
+    private static async Task WatchSlowBatchAsync(DiagnosticFile diagnosis, string connectionString, int ordinal, Func<bool> first, CancellationToken done)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), done);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!first())
+        {
+            return;
+        }
+
+        // Only numbers and identifiers, through the allowlist of SqlDiagnostics: never the text of a query, a parameter or a message.
+        string[] queries =
+        [
+            """
+            SELECT r.session_id, r.status, r.command, r.wait_type, r.wait_time, LEFT(r.wait_resource, CHARINDEX(':', r.wait_resource + ':') - 1) AS wait_resource_type,
+                r.blocking_session_id, r.cpu_time, r.total_elapsed_time
+            FROM sys.dm_exec_requests r WHERE r.database_id = DB_ID();
+            """,
+            """
+            SELECT w.session_id, w.exec_context_id, w.wait_duration_ms, w.wait_type, w.blocking_session_id
+            FROM sys.dm_os_waiting_tasks w JOIN sys.dm_exec_sessions s ON s.session_id = w.session_id WHERE s.database_id = DB_ID();
+            """,
+            """
+            SELECT scheduler_id, current_tasks_count, runnable_tasks_count, active_workers_count, work_queue_count, pending_disk_io_count, load_factor
+            FROM sys.dm_os_schedulers WHERE status = N'VISIBLE ONLINE';
+            """,
+            // Grouped, with its count: one row per lock would fill the 2 000 lines of sec006.txt with a batch of 100 facts per transaction and 10
+            // workers (3 KEY X per fact); last, so a truncation never hides the schedulers (hallazgo 5115816472 de la revisión de #607).
+            """
+            SELECT l.request_session_id, l.resource_type, REPLACE(l.request_mode, '-', '_') AS request_mode, l.request_status, l.request_owner_type,
+                OBJECT_NAME(p.object_id) AS object_name, i.name AS index_name, COUNT_BIG(*) AS locks
+            FROM sys.dm_tran_locks l
+            LEFT JOIN sys.partitions p ON p.hobt_id = l.resource_associated_entity_id
+            LEFT JOIN sys.indexes i ON i.object_id = p.object_id AND i.index_id = p.index_id
+            WHERE l.resource_database_id = DB_ID()
+            GROUP BY l.request_session_id, l.resource_type, l.request_mode, l.request_status, l.request_owner_type, p.object_id, i.name
+            ORDER BY l.request_session_id, locks DESC;
+            """,
+        ];
+        diagnosis.Row("watch", ordinal);
+        foreach (var query in queries)
+        {
+            diagnosis.Projected(await SqlDiagnostics.QueryAsync(connectionString, query, CancellationToken.None));
+        }
+
+        // The plan of the blocked lookups: its operators and the table and index each one reads (the XML stays in memory).
+        try
+        {
+            var (_, plans, truncated) = await SqlDiagnostics.ReadAsync(
+                connectionString,
+                """
+                SELECT r.session_id, CAST(p.query_plan AS nvarchar(max)) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_query_plan(r.plan_handle) p
+                WHERE r.database_id = DB_ID() AND r.blocking_session_id <> 0 AND p.query_plan IS NOT NULL;
+                """,
+                CancellationToken.None,
+                static plan => [.. SqlDiagnostics.PlanOperators(plan[0], (string)plan[1]!)],
+                maxRows: 20);
+            diagnosis.Projected(SqlDiagnostics.Table(
+                ["session_id", "physical_op", "logical_op", "table", "index"], plans.SelectMany(static operators => operators.Cast<object?[]>()), truncated));
+        }
+#pragma warning disable CA1031 // A diagnosis that fails must not fail the test.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            diagnosis.Projected(SqlDiagnostics.Failure(exception));
+        }
     }
 
     private static async Task<Result<int>> RunAsync(
