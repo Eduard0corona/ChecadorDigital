@@ -169,7 +169,32 @@ summary() {
   shown=$(grep -acE '^[[:space:]]*failed [^:]' "$work/summary" || true)
   if [ "$all" -gt "$shown" ]; then echo "failed lines not shown: $((all - shown))"; fi
   if [ "$partial" = 1 ] && [ "$all" -eq 0 ]; then echo "Cancelación sin ninguna prueba fallida en la salida parcial."; fi
+  slowest
   return 0
+}
+
+# Las pruebas más lentas (dotnet test con --output Detailed imprime cada una con su duración): solo el nombre (de una fila de [Theory], con
+# sus argumentos reemplazados por (…)) y los milisegundos, nunca otra cosa de la línea. Sirve para ver qué consume el presupuesto de tiempo
+# del job sin publicar la salida (main 7c5bdb11: 4 657 s de un límite de 4 699 s).
+slowest() {
+  local top=${DIAG_SLOWEST:-25}
+  grep -aE '^[[:space:]]*(passed|failed) [A-Za-z_][A-Za-z0-9_.+`]*(\(.*\))? \(([0-9]+h ?)?([0-9]+m ?)?([0-9]+s ?)?([0-9]+ms)?\)$' "$plain" \
+    | sed -E 's/^[[:space:]]*(passed|failed) ([A-Za-z_][A-Za-z0-9_.+`]*)(\(.*\))? \((.*)\)$/\2\t\3\t\4/' \
+    | awk -F '\t' '{
+        ms = 0; n = split($3, parts, " ")
+        for (i = 1; i <= n; i++) {
+          v = parts[i]
+          if (v ~ /ms$/) { sub(/ms$/, "", v); ms += v }
+          else if (v ~ /h$/) { sub(/h$/, "", v); ms += v * 3600000 }
+          else if (v ~ /m$/) { sub(/m$/, "", v); ms += v * 60000 }
+          else if (v ~ /s$/) { sub(/s$/, "", v); ms += v * 1000 }
+        }
+        printf "%d\t%s%s\n", ms, $1, ($2 == "" ? "" : "(…)")
+      }' \
+    | sort -t "$(printf '\t')" -k1,1nr | head -n "$top" > "$work/slowest" || true
+  [ -s "$work/slowest" ] || return 0
+  echo "Pruebas más lentas (ms):"
+  grep -avE "$marker" "$work/slowest" | awk -F '\t' '{ printf "  slowest %d %s\n", $1, $2 }'
 }
 
 echo "Resumen de las pruebas (solo líneas de la lista blanca; la salida completa no se publica):"

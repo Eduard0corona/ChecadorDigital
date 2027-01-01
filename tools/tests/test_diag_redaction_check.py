@@ -374,6 +374,25 @@ class RedactionCheckTests(unittest.TestCase):
         for wrong in ("notanumber", "stage=unknown", "extra=alphanumeric", "stage=x"):
             self.assertNotIn(wrong, result.stdout)
 
+    def test_the_slowest_tests_are_listed_by_name_and_milliseconds_only(self):
+        # dotnet test --output Detailed prints every passed test with its duration; the summary lists the slowest, never the arguments of a row.
+        self.output.write_text(
+            "passed Jornada.Tests.A.Fast (56ms)\n"
+            "passed Jornada.Tests.A.Slow(value: \"secret argument\") (1m 41s 100ms)\n"
+            "failed Jornada.Tests.A.Middle (2s 10ms)\n"
+            "passed Jornada.Tests.A.Long (1h 2m 3s 4ms)\n"
+            "  total: 4\n  failed: 1\n", encoding="utf-8")
+        result = self.run_check(tests_code=2)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("slowest ")]
+        self.assertEqual(lines, [
+            "slowest 3723004 Jornada.Tests.A.Long",
+            "slowest 101100 Jornada.Tests.A.Slow(…)",
+            "slowest 2010 Jornada.Tests.A.Middle",
+            "slowest 56 Jornada.Tests.A.Fast",
+        ])
+        self.assertNotIn("secret argument", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
