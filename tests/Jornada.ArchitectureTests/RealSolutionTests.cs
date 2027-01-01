@@ -351,8 +351,12 @@ public class RealSolutionTests
                 System.Reflection.FieldInfo field => [field.FieldType],
                 System.Reflection.MethodInfo method => [method.ReturnType, .. method.GetParameters().Select(static parameter => parameter.ParameterType)],
                 System.Reflection.ConstructorInfo constructor => constructor.GetParameters().Select(static parameter => parameter.ParameterType),
+                System.Reflection.EventInfo @event => [@event.EventHandlerType!],
                 _ => [],
             })
+            // What a type of the port inherits is exposed too: its base and its interfaces (with their generic arguments, as IEquatable<T>), so a base
+            // of Scheduling.Contracts outside the port cannot carry the context of a day in by inheritance (hallazgo 5114168802 de la revisión de #606).
+            .Concat(types.SelectMany(static type => type.GetInterfaces().Prepend(type.BaseType).OfType<Type>()))
             .SelectMany(Unwrap)
             .Where(static type => type.Assembly == typeof(Jornada.Modules.Scheduling.Contracts.SchedulingContracts).Assembly)
             .Select(static type => type.FullName)
