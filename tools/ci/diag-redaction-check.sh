@@ -85,7 +85,16 @@ for file in "$certified"/* "$legacy"/*; do
     if [ "$target" = "$snap_l" ]; then excluded=$((excluded + 1)); else irregular=$((irregular + 1)); fi
     continue
   fi
-  timeout 60s cp -P -- "$file" "$target/" 2> /dev/null || copies=$((copies + 1))
+  if ! timeout 60s cp -P -- "$file" "$target/" 2> /dev/null; then
+    # Un errorlog* que no se puede copiar (p. ej. ilegible para el runner) se excluye, como promete el encabezado; uno certificado falla
+    # cerrado (hallazgo 5115828794 de la revisión de #610). Lo que la copia fallida dejara a medias no se publica.
+    if [ "$target" = "$snap_l" ]; then
+      excluded=$((excluded + 1))
+      rm -rf -- "${target:?}/$name"
+    else
+      copies=$((copies + 1))
+    fi
+  fi
 done
 [ "$inventory" -eq 0 ] || failures+=("inventario:$inventory")
 [ "$irregular" -eq 0 ] || failures+=("no-regular:$irregular")
