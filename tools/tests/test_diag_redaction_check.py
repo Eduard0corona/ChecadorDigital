@@ -342,6 +342,22 @@ class RedactionCheckTests(unittest.TestCase):
         result = self.run_check(path=self._failing_cp("sec006.txt"))
         self.assert_nothing_published(result, code=4)
 
+    def test_a_non_shouldly_failure_shows_its_type_and_a_probe_line_but_never_a_message(self):
+        # The format of Microsoft.Testing.Platform for an exception that is not of Shouldly (checked locally), and a probe line of the test.
+        self.output.write_text(
+            "failed Jornada.Tests.SomeTests.Some_test (14ms)\n"
+            "  Xunit.MicrosoftTestingPlatform.XunitException: Microsoft.Data.SqlClient.SqlException : secret message\n"
+            "    at Jornada.Tests.SomeTests.Some_test() in /src/SomeTests.cs:8\n"
+            "  Standard output\n"
+            "    diagnosis-probe: stage=create; type=Microsoft.Data.SqlClient.SqlException; numbers=262\n"
+            "    diagnosis-probe: stage=x; note=secret message (with parentheses)\n"
+            "  total: 1\n  failed: 1\n", encoding="utf-8")
+        result = self.run_check(tests_code=2)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("  Microsoft.Data.SqlClient.SqlException\n", result.stdout)
+        self.assertIn("diagnosis-probe: stage=create; type=Microsoft.Data.SqlClient.SqlException; numbers=262", result.stdout)
+        self.assertNotIn("secret message", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

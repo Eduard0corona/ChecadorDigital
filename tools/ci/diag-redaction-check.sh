@@ -151,9 +151,12 @@ summary() {
   grep -aE '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*\(.*\)( \([0-9a-z .]+\))?$' "$plain" \
     | sed -E -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)( \([0-9a-z .]+\))$/\1(…)\3/' \
              -e 't' -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)$/\1(…)/' >> "$work/summary" || true
-  # El tipo de la excepción de una prueba que falló (Microsoft.Testing.Platform lo imprime como «Tipo : mensaje»): solo el tipo, nunca el mensaje.
-  grep -aE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.]*(Exception|Error) :' "$plain" \
-    | sed -E 's/^([[:space:]]*[A-Za-z_][A-Za-z0-9_.]*(Exception|Error)) :.*$/\1/' >> "$work/summary" || true
+  # El tipo de la excepción de una prueba que falló: solo el tipo, nunca el mensaje. Microsoft.Testing.Platform imprime «Tipo : mensaje» para las
+  # de Shouldly y «Xunit.MicrosoftTestingPlatform.XunitException: Tipo : mensaje» para las demás (verificado en local; en 9c273745 faltó el tipo).
+  grep -aE '^[[:space:]]*(Xunit\.MicrosoftTestingPlatform\.XunitException: )?[A-Za-z_][A-Za-z0-9_.]*(Exception|Error) :' "$plain" \
+    | sed -E 's/^([[:space:]]*)(Xunit\.MicrosoftTestingPlatform\.XunitException: )?([A-Za-z_][A-Za-z0-9_.]*(Exception|Error)) :.*$/\1\3/' >> "$work/summary" || true
+  # Las líneas de etapa que una prueba escribe a propósito (diagnosis-probe:), con un alfabeto cerrado: nombres de etapa, tipos y números.
+  grep -aE '^[[:space:]]*diagnosis-probe: [A-Za-z0-9_.=,;: -]{1,200}$' "$plain" >> "$work/summary" || true
   grep -avE "$marker" "$work/summary"
   # Cuántas líneas de resultado `failed` no pudo mostrar la lista blanca (un formato nuevo): solo el número, nunca la línea.
   local all shown
