@@ -24,6 +24,9 @@ output=$1 certified=$2 legacy=$3 snapshot=$4
 marker='DIAG-?SECRET-?[0-9a-f]{32}'
 allowed=' xevents.txt ring-buffers.txt sql-errors.txt wait-stats.txt server.txt sql-image.txt sec006.txt runner-load.txt '
 max_bytes=${DIAG_MAX_BYTES:-67108864}
+# La salida de dotnet test de toda la suite es más grande que un archivo del diagnóstico: su propio tope (en f9deb51f, con 64 MiB, el canario
+# no pudo leerla y no publicó nada).
+max_output_bytes=${DIAG_MAX_OUTPUT_BYTES:-1073741824}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 found=() failures=() partial=0 why="" excluded=0
@@ -35,13 +38,20 @@ done
 if [ -L "$snapshot" ]; then failures+=("snapshot-enlace"); fi
 
 # Un archivo regular (no enlace), dentro del tope de bytes.
-regular() { [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c %s -- "$1" 2> /dev/null || echo "$max_bytes")" -le "$max_bytes" ]; }
+# Con un segundo argumento, ese tope en vez de max_bytes. Deja en $why si falló por tamaño.
+regular() {
+  local limit=${2:-$max_bytes} size
+  [ ! -L "$1" ] && [ -f "$1" ] || { why="no-regular"; return 1; }
+  size=$(stat -c %s -- "$1" 2> /dev/null) || { why="stat"; return 1; }
+  [ "$size" -le "$limit" ] || { why="tamaño"; return 1; }
+}
 
 # 0 encontrado, 1 ausente, 2 inspección fallida (con el paso y su código en $why, nunca el contenido).
 inspect() {
   local rc
+  regular "$1" "${2:-}" || return 2
   why="lectura"
-  regular "$1" && [ -r "$1" ] || return 2
+  [ -r "$1" ] || return 2
   timeout 60s grep -qaE "$marker" "$1"; rc=$?
   [ "$rc" -eq 1 ] || { why="grep:$rc"; return $((rc == 0 ? 0 : 2)); }
   iconv -c -f UTF-16LE -t UTF-8 "$1" > "$work/even" 2> /dev/null; rc=$?
@@ -92,7 +102,7 @@ if [ -L "$output" ]; then
 elif [ -f "$output" ]; then
   sed -E -e $'s/\x1B\[[0-9;?]*[ -/]*[@-~]//g' -e $'s/\x1B\][^\x07]*(\x07|\x1B\\\\)//g' -e $'s/\r$//' "$output" > "$plain" || failures+=("sed:$?")
   for file in "$output" "$plain"; do
-    inspect "$file"
+    inspect "$file" "$max_output_bytes"
     case $? in 0) found+=("salida") ;; 2) failures+=("salida:$why") ;; esac
   done
 else
@@ -122,7 +132,7 @@ summary() {
   [ -s "$plain" ] || return 0
   grep -aE \
     -e '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*( \([0-9a-z .]+\))?$' \
-    -e '^[[:space:]]+at [A-Za-z_][A-Za-z0-9_.+<>`,]*\([A-Za-z0-9_.,<>` ]*\)( in [A-Za-z0-9_./-]+:line [0-9]+)?$' \
+    -e '^[[:space:]]+at [A-Za-z_][A-Za-z0-9_.+<>`,]*\([A-Za-z0-9_.,<>` ]*\)( in [A-Za-z0-9_./-]+:(line )?[0-9]+)?$' \
     -e '^[[:space:]]*(error|total|failed|succeeded|skipped): [0-9]+$' \
     -e '^[[:space:]]*duration: [0-9a-z ]+$' \
     "$plain" > "$work/summary"
@@ -130,6 +140,9 @@ summary() {
   grep -aE '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*\(.*\)( \([0-9a-z .]+\))?$' "$plain" \
     | sed -E -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)( \([0-9a-z .]+\))$/\1(…)\3/' \
              -e 't' -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)$/\1(…)/' >> "$work/summary" || true
+  # El tipo de la excepción de una prueba que falló (Microsoft.Testing.Platform lo imprime como «Tipo : mensaje»): solo el tipo, nunca el mensaje.
+  grep -aE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.]*(Exception|Error) :' "$plain" \
+    | sed -E 's/^([[:space:]]*[A-Za-z_][A-Za-z0-9_.]*(Exception|Error)) :.*$/\1/' >> "$work/summary" || true
   grep -avE "$marker" "$work/summary"
   # Cuántas líneas de resultado `failed` no pudo mostrar la lista blanca (un formato nuevo): solo el número, nunca la línea.
   local all shown

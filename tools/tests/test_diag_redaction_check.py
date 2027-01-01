@@ -268,6 +268,30 @@ class RedactionCheckTests(unittest.TestCase):
         self.assert_nothing_published(result, code=4)
         self.assertIn("no-regular:", result.stdout)
 
+    def test_the_output_has_its_own_byte_limit(self):
+        # f9deb51f: the output of the whole suite is bigger than a file of the diagnosis; with one limit for both the canary could not read it.
+        env = {**os.environ, "TESTS_CODE": "2", "DIAG_MAX_BYTES": str(len(FILLER) * 3)}
+        self.output.write_text(SUITE + FILLER * 4, encoding="utf-8")
+        args = ["bash", str(SCRIPT), str(self.output), str(self.certified), str(self.legacy), str(self.snapshot)]
+        result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=30, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=30, env={**env, "DIAG_MAX_OUTPUT_BYTES": "1024"})
+        self.assert_nothing_published(result, code=4)
+        self.assertIn("salida:tamaño", result.stdout)
+
+    def test_a_failure_shows_the_exception_type_and_the_frames_of_mtp_without_the_message(self):
+        # The format of Microsoft.Testing.Platform (checked locally): frames end in ":5", not ":line 5"; the type comes before its message.
+        self.output.write_text(
+            "failed Jornada.Tests.SomeTests.Some_test (139ms)\n"
+            f"  Shouldly.ShouldAssertException : public void Some_test {self.marker.replace('-', '')} secret message\n"
+            "    at Jornada.Tests.SomeTests.Some_test() in /home/u/tests/SomeTests.cs:5\n"
+            "  total: 1\n  failed: 1\n", encoding="utf-8")
+        result = self.run_check(tests_code=2)
+        self.assertIn("Shouldly.ShouldAssertException", result.stdout)
+        self.assertIn("at Jornada.Tests.SomeTests.Some_test() in /home/u/tests/SomeTests.cs:5", result.stdout)
+        self.assertNotIn("secret message", result.stdout)
+        self.assert_nothing_published(result)  # the marker is in the output: code 3
+
 
 if __name__ == "__main__":
     unittest.main()
