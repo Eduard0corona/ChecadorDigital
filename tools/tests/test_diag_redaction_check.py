@@ -72,6 +72,24 @@ class RedactionCheckTests(unittest.TestCase):
         self.output.write_text(f"  failed Jornada.{self.marker.replace('-', '')}.Test (1s)\n" + SUITE, encoding="utf-8")
         self.assert_nothing_published(self.run_check())
 
+    def test_a_failed_theory_row_shows_the_method_without_its_arguments(self):
+        self.output.write_text(
+            f'  failed Jornada.Tests.WorkdayTests.Calcula(kind: "Nocturna", note: "{self.marker}") (12ms)\n'
+            '  failed Jornada.Tests.WorkdayTests.Sin_duracion(x: 1)\n' + SUITE, encoding="utf-8")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("failed Jornada.Tests.WorkdayTests.Calcula(…) (12ms)", result.stdout)
+        self.assertIn("failed Jornada.Tests.WorkdayTests.Sin_duracion(…)", result.stdout)
+        self.assertNotIn("Nocturna", result.stdout)
+        self.assertNotIn(self.marker, result.stdout + result.stderr)
+
+    def test_a_clean_theory_row_is_printed_without_its_arguments(self):
+        self.output.write_text('  failed Jornada.Tests.WorkdayTests.Calcula(kind: "Nocturna") (12ms)\n' + SUITE, encoding="utf-8")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("failed Jornada.Tests.WorkdayTests.Calcula(…) (12ms)", result.stdout)
+        self.assertNotIn("Nocturna", result.stdout)
+
     def test_an_uncertified_file_that_does_not_decode_is_excluded_not_taken_as_clean(self):
         (self.legacy / "errorlog.2").write_bytes(b"\x00\xd8\x41")  # un sustituto UTF-16 sin pareja y un byte suelto
         result = self.run_check()

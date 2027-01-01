@@ -46,6 +46,10 @@ summary() {
     -e '^[[:space:]]*(total|failed|succeeded|skipped): [0-9]+$' \
     -e '^[[:space:]]*duration: [0-9a-z ]+$' \
     "$output" > "$work/summary"
+  # Filas de una [Theory]: el nombre del método sí, los argumentos nunca (podrían traer datos); se reemplazan por (…).
+  grep -aE '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*\(.*\)( \([0-9a-z .]+\))?$' "$output" \
+    | sed -E -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)( \([0-9a-z .]+\))$/\1(…)\3/' \
+             -e 't' -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)$/\1(…)/' >> "$work/summary" || true
   grep -avE "$marker" "$work/summary"
   return 0
 }
