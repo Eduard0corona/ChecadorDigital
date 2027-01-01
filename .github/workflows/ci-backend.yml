@@ -142,7 +142,15 @@ jobs:
       - name: Redacción del diagnóstico (marcador sintético)
         if: always()
         run: |
-          if grep -rIlE 'DIAG-?SECRET-?[0-9a-f]{32}' "$RUNNER_TEMP/sql-errorlog" "$RUNNER_TEMP/test-output.txt" 2>/dev/null; then
+          # Los errorlog* se copian crudos y SQL Server los escribe en UTF-16LE: grep los tomaría como binarios. Se buscan convertidos a UTF-8
+          # (hallazgo 5114898075 de la revisión de #607); el resto de la carpeta y la salida de las pruebas, tal cual.
+          marker='DIAG-?SECRET-?[0-9a-f]{32}'
+          found=0
+          for f in "$RUNNER_TEMP"/sql-errorlog/errorlog*; do
+            [ -f "$f" ] || continue
+            if iconv -f UTF-16LE -t UTF-8 "$f" 2>/dev/null | grep -qE "$marker" || grep -qaE "$marker" "$f"; then found=1; fi
+          done
+          if [ "$found" = 1 ] || grep -rIlE "$marker" "$RUNNER_TEMP/sql-errorlog" "$RUNNER_TEMP/test-output.txt" 2>/dev/null; then
             rm -rf "$RUNNER_TEMP/sql-errorlog"
             echo "::error::El marcador sintético del diagnóstico llegó a la salida de las pruebas o al artefacto: se omite la evidencia."
             exit 1

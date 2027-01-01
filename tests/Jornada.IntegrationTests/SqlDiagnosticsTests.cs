@@ -125,12 +125,15 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             await using var holding = (SqlTransaction)await holder.BeginTransactionAsync(Cancellation);
             await ExecuteAsync(holder, $"EXEC (N'UPDATE dbo.Probe SET Note = N''{marker}'' WHERE Id = 1; /* {marker} */');", holding);
             await using var waiter = await OpenAsync(connectionString);
-            await ExecuteAsync(waiter, "SET LOCK_TIMEOUT 60000;");
+            await ExecuteAsync(waiter, "SET LOCK_TIMEOUT 150000;"); // longer than the waiting loop below (at most 100 s), so the block outlives it
             var blocked = ExecuteAsync(waiter, $"EXEC (N'SELECT Note FROM dbo.Probe WHERE Id = 1; /* {marker} */');");
 
             IReadOnlyDictionary<string, string> files = new Dictionary<string, string>();
             var (sawError, sawBlock) = (false, false);
-            for (var attempt = 0; attempt < 30 && !(sawError && sawBlock); attempt++)
+            // Bounded by time, well inside the LOCK_TIMEOUT of the waiter: if the events never come, the assertions below say so (and still check
+            // the redaction of what was exported) instead of the 1222 of the waiter (hallazgo 5114901134 de la revisión de #607).
+            var until = DateTime.UtcNow.AddSeconds(100);
+            while (DateTime.UtcNow < until && !(sawError && sawBlock))
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
                 files = await sql.CollectDiagnosticsAsync(Cancellation);
@@ -140,7 +143,6 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             }
 
             await holding.RollbackAsync(Cancellation);
-            await blocked;
 
             // The evidence is exported (and written to the output of the test), but neither the marker nor any text of the batches.
             foreach (var (file, text) in files)
@@ -153,6 +155,9 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             sawError.ShouldBeTrue("the diagnosis saw the error of class 17");
             sawBlock.ShouldBeTrue("the diagnosis saw the blocked process");
             files["sql-errors.txt"].ShouldContain("\t50000\t");
+
+            // Only now the waiter: the holder rolled back, so its SELECT ends (after the redaction and the events were checked).
+            await blocked;
         }
         finally
         {
@@ -241,7 +246,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;
-        command.CommandTimeout = 90;
+        command.CommandTimeout = 180;
         await command.ExecuteNonQueryAsync(Cancellation);
     }
 }
