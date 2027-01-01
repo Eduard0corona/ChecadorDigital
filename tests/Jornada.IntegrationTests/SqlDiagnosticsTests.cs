@@ -192,7 +192,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             while (waiting.Elapsed < TimeSpan.FromSeconds(100) && !(sawError && sawBlock))
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
-                files = await sql.CollectDiagnosticsAsync(since.AddSeconds(-1), Cancellation);
+                files = await sql.CollectDiagnosticsAsync(Cancellation);
                 var events = files["xevents.txt"].Split('\n').Select(static line => line.Split('\t')).ToList();
                 counts = EventCounts(events, Since, database, holderSpid, waiterSpid);
                 sawError = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "error_reported" && cells[2] == "50000" && cells[3] == "17"
@@ -200,12 +200,6 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 sawBlock = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "blocked_process_report" && cells[7] == database
                     && cells[10] == waiterSpid && cells[13] == holderSpid);
             }
-
-            // The same read without the filter by time, once: tells a filter that leaves everything out from a session that captured nothing (job
-            // diagnostico-sql of 97f55b22: the filtered read had no event at all).
-            var unfiltered = (await sql.CollectDiagnosticsAsync(cancellationToken: Cancellation))["xevents.txt"].Split('\n')
-                .Select(static line => line.Split('\t')).Where(static cells => cells.Length > 14 && cells[1] != "event").ToList();
-            counts += $",all:{unfiltered.Count},allsince:{unfiltered.Count(cells => Since(cells[0]))},allerr:{unfiltered.Count(static cells => cells[1] == "error_reported")}";
 
             stage = "rollback";
             await holding.RollbackAsync(Cancellation);
@@ -289,7 +283,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
             error.Number.ShouldBe(50000);
 
             // A failed query is said in its file, without throwing; a failed save keeps the teardown, which removes the session.
-            var files = await sql.CollectDiagnosticsAsync(cancellationToken: Cancellation);
+            var files = await sql.CollectDiagnosticsAsync(Cancellation);
             files["wait-stats.txt"].ShouldStartWith("diagnostic query failed: InvalidOperationException");
             await sql.FinishDiagnosticsAsync(folder, session, configuration: null);
             SqlDiagnostics.Fault.Value = null;
