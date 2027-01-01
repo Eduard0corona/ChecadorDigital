@@ -352,7 +352,7 @@ class RedactionCheckTests(unittest.TestCase):
             "    diagnosis-probe: stage=create-database; type=Microsoft.Data.SqlClient.SqlException; numbers=262:14,5701:0\n"
             "    diagnosis-probe: stage=x; note=secret message (with parentheses)\n"
             "    diagnosis-probe: stage=waiter; type=Microsoft.Data.SqlClient.SqlException; numbers=-2:11\n"
-            "    diagnosis-probe: stage=assert; type=Shouldly.ShouldAssertException; numbers=; counts=ev:12,err:3,err50000:1,errdb:2\n"
+            "    diagnosis-probe: stage=assert; type=Shouldly.ShouldAssertException; numbers=; counts=ev:12,err:3,err50000:1,errdb:2,all:40,allsince:0,allerr:7\n"
             "    diagnosis-probe: stage=assert; type=Shouldly.ShouldAssertException; numbers=; counts=text:1\n"
             "    diagnosis-probe: stage=assert; type=Shouldly.ShouldAssertException; numbers=; counts=ev:abc\n"
             "    diagnosis-probe: stage=prepare; type=System.Exception; numbers=notanumber\n"
@@ -367,7 +367,7 @@ class RedactionCheckTests(unittest.TestCase):
         # A client error has a negative number (the timeout is -2, class 11): its line is published (hallazgo 5116322288 de la revisión de #607).
         self.assertIn("diagnosis-probe: stage=waiter; type=Microsoft.Data.SqlClient.SqlException; numbers=-2:11\n", result.stdout)
         # Counters with keys of the closed list and numbers only are published; any other key or value is not.
-        self.assertIn("counts=ev:12,err:3,err50000:1,errdb:2\n", result.stdout)
+        self.assertIn("counts=ev:12,err:3,err50000:1,errdb:2,all:40,allsince:0,allerr:7\n", result.stdout)
         self.assertNotIn("counts=text", result.stdout)
         self.assertNotIn("ev:abc", result.stdout)
         # A line of another shape is never published, even with harmless alphanumeric text (recomendación 8279766873).
