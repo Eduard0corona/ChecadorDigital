@@ -121,7 +121,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
     /// </summary>
     private static string EventCounts(List<string[]> events, Func<string, bool> since, string database, string holderSpid, string waiterSpid)
     {
-        var rows = events.Where(static cells => cells.Length > 14).ToList();
+        var rows = events.Where(static cells => cells.Length > 14 && cells[1] != "event").ToList();
         var errors = rows.Where(static cells => cells[1] == "error_reported").ToList();
         var blocks = rows.Where(static cells => cells[1] == "blocked_process_report").ToList();
         return string.Join(",",
@@ -200,6 +200,12 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
                 sawBlock = events.Any(cells => cells.Length > 14 && Since(cells[0]) && cells[1] == "blocked_process_report" && cells[7] == database
                     && cells[10] == waiterSpid && cells[13] == holderSpid);
             }
+
+            // The same read without the filter by time, once: tells a filter that leaves everything out from a session that captured nothing (job
+            // diagnostico-sql of 97f55b22: the filtered read had no event at all).
+            var unfiltered = (await sql.CollectDiagnosticsAsync(cancellationToken: Cancellation))["xevents.txt"].Split('\n')
+                .Select(static line => line.Split('\t')).Where(static cells => cells.Length > 14 && cells[1] != "event").ToList();
+            counts += $",all:{unfiltered.Count},allsince:{unfiltered.Count(cells => Since(cells[0]))},allerr:{unfiltered.Count(static cells => cells[1] == "error_reported")}";
 
             stage = "rollback";
             await holding.RollbackAsync(Cancellation);
@@ -306,7 +312,7 @@ public sealed class SqlDiagnosticsTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("Diagnostico", "BLK-F0-004")]
-    public void A_failure_without_a_frame_of_the_ledger_is_told_apart_from_one_in_it()
+    public void A_failure_that_never_went_through_the_ledger_has_no_frame_of_it()
     {
         // A failure that never went through IntegrityLedger (the begin or the commit of the unit of work) has no frame of it: phase other, not the lookup.
         Exception thrown;

@@ -159,7 +159,7 @@ summary() {
   # número:clase, con número negativo para los del cliente como el timeout -2 (recomendación técnica del asistente autorizado por Eduardo, comentario 8279766873). Una línea de otra forma no se publica.
   local stages='fixture-active|create-database|prepare|error|block|wait-events|rollback|assert|waiter|drop-database'
   # Contadores opcionales, solo números con claves de una lista cerrada: cuántos eventos pasan cada filtro de la prueba (nunca su texto).
-  local keys='ev|err|err50000|errdb|errspid|errsince|blk|blkdb|blkspids'
+  local keys='ev|err|err50000|errdb|errspid|errsince|blk|blkdb|blkspids|all|allsince|allerr'
   grep -aE "^[[:space:]]*diagnosis-probe: stage=($stages); type=[A-Za-z_][A-Za-z0-9_.]{0,199}; numbers=(-?[0-9]{1,6}:[0-9]{1,2}(,-?[0-9]{1,6}:[0-9]{1,2}){0,15})?(; counts=($keys):[0-9]{1,7}(,($keys):[0-9]{1,7}){0,15})?\$" \
     "$plain" >> "$work/summary" || true
   grep -avE "$marker" "$work/summary"
