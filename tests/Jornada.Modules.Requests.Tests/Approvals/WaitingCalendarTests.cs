@@ -174,16 +174,19 @@ public sealed class WaitingCalendarTests
             .ReadAsync(Manager(M), opened, Duration.FromHours(4), Token);
         var aDayMissing = await Reader(new Calendar(date => Working(date, MexicoCity, (9, 18)), tamper: static days => [.. days.Skip(1)]), fallbacks, log)
             .ReadAsync(Manager(M), opened, Duration.FromHours(4), Token);
+        // The same count with a date repeated and one missing (hallazgo 5115388736 de la revisión de #609): the dates are checked, not only the count.
+        var aDateRepeated = await Reader(new Calendar(date => Working(date, MexicoCity, (9, 18)), tamper: static days => [days[0], days[0], .. days.Skip(2)]), fallbacks, log)
+            .ReadAsync(Manager(M), opened, Duration.FromHours(4), Token);
         var control = await Reader(new Calendar(date => Working(date, MexicoCity, (9, 18))), fallbacks, log).ReadAsync(Manager(M), opened, Duration.FromHours(4), Token);
 
-        new[] { unknown, notPlacedByOrganization, notOfTzdb, aDayMissing }.ShouldAllBe(hours => hours == WaitingHours.Unknown);
+        new[] { unknown, notPlacedByOrganization, notOfTzdb, aDayMissing, aDateRepeated }.ShouldAllBe(hours => hours == WaitingHours.Unknown);
         control.Status.ShouldBe(WaitingStatus.Known);
         fallbacks.OfTenant.ShouldBeEmpty("an unknown approver never takes the fallback of the tenant");
         Should.Throw<InvalidOperationException>(() => unknown.BusinessHoursOf());
 
         // One bounded warning each, with its reason and no id (D26).
-        log.Entries.Select(static entry => (entry.Id, entry.Level)).ShouldBe(Enumerable.Repeat((1919, LogLevel.Warning), 4));
-        log.Entries.Select(static entry => entry.Values["Gap"]).ShouldBe([WaitingGap.NotProved, WaitingGap.NotCoherent, WaitingGap.NotCoherent, WaitingGap.NotCoherent]);
+        log.Entries.Select(static entry => (entry.Id, entry.Level)).ShouldBe(Enumerable.Repeat((1919, LogLevel.Warning), 5));
+        log.Entries.Select(static entry => entry.Values["Gap"]).ShouldBe([WaitingGap.NotProved, WaitingGap.NotCoherent, WaitingGap.NotCoherent, WaitingGap.NotCoherent, WaitingGap.NotCoherent]);
         log.Entries.ShouldAllBe(entry => !entry.Message.Contains(M.ToString(), StringComparison.OrdinalIgnoreCase) && entry.Values.Count == 2);
     }
 
