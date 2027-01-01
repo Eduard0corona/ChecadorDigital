@@ -27,11 +27,21 @@ class BudgetTests(unittest.TestCase):
         return result, time.monotonic() - started
 
     def test_a_budget_of_zero_or_less_never_runs_the_tests_and_fails(self):
-        for left, reserve, grace in ((0, 0, 0), (-100, 0, 0), (10, 5, 5)):
+        for left, reserve, grace in ((1, 0, 1), (-100, 0, 1), (10, 5, 5)):
             with self.subTest(left=left, reserve=reserve, grace=grace):
                 result, _ = self.run_budget(left, "touch", str(self.ran), reserve=reserve, grace=grace)
                 self.assertEqual(result.returncode, 98, result.stdout)
                 self.assertIn("Presupuesto agotado antes de las pruebas", result.stdout)
+                self.assertFalse(self.ran.exists() or self.output.exists())
+
+    def test_invalid_parameters_or_a_grace_of_zero_never_run_the_tests(self):
+        deadline = str(int(time.time()) + 60)
+        for reserve, grace in (("0", "0"), ("0", ""), ("x", "1"), ("0", "-1"), ("0", "1.5")):
+            with self.subTest(reserve=reserve, grace=grace):
+                result = subprocess.run(["bash", str(SCRIPT), deadline, reserve, grace, str(self.output), "touch", str(self.ran)],
+                                        capture_output=True, text=True, check=False, timeout=30)
+                self.assertEqual(result.returncode, 98, result.stdout + result.stderr)
+                self.assertIn("Parámetros inválidos del presupuesto", result.stdout)
                 self.assertFalse(self.ran.exists() or self.output.exists())
 
     def test_the_real_code_and_the_output_of_the_tests_are_kept(self):
