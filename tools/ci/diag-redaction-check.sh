@@ -170,8 +170,28 @@ summary() {
   if [ "$all" -gt "$shown" ]; then echo "failed lines not shown: $((all - shown))"; fi
   if [ "$partial" = 1 ] && [ "$all" -eq 0 ]; then echo "Cancelación sin ninguna prueba fallida en la salida parcial."; fi
   slowest
+  classes
   assemblies
   return 0
+}
+
+# La suma por clase de prueba, sobre las mismas filas ya proyectadas por slowest() (nombre y ms; nunca los argumentos): la clase es el nombre
+# sin el último segmento. En xUnit cada clase es su propia colección por omisión y sus pruebas corren en serie, así que la suma aproxima lo que
+# tarda la clase, sin su fixture ni la espera por hilos; no es tiempo de pared del job (recomendación técnica del asistente autorizado por
+# Eduardo, comentario 8285320681; decisión del dueño: medir por clase antes de repartir).
+classes() {
+  [ -s "$work/slowest" ] || return 0
+  awk -F '\t' '{
+      n = $2; sub(/\(…\)$/, "", n)
+      if (!match(n, /\.[^.]+$/)) next
+      c = substr(n, 1, RSTART - 1); ms[c] += $1; count[c]++
+    } END { for (c in ms) printf "%d\t%s\t%d\n", ms[c], c, count[c] }' "$work/slowest" \
+    | grep -avE "$marker" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$work/classes" || true
+  [ -s "$work/classes" ] || return 0
+  local total
+  total=$(wc -l < "$work/classes" | tr -d ' ')
+  echo "Clases (suma de duraciones de sus pruebas, ms; en serie dentro de la clase, sin fixture; no es tiempo de pared): $total clases$([ "$total" -gt 40 ] && echo ', se muestran 40')$([ "$partial" = 1 ] && echo '; parcial: solo las pruebas que terminaron')."
+  head -n 40 "$work/classes" | awk -F '\t' '{ printf "  class %d %s %d\n", $1, $2, $3 }'
 }
 
 # El tiempo de pared de cada ensamblado de pruebas, como lo imprime Microsoft.Testing.Platform al cerrarlo («<ruta>/<Nombre>.dll (<tfm>|<arq>)

@@ -469,6 +469,33 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertIn("cierres leídos 60, omitidos 1, se muestran 50", result.stdout)  # the row with the marker is dropped and counted
         self.assertNotIn("/p/", result.stdout)
 
+    def test_the_time_of_each_class_is_the_sum_of_its_tests_by_name_only(self):
+        # Decisión del dueño: medir por clase antes de repartir las pruebas de integración (recomendación 8285320681).
+        secret = self.marker.replace("-", "")
+        result, _, _ = self._slowest(
+            "passed Jornada.IntegrationTests.StructureEndpointsTests.RF_ADM_007_a (2m 4s)\n"
+            "passed Jornada.IntegrationTests.StructureEndpointsTests.RF_ADM_015(day: \"secret\\t1h\") (30s 500ms)\n"
+            "failed Jornada.IntegrationTests.LedgerTests.Chains (1m)\n"
+            "passed Jornada.Repo.Tests.Outer+Inner.Case (5s)\n"
+            f"passed Jornada.{secret}Tests.Case (3h)\n"
+            "passed Jornada.IntegrationTests.LedgerTests.Unknown (about an hour)\n"
+            "passed NoNamespace (1s)\n", tests_code=2)
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("class ")]
+        self.assertEqual(lines, [
+            "class 154500 Jornada.IntegrationTests.StructureEndpointsTests 2",
+            "class 60000 Jornada.IntegrationTests.LedgerTests 1",
+            "class 5000 Jornada.Repo.Tests.Outer+Inner 1"])
+        self.assertIn("3 clases.", result.stdout)
+        self.assertNotIn("day:", result.stdout)  # the arguments of a Theory row never reach the class
+        self.assertNotIn(secret, result.stdout)
+
+    def test_the_class_list_is_bounded_and_says_when_it_is_partial(self):
+        rows = "".join(f"passed Jornada.T.C{n:02d}.M (1s)\n" for n in range(1, 46))
+        result, _, _ = self._slowest(rows, tests_code=124)
+        lines = [line for line in result.stdout.splitlines() if line.strip().startswith("class ")]
+        self.assertEqual(len(lines), 40)
+        self.assertIn("45 clases, se muestran 40; parcial: solo las pruebas que terminaron.", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
