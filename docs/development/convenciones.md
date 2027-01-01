@@ -110,6 +110,44 @@ Reglas que el CI hace cumplir y que conviene conocer antes de abrir el PR:
 - **Acciones de GitHub fijadas por SHA** de commit (con el número de versión en un comentario); Dependabot actualiza ambos.
 - **Presupuesto de tiempo:** el CI de un PR vacío debe tardar ≤ 8 min (criterio de terminado de BLK-F0-001); el gate de fase F0 → F1 pide ≤ 15 min (p50).
 
+### 6.1 Diagnóstico de SQL Server cuando falla `Backend` (#541, #606)
+
+Solo observa: no cambia candados, tiempos, reintentos, pruebas ni código de producción. Todo queda en el artefacto `sql-errorlog` (7 días), que se sube solo si el job falla. Las bases son sintéticas.
+
+**Sin secretos.** El lote que firma los procedimientos de `retention` (`RetentionProceduresReader.CreateAndSign`) lleva una contraseña aleatoria en SQL dinámico, y los eventos, el XML de bloqueos y deadlocks, los planes, `inputbuf`, `sql_text` y los mensajes de error pueden traerlo. Por eso nada de eso sale crudo: `SqlDiagnostics` lo lee en memoria y exporta solo una proyección con lista blanca. Cada celda debe ser un número, una hora UTC, un código hexadecimal corto o un identificador; cualquier otra se reemplaza por `[omitted]` y se cuenta. De los errores salen `Number`, `State`, `Class` y `LineNumber`, nunca el mensaje.
+
+| Archivo | Quién lo escribe | Qué tiene |
+|---|---|---|
+| `errorlog*` | `SqlServerFixture.DisposeAsync` (#541) | log de errores del servidor: caídas del contenedor, `kill state`, `RESTORE` abortado |
+| `xevents.txt` | sesión `JornadaDiagnostics` (`SqlServerFixture.Diagnostics.cs`) | por evento: hora, tipo, número, severidad, estado, duración, modo de candado, base, objeto, índice, `spid` bloqueado y bloqueador, espera y `tsql_frames` (nivel y línea de cada marco del lote, sin texto). Eventos: `blocked_process_report` (más de 10 s), `xml_deadlock_report`, `attention` (el cliente expiró) y `error_reported` 15000–15999 o severidad ≥ 17 |
+| `ring-buffers.txt` | ídem | `RING_BUFFER_SECURITY_ERROR` y `RING_BUFFER_EXCEPTION`: `spid`, error, severidad, estado, `ErrorCode` y nombres de API |
+| `sql-errors.txt` | ídem (excepciones de primera oportunidad) | cada `SqlException` de clase ≥ 17, de número 15000–15999 o lanzada bajo `RetentionProceduresReader`, en cada marco de nuestro código que la relanza (`Tipo_Método` y línea de C#), con todos sus errores |
+| `wait-stats.txt`, `server.txt`, `sql-image.txt` | ídem y el CI | top 30 de `sys.dm_os_wait_stats`, versión y CU del servidor, imagen y *digest* |
+| `runner-load.txt` | paso "Muestreador de carga del runner" | cada 10 s: hora UTC, `uptime`, `vmstat` y, de `docker stats`, solo CPU, memoria, E/S y procesos. `nproc` y `lscpu` quedan en el log del paso |
+
+**SEC-006** escribe en la salida de la prueba, que se imprime cuando falla:
+- cada lote de la siembra (trabajador, lote, ordinal, inicio, fin y duración);
+- si un lote expira, todos los errores del `SqlException`, la fase y el ordinal;
+- una sola vez, si un lote pasa de 10 s: `dm_exec_requests`, `dm_os_waiting_tasks` y `dm_tran_locks` de su base (con objeto e índice), `dm_os_schedulers` y los operadores del plan bloqueado (operador, tabla e índice).
+
+**TST-066: cómo leer la fase.** En `sql-errors.txt`, la línea de C# del marco `RetentionProceduresReader_SignAsync` dice qué lote falló (el de `CreateAndSign` u otro). En `xevents.txt`, `tsql_frames` da la línea del lote externo: la 2 es `CREATE CERTIFICATE`, las siguientes `CREATE USER`, `REVOKE` y los `GRANT`, luego un `ADD SIGNATURE` por procedimiento y la última `REMOVE PRIVATE KEY`. No se declara ninguna causa. Si hace falta más precisión, se propone, en un PR aparte, etiquetar las sentencias del lote en `src/`.
+
+**Solo la instancia efímera.** La sesión y `blocked process threshold` se activan solo si el servidor se identifica como el contenedor que la fixture creó (`MachineName` = id del contenedor, y no es Azure SQL). Se filtran a las bases de usuario, que en ese contenedor solo son las de las pruebas, con 4 archivos de 20 MB como máximo. La sesión se quita y la configuración se restaura al terminar, incluso si la suite falla. No se da ningún privilegio nuevo al host de la aplicación.
+
+**Pruebas del diagnóstico** (`SqlDiagnosticsTests`, en la suite normal, así que corren en el CI de cada PR):
+- **Reproducción controlada (< 1 s).** En una tabla sintética vacía con la clave de `ChainHead`, la primera búsqueda de una cabeza queda abierta como barrera. La segunda, de otra cabeza, espera `LCK_M_RS_U`; antes de liberar, se comprueba `KEY RangeS_U` concedido y en espera. Con las dos cabezas ya existentes, no hay candado de rango ni espera. Usa `LOCK_TIMEOUT` de 5 s y hace rollback y borra la base.
+- **Redacción, en memoria.** Eventos, *ring buffers* y planes con un marcador `DIAG-SECRET-<guid>`: la proyección conserva los números y nunca el marcador.
+- **Redacción, de punta a punta (unos 20 s).** Un error de clase 17 y un bloqueo de más de 10 s en SQL dinámico con el marcador: el diagnóstico debe verlos, y ni el marcador ni el texto del lote deben aparecer en la proyección. Después, el paso "Redacción del diagnóstico" busca el marcador en la salida de `dotnet test` y en el artefacto. Si lo encuentra, borra la evidencia antes de subirla y falla el job.
+
+**Carga.** La instrumentación puede alterar un poco los tiempos, y se acota así:
+- los eventos son raros y filtrados, con latencia de despacho de 5 s;
+- el informe de bloqueos lo genera el monitor de candados, que ya corre cada 5 s;
+- la traza de excepciones solo construye la pila de C# de las `SqlException`;
+- el vigilante de SEC-006 solo consulta a partir de 10 s, y una vez;
+- el muestreador corre cada 10 s fuera de SQL Server.
+
+El resultado de las pruebas y el timeout global no cambian. Si una consulta de diagnóstico falla, su archivo guarda el tipo y los números del error, y la suite sigue.
+
 ## 7. Secretos y archivos locales
 
 - Los secretos viven **solo en Key Vault** (AI-01 §4, invariante 12; SEC-037). Nada de secretos, cadenas de conexión ni datos personales reales en el repositorio, en logs ni en capturas de pantalla.

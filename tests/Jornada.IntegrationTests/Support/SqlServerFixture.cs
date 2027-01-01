@@ -303,6 +303,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         await using var command = connection.CreateCommand();
         command.CommandText = $"CREATE SERVER AUDIT JornadaAudit TO FILE (FILEPATH = '{AuditPath}'); ALTER SERVER AUDIT JornadaAudit WITH (STATE = ON);";
         await command.ExecuteNonQueryAsync();
+        await StartDiagnosticsAsync();
     }
 
     /// <summary>
@@ -333,6 +334,9 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
             }
         }
 
+        // The projection of the diagnosis of #606 (SqlServerFixture.Diagnostics.cs), then its teardown; neither throws.
+        await SaveDiagnosticsAsync(Environment.GetEnvironmentVariable("JORNADA_SQL_LOG_DIR"));
+        await StopDiagnosticsAsync();
         await _container.DisposeAsync();
     }
 }

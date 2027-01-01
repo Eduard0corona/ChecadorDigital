@@ -100,12 +100,53 @@ jobs:
       - name: Disco libre (antes de las pruebas)
         run: df -h
 
+      # Diagnóstico de SEC-006 y TST-066 (#606): CPU del runner una vez y, mientras corren las pruebas, cada 10 s la hora, la carga, vmstat y
+      # docker stats del contenedor de SQL Server (solo CPU, memoria, E/S y procesos: ni nombres, ni comandos, ni entornos), en la carpeta que se
+      # sube si fallan. Nunca hace fallar el job; se detiene al final.
+      - name: Muestreador de carga del runner
+        continue-on-error: true
+        env:
+          SAMPLES: ${{ runner.temp }}/sql-errorlog
+        run: |
+          nproc || true
+          lscpu || true
+          mkdir -p "$SAMPLES"
+          nohup bash -c 'while true; do
+            { echo "=== $(date -u +%FT%TZ)"; uptime; vmstat 1 2 | tail -1
+              ids=$(docker ps --format "{{.ID}} {{.Image}}" | awk "/mssql/ {print \$1}")
+              [ -n "$ids" ] && docker stats --no-stream --format "cpu={{.CPUPerc}} mem={{.MemUsage}} ({{.MemPerc}}) net={{.NetIO}} block={{.BlockIO}} pids={{.PIDs}}" $ids
+            } >> "$SAMPLES/runner-load.txt" 2>&1
+            sleep 10
+          done' > /dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/sampler.pid"
+
       # JORNADA_SQL_LOG_DIR: SqlServerFixture copia ahí el log de errores de SQL Server antes de quitar el contenedor, para diagnosticar las caídas
-      # del contenedor ("session is in the kill state", "RESTORE DATABASE is terminating abnormally", "Connection was terminated").
+      # del contenedor ("session is in the kill state", "RESTORE DATABASE is terminating abnormally", "Connection was terminated"), y la
+      # proyección con lista blanca del diagnóstico de #606. La salida se guarda también fuera del artefacto para buscar en ella el marcador.
       - name: Pruebas
         env:
           JORNADA_SQL_LOG_DIR: ${{ runner.temp }}/sql-errorlog
-        run: dotnet test --solution Jornada.slnx -c Release --no-build
+        run: |
+          set -o pipefail
+          dotnet test --solution Jornada.slnx -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+
+      - name: Detener el muestreador e imagen de SQL Server
+        if: always()
+        continue-on-error: true
+        run: |
+          kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null || true
+          docker images --digests --format "{{.Repository}}:{{.Tag}} {{.Digest}}" | grep mssql > "$RUNNER_TEMP/sql-errorlog/sql-image.txt" || true
+
+      # La prueba negativa de redacción (SqlDiagnosticsTests) mete un marcador sintético en SQL dinámico. Si llegó a la salida o al artefacto,
+      # la evidencia se omite (se borra la carpeta antes de subirla) y el job falla.
+      - name: Redacción del diagnóstico (marcador sintético)
+        if: always()
+        run: |
+          if grep -rIlE 'DIAG-SECRET-[0-9a-f]{32}' "$RUNNER_TEMP/sql-errorlog" "$RUNNER_TEMP/test-output.txt" 2>/dev/null; then
+            rm -rf "$RUNNER_TEMP/sql-errorlog"
+            echo "::error::El marcador sintético del diagnóstico llegó a la salida de las pruebas o al artefacto: se omite la evidencia."
+            exit 1
+          fi
 
       - name: Disco libre (después de las pruebas)
         if: always()

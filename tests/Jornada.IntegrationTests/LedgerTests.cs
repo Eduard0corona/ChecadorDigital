@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -312,25 +314,55 @@ public sealed class LedgerTests(SqlServerFixture sql)
         // 10 workers with 1,000 facts each, chained at the same time: per worker, 10 commands of 100 facts, like batches of an offline sync. The first fact of
         // a worker locks the key of its head while it does not exist (HOLDLOCK), until its command ends: short commands keep the wait of the other new
         // workers short.
-        await Task.WhenAll(employees.Select(employee => Task.Run(
-            async () =>
-            {
-                for (var batch = 0; batch < 10; batch++)
+        // Diagnosis of the intermittent timeout of this seeding (#606): each batch is written to the output of the test (worker, batch, ordinal, start, end,
+        // duration; on a SqlException its number, phase and ordinal), and a read-only watcher looks once at the waits and locks of this database when a batch
+        // passes 10 s. It only observes: the locks, the volume, the concurrency and the timeout are the same.
+        var output = TestContext.Current.TestOutputHelper;
+        var ordinals = 0;
+        var watched = 0;
+        var watchers = new ConcurrentBag<Task>();
+        try
+        {
+            await Task.WhenAll(employees.Select((employee, worker) => Task.Run(
+                async () =>
                 {
-                    var first = (batch * 100) + 1;
-                    var result = await RunAsync(services, async (ledger, cancellationToken) =>
+                    for (var batch = 0; batch < 10; batch++)
                     {
-                        for (var n = first; n < first + 100; n++)
+                        var first = (batch * 100) + 1;
+                        var ordinal = Interlocked.Increment(ref ordinals);
+                        var current = first;
+                        var started = SystemClock.Instance.GetCurrentInstant();
+                        var elapsed = Stopwatch.StartNew();
+                        using var done = new CancellationTokenSource();
+                        watchers.Add(WatchSlowBatchAsync(database.ConnectionString, ordinal, () => Interlocked.Exchange(ref watched, 1) == 0, done.Token));
+                        try
                         {
-                            await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
+                            var result = await RunAsync(services, async (ledger, cancellationToken) =>
+                            {
+                                for (var n = first; n < first + 100; n++)
+                                {
+                                    current = n;
+                                    await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
+                                }
+
+                                return 100;
+                            });
+                            result.IsSuccess.ShouldBeTrue();
+                        }
+                        catch (SqlException exception) when (Log($"SEC-006 worker {worker} batch {batch} ordinal {ordinal}: {SqlDiagnostics.Describe(exception)} in phase append n={current} after {elapsed.ElapsedMilliseconds} ms"))
+                        {
                         }
 
-                        return 100;
-                    });
-                    result.IsSuccess.ShouldBeTrue();
-                }
-            },
-            Cancellation)));
+                        await done.CancelAsync();
+                        output?.WriteLine($"SEC-006 worker {worker} batch {batch} ordinal {ordinal}: {started} -> {SystemClock.Instance.GetCurrentInstant()} ({elapsed.ElapsedMilliseconds} ms)");
+                    }
+                },
+                Cancellation)));
+        }
+        finally
+        {
+            await Task.WhenAll(watchers);
+        }
 
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
         {
@@ -545,6 +577,84 @@ public sealed class LedgerTests(SqlServerFixture sql)
         using var scope = TenantScope.Begin(tenant);
         await using var request = services.CreateAsyncScope();
         return await request.ServiceProvider.GetRequiredService<IIntegrityLedger>().GetEntryHashesAsync(employee, seqs, Cancellation);
+    }
+
+    /// <summary>Writes to the output of the test and returns false: an exception filter that records and lets the exception go as it was.</summary>
+    private static bool Log(string message)
+    {
+        TestContext.Current.TestOutputHelper?.WriteLine(message);
+        return false;
+    }
+
+    /// <summary>
+    /// If the batch has not ended after 10 s, and no other batch of the test was watched, reads once, with another connection, the requests, waiting tasks and
+    /// locks of this database, the schedulers and the operators of the plan of the blocked queries, as an allowlist projection, and writes them to the output
+    /// of the test. Never throws.
+    /// </summary>
+    private static async Task WatchSlowBatchAsync(string connectionString, int ordinal, Func<bool> first, CancellationToken done)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), done);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!first())
+        {
+            return;
+        }
+
+        // Only numbers and identifiers, through the allowlist of SqlDiagnostics: never the text of a query, a parameter or a message.
+        string[] queries =
+        [
+            """
+            SELECT r.session_id, r.status, r.command, r.wait_type, r.wait_time, LEFT(r.wait_resource, CHARINDEX(':', r.wait_resource + ':') - 1) AS wait_resource_type,
+                r.blocking_session_id, r.cpu_time, r.total_elapsed_time
+            FROM sys.dm_exec_requests r WHERE r.database_id = DB_ID();
+            """,
+            """
+            SELECT w.session_id, w.exec_context_id, w.wait_duration_ms, w.wait_type, w.blocking_session_id
+            FROM sys.dm_os_waiting_tasks w JOIN sys.dm_exec_sessions s ON s.session_id = w.session_id WHERE s.database_id = DB_ID();
+            """,
+            """
+            SELECT l.request_session_id, l.resource_type, REPLACE(l.request_mode, '-', '_') AS request_mode, l.request_status, l.request_owner_type,
+                OBJECT_NAME(p.object_id) AS object_name, i.name AS index_name
+            FROM sys.dm_tran_locks l
+            LEFT JOIN sys.partitions p ON p.hobt_id = l.resource_associated_entity_id
+            LEFT JOIN sys.indexes i ON i.object_id = p.object_id AND i.index_id = p.index_id
+            WHERE l.resource_database_id = DB_ID();
+            """,
+            """
+            SELECT scheduler_id, current_tasks_count, runnable_tasks_count, active_workers_count, work_queue_count, pending_disk_io_count, load_factor
+            FROM sys.dm_os_schedulers WHERE status = N'VISIBLE ONLINE';
+            """,
+        ];
+        var output = TestContext.Current.TestOutputHelper;
+        output?.WriteLine($"SEC-006 batch ordinal {ordinal} passed 10 s: waits and locks of the database");
+        foreach (var query in queries)
+        {
+            output?.WriteLine(await SqlDiagnostics.QueryAsync(connectionString, query, CancellationToken.None));
+        }
+
+        // The plan of the blocked lookups: its operators and the table and index each one reads (the XML stays in memory).
+        try
+        {
+            var (_, plans) = await SqlDiagnostics.ReadAsync(connectionString, """
+                SELECT r.session_id, CAST(p.query_plan AS nvarchar(max)) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_query_plan(r.plan_handle) p
+                WHERE r.database_id = DB_ID() AND r.blocking_session_id <> 0 AND p.query_plan IS NOT NULL;
+                """, CancellationToken.None);
+            output?.WriteLine(SqlDiagnostics.Table(
+                ["session_id", "physical_op", "logical_op", "table", "index"], plans.SelectMany(static plan => SqlDiagnostics.PlanOperators(plan[0], (string)plan[1]!))));
+        }
+#pragma warning disable CA1031 // A diagnosis that fails must not fail the test.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            output?.WriteLine(SqlDiagnostics.Failure(exception));
+        }
     }
 
     private static async Task<Result<int>> RunAsync(
