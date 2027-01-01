@@ -317,6 +317,31 @@ class RedactionCheckTests(unittest.TestCase):
         result = self.run_check(path=self._late_link_cp("sec006.txt"))
         self.assert_nothing_published(result, code=4)
 
+    def _failing_cp(self, name):
+        # A copy that fails for `name` only, as a source the runner cannot read (as root, chmod 000 still reads): hallazgo 5115828794 de #610.
+        bin_dir = self.root / "bin-fail"
+        bin_dir.mkdir()
+        fake = bin_dir / "cp"
+        fake.write_text('#!/usr/bin/env bash\nsrc="${@: -2:1}" dst="${@: -1}"\n'
+                        f'if [ "$(basename -- "$src")" = "{name}" ]; then : > "$dst/{name}"; exit 1; fi\n'
+                        'exec /bin/cp "$@"\n', encoding="utf-8")
+        fake.chmod(0o755)
+        return bin_dir
+
+    def test_an_errorlog_that_cannot_be_copied_is_excluded_and_the_rest_is_published(self):
+        (self.legacy / "errorlog.9").write_bytes("ok".encode("utf-16-le"))
+        result = self.run_check(path=self._failing_cp("errorlog.9"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("excluido(s)", result.stdout)
+        uncertified = self.snapshot / "sql-errorlog-no-certificado"
+        self.assertNotIn("errorlog.9", [p.name for p in uncertified.iterdir()], "lo copiado a medias quedaría en el artefacto")
+        self.assertTrue((self.snapshot / "sql-diagnostico").exists())
+
+    def test_a_certified_file_that_cannot_be_copied_fails_closed(self):
+        (self.certified / "sec006.txt").write_text("ok\n", encoding="utf-8")
+        result = self.run_check(path=self._failing_cp("sec006.txt"))
+        self.assert_nothing_published(result, code=4)
+
 
 if __name__ == "__main__":
     unittest.main()
