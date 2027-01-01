@@ -56,6 +56,8 @@ internal static class PolicyCatalog
 
     private static readonly int[] ReminderDays = [3, 1];
 
+    private static readonly string[] WeekdayNames = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
     private static readonly FrozenDictionary<string, PolicyDefinition> ByKey = Definitions()
         .ToFrozenDictionary(static definition => definition.Key.ToString(), StringComparer.Ordinal);
 
@@ -151,6 +153,11 @@ internal static class PolicyCatalog
 
         // Approval (03 §12.3).
         yield return Flag(PolicyArea.Approval, "require_distinct_approvers", true, "RN-201");
+        yield return new(
+            Key(PolicyArea.Approval, "fallback_business_hours"),
+            new BusinessHoursKind(),
+            Json(new { days = WeekdayNames, start = "09:00", end = "18:00", breaks = Array.Empty<object>() }),
+            "RN-203 (S-18)");
 
         // Travel (03 §12.3).
         yield return Number(PolicyArea.Travel, "trip_retroactive_max_days", Days(0), 7, "RN-145");

@@ -59,6 +59,9 @@ public static class OrganizationModule
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<Importing.ImportCommitAuthority>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
+
+        // The fallback of RN-203 for whoever a step waits for (BLK-F2-004 part 4j-2): read by the calendar of Requests, nothing else yet.
+        services.AddScoped<IFallbackBusinessHours, FallbackBusinessHoursQueries>();
         services.AddScoped<IReportStructure, ReportStructureQueries>();
         services.AddScoped<IMinorWorkers, MinorWorkerQueries>();
 

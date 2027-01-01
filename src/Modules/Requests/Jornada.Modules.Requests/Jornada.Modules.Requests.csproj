@@ -10,7 +10,8 @@
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 19h-1) y proyectos
     .Contracts (el propio; desde 19h-1, el de Organization, por el jefe directo vigente, la política de quién aprueba y los nombres de la bandeja; desde
     33i-1e-2b, el de Compliance, solo por su parte de retención, que la regla 6 le deja; desde BLK-F2-004 parte 4h-2b-1, Platform.Contracts, que
-    la regla 6 deja a todo módulo, por la zona del tenant).
+    la regla 6 deja a todo módulo, por la zona del tenant y los festivos nacionales; desde la parte 4j-2, Scheduling.Contracts, solo por el
+    calendario del aprobador, Scheduling.Contracts.Approvers, que ContractWhitelist vigila: ADR-020 §2).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (RequestsModule.MapRequestsEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -31,6 +32,7 @@
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
