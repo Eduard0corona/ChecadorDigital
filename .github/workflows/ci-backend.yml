@@ -131,7 +131,7 @@ jobs:
           LEGACY: ${{ runner.temp }}/sql-errorlog-no-certificado
         run: |
           set +e
-          dotnet test --solution Jornada.slnx -c Release --no-build > "$RUNNER_TEMP/test-output.txt" 2>&1
+          dotnet test --solution Jornada.slnx -c Release --no-build --no-ansi > "$RUNNER_TEMP/test-output.txt" 2>&1
           code=$?
           kill "$(cat "$RUNNER_TEMP/sampler.pid")" 2>/dev/null
           mkdir -p "$JORNADA_SQL_LOG_DIR" "$LEGACY"

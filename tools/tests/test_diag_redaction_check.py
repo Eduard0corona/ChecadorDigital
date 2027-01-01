@@ -90,6 +90,35 @@ class RedactionCheckTests(unittest.TestCase):
         self.assertIn("failed Jornada.Tests.WorkdayTests.Calcula(…) (12ms)", result.stdout)
         self.assertNotIn("Nocturna", result.stdout)
 
+    def test_colored_result_lines_and_totals_are_shown_without_their_ansi_codes(self):
+        # The CI of #607 on f9deb51f: dotnet test colors the failed lines and the totals, and the summary lost them.
+        red, green, reset = "\x1b[31;1m", "\x1b[32;1m", "\x1b[m"
+        self.output.write_text(
+            f"  {red}failed{reset} Jornada.IntegrationTests.SomeTests.Other_test {red}(2s){reset}\r\n"
+            f"  {red}failed{reset} Jornada.Tests.WorkdayTests.Calcula(kind: \"Nocturna\") (12ms)\n"
+            f"Test run summary: {red}Failed!{reset}\n  {red}error: 1{reset}\n  total: 9\n  {red}failed: 2{reset}\n  {green}succeeded: 7{reset}\n"
+            + FILLER, encoding="utf-8")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for line in ("failed Jornada.IntegrationTests.SomeTests.Other_test (2s)", "failed Jornada.Tests.WorkdayTests.Calcula(…) (12ms)",
+                     "error: 1", "total: 9", "failed: 2", "succeeded: 7"):
+            self.assertIn(line, result.stdout)
+        self.assertNotIn("\x1b", result.stdout)
+        self.assertNotIn("Nocturna", result.stdout)
+        self.assertNotIn("failed lines not shown", result.stdout)
+
+    def test_a_failed_line_the_allowlist_cannot_show_is_counted_not_printed(self):
+        self.output.write_text("  failed Jornada.Tests.Some test with spaces and data 123 (1s)\n" + SUITE, encoding="utf-8")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("failed lines not shown: 1", result.stdout)
+        self.assertNotIn("with spaces and data", result.stdout)
+
+    def test_a_marker_split_by_an_ansi_code_is_found(self):
+        head, tail = self.marker[:8], self.marker[8:]
+        self.output.write_text(f"{head}\x1b[0m{tail}\n" + SUITE, encoding="utf-8")
+        self.assert_nothing_published(self.run_check())
+
     def test_an_uncertified_file_that_does_not_decode_is_excluded_not_taken_as_clean(self):
         (self.legacy / "errorlog.2").write_bytes(b"\x00\xd8\x41")  # un sustituto UTF-16 sin pareja y un byte suelto
         result = self.run_check()

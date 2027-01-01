@@ -25,7 +25,16 @@ has_marker() {
   grep -qaE "$marker" "$work/even" "$work/odd"
 }
 
+# La salida sin secuencias ANSI (colores de `dotnet test`: las líneas `failed` y los totales no casaban con la lista blanca y el resumen del
+# CI de #607 en f9deb51f no decía qué prueba había fallado) ni retornos de carro: el resumen se arma sobre esta copia, y el marcador también
+# se busca en ella, por si una secuencia lo partía.
+plain="$work/plain"
+if [ -f "$output" ]; then
+  sed -E -e $'s/\x1B\[[0-9;?]*[ -/]*[@-~]//g' -e $'s/\x1B\][^\x07]*(\x07|\x1B\\\\)//g' -e $'s/\r$//' "$output" > "$plain"
+fi
+
 found=()
+if [ -f "$plain" ] && grep -qaE "$marker" "$plain"; then found+=("salida sin ANSI"); fi
 for file in "$output" "$certified"/* "$legacy"/*; do
   [ -f "$file" ] || continue
   if [ "$(dirname "$file")" = "${legacy%/}" ] && ! iconv -f UTF-16LE -t UTF-8 "$file" > "$work/strict" 2>/dev/null; then
@@ -39,18 +48,23 @@ done
 # Resumen seguro: solo líneas que casan con la lista blanca, y nunca una con el marcador.
 # shellcheck disable=SC2016 # las comillas invertidas de los patrones son literales (nombres genéricos de .NET)
 summary() {
-  [ -f "$output" ] || return 0
+  [ -f "$plain" ] || return 0
   grep -aE \
     -e '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*( \([0-9a-z .]+\))?$' \
     -e '^[[:space:]]+at [A-Za-z_][A-Za-z0-9_.+<>`,]*\([A-Za-z0-9_.,<>` ]*\)( in [A-Za-z0-9_./-]+:line [0-9]+)?$' \
-    -e '^[[:space:]]*(total|failed|succeeded|skipped): [0-9]+$' \
+    -e '^[[:space:]]*(error|total|failed|succeeded|skipped): [0-9]+$' \
     -e '^[[:space:]]*duration: [0-9a-z ]+$' \
-    "$output" > "$work/summary"
+    "$plain" > "$work/summary"
   # Filas de una [Theory]: el nombre del método sí, los argumentos nunca (podrían traer datos); se reemplazan por (…).
-  grep -aE '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*\(.*\)( \([0-9a-z .]+\))?$' "$output" \
+  grep -aE '^[[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*\(.*\)( \([0-9a-z .]+\))?$' "$plain" \
     | sed -E -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)( \([0-9a-z .]+\))$/\1(…)\3/' \
              -e 't' -e 's/^([[:space:]]*(failed|skipped) [A-Za-z_][A-Za-z0-9_.+`]*)\(.*\)$/\1(…)/' >> "$work/summary" || true
   grep -avE "$marker" "$work/summary"
+  # Cuántas líneas de resultado `failed` no pudo mostrar la lista blanca (un formato nuevo): solo el número, nunca la línea.
+  local all shown
+  all=$(grep -acE '^[[:space:]]*failed [^:]' "$plain" || true)
+  shown=$(grep -acE '^[[:space:]]*failed [^:]' "$work/summary" || true)
+  if [ "$all" -gt "$shown" ]; then echo "failed lines not shown: $((all - shown))"; fi
   return 0
 }
 
