@@ -242,6 +242,58 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task SUPUESTO_271_the_counterproposal_of_a_manager_deciding_for_a_worker_without_an_adscription_in_force_is_of_HR_by_its_real_author()
+    {
+        // Decision of the owner in the session of #600 ("Dejarlo como Hr"): the origin follows GetDirectManagerAsync at DecidedAt. A worker without an
+        // adscription in force then (ended the day before, with the assignment of the manager still open: data the API does not leave) has no direct manager
+        // accredited, so the counterproposal of that manager is of HR; its author is still the manager who decided. The control of the same shape, placed
+        // that day, is of the manager.
+        var decided = Instant.FromUtc(2027, 1, 16, 18, 0);
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var (bruno, brunoClient) = await WorkerAsync(identity, api);
+        var anaPunch = await RiskSignalAdditionTests.PunchAsync(anaClient, Nine);
+        var brunoPunch = await RiskSignalAdditionTests.PunchAsync(brunoClient, Nine);
+        var (anaBossUser, _, anaBoss) = await ApprovalDecisionTests.ManagerAsync(identity, api, ana);
+        var (brunoBossUser, _, brunoBoss) = await ApprovalDecisionTests.ManagerAsync(identity, api, bruno);
+        clock.Now = Evening;
+        var (anaCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
+        var (brunoCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(brunoClient, CorrectionAcceptanceTests.ChangeTime(bruno, brunoPunch, "2027-01-15T14:45:00.000Z"));
+        var (anaStep, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, anaCorrection);
+        var (brunoStep, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, brunoCorrection);
+
+        // Ana's adscription ends on the 16th (the day of the decision is out, ValidTo exclusive); Bruno's, the control, on the 17th.
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-16' WHERE EmployeeId = '{ana:D}' AND ValidTo IS NULL;
+                UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-17' WHERE EmployeeId = '{bruno:D}' AND ValidTo IS NULL;
+                """);
+        }
+
+        clock.Now = decided;
+        var changes = ApprovalDecisionTests.Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T14:50:00.000Z" });
+        (await ApprovalDecisionTests.DecideAsync(anaBoss, anaStep, "approve", new JsonObject { ["changes"] = changes.DeepClone() }, Guid.NewGuid(), ifMatch: null)).Status
+            .ShouldBe(HttpStatusCode.OK, "the team of a manager is the open assignment (ManagerClosure), not the adscription");
+        (await ApprovalDecisionTests.DecideAsync(brunoBoss, brunoStep, "approve", new JsonObject { ["changes"] = changes.DeepClone() }, Guid.NewGuid(), ifMatch: null)).Status
+            .ShouldBe(HttpStatusCode.OK);
+        clock.Now = decided + Duration.FromMinutes(1);
+        await AppliedAsync(identity.Database, clock);
+
+        var anaCounter = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE ParentCorrectionId = @id;", anaCorrection);
+        var brunoCounter = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE ParentCorrectionId = @id;", brunoCorrection);
+        Pick(anaCounter, "Origin", "ProposedByUserId", "Status").ShouldBe(["Hr", anaBossUser, "PendingEmployee"], "no direct manager accredited at DecidedAt");
+        Pick(brunoCounter, "Origin", "ProposedByUserId", "Status").ShouldBe(["Manager", brunoBossUser, "PendingEmployee"]);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", anaCorrection), "Status").ShouldBe(["Withdrawn"]);
+
+        // A redelivery changes nothing: one counterproposal each.
+        await AppliedAsync(identity.Database, clock);
+        (await StepsAsync(identity.Database, (Guid)anaCounter["Id"]!)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task RN_161_an_added_punch_is_approved_as_it_was_only_while_the_worker_had_a_labour_relation_at_its_time()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
