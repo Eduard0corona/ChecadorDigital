@@ -26,7 +26,7 @@ namespace Jornada.IntegrationTests;
 /// reader takes only its global row, on, with an instant in UTC that has come; and with <c>Approvals:FreezeRoutes</c> on, a subject created at or after
 /// the mark is frozen with the levels after the mandatory ones, while a condition the facts of the subject cannot evaluate fails closed without writing.
 /// </summary>
-public sealed class ApprovalsCutoverTests(SqlServerFixture sql)
+public sealed partial class ApprovalsCutoverTests(SqlServerFixture sql)
 {
     private const string Insert = "INSERT INTO plat.FeatureFlag (Id, [Key], ScopeType, ScopeId, Enabled, ValueJson, UpdatedAtUtc) VALUES ";
 

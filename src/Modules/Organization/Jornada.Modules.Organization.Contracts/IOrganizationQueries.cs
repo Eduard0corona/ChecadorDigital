@@ -76,12 +76,25 @@ public interface IOrganizationQueries
     /// The direct manager of <paramref name="employee"/> at <paramref name="instant"/> (06 ENT-ManagerAssignment, D38): the manager of the assignment in force on
     /// the local date of the instant in the zone of the work site of the adscription in force that day, as <see cref="GetPunchContextAsync"/> reads it.
     /// The approvals of Requests freeze it when they open a step (RN-200: "el jefe directo vigente en la fecha de creación"). Null when the worker has no
-    /// direct manager that day, no adscription, or is not a worker of the tenant (A-2: the step goes to HR).
+    /// direct manager that day, no adscription, or is not a worker of the tenant (A-2: the step goes to HR); <see cref="ReadDirectManagerAsync"/> tells those
+    /// apart.
     /// </summary>
     /// <param name="employee">The worker.</param>
     /// <param name="instant">When the subject was created.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The direct manager of <paramref name="employee"/> at <paramref name="instant"/> with what accredits it (<c>SUPUESTO</c> 271): the adscription in force
+    /// at the instant and its local date, as <see cref="GetPunchContextAsync"/> reads them, and the assignment of the manager in force on that date, read
+    /// in one statement. It tells apart a manager, a person placed that day without one (A-2) and data that accredit nothing (no adscription in force, or
+    /// not a worker of the tenant), which <see cref="GetDirectManagerAsync"/> folds into one null. The opening after the cutover reads it to fail closed on
+    /// unknown data instead of reading it as A-2.
+    /// </summary>
+    /// <param name="employee">The person.</param>
+    /// <param name="instant">When the subject was created.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<DirectManagerReading> ReadDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whom an escalation about the workday of <paramref name="employee"/> on <paramref name="workdayDate"/> goes to at <paramref name="instant"/> (RN-025,

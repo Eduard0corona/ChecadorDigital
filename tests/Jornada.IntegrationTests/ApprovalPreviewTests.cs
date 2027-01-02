@@ -144,6 +144,47 @@ public sealed class ApprovalPreviewTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task SUPUESTO_271_a_manager_without_an_adscription_in_force_today_ends_the_chain_of_the_preview_and_the_valid_control_reaches_the_one_above()
+    {
+        // The preview reads the chain now with GetDirectManagerAsync (SUPUESTO 271): M's adscription ended before today in Mexico City (data the API does not
+        // leave, with M→G still open), so nobody above M is accredited and ManagerOfManager would be HR; the control of the same shape reaches G.
+        var clock = new FieldEncryptionTests.MutableClock(LateOnThe15th);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await TestDatabase.AddTenantAsync(identity.Database.ConnectionString, TestDatabase.TenantA.Value, "Tenant A");
+        var (ana, _) = await WorkerAsync(identity, api);
+        var (bruno, _) = await WorkerAsync(identity, api);
+        var (_, anaBoss, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, ana);
+        var (_, brunoBoss, _) = await ApprovalDecisionTests.ManagerAsync(identity, api, bruno);
+        var anaTop = await TopAsync(identity, anaBoss);
+        var brunoTop = await TopAsync(identity, brunoBoss);
+        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+        await RouteAsync(identity.Database, "Overtime", null, """[{"level":1,"assignee":"DirectManager"},{"level":2,"assignee":"ManagerOfManager","when":{"minutes":{"gt":120}}}]""", 1, "2027-01-01", null);
+
+        // 23:30 of the 15th in Mexico City: Ana's manager ended on the 15th (exclusive), Bruno's on the 16th.
+        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-15' WHERE EmployeeId = '{anaBoss:D}' AND ValidTo IS NULL;");
+        await ExecuteAsync(identity.Database, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-16' WHERE EmployeeId = '{brunoBoss:D}' AND ValidTo IS NULL;");
+
+        var anaPreview = await PreviewAsync(admin, ana, "Overtime");
+        (Level(anaPreview, 0).Kind, Level(anaPreview, 0).Employee).ShouldBe(("DirectManager", (Guid?)anaBoss), "Ana is placed: her manager is read");
+        (Level(anaPreview, 1).Configured, Level(anaPreview, 1).Kind, Level(anaPreview, 1).Employee).ShouldBe(("ManagerOfManager", "HrOfScope", (Guid?)null));
+        anaTop.ShouldNotBe(brunoTop);
+
+        var brunoPreview = await PreviewAsync(admin, bruno, "Overtime");
+        (Level(brunoPreview, 1).Configured, Level(brunoPreview, 1).Kind, Level(brunoPreview, 1).Employee).ShouldBe(("ManagerOfManager", "ManagerOfManager", (Guid?)brunoTop));
+    }
+
+    // A person hired and named direct manager of the manager given from 2026.
+    private static async Task<Guid> TopAsync(IdentityServer identity, Guid manager)
+    {
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
+        var top = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, user);
+        await ExecuteAsync(identity.Database, $"INSERT INTO org.ManagerAssignment (Id, TenantId, EmployeeId, ManagerEmployeeId, ValidFrom) VALUES (NEWID(), @tenant, '{manager}', '{top}', '2026-01-01');");
+        return top;
+    }
+
+    [Fact]
     public async Task PA_F2_004_54_a_new_version_starts_tomorrow_in_the_zone_of_the_tenant_and_without_one_nothing_is_written()
     {
         var clock = new FieldEncryptionTests.MutableClock(LateOnThe15th);

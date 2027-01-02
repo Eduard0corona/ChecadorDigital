@@ -149,6 +149,45 @@ public sealed class ApprovalManagerChangeTests(SqlServerFixture sql)
         (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantB)).ShouldNotContain(static entry => entry.Action == "ApprovalStepReassigned");
     }
 
+    [Fact]
+    public async Task SUPUESTO_271_a_step_of_hr_of_a_worker_without_an_adscription_in_force_stays_with_hr_when_they_get_a_manager_and_the_valid_control_moves()
+    {
+        // GetDirectManagerAsync reads the manager over the adscription in force now (SUPUESTO 271): Ana's ended the day before the change (data the API does
+        // not leave), so no manager is accredited and her step of HR stays; Bruno, placed that day, gets his first manager and his step moves (SUPUESTO 25).
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var (bruno, brunoClient) = await WorkerAsync(identity, api);
+        var anaPunch = await RiskSignalAdditionTests.PunchAsync(anaClient, Nine);
+        var brunoPunch = await RiskSignalAdditionTests.PunchAsync(brunoClient, Nine);
+        clock.Now = Evening;
+        var (anaCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(anaClient, CorrectionAcceptanceTests.ChangeTime(ana, anaPunch, "2027-01-15T14:45:00.000Z"));
+        var (brunoCorrection, _) = await CorrectionAcceptanceTests.ProposedAsync(brunoClient, CorrectionAcceptanceTests.ChangeTime(bruno, brunoPunch, "2027-01-15T14:45:00.000Z"));
+        var (anaStep, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, anaCorrection);
+        await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, brunoCorrection);
+
+        clock.Now = Changed;
+        using var admin = await AdminAsync(identity, api);
+        await AssignAsync(identity, api, admin, ana, "2027-01-16");
+        var (_, brunoBoss, _) = await AssignAsync(identity, api, admin, bruno, "2027-01-16");
+
+        // After the API names the manager and before Requests reads the change: Ana's adscription ends on the 16th (the day of the change is out).
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE org.EmployeeAssignment SET ValidTo = '2027-01-16' WHERE EmployeeId = '{ana:D}' AND ValidTo IS NULL;");
+        }
+
+        await DeliverAsync(identity.Database, clock);
+
+        Pick((await StepsAsync(identity.Database, anaCorrection)).ShouldHaveSingleItem(), "Id", "Status", "AssigneeKind", "AssigneeEmployeeId")
+            .ShouldBe([anaStep, "Pending", "HrOfScope", null], "no manager accredited without an adscription in force: A-2 stays");
+        var (_, replacement) = Pair(await StepsAsync(identity.Database, brunoCorrection));
+        Pick(replacement, "Status", "AssigneeKind", "AssigneeEmployeeId").ShouldBe(["Pending", "DirectManager", brunoBoss]);
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ApprovalStepReassigned").ShouldBe(1);
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantB)).ShouldNotContain(static entry => entry.Action == "ApprovalStepReassigned");
+    }
+
     // An administrator of tenant A, signed in to it.
     internal static async Task<HttpClient> AdminAsync(IdentityServer identity, ApiServer api)
     {

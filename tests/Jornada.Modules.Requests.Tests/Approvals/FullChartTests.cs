@@ -8,128 +8,84 @@ using static Jornada.Modules.Requests.Tests.Approvals.Fixtures;
 namespace Jornada.Modules.Requests.Tests.Approvals;
 
 /// <summary>
-/// The chart the opening reads after the cutover (BLK-F2-004 part 4i-3b-1, <c>SUPUESTO</c> 224; MAJOR 5107336722 of the review of #599 and recommendation
-/// of the authorized assistant, comment 8248616210): the whole chain above the worker, never cut at the first manager without a conflict, and unknown data
-/// (an adscription that does not resolve, a person outside the tenant, a cycle, a failed read) fails closed instead of being read as A-2.
+/// The chart the opening reads after the cutover (BLK-F2-004 part 4i-3b-1, <c>SUPUESTO</c> 224 and 271; MAJOR 5107336722 of the review of #599,
+/// recommendations of the authorized assistant 8248616210, 8249225527 and 8251795516): the whole chain above the worker, never cut at the first manager
+/// without a conflict, over the reading of Organization for each link. A person placed without a manager ends it (A-2); a person the reading does not place
+/// (no adscription in force at the instant, outside the tenant), a cycle or a failed read fails closed instead of being read as A-2. Which adscription is
+/// in force and on which local date is the rule of Organization (<c>DirectManagerReadingTests</c>, <c>AdscriptionInForceTests</c>), not of Requests.
 /// </summary>
 public sealed class FullChartTests
 {
-    // 12:00 of 17 January 2027 in Mexico City.
-    private static readonly Instant At = Instant.FromUtc(2027, 1, 17, 18, 0);
-
-    private static readonly Dictionary<EmployeeId, EmployeePlacements?> Placed = new()
-    {
-        [W] = Placement(W, new LocalDate(2026, 1, 1)),
-        [M] = Placement(M, new LocalDate(2026, 1, 1)),
-        [G] = Placement(G, new LocalDate(2026, 1, 1)),
-    };
+    private static readonly Guid Adscription = Guid.NewGuid();
+    private static readonly LocalDate Day = new(2027, 1, 17);
 
     [Fact]
     public async Task SUPUESTO_224_the_chart_is_the_whole_chain_up_to_a_person_placed_that_day_without_a_manager()
     {
-        var chart = await ChartAsync(new() { [W] = M, [M] = G }, Placed);
+        var chart = await ChartAsync(new() { [W] = Boss(M), [M] = Boss(G), [G] = Alone() });
 
         (chart.ManagerOf(W), chart.ManagerOf(M), chart.ManagerOf(G)).ShouldBe((M, G, null), "G is placed that day and has no manager: A-2 above G");
 
         // The worker placed that day without a manager has an empty chart (A-2: HR), as before.
-        (await ChartAsync([], Placed)).ManagerOf(W).ShouldBeNull();
+        (await ChartAsync(new() { [W] = Alone() })).ManagerOf(W).ShouldBeNull();
     }
 
     [Fact]
-    public async Task SUPUESTO_224_a_person_without_a_manager_whose_adscription_does_not_resolve_fails_closed_and_is_never_read_as_HR()
+    public async Task SUPUESTO_271_a_link_the_reading_does_not_place_fails_closed_and_is_never_read_as_HR()
     {
-        // Control of the same shape: G placed since 2026 ends the chain (above).
-        // An adscription that ended before the day (ValidTo exclusive, on the day itself too) is unknown as well (MAJOR 5107485168 and 5107487169 of #599).
-        foreach (var unknown in new EmployeePlacements?[]
-                 {
-                     null, Placement(G, new LocalDate(2027, 1, 18)), Placement(G), Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)),
-                     Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 17)),
-                 })
+        // Each link in turn: the worker, the manager and the one above. Nothing accredited is unknown data, not A-2 (an adscription that ended or has not
+        // started, a real gap between two, a person outside the tenant: Organization folds them into NotPlaced).
+        foreach (var unknown in new[] { W, M, G })
         {
-            var placements = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = unknown };
-            var refused = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G }, placements));
+            var readings = new Dictionary<EmployeeId, DirectManagerReading> { [W] = Boss(M), [M] = Boss(G), [G] = Alone(), [unknown] = DirectManagerReading.NotPlaced };
+            var refused = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(readings), $"{unknown} not placed");
             refused.Message.ShouldBe("A person of the chain of managers has no adscription that resolves at the instant of the subject; the route is not frozen.");
         }
 
-        // The worker too: a worker whose adscription does not resolve is unknown, not A-2.
-        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync([], new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W) }));
+        // A person the reading never gives (outside the tenant, no row at all) is the same.
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = Boss(M) }));
+
+        // A reading that says Manager without naming one is not trusted either.
         await Should.ThrowAsync<InvalidOperationException>(
-            () => ChartAsync([], new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)) }),
-            "the adscription of the worker ended before the day");
+            () => ChartAsync(new() { [W] = new DirectManagerReading(DirectManagerStanding.Manager, Adscription, Day, Guid.NewGuid(), null) }));
 
-        // Control of the same shape: an adscription that ends after the day still covers it, so G ends the chain (A-2 above G).
-        var open = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 18)) };
-        (await ChartAsync(new() { [W] = M, [M] = G }, open)).ManagerOf(G).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task SUPUESTO_224_the_day_of_an_adscription_is_the_local_date_in_its_zone_not_the_UTC_date()
-    {
-        // Review 5107519218 of #599: 21:00 of 17 January in Mexico City is 03:00 UTC of the 18th. G adscribed until the 18th (exclusive) still is on the
-        // 17th in its zone, so the chain ends at G (A-2 above G); the UTC date would read it as ended and fail closed.
-        var evening = Instant.FromUtc(2027, 1, 18, 3, 0);
-        var managers = new Dictionary<EmployeeId, EmployeeId> { [W] = M, [M] = G };
-        var untilEighteenth = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 18)) };
-        (await ChartAsync(managers, untilEighteenth, evening)).ManagerOf(G).ShouldBeNull();
-
-        // Control of the same shape: until the 17th (exclusive) it ended before the local day, and fails closed.
-        var untilSeventeenth = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [G] = Placement(G, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 17)) };
-        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(managers, untilSeventeenth, evening));
-    }
-
-    [Fact]
-    public async Task SUPUESTO_224_every_link_is_accredited_before_its_edge_a_manager_or_worker_with_an_ended_adscription_and_a_manager_fails_closed()
-    {
-        // Recommendation of the authorized assistant, comment 8249225527: GetDirectManagerAsync may answer a manager for a person whose adscription ended
-        // (it reads the latest one that started); the edge is accepted only when that person is placed that day. M ended before the day with M→G in force:
-        var managers = new Dictionary<EmployeeId, EmployeeId> { [W] = M, [M] = G };
-        var endedM = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [M] = Placement(M, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)) };
-        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(managers, endedM));
-
-        // The worker ended too, with a manager in force:
-        var endedW = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [W] = Placement(W, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 10)) };
-        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(managers, endedW));
-
-        // A later adscription that already started covers the day even if an earlier one ended: the latest one counts, as GetDirectManagerAsync reads it.
-        var moved = new Dictionary<EmployeeId, EmployeePlacements?>(Placed)
-        {
-            [M] = new EmployeePlacements(M, [], [
-                new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", new LocalDate(2026, 1, 1), new LocalDate(2026, 6, 1)),
-                new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", new LocalDate(2026, 6, 1), null)], [], [], []),
-        };
-        (await ChartAsync(managers, moved)).ManagerOf(M).ShouldBe(G);
-
-        // Controls of the same shape: in force (until after the day, and at the local limit 21:00 of the 17th = 03:00 UTC of the 18th), the chain is W→M→G.
-        var inForce = new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [M] = Placement(M, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 18)) };
-        var chart = await ChartAsync(managers, inForce);
+        // Control of the same shape: the same chain with every link placed opens W→M→G, A-2 above G.
+        var chart = await ChartAsync(new() { [W] = Boss(M), [M] = Boss(G), [G] = Alone() });
         (chart.ManagerOf(W), chart.ManagerOf(M), chart.ManagerOf(G)).ShouldBe((M, G, null));
-        (await ChartAsync(managers, inForce, Instant.FromUtc(2027, 1, 18, 3, 0))).ManagerOf(M).ShouldBe(G, "the local day is still the 17th");
-        await Should.ThrowAsync<InvalidOperationException>(
-            () => ChartAsync(managers, new Dictionary<EmployeeId, EmployeePlacements?>(Placed) { [M] = Placement(M, new LocalDate(2026, 1, 1), new LocalDate(2027, 1, 17)) }, Instant.FromUtc(2027, 1, 18, 3, 0)),
-            "ended the 17th in the local day");
+    }
+
+    [Fact]
+    public async Task SUPUESTO_271_each_link_is_read_once_and_the_edge_is_the_one_of_that_same_reading()
+    {
+        // The compuerta (p) of #599, per person: the edge and its accreditation come from one reading (one statement in Organization), never from a second
+        // read of the placements that could see another version. Each person is read exactly once.
+        var reads = new List<EmployeeId>();
+        var readings = new Dictionary<EmployeeId, DirectManagerReading> { [W] = Boss(M), [M] = Boss(G), [G] = Alone() };
+        await OpenApprovalConsumer.FullChartAsync(W, person =>
+        {
+            reads.Add(person);
+            return ValueTask.FromResult(readings[person]);
+        });
+
+        reads.ShouldBe([W, M, G]);
     }
 
     [Fact]
     public async Task SUPUESTO_224_a_chain_that_closes_a_cycle_or_a_failed_read_fails_closed()
     {
-        var cycle = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = G, [G] = M }, Placed));
+        var cycle = await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = Boss(M), [M] = Boss(G), [G] = Boss(M) }));
         cycle.Message.ShouldBe("The chain of managers closes a cycle at the instant of the subject; the route is not frozen.");
-        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = M, [M] = W }, Placed), "back to the worker");
+        await Should.ThrowAsync<InvalidOperationException>(() => ChartAsync(new() { [W] = Boss(M), [M] = Boss(W) }), "back to the worker");
 
         // A read that fails is not a chart without a manager: it throws, and the delivery is retried.
         await Should.ThrowAsync<TimeoutException>(() => OpenApprovalConsumer.FullChartAsync(
-            W, At, person => person == M ? throw new TimeoutException() : ValueTask.FromResult<EmployeeId?>(M), person => ValueTask.FromResult(Placed[person])));
+            W, person => person == M ? throw new TimeoutException() : ValueTask.FromResult(Boss(M))));
     }
 
-    private static Task<OrgChart> ChartAsync(
-        Dictionary<EmployeeId, EmployeeId> managers, Dictionary<EmployeeId, EmployeePlacements?> placements, Instant? at = null) =>
-        OpenApprovalConsumer.FullChartAsync(
-            W,
-            at ?? At,
-            person => ValueTask.FromResult<EmployeeId?>(managers.TryGetValue(person, out var manager) ? manager : null),
-            person => ValueTask.FromResult(placements.GetValueOrDefault(person)));
+    private static Task<OrgChart> ChartAsync(Dictionary<EmployeeId, DirectManagerReading> readings) =>
+        OpenApprovalConsumer.FullChartAsync(W, person => ValueTask.FromResult(readings.GetValueOrDefault(person, DirectManagerReading.NotPlaced)));
 
-    // A person adscribed in Mexico City from the date given until the end given (exclusive); without a start, never adscribed.
-    private static EmployeePlacements Placement(EmployeeId employee, LocalDate? from = null, LocalDate? to = null) =>
-        new(employee, [], from is { } first ? [new AdscriptionPeriod(Guid.NewGuid(), "America/Mexico_City", first, to)] : [], [], [], []);
+    private static DirectManagerReading Boss(EmployeeId manager) => DirectManagerReading.WithManager(Adscription, Day, Guid.NewGuid(), manager);
+
+    private static DirectManagerReading Alone() => DirectManagerReading.WithoutManager(Adscription, Day);
 }

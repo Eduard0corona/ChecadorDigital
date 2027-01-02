@@ -112,8 +112,9 @@ public interface IRecipientQueries
 /// <summary>A worker as the recipient of a notification. Only ids and the zone: never a name, an address or a token (05 §3.5).</summary>
 /// <param name="User">The user of their account in the tenant (06 ENT-TenantMembership), the <c>RecipientUserId</c> of the notification.</param>
 /// <param name="TimeZone">
-/// The IANA zone (06 ENT-WorkSite) of the work site of the latest adscription that had started at the instant asked, in its own zone, as
-/// <c>GetDirectManagerAsync</c> reads it; null when none had started. A notification writes a date of the worker in it (N-08: the last day to answer).
+/// The IANA zone (06 ENT-WorkSite) of the work site of the latest adscription that had started at the instant asked, in its own zone, even one that has
+/// ended since (only a zone to write a date in, not an adscription in force as <c>GetDirectManagerAsync</c> reads it); null when none had started. A
+/// notification writes a date of the worker in it (N-08: the last day to answer).
 /// </param>
 public sealed record WorkerRecipient(UserId User, string? TimeZone);
 
