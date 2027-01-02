@@ -125,7 +125,7 @@
 
 **Límites.**
 
-- El cliente solo cierra la frontera cuando conoce el cambio, es decir, cuando vuelve a leer `GET /bff/session`. Una cookie sustituida sin que la web lo note (otra pestaña que inició sesión como otra persona) envía con la cookie nueva lo que la web pida antes de su siguiente lectura de la sesión. Una garantía más fuerte necesita un vínculo o una verificación de sesión del lado del servidor (por ejemplo, que cada petición lleve la época que el cliente cree y el servidor la rechace si no coincide), que es otro cambio de contrato y queda como propuesta.
+- El cliente solo cierra la frontera cuando conoce el cambio, es decir, cuando vuelve a leer `GET /bff/session`. Una cookie sustituida sin que la web lo note (otra pestaña que inició sesión como otra persona) envía con la cookie nueva lo que la web pida antes de su siguiente lectura de la sesión. Una garantía más fuerte necesita un vínculo o una verificación de sesión del lado del servidor (por ejemplo, que cada petición lleve la época que el cliente cree y el servidor la rechace si no coincide), que es otro cambio de contrato y queda como propuesta (07 §2.1, «Vínculo del contexto de sesión», `PREGUNTA ABIERTA Q-05`).
 - Un cambio de alcance que la sesión no muestra (un equipo más chico con los mismos permisos) no cambia la época. El servidor revalida cada petición y sigue siendo la autoridad de identidad y permiso.
 - `canRun` es un método interno de TanStack Query 5, declarado en sus tipos. Una prueba lo cubre, así que una actualización que lo cambie se nota.
 - La app móvil queda para otro PR (`apps/mobile/src/AppProviders.tsx` vacía la caché solo al pasar a `signedOut`; comentario `8166798332`).
