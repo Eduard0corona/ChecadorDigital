@@ -17,7 +17,7 @@ namespace Jornada.IntegrationTests;
 /// while it exists; an authority export asks for a recent authentication; each issue is in the audit log without the token. The download with the link
 /// (session and token, 410 once it expires) is part 29i-2.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsExportDownloadLinksTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_for_each_file_and_each_issue_is_in_the_log()
@@ -106,9 +106,12 @@ public sealed partial class StructureEndpointsTests
         using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
         await ShouldNotFindLinkAsync(tenantBAdmin, export, "jornadas.csv");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Asks for the link of <paramref name="file"/> of <paramref name="export"/>, with the headers that matter here.</summary>
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl, string? Challenge)> IssueLinkAsync(
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl, string? Challenge)> IssueLinkAsync(
         HttpClient client, string export, string file)
     {
         using var response = await client.PostAsync($"{Exports}/{export}/files/{file}/download-links", content: null, Token);
@@ -118,20 +121,20 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, body, response.Headers.CacheControl?.ToString(), challenge.Length > 0 ? challenge : null);
     }
 
-    private static async Task ShouldNotFindLinkAsync(HttpClient client, string export, string file)
+    private protected static async Task ShouldNotFindLinkAsync(HttpClient client, string export, string file)
     {
         var (status, problem, _, _) = await IssueLinkAsync(client, export, file);
         status.ShouldBe(HttpStatusCode.NotFound, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe("NotFound");
     }
 
-    private static Instant LinkExpiry(JsonObject link) => InstantPattern.ExtendedIso.Parse((string)link["expiresAt"]!).GetValueOrThrow();
+    private protected static Instant LinkExpiry(JsonObject link) => InstantPattern.ExtendedIso.Parse((string)link["expiresAt"]!).GetValueOrThrow();
 
     /// <summary>
     /// Completes <paramref name="export"/> of tenant A with one file under its prefix, as the generation writes it (part 29g-3): at <paramref name="blobPath"/>
     /// with its <paramref name="sha256"/> and <paramref name="sizeBytes"/> when a blob was written there (part 29i-2), at a random path otherwise.
     /// </summary>
-    private static async Task CompleteExportAsync(
+    private protected static async Task CompleteExportAsync(
         TestDatabase database, string export, string file, Instant expiresAt, string? blobPath = null, byte[]? sha256 = null, long sizeBytes = 1024)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -158,7 +161,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Moves the expiry of the files of <paramref name="export"/> (a column the generation and the cleaning write).</summary>
-    private static async Task ExpireFilesAtAsync(TestDatabase database, string export, Instant expiresAt)
+    private protected static async Task ExpireFilesAtAsync(TestDatabase database, string export, Instant expiresAt)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -169,6 +172,6 @@ public sealed partial class StructureEndpointsTests
     }
 
     // datetime2(3) of 06, a whole millisecond as written (AddWithValue would send a datetime, rounded to 1/300 s).
-    private static SqlParameter Millisecond(string name, Instant value) =>
+    private protected static SqlParameter Millisecond(string name, Instant value) =>
         new(name, System.Data.SqlDbType.DateTime2) { Scale = 3, Value = value.ToDateTimeUtc() };
 }

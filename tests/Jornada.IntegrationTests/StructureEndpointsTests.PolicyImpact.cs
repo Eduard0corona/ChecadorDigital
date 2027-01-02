@@ -11,10 +11,13 @@ namespace Jornada.IntegrationTests;
 /// it, how many workers its level reaches on its first day, how many of them it would apply to, how many keep a more specific value, and how many it would
 /// reach only by a tie-break.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string PolicyImpact = Policies + "/impact";
+    private protected const string PolicyImpact = Policies + "/impact";
+}
 
+public sealed partial class StructureEndpointsPolicyImpactTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_012_CA1_the_impact_of_a_value_counts_the_workers_it_would_apply_to_and_those_a_more_specific_value_keeps()
     {
@@ -108,9 +111,12 @@ public sealed partial class StructureEndpointsTests
         (await ValidFromsAsync(admin, "Tenant", null)).ShouldBe(["2026-06-01"]);
         (await ValidFromsAsync(admin, "PolicyGroup", tiendas)).ShouldBeEmpty();
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The start of each value of <c>Attendance.grace_in_minutes</c> saved at a level, history included.</summary>
-    private static async Task<string?[]> ValidFromsAsync(HttpClient client, string scopeType, string? scopeId)
+    private protected static async Task<string?[]> ValidFromsAsync(HttpClient client, string scopeType, string? scopeId)
     {
         var target = scopeId is null ? string.Empty : $"&scopeId={scopeId}";
         var (status, page, _) = await SendAsync(client, HttpMethod.Get, $"{Policies}?policy=Attendance&key=grace_in_minutes&scopeType={scopeType}{target}");
@@ -118,7 +124,7 @@ public sealed partial class StructureEndpointsTests
         return [.. page["items"]!.AsArray().Select(static item => (string?)item!["validFrom"])];
     }
 
-    private static JsonObject Change(string key, string scopeType, string? scopeId, string validFrom)
+    private protected static JsonObject Change(string key, string scopeType, string? scopeId, string validFrom)
     {
         var change = new JsonObject { ["policy"] = "Attendance", ["key"] = key, ["scopeType"] = scopeType, ["validFrom"] = validFrom };
         if (scopeId is not null)
@@ -129,13 +135,13 @@ public sealed partial class StructureEndpointsTests
         return change;
     }
 
-    private static async Task<JsonObject> ImpactAsync(HttpClient client, JsonObject change)
+    private protected static async Task<JsonObject> ImpactAsync(HttpClient client, JsonObject change)
     {
         var (status, impact, _) = await SendAsync(client, HttpMethod.Post, PolicyImpact, change);
         status.ShouldBe(HttpStatusCode.OK, impact.ToJsonString());
         return impact;
     }
 
-    private static (int Employees, int Overridden, int Ambiguous) Counts(JsonNode impact) =>
+    private protected static (int Employees, int Overridden, int Ambiguous) Counts(JsonNode impact) =>
         ((int)impact["employees"]!, (int)impact["overridden"]!, (int)impact["ambiguous"]!);
 }

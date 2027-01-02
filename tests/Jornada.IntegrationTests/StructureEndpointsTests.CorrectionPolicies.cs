@@ -15,7 +15,7 @@ namespace Jornada.IntegrationTests;
 /// The values of the <c>Correction</c> policies that the corrections read (BLK-F1-019 part 19c-1; 03 §12.3, RN-161, RN-163, RN-166, RN-220, RN-222; 05 §3.4
 /// <c>IOrganizationQueries.GetCorrectionPoliciesAsync</c>): each one of the most specific level where the worker is on the date of the workday, or the default.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsCorrectionPoliciesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task The_correction_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none()
@@ -54,9 +54,12 @@ public sealed partial class StructureEndpointsTests
             status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The correction policies through the public contract, in a tenant scope as TimeTracking reads them.</summary>
-    private static async Task<CorrectionPolicies?> CorrectionPoliciesAsync(ApiServer api, TenantId tenant, string employee, LocalDate date)
+    private protected static async Task<CorrectionPolicies?> CorrectionPoliciesAsync(ApiServer api, TenantId tenant, string employee, LocalDate date)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(tenant);

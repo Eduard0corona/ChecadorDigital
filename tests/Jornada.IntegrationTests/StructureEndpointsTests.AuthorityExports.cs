@@ -15,14 +15,17 @@ namespace Jornada.IntegrationTests;
 /// 29e): the rules of 29b answered with the codes of 07, the scope of the caller over the whole request, the template in force or an earlier one, the row
 /// of <c>rep.ExportJob</c> in <c>Queued</c> and its audit entry with who, what, why and the free texts only as their digest.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string AuthorityExports = "/api/v1/exports/authority";
+    private protected const string AuthorityExports = "/api/v1/exports/authority";
 
-    private const string ExportReference = "Orden de inspección STPS/123/2027";
+    private protected const string ExportReference = "Orden de inspección STPS/123/2027";
 
-    private const string ExportJustification = "La inspección pide verificar en qué centro marcó cada trabajador";
+    private protected const string ExportJustification = "La inspección pide verificar en qué centro marcó cada trabajador";
+}
 
+public sealed partial class StructureEndpointsAuthorityExportsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_AUT_005_CA1_without_a_reason_nothing_is_queued_and_an_export_is_queued_with_its_reason_its_scope_and_its_template_and_who_asked_why()
     {
@@ -162,9 +165,12 @@ public sealed partial class StructureEndpointsTests
         await ShouldRefuseAsync(admin, ExportDraft(employer, from, to, employees: [first, tenantBEmployee]), HttpStatusCode.NotFound, "NotFound");
         (await ExportCountAsync(identity.Database)).ShouldBe(exportsBefore, "nothing is queued");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>A worker of tenant B, with the work site of their assignment (a structure of their own in that tenant).</summary>
-    private static async Task<(string Employee, string WorkSite)> TenantBWorkerAsync(IdentityServer identity)
+    private protected static async Task<(string Employee, string WorkSite)> TenantBWorkerAsync(IdentityServer identity)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TestDatabase.TenantB.Value);
@@ -176,7 +182,7 @@ public sealed partial class StructureEndpointsTests
         return (employee.ToString("D"), ((Guid)(await command.ExecuteScalarAsync(Token))!).ToString("D"));
     }
 
-    private static JsonObject ExportDraft(string employer, string from, string to, string[]? workSites = null, string[]? employees = null) => new()
+    private protected static JsonObject ExportDraft(string employer, string from, string to, string[]? workSites = null, string[]? employees = null) => new()
     {
         ["employerId"] = employer,
         ["workSiteIds"] = workSites is null ? null : new JsonArray([.. workSites.Select(static id => JsonValue.Create(id))]),
@@ -190,9 +196,9 @@ public sealed partial class StructureEndpointsTests
         ["zipPassword"] = null,
     };
 
-    private static string Iso(LocalDate date) => LocalDatePattern.Iso.Format(date);
+    private protected static string Iso(LocalDate date) => LocalDatePattern.Iso.Format(date);
 
-    private static async Task ShouldRefuseAsync(HttpClient client, JsonObject draft, HttpStatusCode status, string code)
+    private protected static async Task ShouldRefuseAsync(HttpClient client, JsonObject draft, HttpStatusCode status, string code)
     {
         var (actual, problem, _) = await SendAsync(client, HttpMethod.Post, AuthorityExports, draft);
         actual.ShouldBe(status, problem.ToJsonString());
@@ -200,7 +206,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Requests an export with the given <c>Idempotency-Key</c> and returns its status, body and <c>Location</c>.</summary>
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? Location)> RequestExportAsync(HttpClient client, JsonObject draft, string key)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? Location)> RequestExportAsync(HttpClient client, JsonObject draft, string key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AuthorityExports) { Content = JsonContent.Create(draft) };
         request.Headers.Add("Idempotency-Key", key);
@@ -209,7 +215,7 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.Location?.ToString());
     }
 
-    private static async Task<Dictionary<string, object?>> ExportRowAsync(TestDatabase database, Guid id)
+    private protected static async Task<Dictionary<string, object?>> ExportRowAsync(TestDatabase database, Guid id)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -220,7 +226,7 @@ public sealed partial class StructureEndpointsTests
         return Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, index => reader.IsDBNull(index) ? null : reader.GetValue(index), StringComparer.Ordinal);
     }
 
-    private static async Task<int> ExportCountAsync(TestDatabase database)
+    private protected static async Task<int> ExportCountAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -228,7 +234,7 @@ public sealed partial class StructureEndpointsTests
         return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    private static async Task<Guid> OwnFormatIdAsync(TestDatabase database)
+    private protected static async Task<Guid> OwnFormatIdAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

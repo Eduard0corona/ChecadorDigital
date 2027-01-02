@@ -14,7 +14,7 @@ namespace Jornada.IntegrationTests;
 /// What a report reads from Organization (<see cref="IReportStructure"/>, BLK-F1-032 part 32d-1): the subtree of a department, the memberships of teams
 /// with their validity, the names of departments and teams, and the largest policies of the closing of the evaluation; each in its tenant only.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsReportStructureTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task A_report_reads_the_subtree_of_a_department_the_memberships_of_teams_their_names_and_the_largest_closing()
@@ -68,8 +68,11 @@ public sealed partial class StructureEndpointsTests
         (await ReportStructureAsync(api, TestDatabase.TenantA, (structure, token) => structure.GetLargestEvaluationClosingAsync(october, token)))
             .OpenWorkdayMax.ShouldBe(Duration.FromHours(16), "the value is not in force in October");
     }
+}
 
-    private static async Task<TResult> ReportStructureAsync<TResult>(
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<TResult> ReportStructureAsync<TResult>(
         ApiServer api, TenantId tenant, Func<IReportStructure, CancellationToken, ValueTask<TResult>> query)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();

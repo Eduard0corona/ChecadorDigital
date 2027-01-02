@@ -20,13 +20,16 @@ namespace Jornada.IntegrationTests;
 /// <c>time.EmployeePunchState</c>, the list by urgency with the names of Organization in pages, its tag for a 304 and no-store, and the rows of yesterday
 /// on the structure of their date too (D54 DD-1).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string TeamTodayPath = "/api/v1/team/today";
+    private protected const string TeamTodayPath = "/api/v1/team/today";
 
     /// <summary>22:15 of 3-dec-2026 in Mexico City.</summary>
-    private static readonly Instant QuarterPastTen = Instant.FromUtc(2026, 12, 4, 4, 15);
+    private protected static readonly Instant QuarterPastTen = Instant.FromUtc(2026, 12, 4, 4, 15);
+}
 
+public sealed partial class StructureEndpointsTeamTodayTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_REP_001_D54_interim_the_shift_of_22_00_with_40_scheduled_at_22_15_has_35_present_and_5_not_registered()
     {
@@ -218,12 +221,15 @@ public sealed partial class StructureEndpointsTests
         static List<string> Lines(string text) =>
             [.. text.Split("\r\n").Skip(1).Where(static line => line.Length > 0).Select(static line => line.Split(',')[0])];
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// Carla and Elena reported to Ana and Darío to Bruno for a week; on <paramref name="today"/> Carla moves to Bruno's team. Each row of yesterday and of
     /// today carries the manager of its date, except Carla's row of today, written before the transfer, which still names Ana.
     /// </summary>
-    private static async Task<MovedToday> MovedTodayAsync(ApiServer api, HttpClient admin, LocalDate today)
+    private protected static async Task<MovedToday> MovedTodayAsync(ApiServer api, HttpClient admin, LocalDate today)
     {
         var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
         var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, centro, kioskOnly: true), "Ana", "Zamora"));
@@ -252,7 +258,7 @@ public sealed partial class StructureEndpointsTests
     /// A row of <paramref name="date"/> of a worker scheduled at 09:00 in Mexico City with 10 minutes of tolerance, with the manager of that date (04
     /// §2.2), as the consumer of the daily fact writes it.
     /// </summary>
-    private static DailyEmployeeFact OnDate(string employee, string employer, string workSite, LocalDate date, string manager) => new()
+    private protected static DailyEmployeeFact OnDate(string employee, string employer, string workSite, LocalDate date, string manager) => new()
     {
         TenantId = TestDatabase.TenantA,
         EmployeeId = EmployeeId.From(Guid.Parse(employee)),
@@ -275,15 +281,15 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>The workers of <see cref="MovedTodayAsync"/> and the dates of today and yesterday (<c>yyyy-MM-dd</c>).</summary>
-    private sealed record MovedToday(string Ana, string Bruno, string Carla, string Dario, string Elena, string Today, string Yesterday);
+    private protected sealed record MovedToday(string Ana, string Bruno, string Carla, string Dario, string Elena, string Today, string Yesterday);
 
     /// <summary>A row of 3-dec-2026 of a synthetic worker of the shift of 22:00 in Mexico City (04:00 UTC of the 4th) with 10 minutes of tolerance.</summary>
-    private static DailyEmployeeFact NightShift(Guid worker) => Shift(worker, Instant.FromUtc(2026, 12, 4, 4, 0), 22 * 60);
+    private protected static DailyEmployeeFact NightShift(Guid worker) => Shift(worker, Instant.FromUtc(2026, 12, 4, 4, 0), 22 * 60);
 
     /// <summary>A row of 3-dec-2026 of a synthetic worker of the shift of 09:00 in Mexico City.</summary>
-    private static DailyEmployeeFact DayShift(Guid worker) => Shift(worker, Instant.FromUtc(2026, 12, 3, 15, 0), 9 * 60);
+    private protected static DailyEmployeeFact DayShift(Guid worker) => Shift(worker, Instant.FromUtc(2026, 12, 3, 15, 0), 9 * 60);
 
-    private static DailyEmployeeFact Shift(Guid worker, Instant start, int minute) => new()
+    private protected static DailyEmployeeFact Shift(Guid worker, Instant start, int minute) => new()
     {
         TenantId = TestDatabase.TenantA,
         EmployeeId = EmployeeId.From(worker),
@@ -308,7 +314,7 @@ public sealed partial class StructureEndpointsTests
     /// Leaves the workers in an open workday at <paramref name="at"/>, working or on a break, as the path of a punch writes it (06 ENT-EmployeePunchState),
     /// in tenant A.
     /// </summary>
-    private static async Task WorkingAsync(ApiServer api, IEnumerable<Guid> workers, Instant at, bool onBreak = false)
+    private protected static async Task WorkingAsync(ApiServer api, IEnumerable<Guid> workers, Instant at, bool onBreak = false)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -327,7 +333,7 @@ public sealed partial class StructureEndpointsTests
         await context.SaveChangesAsync(Token);
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? CacheControl)> TeamTodayAsync(
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? CacheControl)> TeamTodayAsync(
         HttpClient client, string query = "", string? ifNoneMatch = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, TeamTodayPath + query);

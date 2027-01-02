@@ -23,11 +23,14 @@ namespace Jornada.IntegrationTests;
 /// zone of that municipality is the zone of the capture. Its answers read the legible reference of that municipality ("Culiacán, Sin.", part 10h-2).
 /// When the rule asks for none, the reading is not kept at all.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Lat = "24.8090650";
-    private const string Lon = "-107.3940120";
+    private protected const string Lat = "24.8090650";
+    private protected const string Lon = "-107.3940120";
+}
 
+public sealed partial class StructureEndpointsLocationTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_VER_003_CA1_a_free_location_in_Culiacan_is_valid_as_Culiacan_Sin_in_America_Mazatlan_with_the_reading_encrypted_for_90_days_and_its_commitment_in_the_chain()
     {
@@ -194,8 +197,11 @@ public sealed partial class StructureEndpointsTests
         (await PunchPipelineTests.PostAsync(client, withQr)).Status.ShouldBe(HttpStatusCode.BadRequest);
         (await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(diego))).Entries.Count.ShouldBe(1);
     }
+}
 
-    private static JsonObject Reading(string lat, string lon, int accuracyM, bool mocked = false, bool approximate = false) => new()
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Reading(string lat, string lon, int accuracyM, bool mocked = false, bool approximate = false) => new()
     {
         ["lat"] = lat,
         ["lon"] = lon,
@@ -205,17 +211,17 @@ public sealed partial class StructureEndpointsTests
         ["approximate"] = approximate,
     };
 
-    private static JsonObject Located(Guid key, JsonObject reading)
+    private protected static JsonObject Located(Guid key, JsonObject reading)
     {
         var envelope = PunchPipelineTests.Envelope(key, "ClockIn", PunchPipelineTests.WallClock(MidOctober));
         envelope["envelope"]!["evidence"] = new JsonObject { ["location"] = reading };
         return envelope;
     }
 
-    private static async Task<int> LocationCountAsync(TestDatabase database, string query, Guid id) =>
+    private protected static async Task<int> LocationCountAsync(TestDatabase database, string query, Guid id) =>
         Convert.ToInt32((await PunchPipelineTests.RowAsync(database, query.Replace("SELECT COUNT(*)", "SELECT COUNT(*) AS N", StringComparison.Ordinal), id))["N"], System.Globalization.CultureInfo.InvariantCulture);
 
-    private static async Task<string> DecryptAsync(ApiServer server, Guid punch, byte[] cipher)
+    private protected static async Task<string> DecryptAsync(ApiServer server, Guid punch, byte[] cipher)
     {
         using var tenant = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = server.Factory.Services.CreateAsyncScope();

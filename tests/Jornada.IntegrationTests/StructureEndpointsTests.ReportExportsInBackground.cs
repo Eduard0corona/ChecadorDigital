@@ -34,10 +34,13 @@ namespace Jornada.IntegrationTests;
 /// downloads it reaches every worker it holds. The clock is the real one (the recent authentication compares the sign-in with it); the range is a past
 /// November, or a past quarter for the 50,000 lines. Synthetic names (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string ReportExportsPath = "/api/v1/exports/reports";
+    private protected const string ReportExportsPath = "/api/v1/exports/reports";
+}
 
+public sealed partial class StructureEndpointsReportExportsInBackgroundTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task A_report_exported_in_the_background_writes_50000_lines_with_its_bom_its_header_its_separator_and_its_sha256()
     {
@@ -336,12 +339,15 @@ public sealed partial class StructureEndpointsTests
         expired.ShouldBe(HttpStatusCode.Conflict, expiredProblem.ToJsonString());
         ((string?)expiredProblem["code"]).ShouldBe("ExportFileExpired");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// The API with the store of the exports over <paramref name="container"/> and what the worker uses to generate and expire them (run by the test, as
     /// Hangfire runs them): its clock is the real one, but can move forward. <paramref name="fault"/> fails completions of reports when the test arms it.
     /// </summary>
-    private static Task<ApiServer> BackgroundApiAsync(IdentityServer identity, BlobContainerClient container, CompletionFault? fault = null) =>
+    private protected static Task<ApiServer> BackgroundApiAsync(IdentityServer identity, BlobContainerClient container, CompletionFault? fault = null) =>
         ApiServer.StartAsync(identity, services =>
         {
             var start = Instant.FromUnixTimeMilliseconds(SystemClock.Instance.GetCurrentInstant().ToUnixTimeMilliseconds());
@@ -360,7 +366,7 @@ public sealed partial class StructureEndpointsTests
             }
         });
 
-    private static async Task<(TzdbBlobStoreTests.Azurite Azurite, BlobContainerClient Container)> ContainerAsync()
+    private protected static async Task<(TzdbBlobStoreTests.Azurite Azurite, BlobContainerClient Container)> ContainerAsync()
     {
         var azurite = new TzdbBlobStoreTests.Azurite();
         await azurite.InitializeAsync();
@@ -368,7 +374,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A person of tenant A with a role over the whole tenant, and their id.</summary>
-    private static async Task<(HttpClient Client, Guid User)> RequesterAsync(IdentityServer identity, ApiServer api, Role role)
+    private protected static async Task<(HttpClient Client, Guid User)> RequesterAsync(IdentityServer identity, ApiServer api, Role role)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
@@ -379,7 +385,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The body of a request of <paramref name="reportCode"/> over the week of November of <see cref="Week"/>, with some fields more.</summary>
-    private static JsonObject November(string reportCode, params (string Name, string Value)[] fields)
+    private protected static JsonObject November(string reportCode, params (string Name, string Value)[] fields)
     {
         var body = new JsonObject { ["reportCode"] = reportCode, ["from"] = "2026-11-02", ["to"] = "2026-11-06" };
         foreach (var (name, value) in fields)
@@ -390,7 +396,7 @@ public sealed partial class StructureEndpointsTests
         return body;
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? Location, string? Replayed)> BackgroundExportAsync(
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? Location, string? Replayed)> BackgroundExportAsync(
         HttpClient client, JsonObject body, string? key = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ReportExportsPath) { Content = JsonContent.Create(body) };
@@ -404,14 +410,14 @@ public sealed partial class StructureEndpointsTests
             response.Headers.TryGetValues("Idempotent-Replayed", out var replayed) ? string.Join(',', replayed) : null);
     }
 
-    private static async Task<string> QueuedReportExportAsync(HttpClient client, JsonObject body)
+    private protected static async Task<string> QueuedReportExportAsync(HttpClient client, JsonObject body)
     {
         var accepted = await BackgroundExportAsync(client, body);
         accepted.Status.ShouldBe(HttpStatusCode.Accepted, accepted.Body.ToJsonString());
         return (string)accepted.Body["exportId"]!;
     }
 
-    private static async Task ShouldRefuseReportAsync(HttpClient client, JsonObject body, HttpStatusCode status, string code)
+    private protected static async Task ShouldRefuseReportAsync(HttpClient client, JsonObject body, HttpStatusCode status, string code)
     {
         var (actual, problem, _, _) = await BackgroundExportAsync(client, body);
         actual.ShouldBe(status, problem.ToJsonString());
@@ -419,14 +425,14 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Runs the job of the queue <c>exports</c> for <paramref name="export"/> inside tenant A, as Hangfire does (its last attempt by default).</summary>
-    private static async Task GenerateAsync(ApiServer api, string export, bool lastAttempt = true)
+    private protected static async Task GenerateAsync(ApiServer api, string export, bool lastAttempt = true)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = api.Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(Guid.Parse(export), lastAttempt, Token);
     }
 
-    private static async Task ShouldHaveFailedAsync(TestDatabase database, string export, string code)
+    private protected static async Task ShouldHaveFailedAsync(TestDatabase database, string export, string code)
     {
         var row = await ExportRowAsync(database, Guid.Parse(export));
         ((string)row["Status"]!, (string?)row["ErrorCode"]).ShouldBe(("Failed", code));
@@ -440,7 +446,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Revokes every role assignment of <paramref name="user"/> through the API (07 <c>POST /role-assignments/{id}/revoke</c>).</summary>
-    private static async Task RevokeRolesAsync(HttpClient admin, Guid user)
+    private protected static async Task RevokeRolesAsync(HttpClient admin, Guid user)
     {
         var (status, page, _) = await SendAsync(admin, HttpMethod.Get, $"/api/v1/role-assignments?userId={user:D}");
         status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
@@ -451,21 +457,21 @@ public sealed partial class StructureEndpointsTests
         }
     }
 
-    private static async Task<string> ReportLinkAsync(HttpClient client, string export, string fileName)
+    private protected static async Task<string> ReportLinkAsync(HttpClient client, string export, string fileName)
     {
         var (status, body, _, _) = await IssueLinkAsync(client, export, fileName);
         status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
         return (string)body["downloadUrl"]!;
     }
 
-    private static string TodayInMexicoCity() =>
+    private protected static string TodayInMexicoCity() =>
         LocalDatePattern.Iso.Format(SystemClock.Instance.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date);
 
     /// <summary>
     /// <paramref name="workers"/> workers of tenant A with a row of <c>rep.DailyEmployeeFact</c> for each of <paramref name="days"/> days from
     /// <paramref name="from"/>, in one statement: copies of one row (of a date outside the range) for synthetic ids <c>e0000000-…-{n}</c>.
     /// </summary>
-    private static async Task ManyFactsAsync(ApiServer api, int workers, LocalDate from, int days)
+    private protected static async Task ManyFactsAsync(ApiServer api, int workers, LocalDate from, int days)
     {
         var template = Guid.Parse("e0000000-0000-0000-0000-000000000000");
         var templateDate = from.PlusDays(-1);
@@ -503,7 +509,7 @@ public sealed partial class StructureEndpointsTests
         inserted.ShouldBe(workers * days);
     }
 
-    private static async Task<List<(string FileName, string BlobPath, byte[] Sha256)>> ExportFileRowsAsync(TestDatabase database, string export)
+    private protected static async Task<List<(string FileName, string BlobPath, byte[] Sha256)>> ExportFileRowsAsync(TestDatabase database, string export)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -519,7 +525,7 @@ public sealed partial class StructureEndpointsTests
         return files;
     }
 
-    private static async Task<List<Guid>> ExportEmployeesAsync(TestDatabase database, string export)
+    private protected static async Task<List<Guid>> ExportEmployeesAsync(TestDatabase database, string export)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -535,7 +541,7 @@ public sealed partial class StructureEndpointsTests
         return employees;
     }
 
-    private static async Task<List<string>> BlobPathsAsync(BlobContainerClient container, string export)
+    private protected static async Task<List<string>> BlobPathsAsync(BlobContainerClient container, string export)
     {
         List<string> paths = [];
         await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = $"{TenantA:D}/{export}/" }, Token))
@@ -547,12 +553,12 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>How many completions of a report the next generations lose before they reach the database (the connection cut, SQL unavailable).</summary>
-    private sealed class CompletionFault
+    private protected sealed class CompletionFault
     {
         public int Remaining { get; set; }
     }
 
-    private sealed class FaultyCompletions(IDispatcher inner, CompletionFault fault) : IDispatcher
+    private protected sealed class FaultyCompletions(IDispatcher inner, CompletionFault fault) : IDispatcher
     {
         public Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken)
         {

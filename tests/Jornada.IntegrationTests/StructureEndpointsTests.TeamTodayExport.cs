@@ -20,10 +20,13 @@ namespace Jornada.IntegrationTests;
 /// lines and the SHA-256 of the file, a recent authentication, and only the roles of <c>Team.Export</c>. Its clock is the real one, since the recent
 /// authentication compares the sign-in of the token with it; the rows are of today in Mexico City. Synthetic names (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private static readonly DateTimeZone MexicoCity = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+    private protected static readonly DateTimeZone MexicoCity = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+}
 
+public sealed partial class StructureEndpointsTeamTodayExportTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_REP_012_the_csv_of_my_team_today_is_the_whole_list_of_the_screen_in_the_audit_log_and_after_a_recent_authentication()
     {
@@ -85,12 +88,15 @@ public sealed partial class StructureEndpointsTests
         stale.Challenge.ShouldBe("Bearer error=\"insufficient_user_authentication\", max_age=600");
         (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ReportExported").ShouldBe(1);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// A row of today in Mexico City of a worker expected at <paramref name="expected"/>, with 10 minutes of tolerance. A missing punch open comes with
     /// the incomplete workday the recalculation left, since CK_DailyEmployeeFact_Workdays holds no missing punch without a workday.
     /// </summary>
-    private static DailyEmployeeFact Expected(
+    private protected static DailyEmployeeFact Expected(
         string employee, string employer, string workSite, Instant expected, Instant now, string agreement = "Accepted", int missing = 0)
     {
         var local = expected.InZone(MexicoCity).TimeOfDay;
@@ -123,7 +129,7 @@ public sealed partial class StructureEndpointsTests
         };
     }
 
-    private static async Task<ExportedReport> TeamTodayExportAsync(HttpClient client, string query = "")
+    private protected static async Task<ExportedReport> TeamTodayExportAsync(HttpClient client, string query = "")
     {
         using var response = await client.GetAsync($"{TeamTodayPath}/export{query}", Token);
         var bytes = await response.Content.ReadAsByteArrayAsync(Token);

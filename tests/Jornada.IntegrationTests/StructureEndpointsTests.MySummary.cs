@@ -15,14 +15,17 @@ namespace Jornada.IntegrationTests;
 /// BLK-F1-027 part 27b-2) over SQL Server: the days of <c>rep.DailyEmployeeFact</c> of the employee record of the session, by week or by month, never those
 /// of another worker nor of another tenant. The rows are written as the consumer of the daily fact does; synthetic names (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string MySummaryPath = "/api/v1/me/summary";
+    private protected const string MySummaryPath = "/api/v1/me/summary";
 
-    private const string MyReportsSummaryPath = "/api/v1/me/reports/summary";
+    private protected const string MyReportsSummaryPath = "/api/v1/me/reports/summary";
 
-    private const string NovemberByWeek = "?granularity=week&from=2026-11-02&to=2026-11-29";
+    private protected const string NovemberByWeek = "?granularity=week&from=2026-11-02&to=2026-11-29";
+}
 
+public sealed partial class StructureEndpointsMySummaryTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_MAR_013_the_worker_gets_their_own_days_by_week_and_by_month_never_those_of_another_worker_and_the_alias_answers_the_same()
     {
@@ -166,9 +169,12 @@ public sealed partial class StructureEndpointsTests
             refused.Status.ShouldBe(HttpStatusCode.Forbidden, path);
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Writes rows of the daily fact in <paramref name="tenant"/>, as its consumer does there.</summary>
-    private static async Task FactsOfTenantAsync(ApiServer api, TenantId tenant, IEnumerable<DailyEmployeeFact> facts)
+    private protected static async Task FactsOfTenantAsync(ApiServer api, TenantId tenant, IEnumerable<DailyEmployeeFact> facts)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -177,14 +183,14 @@ public sealed partial class StructureEndpointsTests
         await context.SaveChangesAsync(Token);
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> MySummaryAsync(HttpClient client, string path, string query)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> MySummaryAsync(HttpClient client, string path, string query)
     {
         using var response = await client.GetAsync(path + query, Token);
         var text = await response.Content.ReadAsStringAsync(Token);
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
     }
 
-    private static (string Start, string End, int Days)[] SummaryPeriods(JsonObject summary) =>
+    private protected static (string Start, string End, int Days)[] SummaryPeriods(JsonObject summary) =>
     [
         .. summary["periods"]!.AsArray().Select(static period =>
             (period!["start"]!.GetValue<string>(), period["end"]!.GetValue<string>(), period["figures"]!["days"]!.GetValue<int>())),

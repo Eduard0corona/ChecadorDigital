@@ -17,10 +17,13 @@ namespace Jornada.IntegrationTests;
 /// SHA-256 of each file, a recent authentication, and only the roles of the export of reports in 07 (REP-019 only for its audience of 04 §4). Its clock is
 /// the real one, since the recent authentication compares the sign-in of the token with it; the range is a past November. Synthetic names (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+    private protected static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+}
 
+public sealed partial class StructureEndpointsReportExportTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_REP_012_the_csv_of_a_report_is_the_report_on_screen_with_its_line_Total_in_the_audit_log_and_after_a_recent_authentication()
     {
@@ -104,8 +107,11 @@ public sealed partial class StructureEndpointsTests
         // The two of the administrator, the one of attendance of payroll and REP-019 of the administrator: never the 404s of payroll.
         (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ReportExported").ShouldBe(4);
     }
+}
 
-    private static async Task<ExportedReport> ExportAsync(HttpClient client, string reportCode, string query)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<ExportedReport> ExportAsync(HttpClient client, string reportCode, string query)
     {
         using var response = await client.GetAsync($"{ReportsPath}/{reportCode}/export{query}", Token);
         var bytes = await response.Content.ReadAsByteArrayAsync(Token);
@@ -123,7 +129,7 @@ public sealed partial class StructureEndpointsTests
             response.Headers.WwwAuthenticate.ToString());
     }
 
-    private sealed record ExportedReport(
+    private protected sealed record ExportedReport(
         HttpStatusCode Status,
         byte[] Bytes,
         string Text,

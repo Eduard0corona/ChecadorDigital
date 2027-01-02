@@ -17,10 +17,13 @@ namespace Jornada.IntegrationTests;
 /// department, with its tag for a 304 and no-store. The workers of these tests never punch, at noon each one scheduled at 09:00 is "sin registrar", except
 /// in the one of the presence live: there the state of work of <c>time.EmployeePunchState</c> makes some of them present.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string TodayBoardPath = "/api/v1/dashboards/today";
+    private protected const string TodayBoardPath = "/api/v1/dashboards/today";
+}
 
+public sealed partial class StructureEndpointsTodayBoardTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_REP_001_CA2_a_manager_sees_on_the_board_of_the_day_only_the_workers_within_their_reach()
     {
@@ -183,9 +186,12 @@ public sealed partial class StructureEndpointsTests
         narrowed.Status.ShouldBe(HttpStatusCode.OK);
         narrowed.ETag.ShouldNotBe(first.ETag);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>A row of today (3-dec-2026) of a worker scheduled at 09:00 in Mexico City with 10 minutes of tolerance, never punched.</summary>
-    private static DailyEmployeeFact Today(string employee, string employer, string workSite, string? department = null, string agreement = "Accepted") => new()
+    private protected static DailyEmployeeFact Today(string employee, string employer, string workSite, string? department = null, string agreement = "Accepted") => new()
     {
         TenantId = TestDatabase.TenantA,
         EmployeeId = EmployeeId.From(Guid.Parse(employee)),
@@ -207,7 +213,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>Writes the rows as the consumer of the daily fact does, in tenant A.</summary>
-    private static async Task TodayFactsAsync(ApiServer api, IEnumerable<DailyEmployeeFact> facts)
+    private protected static async Task TodayFactsAsync(ApiServer api, IEnumerable<DailyEmployeeFact> facts)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -216,7 +222,7 @@ public sealed partial class StructureEndpointsTests
         await context.SaveChangesAsync(Token);
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? CacheControl)> TodayBoardAsync(
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? ETag, string? CacheControl)> TodayBoardAsync(
         HttpClient client, string query = "", string? ifNoneMatch = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, TodayBoardPath + query);
@@ -231,5 +237,5 @@ public sealed partial class StructureEndpointsTests
             response.Headers.CacheControl?.ToString());
     }
 
-    private static int Counter(JsonObject board, string name) => board["counters"]![name]!.GetValue<int>();
+    private protected static int Counter(JsonObject board, string name) => board["counters"]![name]!.GetValue<int>();
 }

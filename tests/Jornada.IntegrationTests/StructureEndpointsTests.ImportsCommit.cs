@@ -21,7 +21,7 @@ namespace Jornada.IntegrationTests;
 /// the function answers 503 while it is off. Nothing is enqueued yet (the confirmation itself arrives with 9g-3). The resumption of a halted confirmation
 /// (9g-2) is in <c>StructureEndpointsTests.ImportsResume.cs</c>.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsImportsCommitTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_007_a_commit_of_a_validated_import_is_admitted_with_the_next_position_of_the_counter_of_its_tenant()
@@ -344,17 +344,20 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitRequested';")).ShouldBe("0");
         (await CommitRequestsAsync(identity.Database, job)).ShouldBe(0);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     // Imports on, with the clock of the test for the API (the hour of the admission and the 24 h); the bearer tokens, issued at the real hour, are still
     // validated with the real one.
-    private static void CommitOn(IServiceCollection services, FrozenTime clock)
+    private protected static void CommitOn(IServiceCollection services, FrozenTime clock)
     {
         TurnOn(services);
         services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
         services.Configure<OpenIddictValidationOptions>(static options => options.TimeProvider = TimeProvider.System);
     }
 
-    private static async Task<Guid> SeedJobAsync(TestDatabase database, TenantId tenant, string status, DateTime createdAtUtc)
+    private protected static async Task<Guid> SeedJobAsync(TestDatabase database, TenantId tenant, string status, DateTime createdAtUtc)
     {
         var id = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
@@ -374,13 +377,13 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The confirmations of <paramref name="job"/> asked for through the outbox (<c>ImportCommitRequestedV1</c>, part 9g-3a).</summary>
-    private static async Task<int> CommitRequestsAsync(TestDatabase database, Guid job) => int.Parse(
+    private protected static async Task<int> CommitRequestsAsync(TestDatabase database, Guid job) => int.Parse(
         (await ImportScalarAsync(database, $"""
             SELECT COUNT(*) FROM outbox.OutboxMessage WHERE Type = 'ImportCommitRequestedV1' AND JSON_VALUE(PayloadJson, '$.importJobId') = '{job:D}';
             """))!,
         System.Globalization.CultureInfo.InvariantCulture);
 
-    private static async Task<long?> CounterAsync(TestDatabase database, TenantId tenant)
+    private protected static async Task<long?> CounterAsync(TestDatabase database, TenantId tenant)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -388,7 +391,7 @@ public sealed partial class StructureEndpointsTests
         return await command.ExecuteScalarAsync(Token) is long value ? value : null;
     }
 
-    private static async Task<byte?> ProvenanceVersionAsync(TestDatabase database, TenantId tenant, Guid id)
+    private protected static async Task<byte?> ProvenanceVersionAsync(TestDatabase database, TenantId tenant, Guid id)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -397,7 +400,7 @@ public sealed partial class StructureEndpointsTests
         return await command.ExecuteScalarAsync(Token) is byte value ? value : null;
     }
 
-    private static async Task<CommitRow> JobAsync(TestDatabase database, TenantId tenant, Guid id)
+    private protected static async Task<CommitRow> JobAsync(TestDatabase database, TenantId tenant, Guid id)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -427,9 +430,9 @@ public sealed partial class StructureEndpointsTests
             reader.GetInt32(13));
     }
 
-    private static Task<CommitAnswer> CommitAsync(HttpClient client, Guid id, string mode) => CommitAsync(client, id, new JsonObject { ["mode"] = mode });
+    private protected static Task<CommitAnswer> CommitAsync(HttpClient client, Guid id, string mode) => CommitAsync(client, id, new JsonObject { ["mode"] = mode });
 
-    private static async Task<CommitAnswer> CommitAsync(HttpClient client, Guid id, JsonObject body, Guid? key = null)
+    private protected static async Task<CommitAnswer> CommitAsync(HttpClient client, Guid id, JsonObject body, Guid? key = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{Imports}/{id:D}/commit") { Content = JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString());
@@ -445,7 +448,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A person with the role in tenant A, with their token and their user id.</summary>
-    private static async Task<(HttpClient Client, Guid User)> PersonWithIdAsync(IdentityServer identity, ApiServer api, Role role)
+    private protected static async Task<(HttpClient Client, Guid User)> PersonWithIdAsync(IdentityServer identity, ApiServer api, Role role)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
@@ -455,7 +458,7 @@ public sealed partial class StructureEndpointsTests
         return (api.CreateClient(tokens.AccessToken!), user);
     }
 
-    private sealed record CommitAnswer(HttpStatusCode Status, string Text, JsonObject? Json, string? Location, string? Replayed, string? RetryAfter)
+    private protected sealed record CommitAnswer(HttpStatusCode Status, string Text, JsonObject? Json, string? Location, string? Replayed, string? RetryAfter)
     {
         public string? Code => Json?["code"]?.GetValue<string>();
     }
@@ -463,7 +466,7 @@ public sealed partial class StructureEndpointsTests
     /// <summary>
     /// What the admission and the resumption write on a job, and its version: equal before and after a refusal means the refusal changed nothing.
     /// </summary>
-    private sealed record CommitRow(
+    private protected sealed record CommitRow(
         string Status,
         string? CommitMode,
         long? AdmissionSequence,
@@ -480,7 +483,7 @@ public sealed partial class StructureEndpointsTests
         int AppliedRows);
 
     /// <summary>The real hour at the start of the test, to the millisecond (the precision of the columns), stopped.</summary>
-    private sealed class FrozenTime : TimeProvider
+    private protected sealed class FrozenTime : TimeProvider
     {
         private readonly DateTimeOffset _now = new(TimeProvider.System.GetUtcNow().UtcTicks / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
 

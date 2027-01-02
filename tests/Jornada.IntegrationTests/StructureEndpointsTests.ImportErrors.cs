@@ -12,7 +12,7 @@ namespace Jornada.IntegrationTests;
 /// with its column and its message and never a value; a failed file as one problem apart from the rows, never an invented row 1; nothing while the
 /// validation has not ended; 400 for a page or a cursor that is not one of this list; and 404 to another tenant and to a narrower scope.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsImportErrorsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_007_the_errors_of_an_import_are_its_rows_with_errors_by_pages_and_a_failed_file_is_one_problem_without_an_invented_row()
@@ -94,8 +94,11 @@ public sealed partial class StructureEndpointsTests
         (await GetErrorsAsync(scopedHr, failed, string.Empty)).Status.ShouldBe(HttpStatusCode.NotFound);
         (await GetErrorsAsync(admin, Guid.NewGuid(), string.Empty)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
+}
 
-    private static async Task<Guid> SeedImportAsync(TestDatabase database, string status, string counts = "0, 0, 0, 0", string failureCode = "NULL")
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<Guid> SeedImportAsync(TestDatabase database, string status, string counts = "0, 0, 0, 0", string failureCode = "NULL")
     {
         var id = Guid.CreateVersion7();
         await ImportSqlAsync(database, $"""
@@ -107,11 +110,11 @@ public sealed partial class StructureEndpointsTests
         return id;
     }
 
-    private static string ImportRow(Guid job, int row, string status, string errors) => $"""
+    private protected static string ImportRow(Guid job, int row, string status, string errors) => $"""
         INSERT INTO org.ImportJobRow (TenantId, ImportJobId, RowNumber, Status, ErrorsJson) VALUES (@tenant, '{job}', {row}, '{status}', {errors});
         """;
 
-    private static async Task<(HttpStatusCode Status, string Text, JsonObject? Json)> GetErrorsAsync(HttpClient client, Guid id, string query)
+    private protected static async Task<(HttpStatusCode Status, string Text, JsonObject? Json)> GetErrorsAsync(HttpClient client, Guid id, string query)
     {
         using var response = await client.GetAsync($"{Imports}/{id:D}/errors{query}", Token);
         var text = await response.Content.ReadAsStringAsync(Token);

@@ -14,10 +14,13 @@ namespace Jornada.IntegrationTests;
 /// <c>ChannelNotAllowed</c> (07 §4), and the worker is told where to punch instead. <c>GET /me/punch-context</c> (part 5g-1) says the same before the tap,
 /// so the page offers no button for a channel the rule does not offer.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string MyPunchContextPath = "/api/v1/me/punch-context";
+    private protected const string MyPunchContextPath = "/api/v1/me/punch-context";
+}
 
+public sealed partial class StructureEndpointsPunchChannelTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_VER_010_CA1_with_the_web_allowed_by_the_tenant_an_operator_of_a_plant_that_punches_only_at_the_kiosk_cannot_punch_from_the_web()
     {
@@ -187,12 +190,15 @@ public sealed partial class StructureEndpointsTests
         var found = page["items"]!.AsArray().Single(item => (string?)item!["punchId"] == (string?)punch["punchId"])!;
         ((string?)found["status"], (string?)found["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), page.ToJsonString());
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// What <c>GET /me/punch-context</c> tells the person now (RN-141): a labour relation in force, the work mode of the day and the channels of their rule
     /// in it, once each and in the order of 06. The page offers its button only when the browser is one of them (RF-VER-011, 09 F-02).
     /// </summary>
-    private static async Task ShouldPunchFromAsync(HttpClient client, string workMode, params string[] channels)
+    private protected static async Task ShouldPunchFromAsync(HttpClient client, string workMode, params string[] channels)
     {
         var (status, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
         status.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
@@ -201,7 +207,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The methods of the rule of the person now by type of punch, as <c>GET /me/punch-context</c> gives them (07, RN-141; BLK-F1-007 part 7e-2).</summary>
-    private static async Task ShouldAskAsync(HttpClient client, string methods)
+    private protected static async Task ShouldAskAsync(HttpClient client, string methods)
     {
         var (status, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
         status.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
@@ -209,7 +215,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A rule of verification with <paramref name="onSite"/> on site, and remote and in the field as the rule by default (02 §4.1).</summary>
-    private static async Task<string> ChannelRuleIdAsync(HttpClient admin, string name, string onSite)
+    private protected static async Task<string> ChannelRuleIdAsync(HttpClient admin, string name, string onSite)
     {
         var draft = new JsonObject
         {

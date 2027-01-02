@@ -15,10 +15,13 @@ namespace Jornada.IntegrationTests;
 /// each row, with their filters, groups, pages and the matrix of REP-004. The rows are written as the consumer of the daily fact does; synthetic names
 /// (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string ReportsPath = "/api/v1/reports";
+    private protected const string ReportsPath = "/api/v1/reports";
+}
 
+public sealed partial class StructureEndpointsReportsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_REP_011_CA1_human_resources_of_employer_A_get_only_the_rows_of_A_in_a_report_and_a_transfer_shows_only_the_dates_since()
     {
@@ -236,15 +239,18 @@ public sealed partial class StructureEndpointsTests
         large.Body["code"]!.GetValue<string>().ShouldBe("ReportTooLarge");
         (await ReportAsync(admin, "attendance", "?from=2026-08-01&to=2026-10-31&groupBy=employee")).Body["rowCount"]!.GetValue<int>().ShouldBe(110);
     }
+}
 
-    private const string Range = "?from=2026-11-02&to=2026-11-06";
+public abstract partial class StructureEndpointsTests
+{
+    private protected const string Range = "?from=2026-11-02&to=2026-11-06";
 
     /// <summary>The working days of a worker from Monday 2 to Friday 6 of November 2026 (between two days), scheduled 480 minutes, never punched.</summary>
-    private static IEnumerable<DailyEmployeeFact> Week(string employee, string employer, string workSite, int from = 2, int until = 6, string? department = null) =>
+    private protected static IEnumerable<DailyEmployeeFact> Week(string employee, string employer, string workSite, int from = 2, int until = 6, string? department = null) =>
         Enumerable.Range(from, until - from + 1).Select(day => Day(employee, employer, workSite, new LocalDate(2026, 11, day), department));
 
     /// <summary>A scheduled date of 480 minutes in Mexico City without punches: a closed day "Sin registro".</summary>
-    private static DailyEmployeeFact Day(string employee, string employer, string workSite, LocalDate date, string? department = null) => new()
+    private protected static DailyEmployeeFact Day(string employee, string employer, string workSite, LocalDate date, string? department = null) => new()
     {
         TenantId = TestDatabase.TenantA,
         EmployeeId = EmployeeId.From(Guid.Parse(employee)),
@@ -270,7 +276,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>The date worked <paramref name="minutes"/> in one day workday with two valid punches, in a work mode.</summary>
-    private static DailyEmployeeFact Worked(DailyEmployeeFact day, int minutes, string workMode = "OnSite") => new()
+    private protected static DailyEmployeeFact Worked(DailyEmployeeFact day, int minutes, string workMode = "OnSite") => new()
     {
         TenantId = day.TenantId,
         EmployeeId = day.EmployeeId,
@@ -302,14 +308,14 @@ public sealed partial class StructureEndpointsTests
         PunchByCorrectionCount = 0,
     };
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> ReportAsync(HttpClient client, string reportCode, string query)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> ReportAsync(HttpClient client, string reportCode, string query)
     {
         using var response = await client.GetAsync($"{ReportsPath}/{reportCode}{query}", Token);
         var text = await response.Content.ReadAsStringAsync(Token);
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
     }
 
-    private static int Figure(JsonObject report, string name) => report["totals"]![name]!.GetValue<int>();
+    private protected static int Figure(JsonObject report, string name) => report["totals"]![name]!.GetValue<int>();
 
-    private static string?[] Statuses(JsonNode row) => [.. row["matrix"]!["cells"]!.AsArray().Select(static cell => cell!["status"]?.GetValue<string>())];
+    private protected static string?[] Statuses(JsonNode row) => [.. row["matrix"]!["cells"]!.AsArray().Select(static cell => cell!["status"]?.GetValue<string>())];
 }

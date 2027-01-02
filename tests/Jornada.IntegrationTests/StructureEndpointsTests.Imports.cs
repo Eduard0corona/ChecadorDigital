@@ -26,12 +26,15 @@ namespace Jornada.IntegrationTests;
 /// is a 409 that names the import only to whoever may read it; over a limit, malformed, or refused before reading, nothing is left behind (no blob, the
 /// reservation closed and the key free); and the limits of the tenant answer 429 before the body is read.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Imports = "/api/v1/imports";
+    private protected const string Imports = "/api/v1/imports";
 
-    private static readonly byte[] ImportCsv = Encoding.UTF8.GetBytes("numero,nombres,apellido\n1,Ana,Pérez\n2,Bruno,López\n");
+    private protected static readonly byte[] ImportCsv = Encoding.UTF8.GetBytes("numero,nombres,apellido\n1,Ana,Pérez\n2,Bruno,López\n");
+}
 
+public sealed partial class StructureEndpointsImportsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_007_an_upload_streams_the_file_to_the_private_container_and_creates_its_import_once()
     {
@@ -348,19 +351,22 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM org.ImportJob;")).ShouldBe("0");
         (await ImportScalarAsync(identity.Database, $"SELECT COUNT(*) FROM api.IdempotencyRecord WHERE IdempotencyKey = '{key}';")).ShouldBe("0");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     // Uploads on, as a test that uploads turns them on explicitly (Imports:Enabled is false by default).
-    private static void TurnOn(IServiceCollection services) => services.PostConfigure<ImportOptions>(static options => options.Enabled = true);
+    private protected static void TurnOn(IServiceCollection services) => services.PostConfigure<ImportOptions>(static options => options.Enabled = true);
 
     // The store of the deployed API, over the emulator instead of the account of Imports:ContainerUri; small blocks, so a file takes several. Uploads on.
-    private static void UseContainer(IServiceCollection services, BlobContainerClient container)
+    private protected static void UseContainer(IServiceCollection services, BlobContainerClient container)
     {
         TurnOn(services);
         services.Replace(ServiceDescriptor.Scoped<IImportBlobStore>(provider => new BlobImportStore(container, provider.GetRequiredService<ITenantContext>(), 1024 * 1024)));
     }
 
     // Every blob of the container, committed or not: a path with only uncommitted blocks (an upload abandoned before its commit) is listed too.
-    private static async Task<List<string>> BlobsAsync(BlobContainerClient container)
+    private protected static async Task<List<string>> BlobsAsync(BlobContainerClient container)
     {
         List<string> names = [];
         await foreach (var item in container.GetBlobsAsync(new GetBlobsOptions { States = BlobStates.Uncommitted }, Token))
@@ -372,7 +378,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // The paths of the aborted uploads that still hold anything in Storage: a blob, or blocks committed or not (Get Block List, uncommitted included).
-    private static async Task<List<string>> LeftInStorageAsync(TestDatabase database, BlobContainerClient container)
+    private protected static async Task<List<string>> LeftInStorageAsync(TestDatabase database, BlobContainerClient container)
     {
         var paths = await ImportScalarAsync(database, "SELECT STRING_AGG(BlobPath, ',') FROM org.ImportUpload WHERE Status = 'Aborted';");
         List<string> left = [];
@@ -388,7 +394,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // The blocks at a path, committed and uncommitted; none when nothing is there.
-    private static async Task<int> BlocksAsync(BlobContainerClient container, string path)
+    private protected static async Task<int> BlocksAsync(BlobContainerClient container, string path)
     {
         try
         {
@@ -401,18 +407,18 @@ public sealed partial class StructureEndpointsTests
         }
     }
 
-    private static string Reservations(int count, string status, string leaseUntil) => string.Join('\n', Enumerable.Range(0, count).Select(_ => $"""
+    private protected static string Reservations(int count, string status, string leaseUntil) => string.Join('\n', Enumerable.Range(0, count).Select(_ => $"""
         INSERT INTO org.ImportUpload (Id, TenantId, UserId, BlobPath, StartedAtUtc, LeaseUntilUtc, Status, FileCleanupAttempts)
         VALUES (NEWID(), @tenant, NEWID(), LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), NEWID())), SYSUTCDATETIME(), {leaseUntil}, '{status}', 0);
         """));
 
-    private static async Task ImportSqlAsync(TestDatabase database, string statement)
+    private protected static async Task ImportSqlAsync(TestDatabase database, string statement)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await AppendOnlyTests.ExecuteAsync(connection, statement);
     }
 
-    private static async Task<string?> ImportScalarAsync(TestDatabase database, string query)
+    private protected static async Task<string?> ImportScalarAsync(TestDatabase database, string query)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -420,22 +426,22 @@ public sealed partial class StructureEndpointsTests
         return (await command.ExecuteScalarAsync(Token))?.ToString();
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject? Json)> GetImportAsync(HttpClient client, Guid id)
+    private protected static async Task<(HttpStatusCode Status, JsonObject? Json)> GetImportAsync(HttpClient client, Guid id)
     {
         using var response = await client.GetAsync($"{Imports}/{id:D}", Token);
         var text = await response.Content.ReadAsStringAsync(Token);
         return (response.StatusCode, text.Length > 0 ? JsonNode.Parse(text)!.AsObject() : null);
     }
 
-    private sealed record Uploaded(
+    private protected sealed record Uploaded(
         HttpStatusCode Status, string Text, JsonObject? Json, string? Location, string? Replayed, string? RetryAfter, string? Policy = null, string? Limit = null)
     {
         public string? Code => Json?["code"]?.GetValue<string>();
     }
 
-    private const string Boundary = "----jornada-prueba-9f2a";
+    private protected const string Boundary = "----jornada-prueba-9f2a";
 
-    private static async Task<Uploaded> UploadAsync(HttpClient client, Guid key, byte[] body, bool chunked = false)
+    private protected static async Task<Uploaded> UploadAsync(HttpClient client, Guid key, byte[] body, bool chunked = false)
     {
         HttpContent content = chunked ? new StreamContent(new ForwardOnlyStream(body)) : new ByteArrayContent(body);
         content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/form-data; boundary={Boundary}");
@@ -460,7 +466,7 @@ public sealed partial class StructureEndpointsTests
             response.Headers.TryGetValues("RateLimit", out var limit) ? limit.Single() : null);
     }
 
-    private static byte[] Body(
+    private protected static byte[] Body(
         string? kind, byte[]? file, bool close = true, string? preamble = null, byte[]? secondFile = null, string? extraField = null)
     {
         using var stream = new MemoryStream();
@@ -501,7 +507,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A body without a known length: the client sends it chunked, so only the count while reading can stop it.</summary>
-    private sealed class ForwardOnlyStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
+    private protected sealed class ForwardOnlyStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
     {
         private int _position;
 
@@ -545,7 +551,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A multipart that declares a Content-Length it would only send if read: the API must answer from the header alone.</summary>
-    private sealed class DeclaredContent : HttpContent
+    private protected sealed class DeclaredContent : HttpContent
     {
         private readonly long _length;
 

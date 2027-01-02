@@ -14,7 +14,7 @@ namespace Jornada.IntegrationTests;
 /// within the reach of the caller, each with their standing; the projection follows each publication and retirement through the outbox, keeps a row only for
 /// whoever acted, and is of its tenant only.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsAgreementProgressTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_013_CA1_the_progress_shows_the_standing_of_each_worker_of_the_employer_and_follows_each_change_of_the_version_in_force()
@@ -119,28 +119,31 @@ public sealed partial class StructureEndpointsTests
         using var otherAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
         (await SendAsync(otherAdmin, HttpMethod.Get, progress)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
+}
 
-    private static async Task<string> HiredAsync(HttpClient hr, JsonObject worker)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<string> HiredAsync(HttpClient hr, JsonObject worker)
     {
         var (status, body, _) = await SendAsync(hr, HttpMethod.Post, Employees, worker);
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         return (string)body["id"]!;
     }
 
-    private static (int Workers, int WithoutAgreement, int Accepted, int PendingReacceptance, int Declined) Totals(JsonObject progress)
+    private protected static (int Workers, int WithoutAgreement, int Accepted, int PendingReacceptance, int Declined) Totals(JsonObject progress)
     {
         var totals = progress["totals"]!;
         return ((int)totals["workers"]!, (int)totals["withoutAgreement"]!, (int)totals["accepted"]!, (int)totals["pendingReacceptance"]!, (int)totals["declined"]!);
     }
 
-    private static List<(string Number, string Status, int? Accepted, int? Pending)> Standings(JsonObject progress) =>
+    private protected static List<(string Number, string Status, int? Accepted, int? Pending)> Standings(JsonObject progress) =>
         [
             .. progress["items"]!.AsArray().Select(static item => (
                 (string)item!["employeeNumber"]!, (string)item["status"]!, (int?)item["acceptedVersionNumber"], (int?)item["pendingVersionNumber"])),
         ];
 
     /// <summary>Every message of the outbox delivered to the consumers of the worker.</summary>
-    private static async Task DeliverAllAsync(ServiceProvider worker)
+    private protected static async Task DeliverAllAsync(ServiceProvider worker)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
@@ -149,7 +152,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>An act of a worker on a version, as part 20f will record it (here with plain SQL, by the owner of the database in tenant A).</summary>
-    private static async Task ActAsync(TestDatabase database, string employee, string version, string action)
+    private protected static async Task ActAsync(TestDatabase database, string employee, string version, string action)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -166,7 +169,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The rows of the projection in tenant A, with the accepted and the pending version of each.</summary>
-    private static async Task<List<(string Employee, string Status, string? Accepted, string? Pending)>> StandingRowsAsync(TestDatabase database)
+    private protected static async Task<List<(string Employee, string Status, string? Accepted, string? Pending)>> StandingRowsAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -185,7 +188,7 @@ public sealed partial class StructureEndpointsTests
         return rows;
     }
 
-    private static async Task<int> PendingAgreementMessagesAsync(TestDatabase database)
+    private protected static async Task<int> PendingAgreementMessagesAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();

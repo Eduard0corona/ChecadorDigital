@@ -14,10 +14,13 @@ namespace Jornada.IntegrationTests;
 /// it only with every mandatory section and with variables the server can fill, and each publication fixes the exact text with its hash, supersedes the
 /// version in force and announces itself with ids only; the version in force can be retired; only the administrator reaches it, and only in its tenant.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Agreements = "/api/v1/agreements";
+    private protected const string Agreements = "/api/v1/agreements";
+}
 
+public sealed partial class StructureEndpointsAgreementsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_013_an_administrator_publishes_the_agreement_of_an_employer_only_with_the_sections_of_nrm_015_and_each_version_fixes_its_text()
     {
@@ -140,22 +143,25 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(otherAdmin, HttpMethod.Get, $"{Agreements}/{id}")).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherAdmin, HttpMethod.Get, $"{Agreements}/{id}/versions/{v1Id}")).Status.ShouldBe(HttpStatusCode.NotFound);
     }
+}
 
-    private static JsonObject AgreementDraft(string employer, string? draft) => new()
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject AgreementDraft(string employer, string? draft) => new()
     {
         ["employerId"] = employer,
         ["title"] = "  Convenio de registro electrónico ",
         ["draftMarkdown"] = draft,
     };
 
-    private static JsonObject DraftEdit(string draft) => new() { ["title"] = "Convenio de registro electrónico", ["draftMarkdown"] = draft };
+    private protected static JsonObject DraftEdit(string draft) => new() { ["title"] = "Convenio de registro electrónico", ["draftMarkdown"] = draft };
 
-    private static JsonObject Substantial(bool value) => new() { ["isSubstantial"] = value };
+    private protected static JsonObject Substantial(bool value) => new() { ["isSubstantial"] = value };
 
-    private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    private protected static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     /// <summary>The payloads of <c>AgreementVersionPublishedV1</c> in the outbox, in the order they were written.</summary>
-    private static async Task<List<JsonObject>> PublishedAgreementVersionsAsync(TestDatabase database)
+    private protected static async Task<List<JsonObject>> PublishedAgreementVersionsAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();

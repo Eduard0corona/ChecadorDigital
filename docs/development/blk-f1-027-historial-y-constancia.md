@@ -157,12 +157,12 @@ El primer paso natural: la regla que comparten la constancia del trabajador, la 
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-MAR-013 (vista semanal y mensual: trabajado contra programado), UX-020 (resumen del periodo), 04 §5 (fila "Trabajador": MET-017/018) | `MySummaryEndpoints`, `GetMySummaryHandler`, `MySummary.Build`, `MySummary.Figures` | `MySummaryTests.Each_day_counts_in_the_week_of_its_date_…`, `A_month_counts_the_days_of_its_dates`; `StructureEndpointsTests.RF_MAR_013_the_worker_gets_their_own_days_…` |
+| RF-MAR-013 (vista semanal y mensual: trabajado contra programado), UX-020 (resumen del periodo), 04 §5 (fila "Trabajador": MET-017/018) | `MySummaryEndpoints`, `GetMySummaryHandler`, `MySummary.Build`, `MySummary.Figures` | `MySummaryTests.Each_day_counts_in_the_week_of_its_date_…`, `A_month_counts_the_days_of_its_dates`; `StructureEndpointsMySummaryTests.RF_MAR_013_the_worker_gets_their_own_days_…` |
 | RF-MAR-013 CA1 (la parte del resumen: los días corregidos, en revisión, en disputa e incompletos; RN-030, RN-031) | `MySummary.Figures` | `MySummaryTests.The_days_under_review_corrected_disputed_and_incomplete_…`, `A_day_older_than_the_count_of_punches_…` |
 | D54 (DD-2 y RF-REP-006 CA1 provisional), D63 ("Sin registro", nunca "Falta") | `MySummary.Notices`, `MySummaryFiguresView` (`lates`, `notifiedLates`, `overtimeHours`, `authorizedAbsenceDays` en `null`) | `MySummaryTests.Lates_overtime_and_authorized_absences_…`, `A_day_whose_evaluation_has_not_closed_…` |
 | RN-006 (`week_start_day`), RN-002 y RN-004 (fecha de negocio en la zona de referencia), invariante 8 | `ReportCalendar.WeekStartAsync`, `MySummary.Periods` | `MySummaryTests.A_range_by_week_has_every_week_…`, `A_range_by_month_has_every_month_…`, `One_day_is_one_period_…` |
-| SEC-002 (aislamiento de tenant) | `GetMySummaryHandler` (lectura por `EmployeeId` bajo RLS) | `StructureEndpointsTests.SEC_002_the_summary_never_reads_the_days_of_another_tenant_…` |
-| SEC-028, SEC-029 (la matriz decide y el backend aplica el alcance; denegación por defecto) | `RequiredPermissionMetadata(Report.View)`, `EmployeeScope.IncludesAsync` | `StructureEndpointsTests.The_summary_is_a_400_…_a_403_without_Report_View_…`; TST-050 (`Me_GetSummary`, `Reports_GetMySummary`) |
+| SEC-002 (aislamiento de tenant) | `GetMySummaryHandler` (lectura por `EmployeeId` bajo RLS) | `StructureEndpointsMySummaryTests.SEC_002_the_summary_never_reads_the_days_of_another_tenant_…` |
+| SEC-028, SEC-029 (la matriz decide y el backend aplica el alcance; denegación por defecto) | `RequiredPermissionMetadata(Report.View)`, `EmployeeScope.IncludesAsync` | `StructureEndpointsMySummaryTests.The_summary_is_a_400_…_a_403_without_Report_View_…`; TST-050 (`Me_GetSummary`, `Reports_GetMySummary`) |
 | 07 §4 (`400 ValidationFailed`) | `MySummary.Check`, `GetMySummaryValidator` | `MySummaryTests.The_granularity_is_week_or_month_…`, `The_dates_are_both_iso_dates_…`, `A_range_by_week_is_31_days_at_most_…`, `A_message_says_what_is_wrong_…` |
 
 ### MINOR de la revisión de [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377)

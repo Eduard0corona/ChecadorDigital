@@ -15,7 +15,7 @@ namespace Jornada.IntegrationTests;
 /// the acts the worker answers in <c>/me/agreement</c> and the acceptance HR registers on paper, chained by Compliance, come back from the chain as
 /// Compliance keeps them (the act, its version, its action, its channel, the hash of the text and the <c>seq</c> of its entry).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsAgreementEvidenceTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     [Trait("TST", "TST-040")]

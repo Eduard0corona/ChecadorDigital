@@ -20,7 +20,7 @@ namespace Jornada.IntegrationTests;
 /// stream, with its name, its size and its SHA-256, and no cache keeps it; once it expires, 410; another link opens it again while the file exists; each
 /// download is in the audit log without the token; nobody else, and no other tenant, finds the file.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsExportDownloadsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_until_it_expires_and_each_download_is_in_the_log()
@@ -123,19 +123,22 @@ public sealed partial class StructureEndpointsTests
         using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
         await ShouldNotFindFileAsync(tenantBAdmin, again);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Asks for the link of the file <c>jornadas.csv</c> of <paramref name="export"/> and answers its <c>downloadUrl</c>.</summary>
-    private static async Task<string> LinkAsync(HttpClient client, string export)
+    private protected static async Task<string> LinkAsync(HttpClient client, string export)
     {
         var (status, body, _, _) = await IssueLinkAsync(client, export, "jornadas.csv");
         status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
         return (string)body["downloadUrl"]!;
     }
 
-    private static string TokenOf(string url) => url[(url.IndexOf("?token=", StringComparison.Ordinal) + "?token=".Length)..];
+    private protected static string TokenOf(string url) => url[(url.IndexOf("?token=", StringComparison.Ordinal) + "?token=".Length)..];
 
     /// <summary>Downloads <paramref name="url"/>, with the headers that matter here.</summary>
-    private static async Task<Download> DownloadFileAsync(HttpClient client, string url)
+    private protected static async Task<Download> DownloadFileAsync(HttpClient client, string url)
     {
         using var response = await client.GetAsync(url, Token);
         var bytes = await response.Content.ReadAsByteArrayAsync(Token);
@@ -151,7 +154,7 @@ public sealed partial class StructureEndpointsTests
             response.Headers.CacheControl?.ToString());
     }
 
-    private static async Task ShouldNotFindFileAsync(HttpClient client, string url)
+    private protected static async Task ShouldNotFindFileAsync(HttpClient client, string url)
     {
         var download = await DownloadFileAsync(client, url);
         download.Status.ShouldBe(HttpStatusCode.NotFound, download.Problem.ToJsonString());
@@ -159,7 +162,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Writes <paramref name="content"/> as a file of <paramref name="export"/> of tenant A, as the generation does, and answers its path.</summary>
-    private static async Task<string> WriteFileAsync(Azure.Storage.Blobs.BlobContainerClient container, string export, byte[] content)
+    private protected static async Task<string> WriteFileAsync(Azure.Storage.Blobs.BlobContainerClient container, string export, byte[] content)
     {
         var store = new BlobExportStore(container, new TenantOfTheWorker(TestDatabase.TenantA));
         var path = store.NewPath(Guid.Parse(export));
@@ -169,10 +172,10 @@ public sealed partial class StructureEndpointsTests
         return path;
     }
 
-    private sealed record Download(
+    private protected sealed record Download(
         HttpStatusCode Status, byte[] Bytes, JsonObject Problem, string? ContentType, string? FileName, long? Length, string? Digest, string? CacheControl);
 
-    private sealed class TenantOfTheWorker(TenantId tenant) : ITenantContext
+    private protected sealed class TenantOfTheWorker(TenantId tenant) : ITenantContext
     {
         public TenantId? TenantId => tenant;
     }

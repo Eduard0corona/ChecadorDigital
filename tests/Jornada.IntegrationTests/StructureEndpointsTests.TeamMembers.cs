@@ -10,7 +10,7 @@ namespace Jornada.IntegrationTests;
 /// The members and the leader of a team through the API (BLK-F1-002 part 2d-3; RF-ADM-005, D38): a worker is in several teams at once, each membership
 /// has its validity and never overlaps another of the same team, the leader is a worker without a termination, and a termination ends the teams.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsTeamMembersTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_005_D38_a_worker_is_in_several_teams_at_once_and_never_twice_in_the_same_one()
@@ -181,15 +181,18 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe(HttpStatusCode.OK);
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(bruno, "2026-06-01"))).Status.ShouldBe(HttpStatusCode.Created);
     }
+}
 
-    private static JsonObject Member(string employeeId, string validFrom) => new() { ["employeeId"] = employeeId, ["validFrom"] = validFrom };
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Member(string employeeId, string validFrom) => new() { ["employeeId"] = employeeId, ["validFrom"] = validFrom };
 
-    private static JsonObject End(string validTo) => new() { ["validTo"] = validTo };
+    private protected static JsonObject End(string validTo) => new() { ["validTo"] = validTo };
 
-    private static JsonObject LedTeam(string name, string leaderEmployeeId) => new() { ["name"] = name, ["leaderEmployeeId"] = leaderEmployeeId };
+    private protected static JsonObject LedTeam(string name, string leaderEmployeeId) => new() { ["name"] = name, ["leaderEmployeeId"] = leaderEmployeeId };
 
     /// <summary>The worker with other names (the rest of <see cref="Worker"/> as it is).</summary>
-    private static JsonObject Named(JsonObject worker, string givenNames, string familyName)
+    private protected static JsonObject Named(JsonObject worker, string givenNames, string familyName)
     {
         var person = worker["person"]!.AsObject();
         person["givenNames"] = givenNames;
@@ -198,25 +201,25 @@ public sealed partial class StructureEndpointsTests
         return worker;
     }
 
-    private static async Task<string> WorkerIdAsync(HttpClient hr, JsonObject worker)
+    private protected static async Task<string> WorkerIdAsync(HttpClient hr, JsonObject worker)
     {
         var (status, created, _) = await SendAsync(hr, HttpMethod.Post, Employees, worker);
         status.ShouldBe(HttpStatusCode.Created, created.ToJsonString());
         return (string)created["id"]!;
     }
 
-    private static async Task<string> TeamIdAsync(HttpClient admin, string name)
+    private protected static async Task<string> TeamIdAsync(HttpClient admin, string name)
     {
         var (status, team, _) = await SendAsync(admin, HttpMethod.Post, Teams, new JsonObject { ["name"] = name });
         status.ShouldBe(HttpStatusCode.Created, team.ToJsonString());
         return (string)team["id"]!;
     }
 
-    private static List<(string EmployeeId, string ValidFrom, string? ValidTo)> Periods(JsonObject page) =>
+    private protected static List<(string EmployeeId, string ValidFrom, string? ValidTo)> Periods(JsonObject page) =>
         [.. page["items"]!.AsArray().Select(static item => ((string)item!["employeeId"]!, (string)item["validFrom"]!, (string?)item["validTo"]))];
 
     /// <summary>The memberships of a worker as the database holds them: team, first day and first day out.</summary>
-    private static async Task<List<(string Team, string From, string? To)>> MembershipsAsync(TestDatabase database, string employeeId)
+    private protected static async Task<List<(string Team, string From, string? To)>> MembershipsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

@@ -15,11 +15,14 @@ namespace Jornada.IntegrationTests;
 /// accepted with the workers that lack one, by name, within the scope of human resources, of the auditor and of the tenant, and never for the roles out
 /// of its audience of 04 §4 (a manager, payroll, the worker). Synthetic names (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
     /// <summary>The cut of MET-045 of <see cref="Range"/>: its last date, already past on <see cref="ScopeToday"/>.</summary>
-    private static readonly LocalDate QualityCut = new(2026, 11, 6);
+    private protected static readonly LocalDate QualityCut = new(2026, 11, 6);
+}
 
+public sealed partial class StructureEndpointsRecordQualityTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_REP_010_CA1_a_work_site_with_12_percent_without_an_accepted_agreement_is_highlighted_under_the_threshold_with_its_list()
     {
@@ -150,9 +153,12 @@ public sealed partial class StructureEndpointsTests
             Parts(tenant.Body["totals"]!["recordQuality"]!["agreementRate"]).ShouldBe((1L, 4L), "only Carla accepted: the totals add up the two sites");
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The row with the standing before the agreement at the end of its date (RN-168), as the consumer of the daily fact writes it.</summary>
-    private static DailyEmployeeFact Standing(DailyEmployeeFact fact, string agreementStatus)
+    private protected static DailyEmployeeFact Standing(DailyEmployeeFact fact, string agreementStatus)
     {
         fact.AgreementStatus = agreementStatus;
         fact.NoAgreement = agreementStatus is "WithoutAgreement" or "Declined";
@@ -160,17 +166,17 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The row with the direct manager of its date (part 32b-1).</summary>
-    private static DailyEmployeeFact Managed(DailyEmployeeFact fact, string manager)
+    private protected static DailyEmployeeFact Managed(DailyEmployeeFact fact, string manager)
     {
         fact.ManagerEmployeeId = EmployeeId.From(Guid.Parse(manager));
         return fact;
     }
 
-    private static (long Numerator, long Denominator) Parts(JsonNode? metric) => (metric!["numerator"]!.GetValue<long>(), metric["denominator"]!.GetValue<long>());
+    private protected static (long Numerator, long Denominator) Parts(JsonNode? metric) => (metric!["numerator"]!.GetValue<long>(), metric["denominator"]!.GetValue<long>());
 
-    private static decimal Count(JsonNode? metric) => metric!["value"]!.GetValue<decimal>();
+    private protected static decimal Count(JsonNode? metric) => metric!["value"]!.GetValue<decimal>();
 
-    private static List<(string Name, string Status)> Listed(JsonNode highlight) =>
+    private protected static List<(string Name, string Status)> Listed(JsonNode highlight) =>
     [
         .. highlight["workers"]!.AsArray().Select(static worker => (worker!["displayName"]!.GetValue<string>(), worker["agreementStatus"]!.GetValue<string>())),
     ];

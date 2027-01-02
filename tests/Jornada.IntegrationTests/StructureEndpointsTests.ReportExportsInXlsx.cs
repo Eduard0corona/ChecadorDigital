@@ -14,10 +14,13 @@ namespace Jornada.IntegrationTests;
 /// Azurite: the job of the queue <c>exports</c> writes one sheet with the headers, lines and line <c>Total</c> of the CSV of the same report, its numbers
 /// and dates as such, and the file is downloaded as any other export, named in lower case with its type of XLSX. Synthetic names (11 §3.4).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private protected const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+}
 
+public sealed partial class StructureEndpointsReportExportsInXlsxTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task A_report_exported_in_the_background_as_xlsx_has_the_cells_of_its_csv_each_of_its_type_and_the_totals_of_the_screen()
     {
@@ -91,8 +94,11 @@ public sealed partial class StructureEndpointsTests
         var scope = JsonNode.Parse(entry.ScopeJson.ShouldNotBeNull())!.AsObject();
         ((string?)scope["reportCode"], (string?)scope["format"]).ShouldBe(("worked-vs-scheduled", "xlsx"));
     }
+}
 
-    private static decimal Number(XlsxCell cell)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static decimal Number(XlsxCell cell)
     {
         cell.IsNumber.ShouldBeTrue(cell.Reference);
         cell.NumberFormat.ShouldBeNull(cell.Reference);

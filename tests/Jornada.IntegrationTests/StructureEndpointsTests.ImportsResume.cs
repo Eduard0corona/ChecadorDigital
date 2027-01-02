@@ -15,7 +15,7 @@ namespace Jornada.IntegrationTests;
 /// admission; a job not halted, halted with another mode, or already resumed by another request is a 409 that changes nothing; and of concurrent
 /// resumptions exactly one wins. The resumption enqueues <c>ImportCommitJob</c> in its transaction (part 9g-3a); a 409 enqueues nothing.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsImportsResumeTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_007_a_halted_confirmation_resumes_with_the_same_mode_keeping_its_position_its_requester_and_the_audit_of_its_admission()
@@ -206,13 +206,16 @@ public sealed partial class StructureEndpointsTests
         (await ImportScalarAsync(identity.Database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'ImportCommitResumed';")).ShouldBe("1");
         (await CommitRequestsAsync(identity.Database, job)).ShouldBe(2, "neither the replay nor the retried loser enqueue again");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>What identifies an entry of the audit log and what it says, its hash included.</summary>
-    private static string Entry(AuditLogRows.AuditRow row) =>
+    private protected static string Entry(AuditLogRows.AuditRow row) =>
         string.Join('|', row.Seq, row.ActorUserId, row.Action, row.EntityId, row.ScopeJson, Convert.ToHexString(row.EntryHash));
 
     /// <summary>A validated import of tenant A admitted for real with the mode, so it has its position and its <c>ImportCommitRequested</c>.</summary>
-    private static async Task<Guid> AdmittedAsync(TestDatabase database, HttpClient admin, DateTime now, string mode)
+    private protected static async Task<Guid> AdmittedAsync(TestDatabase database, HttpClient admin, DateTime now, string mode)
     {
         var job = await SeedJobAsync(database, TestDatabase.TenantA, "Validated", now.AddHours(-1));
         (await CommitAsync(admin, job, mode)).Status.ShouldBe(HttpStatusCode.Accepted);
@@ -224,7 +227,7 @@ public sealed partial class StructureEndpointsTests
     /// (<c>AttemptId</c> null). The queue, the hour of the request and the last update move back an hour, so a resumption that rewrote the first two, or
     /// that stopped writing <c>UpdatedAtUtc</c>, would show (MINOR 5063508939 of #554).
     /// </summary>
-    private static Task HaltAsync(TestDatabase database, Guid job, string reason, DateTime now) => ImportSqlAsync(database, $"""
+    private protected static Task HaltAsync(TestDatabase database, Guid job, string reason, DateTime now) => ImportSqlAsync(database, $"""
         UPDATE org.ImportJob SET HaltReason = '{reason}', HaltedAtUtc = {SqlInstant(now.AddMinutes(-10))}, AttemptId = NULL, AppliedRows = 1,
             LastProgressAtUtc = {SqlInstant(now.AddMinutes(-11))}, QueuedAtUtc = DATEADD(HOUR, -1, QueuedAtUtc),
             CommitRequestedAtUtc = DATEADD(HOUR, -1, CommitRequestedAtUtc), UpdatedAtUtc = DATEADD(HOUR, -1, UpdatedAtUtc)
@@ -232,6 +235,6 @@ public sealed partial class StructureEndpointsTests
         """);
 
     /// <summary>An instant as a T-SQL <c>datetime2(3)</c> literal, whatever the culture of the runner.</summary>
-    private static string SqlInstant(DateTime value) =>
+    private protected static string SqlInstant(DateTime value) =>
         "CONVERT(datetime2(3), '" + value.ToString("yyyy-MM-ddTHH\\:mm\\:ss.fff", CultureInfo.InvariantCulture) + "', 126)";
 }

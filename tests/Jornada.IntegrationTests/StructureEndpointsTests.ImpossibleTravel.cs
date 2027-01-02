@@ -20,21 +20,24 @@ namespace Jornada.IntegrationTests;
 /// <c>Verification.impossible_travel_kmh</c> (250 km/h by default) gets <c>ImpossibleTravel</c> (Medium, <c>Async</c>), which sends a valid punch to review;
 /// the punch itself is never touched. A simulated reading is never compared.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string MexicoCityLat = "19.4326000";
-    private const string MexicoCityLon = "-99.1332000";
-    private const string MonterreyLat = "25.6714000";
-    private const string MonterreyLon = "-100.3093000";
+    private protected const string MexicoCityLat = "19.4326000";
+    private protected const string MexicoCityLon = "-99.1332000";
+    private protected const string MonterreyLat = "25.6714000";
+    private protected const string MonterreyLon = "-100.3093000";
 
     // 0.02° of longitude in Monterrey: 2 km to the east.
-    private const string MonterreyEastLon = "-100.2893000";
+    private protected const string MonterreyEastLon = "-100.2893000";
 
     // 0.36° of latitude: 40 km to the north of Mexico City.
-    private const string NorthOfMexicoCityLat = "19.7926000";
+    private protected const string NorthOfMexicoCityLat = "19.7926000";
 
-    private static readonly InstantPattern FixPattern = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+    private protected static readonly InstantPattern FixPattern = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+}
 
+public sealed partial class StructureEndpointsImpossibleTravelTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not()
     {
@@ -196,14 +199,17 @@ public sealed partial class StructureEndpointsTests
         await DeliverTravelAsync(worker, identity.Database);
         (await PunchPipelineTests.SignalRowsAsync(identity.Database, brunoBack)).ShouldBeEmpty("an invalidated punch is never compared");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// Ana and Bruno punch from the browser with their location, wherever they are, from 1-oct (RN-142 "Ubicación libre"), and with
     /// <paramref name="travelLimit"/> the tenant keeps that <c>Verification.impossible_travel_kmh</c> from its date. Then one API and one worker over
     /// the same database, the same clock and the same root of the local KEKs, so the worker opens the readings the API kept: each process has its own root
     /// (<see cref="LocalKeyEncryptionKeys"/>).
     /// </summary>
-    private static async Task<(ApiServer Api, ServiceProvider Worker, FieldEncryptionTests.MutableClock Clock, string Ana, string Bruno)> TravellersAsync(
+    private protected static async Task<(ApiServer Api, ServiceProvider Worker, FieldEncryptionTests.MutableClock Clock, string Ana, string Bruno)> TravellersAsync(
         IdentityServer identity, (string ValidFrom, int Kmh)? travelLimit = null)
     {
         string ana, bruno;
@@ -236,7 +242,7 @@ public sealed partial class StructureEndpointsTests
         return (api, worker, clock, ana, bruno);
     }
 
-    private static async Task<JsonObject> TravelPunchAsync(
+    private protected static async Task<JsonObject> TravelPunchAsync(
         HttpClient client, FieldEncryptionTests.MutableClock clock, Instant at, string type, string lat, string lon, int accuracyM, bool mocked = false)
     {
         clock.Now = at;
@@ -250,7 +256,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Delivers the outbox as the worker does, and checks every recorded punch but <paramref name="held"/> reached its consumers without an error.</summary>
-    private static async Task DeliverTravelAsync(ServiceProvider worker, TestDatabase database, long? held = null)
+    private protected static async Task DeliverTravelAsync(ServiceProvider worker, TestDatabase database, long? held = null)
     {
         await RiskSignalAdditionTests.DeliverAsync(worker, database);
         (await PunchPipelineTests.EventsAsync(database)).Where(message => message.Type == nameof(PunchRecordedV1) && message.Id != held)
@@ -259,7 +265,7 @@ public sealed partial class StructureEndpointsTests
 
     // A change the application never makes (the retention suppresses a reading; BLK-F1-019 invalidates a punch), as the owner of the database in the
     // tenant of the row (RLS), on exactly one row.
-    private static async Task ExecuteAsOwnerAsync(TestDatabase database, string statement)
+    private protected static async Task ExecuteAsOwnerAsync(TestDatabase database, string statement)
     {
         await using var connection = await database.OpenAsync();
         await AppendOnlyTests.ExecuteAsync(connection, $"EXEC sys.sp_set_session_context @key = N'TenantId', @value = '{TenantA}';");
@@ -267,7 +273,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // When the message becomes available to the dispatcher (the owner of the database, as the worker is).
-    private static async Task HoldAsync(TestDatabase database, long message, string availableAt)
+    private protected static async Task HoldAsync(TestDatabase database, long message, string availableAt)
     {
         await using var connection = await database.OpenAsync();
         await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE outbox.OutboxMessage SET AvailableAtUtc = '{availableAt}' WHERE Id = {message};");

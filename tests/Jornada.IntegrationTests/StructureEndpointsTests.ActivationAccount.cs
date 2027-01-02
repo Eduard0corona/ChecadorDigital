@@ -20,10 +20,13 @@ namespace Jornada.IntegrationTests;
 /// and the redemption commit together, the redemption publishes <c>MembershipActivatedV1</c>, and the authorization gives the app its code. The identity host
 /// writes the outbox only through its procedure, inside the transaction of the account.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string AnaPassword = "una frase larga para Ana 2026";
+    private protected const string AnaPassword = "una frase larga para Ana 2026";
+}
 
+public sealed partial class StructureEndpointsActivationAccountTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_008_the_verified_ticket_opens_the_activation_and_the_password_creates_the_account_its_membership_and_the_redemption_in_one_step()
     {
@@ -243,9 +246,12 @@ public sealed partial class StructureEndpointsTests
             (await Should.ThrowAsync<SqlException>(() => RedeemAsync(app, transaction, codeId, user, now))).Number.ShouldBe(229);
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Prints the code of the worker and starts its activation as the app does (no channel delivers yet, so the ticket is already verified).</summary>
-    private static async Task<string> VerifiedTicketAsync(IdentityServer identity, HttpClient hr, string employeeId, string ip)
+    private protected static async Task<string> VerifiedTicketAsync(IdentityServer identity, HttpClient hr, string employeeId, string ip)
     {
         var (code, number) = await PrintedCodeAsync(hr, employeeId);
         using var app = ActivationClient(identity, ip);
@@ -256,7 +262,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Opens the authorization of the app with the ticket as <c>login_hint</c> and returns the activation page it sends the browser to.</summary>
-    private static async Task<string> ActivationPageAsync(HttpClient browser, AuthorizationRequest client, string ticket)
+    private protected static async Task<string> ActivationPageAsync(HttpClient browser, AuthorizationRequest client, string ticket)
     {
         using var response = await browser.GetAsync(
             IdentityServer.AuthorizeUrl(client, new Dictionary<string, string?> { ["login_hint"] = OidcEndpoints.ActivationHintPrefix + ticket }), Token);
@@ -267,16 +273,16 @@ public sealed partial class StructureEndpointsTests
         return location;
     }
 
-    private static async Task<string> DecodedAsync(HttpResponseMessage response) => WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(Token));
+    private protected static async Task<string> DecodedAsync(HttpResponseMessage response) => WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(Token));
 
-    private static Dictionary<string, string> Passwords(string password, string confirmation) => new()
+    private protected static Dictionary<string, string> Passwords(string password, string confirmation) => new()
     {
         ["Input.Password"] = password,
         ["Input.Confirmation"] = confirmation,
     };
 
     /// <summary>The account with the e-mail: its id, name, mobile, whether the e-mail and the mobile are confirmed, and its status.</summary>
-    private static async Task<(Guid Id, string DisplayName, string? Phone, bool EmailConfirmed, bool PhoneConfirmed, string Status)?> AccountAsync(
+    private protected static async Task<(Guid Id, string DisplayName, string? Phone, bool EmailConfirmed, bool PhoneConfirmed, string Status)?> AccountAsync(
         TestDatabase database, string email)
     {
         await using var connection = await database.OpenAsync();
@@ -295,7 +301,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Whether the last code issued to the worker is redeemed.</summary>
-    private static async Task<bool> RedeemedAsync(TestDatabase database, string employeeId)
+    private protected static async Task<bool> RedeemedAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -304,7 +310,7 @@ public sealed partial class StructureEndpointsTests
         return Convert.ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture) == 1;
     }
 
-    private static async Task<Guid> OpenCodeIdAsync(TestDatabase database, string employeeId)
+    private protected static async Task<Guid> OpenCodeIdAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -313,7 +319,7 @@ public sealed partial class StructureEndpointsTests
         return (Guid)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    private static async Task<int> OutboxCountAsync(TestDatabase database)
+    private protected static async Task<int> OutboxCountAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -322,7 +328,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Adds an active membership of the account in tenant A with the worker, in the transaction, as the identity host does before redeeming.</summary>
-    private static async Task MembershipAsync(SqlConnection connection, SqlTransaction transaction, Guid userId, Guid employeeId)
+    private protected static async Task MembershipAsync(SqlConnection connection, SqlTransaction transaction, Guid userId, Guid employeeId)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -336,7 +342,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Runs <c>[identity].RedeemActivationCode</c> on a connection, as the identity host does.</summary>
-    private static async Task<bool> RedeemAsync(SqlConnection connection, SqlTransaction? transaction, Guid codeId, Guid userId, DateTime atUtc)
+    private protected static async Task<bool> RedeemAsync(SqlConnection connection, SqlTransaction? transaction, Guid codeId, Guid userId, DateTime atUtc)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;

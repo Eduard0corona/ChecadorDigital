@@ -22,12 +22,15 @@ namespace Jornada.IntegrationTests;
 /// code of 7 days per worker, all or none; the code travels only in that response, the table keeps its HMAC; printing again revokes the code before and
 /// counts as a reminder of the same invitation; and the list shows who has not activated after N days, inside the scope of the caller.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Invitations = "/api/v1/invitations";
+    private protected const string Invitations = "/api/v1/invitations";
 
-    private const string Print = "/api/v1/invitations/print";
+    private protected const string Print = "/api/v1/invitations/print";
+}
 
+public sealed partial class StructureEndpointsInvitationsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_008_human_resources_print_a_code_of_7_days_per_worker_and_printing_again_revokes_the_one_before()
     {
@@ -399,14 +402,17 @@ public sealed partial class StructureEndpointsTests
         // Where it stands and when it went, never its code, its channel or where it went.
         invitations[ana]!.AsObject().Select(static field => field.Key).ShouldBe(["status", "sentAt"]);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Prints the codes of the workers (with a fresh <c>Idempotency-Key</c>, which the action ignores) and returns the status, body and Cache-Control.</summary>
-    private static Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintAsync(HttpClient client, params string[] employeeIds) =>
+    private protected static Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintAsync(HttpClient client, params string[] employeeIds) =>
         PrintWithKeyAsync(client, Guid.NewGuid().ToString(), employeeIds);
 
     // Another name, not an overload: with (client, key, params ids) next to (client, params ids), C# binds PrintAsync(client, a, b) to the key overload
     // and takes the first worker for the key.
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintWithKeyAsync(HttpClient client, string key, params string[] employeeIds)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintWithKeyAsync(HttpClient client, string key, params string[] employeeIds)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Print)
         {
@@ -418,7 +424,7 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
     }
 
-    private static async Task<List<string>> EmployeeIdsAsync(HttpClient client, string query)
+    private protected static async Task<List<string>> EmployeeIdsAsync(HttpClient client, string query)
     {
         var (status, page, _) = await SendAsync(client, HttpMethod.Get, $"{Invitations}{query}");
         status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
@@ -426,7 +432,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The codes of a worker as the table keeps them, the first issued first.</summary>
-    private static async Task<List<(byte[] CodeHash, string Channel, DateTime ExpiresAtUtc, DateTime? RevokedAtUtc)>> ActivationRowsAsync(TestDatabase database, string employeeId)
+    private protected static async Task<List<(byte[] CodeHash, string Channel, DateTime ExpiresAtUtc, DateTime? RevokedAtUtc)>> ActivationRowsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -442,7 +448,7 @@ public sealed partial class StructureEndpointsTests
         return rows;
     }
 
-    private static DateTimeOffset Moment(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+    private protected static DateTimeOffset Moment(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
 
-    private static string Rfc3339(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'", CultureInfo.InvariantCulture);
+    private protected static string Rfc3339(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'", CultureInfo.InvariantCulture);
 }

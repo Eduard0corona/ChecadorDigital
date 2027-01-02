@@ -25,10 +25,13 @@ namespace Jornada.IntegrationTests;
 /// Over Azurite, with wrappers where the emulator cannot fail on cue: the commit of SQL or of Storage applied and then without its answer, the abort without
 /// its answer, a block without its answer, Storage or the legal holds failing.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const int OneMiB = 1024 * 1024;
+    private protected const int OneMiB = 1024 * 1024;
+}
 
+public sealed partial class StructureEndpointsImportsAbandonTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_007_a_completion_committed_in_sql_whose_answer_is_lost_keeps_its_job_its_file_and_its_answer()
     {
@@ -289,9 +292,12 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe(recorded, "recorded once");
         (await DeletionAuditsAsync(identity.Database, path)).ShouldBe("1", "and audited once");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     // A file of 3 MiB: three blocks of UseScript go to Storage before the end of the body.
-    private static byte[] Blocks()
+    private protected static byte[] Blocks()
     {
         var file = new byte[3 * OneMiB];
         file.AsSpan().Fill((byte)'d');
@@ -299,17 +305,17 @@ public sealed partial class StructureEndpointsTests
     }
 
     // The ImportFileDeleted entries of the reservation of the file at path.
-    private static async Task<string?> DeletionAuditsAsync(TestDatabase database, string path) => await ImportScalarAsync(database, $"""
+    private protected static async Task<string?> DeletionAuditsAsync(TestDatabase database, string path) => await ImportScalarAsync(database, $"""
         SELECT COUNT(*) FROM compl.AuditEntry
         WHERE Action = 'ImportFileDeleted' AND EntityType = 'ImportUpload'
             AND EntityId = (SELECT LOWER(CONVERT(char(36), Id)) FROM org.ImportUpload WHERE BlobPath = '{path}');
         """);
 
-    private static async Task<string> LatestPathAsync(TestDatabase database) =>
+    private protected static async Task<string> LatestPathAsync(TestDatabase database) =>
         (await ImportScalarAsync(database, "SELECT TOP (1) BlobPath FROM org.ImportUpload ORDER BY StartedAtUtc DESC;"))!;
 
     // The abort of a client that left ends after its answer: waits for it, at most 30 s.
-    private static async Task UntilAsync(TestDatabase database, string query, string expected)
+    private protected static async Task UntilAsync(TestDatabase database, string query, string expected)
     {
         for (var attempt = 0; attempt < 60 && await ImportScalarAsync(database, query) != expected; attempt++)
         {
@@ -320,7 +326,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // The store of the deployed API over the emulator (blocks of 1 MiB), with what a test breaks; the dispatcher and the legal holds too, when given.
-    private static void UseScript(
+    private protected static void UseScript(
         IServiceCollection services, BlobContainerClient container, StoreScript store, DispatchScript? dispatch = null, Func<bool>? holds = null)
     {
         TurnOn(services);
@@ -339,19 +345,19 @@ public sealed partial class StructureEndpointsTests
         }
     }
 
-    private enum Fail
+    private protected enum Fail
     {
         BeforeSending,
         AfterSending,
     }
 
     // Which commands fail, and how: before they are sent (nothing reached SQL) or after (committed, and the answer lost).
-    private sealed class DispatchScript
+    private protected sealed class DispatchScript
     {
         public Dictionary<Type, Fail> Rules { get; } = [];
     }
 
-    private sealed class ScriptedDispatcher(IDispatcher inner, DispatchScript script) : IDispatcher
+    private protected sealed class ScriptedDispatcher(IDispatcher inner, DispatchScript script) : IDispatcher
     {
         public async Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken)
         {
@@ -368,7 +374,7 @@ public sealed partial class StructureEndpointsTests
         public Task<Result<TResult>> Query<TResult>(IQuery<TResult> query, CancellationToken cancellationToken) => inner.Query(query, cancellationToken);
     }
 
-    private sealed class ScriptedHolds(Func<bool> answer) : ILegalHoldQueries
+    private protected sealed class ScriptedHolds(Func<bool> answer) : ILegalHoldQueries
     {
         public ValueTask<LegalHoldVerdict> IsHeldAsync(
             TenantId tenant, PersonalDataSubject subject, DataCategory category, DateInterval? dataDays, CancellationToken cancellationToken) =>
@@ -377,14 +383,14 @@ public sealed partial class StructureEndpointsTests
         public ValueTask<bool> HasAnyHoldAsync(TenantId tenant, CancellationToken cancellationToken) => ValueTask.FromResult(answer());
     }
 
-    private sealed class AmbientTenant : ITenantContext
+    private protected sealed class AmbientTenant : ITenantContext
     {
         public TenantId? TenantId => TenantScope.Current;
     }
 
     // What a test breaks in the store: the commit or a block applied and then without its answer, the cleanup failing, a pause after the first block. It
     // counts the cleanups and keeps the uploads.
-    private sealed class StoreScript
+    private protected sealed class StoreScript
     {
         private int _deletes;
 
@@ -403,7 +409,7 @@ public sealed partial class StructureEndpointsTests
         public void Deleted() => Interlocked.Increment(ref _deletes);
     }
 
-    private sealed class ScriptedStore(IImportBlobStore inner, StoreScript script) : IImportBlobStore
+    private protected sealed class ScriptedStore(IImportBlobStore inner, StoreScript script) : IImportBlobStore
     {
         public string NewPath() => inner.NewPath();
 

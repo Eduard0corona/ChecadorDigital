@@ -14,7 +14,7 @@ namespace Jornada.IntegrationTests;
 /// The termination, the rehire and the transfer of a worker through the API (BLK-F1-002 part 2d-2; RF-ADM-015, O-1): the labour relation ends on its last
 /// day and the adscription the next day, a rehire is a new relation of the same person, and a transfer to another employer splits the days between them.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsEmploymentChangesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_015_a_termination_closes_the_relation_on_its_last_day_and_the_adscription_the_next_day()
@@ -316,17 +316,20 @@ public sealed partial class StructureEndpointsTests
             relations.ShouldBe([(alfa, "2026-01-05", "2026-01-05", "2026-11-30", "EmployerTransfer"), (beta, "2026-12-01", "2026-01-05", null, null)]);
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The worker with another hire date (the rest of <see cref="Worker"/> as it is).</summary>
-    private static JsonObject HiredOn(JsonObject worker, string hireDate)
+    private protected static JsonObject HiredOn(JsonObject worker, string hireDate)
     {
         worker["employment"]!["hireDate"] = hireDate;
         return worker;
     }
 
-    private static JsonObject Termination(string lastDay, string reason = "Resignation") => new() { ["terminationDate"] = lastDay, ["reasonCode"] = reason };
+    private protected static JsonObject Termination(string lastDay, string reason = "Resignation") => new() { ["terminationDate"] = lastDay, ["reasonCode"] = reason };
 
-    private static JsonObject Rehire(string employerId, string workSiteId, string number, string hireDate, string? seniorityDate = null) => new()
+    private protected static JsonObject Rehire(string employerId, string workSiteId, string number, string hireDate, string? seniorityDate = null) => new()
     {
         ["employment"] = new JsonObject
         {
@@ -339,7 +342,7 @@ public sealed partial class StructureEndpointsTests
         ["assignment"] = new JsonObject { ["workSiteId"] = workSiteId },
     };
 
-    private static JsonObject Transfer(string effectiveDate, string employerId, string workSiteId, string? number = null, bool? keepSeniority = null) => new()
+    private protected static JsonObject Transfer(string effectiveDate, string employerId, string workSiteId, string? number = null, bool? keepSeniority = null) => new()
     {
         ["effectiveDate"] = effectiveDate,
         ["employerId"] = employerId,
@@ -349,7 +352,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>The labour relations of a worker by hire date, as the database holds them: employer, hire, seniority, last day and reason.</summary>
-    private static async Task<List<(string Employer, string Hire, string Seniority, string? Last, string? Reason)>> EmploymentsAsync(TestDatabase database, string employeeId)
+    private protected static async Task<List<(string Employer, string Hire, string Seniority, string? Last, string? Reason)>> EmploymentsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -374,7 +377,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The employer of the relation in force on a day: the one whose hire date is on or before it and whose last day is on or after it.</summary>
-    private static async Task<string?> EmployerOnAsync(TestDatabase database, string employeeId, string day)
+    private protected static async Task<string?> EmployerOnAsync(TestDatabase database, string employeeId, string day)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

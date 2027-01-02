@@ -27,16 +27,19 @@ namespace Jornada.IntegrationTests;
 /// for it. The figures do not depend on the year: the closing of the evaluation (<c>CERR</c>) and the cut of MET-045 only ask for the month to be past, and
 /// the weeks (the only reading of the regulatory catalogue by date) are not asked for.
 /// </remarks>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string GoldenRange = "?from=2021-03-01&to=2021-03-31";
+    private protected const string GoldenRange = "?from=2021-03-01&to=2021-03-31";
 
     /// <summary>The metrics of REP-019 without a source in BLK-F1-032 (S2).</summary>
-    private static readonly string[] WithoutSource = ["overdueIncomplete", "rejectedAttempts", "withoutConsent", "orphansResolved"];
+    private protected static readonly string[] WithoutSource = ["overdueIncomplete", "rejectedAttempts", "withoutConsent", "orphansResolved"];
 
     /// <summary>When the golden rows were written: after the month, on the clock of the projection.</summary>
-    private static readonly Instant GoldenWrittenAt = Instant.FromUtc(2021, 4, 2, 18, 0);
+    private protected static readonly Instant GoldenWrittenAt = Instant.FromUtc(2021, 4, 2, 18, 0);
+}
 
+public sealed partial class StructureEndpointsGoldenReportsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     [Trait("TST", "TST-091")]
     public async Task TST_091_the_golden_set_of_Leon_gives_the_metrics_of_04_on_screen_and_the_same_totals_in_each_csv_within_the_scope_of_each_role()
@@ -154,13 +157,16 @@ public sealed partial class StructureEndpointsTests
             await SeesNothingAsync(client, $"{who}: ", filter, exports);
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// <paramref name="client"/> reads none of the golden rows: REP-005, REP-010 and REP-019 come with zero workers, no rows and no highlight (no name of
     /// León), and their CSV is the header and a line <c>Total</c> equal to the empty screen; REP-004 has no row and its CSV is only the header. A role
     /// without <c>Report.Export</c> (the executive viewer) gets a 403 for every CSV instead.
     /// </summary>
-    private static async Task SeesNothingAsync(HttpClient client, string who, string filter, bool exports)
+    private protected static async Task SeesNothingAsync(HttpClient client, string who, string filter, bool exports)
     {
         foreach (var report in (string[])["attendance", "worked-vs-scheduled", "record-quality"])
         {
@@ -201,7 +207,7 @@ public sealed partial class StructureEndpointsTests
     /// and the work site León of <see cref="FactRows"/>, its 85 workers there since 2020 with the ids of the unit tests, and a second employer without
     /// anyone, whose id it returns. Synthetic names.
     /// </summary>
-    private static async Task<Guid> SeedLeonAsync(TestDatabase database)
+    private protected static async Task<Guid> SeedLeonAsync(TestDatabase database)
     {
         var beta = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -238,7 +244,7 @@ public sealed partial class StructureEndpointsTests
     /// A golden row as the consumer of the daily fact writes it, on its twin date of March 2021: a date with a workday (worked, open, incomplete or
     /// provisional) carries the versions and the type of the workday; one without, none (<c>CK_DailyEmployeeFact_Workdays</c>).
     /// </summary>
-    private static DailyEmployeeFact GoldenFact(FactRow row)
+    private protected static DailyEmployeeFact GoldenFact(FactRow row)
     {
         var date = new LocalDate(2021, row.Date.Month, row.Date.Day);
         date.DayOfWeek.ShouldBe(row.Date.DayOfWeek, "March 2021 is the twin of March 2027");
@@ -287,7 +293,7 @@ public sealed partial class StructureEndpointsTests
     /// The CSV of a summary separated by semicolons adds up as the screen does (TST-091): a line for each row of the screen with its figures and a last
     /// line <c>Total</c> with the totals, cell by cell, in the order of the screen; an empty cell where the screen has no source.
     /// </summary>
-    private static void AddsUpAsTheScreen(ExportedReport csv, JsonObject screen)
+    private protected static void AddsUpAsTheScreen(ExportedReport csv, JsonObject screen)
     {
         csv.Status.ShouldBe(HttpStatusCode.OK, csv.Text);
         csv.Bytes.Take(3).ShouldBe(Utf8Bom);
@@ -309,7 +315,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The figures of the screen in the order of its JSON (the order of the columns of the CSV): a number, a text, or empty without a source.</summary>
-    private static List<object> ScreenCells(JsonNode figures)
+    private protected static List<object> ScreenCells(JsonNode figures)
     {
         List<object> cells = [figures["workers"]!.GetValue<decimal>(), figures["workerDays"]!.GetValue<decimal>()];
         foreach (var section in (string[])["attendance", "workedTime", "recordQuality", "flags"])
@@ -334,11 +340,11 @@ public sealed partial class StructureEndpointsTests
         return cells;
     }
 
-    private static object CsvCell(string cell) =>
+    private protected static object CsvCell(string cell) =>
         decimal.TryParse(cell, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : cell;
 
     /// <summary>The label and abbreviation of each status of the matrix as 04 REP-004 writes them (an oracle apart from <c>ReportCsv</c>).</summary>
-    private static readonly Dictionary<string, (string Label, string Abbreviation)> MatrixTexts = new(StringComparer.Ordinal)
+    private protected static readonly Dictionary<string, (string Label, string Abbreviation)> MatrixTexts = new(StringComparer.Ordinal)
     {
         ["Attended"] = ("Asistió", "A"), ["Incomplete"] = ("Incompleta", "I"), ["UnderReview"] = ("En revisión", "?"),
         ["WithoutRecord"] = ("Sin registro", "SR"), ["Pending"] = ("Pendiente", "…"), ["Rest"] = ("Descanso", "D"), ["Holiday"] = ("Festivo", "Fe"),
@@ -349,7 +355,7 @@ public sealed partial class StructureEndpointsTests
     /// The line of the CSV of REP-004 that a cell of the screen must be, all ten columns: the worker of its row (id and name, which say whose cell it is), then
     /// its date, status, abbreviation and flags. None of the synthetic names, labels or dates holds a comma, so the line splits on it.
     /// </summary>
-    private static string MatrixCsvLine(JsonNode row, JsonNode? cell)
+    private protected static string MatrixCsvLine(JsonNode row, JsonNode? cell)
     {
         var (label, abbreviation) = cell!["status"]?.GetValue<string>() is { } status ? MatrixTexts[status] : (string.Empty, string.Empty);
         return string.Join(
@@ -361,10 +367,10 @@ public sealed partial class StructureEndpointsTests
         static string YesNo(JsonNode? flag) => flag!.GetValue<bool>() ? "Sí" : "No";
     }
 
-    private static string?[] Notices(JsonObject report) => [.. report["notices"]!.AsArray().Select(static notice => notice!.GetValue<string>())];
+    private protected static string?[] Notices(JsonObject report) => [.. report["notices"]!.AsArray().Select(static notice => notice!.GetValue<string>())];
 
-    private static (decimal Value, int Provisional, int Disputed) Flags(JsonNode? metric) =>
+    private protected static (decimal Value, int Provisional, int Disputed) Flags(JsonNode? metric) =>
         (metric!["value"]!.GetValue<decimal>(), metric["provisional"]!.GetValue<int>(), metric["disputed"]!.GetValue<int>());
 
-    private static int Total(JsonArray columns, string name) => columns.Sum(column => column![name]!.GetValue<int>());
+    private protected static int Total(JsonArray columns, string name) => columns.Sum(column => column![name]!.GetValue<int>());
 }

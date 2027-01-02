@@ -297,8 +297,8 @@ Revertir el PR. No hay migración. Las validaciones hechas en lote mientras tant
 
 | ID | Prueba(s) |
 |---|---|
-| RF-VER-012 CA2, TST-065 (viaje imposible): CDMX 09:00 y Monterrey 09:30 → `ImpossibleTravel` `Medium` `Async` en el segundo, "en revisión" con `AsyncSignalEscalation`; el marcaje no se toca (D18); la cadena verifica; una caminata de 2 km en 10 min y una lectura simulada no | `StructureEndpointsTests.RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not` (integración, en CI) |
-| RN-147 con una entrega tardía (el marcaje anterior marca al siguiente) e idempotencia al llegar la entrega retenida | `StructureEndpointsTests.RN_147_a_punch_whose_delivery_comes_late_flags_the_punch_after_it_and_the_late_delivery_adds_nothing_more` (integración, en CI) |
+| RF-VER-012 CA2, TST-065 (viaje imposible): CDMX 09:00 y Monterrey 09:30 → `ImpossibleTravel` `Medium` `Async` en el segundo, "en revisión" con `AsyncSignalEscalation`; el marcaje no se toca (D18); la cadena verifica; una caminata de 2 km en 10 min y una lectura simulada no | `StructureEndpointsImpossibleTravelTests.RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not` (integración, en CI) |
+| RN-147 con una entrega tardía (el marcaje anterior marca al siguiente) e idempotencia al llegar la entrega retenida | `StructureEndpointsImpossibleTravelTests.RN_147_a_punch_whose_delivery_comes_late_flags_the_punch_after_it_and_the_late_delivery_adds_nothing_more` (integración, en CI) |
 | RN-147 (haversine / Δt contra el umbral), RF-VER-012 CA2 (704 km en 30 min) | `ImpossibleTravelTests` (15 casos) |
 | 03 §12.3 `Verification.impossible_travel_kmh` en el contexto del marcaje | `PunchPolicyValuesTests`, `StructureEndpointsTests` (`PunchPolicies`) |
 
@@ -385,7 +385,7 @@ TST-066 pide que un marcaje `UnderReview` con señal `High` cuente provisionalme
 | Criterio | Estado | Dónde, o qué falta |
 |---|---|---|
 | RF-VER-012 CA1 (`SharedDevice`) | Pendiente | Necesita el `DeviceId` del marcaje (BLK-F1-011 a BLK-F1-013) y la ventana sin política de 03 §12.3. |
-| RF-VER-012 CA2 (`ImpossibleTravel`) | Cubierto (18d) | `ImpossibleTravelTests.RF_VER_012_CA2_a_punch_in_Mexico_City_at_0800_and_another_in_Monterrey_at_0830_is_an_impossible_trip` y la de integración `StructureEndpointsTests.RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not`. |
+| RF-VER-012 CA2 (`ImpossibleTravel`) | Cubierto (18d) | `ImpossibleTravelTests.RF_VER_012_CA2_a_punch_in_Mexico_City_at_0800_and_another_in_Monterrey_at_0830_is_an_impossible_trip` y la de integración `StructureEndpointsImpossibleTravelTests.RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not`. |
 | RF-VER-014 CA1 (API) | Cubierto en la API (18c-1), salvo el aviso | El jefe directo valida (`ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens`), queda quién y cuándo en `time.PunchStatusChange` y en la cadena, y sale `PunchStatusChangedV1` (`ReviewValidated`). La notificación al trabajador es de BLK-F1-021. |
 | TST-065 | Parte de viaje imposible | `SharedDevice` espera a BLK-F1-011 a BLK-F1-013; `DeviceIntegrityFailed`, a BLK-F1-011. |
 | TST-066 | Parte de jornada (U e I) | Esta parte. Los retardos (BLK-F2-005), las faltas (BLK-F2-010) y la exportación a nómina (BLK-F1-029, BLK-F3-002), con sus bloques. |

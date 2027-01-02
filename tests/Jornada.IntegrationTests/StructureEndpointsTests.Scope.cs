@@ -15,13 +15,16 @@ namespace Jornada.IntegrationTests;
 /// department, the members of a team, the direct reports of a manager in the closure, and the own records of a person through the employee record of their
 /// membership. The endpoints of the workers answer 403 outside the scope (RF-ADM-011 CA2); the probe of a permission over one employee answers 404.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string ProbeEmployees = ApiServer.PermissionProbePath + "/employees";
+    private protected const string ProbeEmployees = ApiServer.PermissionProbePath + "/employees";
 
     // Today for these tests: 3-dec-2026 at noon in Mexico City and Monterrey (18:00 UTC), 10:00 in Tijuana.
-    private static readonly Instant ScopeToday = Instant.FromUtc(2026, 12, 3, 18, 0);
+    private protected static readonly Instant ScopeToday = Instant.FromUtc(2026, 12, 3, 18, 0);
+}
 
+public sealed partial class StructureEndpointsScopeTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_011_CA2_human_resources_of_the_work_site_of_Monterrey_get_403_for_a_worker_of_Guadalajara()
     {
@@ -186,26 +189,29 @@ public sealed partial class StructureEndpointsTests
         await identity.SetMembershipStatusAsync(suspended, TenantA, MembershipStatus.Suspended);
         (await ProbeAsync(elenaClient, elena)).ShouldBe(HttpStatusCode.NotFound, "her roles still count, but a suspended member has no employee record");
     }
+}
 
-    private static Task<ApiServer> StartAtAsync(IdentityServer identity, Instant now) =>
+public abstract partial class StructureEndpointsTests
+{
+    private protected static Task<ApiServer> StartAtAsync(IdentityServer identity, Instant now) =>
         ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(now))));
 
     /// <summary>A work site of the employer in a state (its zone follows the state: 02 Tijuana, 09 and 14 Mexico City, 19 Monterrey).</summary>
-    private static async Task<string> SiteAsync(HttpClient admin, string code, string state, string employerId)
+    private protected static async Task<string> SiteAsync(HttpClient admin, string code, string state, string employerId)
     {
         var (status, site, _) = await SendAsync(admin, HttpMethod.Post, WorkSites, WorkSiteDraft(code, state, [employerId]));
         status.ShouldBe(HttpStatusCode.Created, site.ToJsonString());
         return (string)site["id"]!;
     }
 
-    private static JsonObject InDepartment(JsonObject worker, string departmentId)
+    private protected static JsonObject InDepartment(JsonObject worker, string departmentId)
     {
         worker["assignment"]!["departmentId"] = departmentId;
         return worker;
     }
 
     /// <summary>A person whose membership is linked to the employee record (what the activation of RF-ADM-008 sets), with a role when given.</summary>
-    private static async Task<HttpClient> LinkedPersonAsync(IdentityServer identity, ApiServer api, string employeeId, Role? role = null)
+    private protected static async Task<HttpClient> LinkedPersonAsync(IdentityServer identity, ApiServer api, string employeeId, Role? role = null)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
@@ -218,14 +224,14 @@ public sealed partial class StructureEndpointsTests
         return await ClientAsync(identity, api, user);
     }
 
-    private static async Task<HttpClient> ClientAsync(IdentityServer identity, ApiServer api, Guid user)
+    private protected static async Task<HttpClient> ClientAsync(IdentityServer identity, ApiServer api, Guid user)
     {
         using var browser = identity.CreateBrowser();
         var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { ["tenant_hint"] = TenantA.ToString() });
         return api.CreateClient(tokens.AccessToken!);
     }
 
-    private static async Task LinkEmployeeAsync(TestDatabase database, Guid user, string employeeId)
+    private protected static async Task LinkEmployeeAsync(TestDatabase database, Guid user, string employeeId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -236,7 +242,7 @@ public sealed partial class StructureEndpointsTests
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
-    private static async Task<List<string>> RolesAsync(HttpClient client)
+    private protected static async Task<List<string>> RolesAsync(HttpClient client)
     {
         var (status, session, _) = await SendAsync(client, HttpMethod.Get, "/api/v1/me/session");
         status.ShouldBe(HttpStatusCode.OK, session.ToJsonString());
@@ -244,6 +250,6 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Asks <c>Timesheet.View</c> over one employee of the probe of the tests (the real authorization of the host): 200, 403 or 404.</summary>
-    private static async Task<HttpStatusCode> ProbeAsync(HttpClient client, string employeeId) =>
+    private protected static async Task<HttpStatusCode> ProbeAsync(HttpClient client, string employeeId) =>
         (await SendAsync(client, HttpMethod.Get, $"{ProbeEmployees}/{employeeId}")).Status;
 }

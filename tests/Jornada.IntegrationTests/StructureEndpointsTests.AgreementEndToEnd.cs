@@ -13,7 +13,7 @@ namespace Jornada.IntegrationTests;
 /// exact text, which they download as it was; and the acceptance on paper that HR registers keeps its channel, with its reference out of the chain and
 /// the scan still to come (the <c>SUPUESTO</c> of the block: <c>compl.Attachment</c> arrives with BLK-F2-010). With the real clocks, as in production.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsAgreementEndToEndTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     [Trait("TST", "TST-069")]
