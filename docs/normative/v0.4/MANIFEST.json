@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-28",
+  "date": "2027-01-01",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 125772,
-      "sha256": "cae39e129206025ece76214c9d6eb0b8ff78cbaf7618f9707614efada97e41f0"
+      "bytes": 127274,
+      "sha256": "0861db6e22296b9a85de6ea10d60713b946c6783634d3275588525d69ff3eef2"
     },
     {
       "path": "README.md",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 72014,
-      "sha256": "508821b16f6daf377fcc647df2f088114b0c4ac38d574b6135c4dfa85c471a34"
+      "bytes": 72833,
+      "sha256": "b4815dfc19bfb6976ef0798ab61940616eef069773b6f8ba69cc0baa0acc9a5e"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 202146,
-      "sha256": "d986d10e095e1e66375c6ed472d36c82047e53fb933ecf70ca25a93427b086b0"
+      "bytes": 203726,
+      "sha256": "31bd33d75fae49ddba49ad872ad8b4e123cb327c6ff486dc942d9133fca6ee2f"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -213,8 +213,8 @@
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 139020,
-      "sha256": "03626c462874900abe1606dc622bfcbcda947c087eb309ea4bed99e47d41fd13"
+      "bytes": 139051,
+      "sha256": "df12dd06592757e670b1aa5a3c9023af2d7a588bcc6ed6e4992363736b3c6e8c"
     },
     {
       "path": "tools/build_matrix.py",
