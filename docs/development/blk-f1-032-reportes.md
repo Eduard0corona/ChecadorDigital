@@ -280,9 +280,9 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TodayBoard.cs`:
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-REP-001 CA2 (alcance del jefe); MET-005 | `DashboardEndpoints`, `GetTodayBoardHandler`, `TodayBoardReader`, `TodayBoard` | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TodayBoardTests` |
-| RF-REP-011 CA1 (alcance de RH en el servidor) | `TodayBoardReader` (alcance, filtros) | `StructureEndpointsTests.RF_REP_011_CA1_…` |
-| SEC-002, SEC-003 | `GetTodayBoardHandler` (404), RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTests.SEC_002_…`, `Tst050Tests.SEC_003_…` |
+| RF-REP-001 CA2 (alcance del jefe); MET-005 | `DashboardEndpoints`, `GetTodayBoardHandler`, `TodayBoardReader`, `TodayBoard` | `StructureEndpointsTodayBoardTests.RF_REP_001_CA2_…`, `TodayBoardTests` |
+| RF-REP-011 CA1 (alcance de RH en el servidor) | `TodayBoardReader` (alcance, filtros) | `StructureEndpointsTodayBoardTests.RF_REP_011_CA1_…` |
+| SEC-002, SEC-003 | `GetTodayBoardHandler` (404), RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTodayBoardTests.SEC_002_…`, `Tst050Tests.SEC_003_…` |
 | SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Team.View)` | `Tst050Tests` (matriz de x-roles) |
 | MET-045; S2; S18 | `TodayBoard.View` | `TodayBoardTests` |
 | 05 §11.2 (caché 30 s); 07 `GET /dashboards/today` (304, no-store) | `GetTodayBoardHandler`, `TodayBoard.Tag`/`Matches`/`CacheKey` | `TodayBoardTests`, `StructureEndpointsTodayBoardTests.The_board_is_never_stored_on_the_way_…` |
@@ -342,14 +342,14 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TeamToday.cs`:
 | Origen | Código | Prueba |
 |---|---|---|
 | RF-REP-001 CA1 provisional (turno de 22:00; sin acreditar, D54) | `TeamToday.Board` (turno elegido), `GetTeamTodayHandler` (`date`) | `TeamTodayTests.RF_REP_001_D54_interim_…`, `StructureEndpointsTeamTodayTests.RF_REP_001_D54_interim_…` |
-| RF-REP-001 CA2 (alcance del jefe, urgencia); UX-050 | `DashboardEndpoints`, `GetTeamTodayHandler`, `TeamTodayReader`, `TeamToday.Page`/`View` | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TeamTodayTests` |
-| RF-REP-011 CA1 (alcance en el servidor) | `DashboardRows.Between` (OPENJSON) | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TodayBoardPerformanceTests` |
+| RF-REP-001 CA2 (alcance del jefe, urgencia); UX-050 | `DashboardEndpoints`, `GetTeamTodayHandler`, `TeamTodayReader`, `TeamToday.Page`/`View` | `StructureEndpointsTeamTodayTests.RF_REP_001_CA2_…`, `TeamTodayTests` |
+| RF-REP-011 CA1 (alcance en el servidor) | `DashboardRows.Between` (OPENJSON) | `StructureEndpointsTeamTodayTests.RF_REP_001_CA2_…`, `TodayBoardPerformanceTests` |
 | D54 DD-1, reglas en D63 (RF-REP-011: en un día pasado, la intersección del alcance de hoy y el de la fecha; sin acreditar nada nuevo) | `ReportReaches`, `DashboardRows.IsPast`/`OnTheirDate`/`OnTheirDateAsync`, `TeamTodayReader` (lista y CSV) | `TeamTodayOfAPastDateTests` (8), `StructureEndpointsTeamTodayTests.RF_REP_011_D54_DD_1_…` (2: lista y CSV) |
-| SEC-002 | RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTests.SEC_002_…` |
+| SEC-002 | RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTeamTodayTests.SEC_002_…` |
 | SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Team.View)` | `Tst050Tests` (matriz de x-roles) |
 | RNF-011 (TST-103) | `DashboardRows`, `TeamTodayReader`, `TodayBoardReader` | `TodayBoardPerformanceTests` |
 | 07 §1.7 (cuota `read`) | `ReadLimits`, `ReadPolicy`, `RateLimitPolicies.Read` | `RateLimitingTests` (3), `OpenApiDocumentTests` |
-| 07 `GET /team/today` (304, no-store, §1.8 `local`) | `TeamToday.Tag`/`CacheKey`, `DashboardEndpoints` | `TeamTodayTests`, `StructureEndpointsTests.SEC_002_…` |
+| 07 `GET /team/today` (304, no-store, §1.8 `local`) | `TeamToday.Tag`/`CacheKey`, `DashboardEndpoints` | `TeamTodayTests`, `StructureEndpointsTeamTodayTests.SEC_002_…` |
 
 ### MINOR de la revisión de [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320)
 
@@ -452,10 +452,10 @@ En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías c
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-REP-011 CA1 (alcance por razón social; traslado, D54 DD-1) | `ReportReach`, `GetReportHandler.ReadAsync` | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` |
+| RF-REP-011 CA1 (alcance por razón social; traslado, D54 DD-1) | `ReportReach`, `GetReportHandler.ReadAsync` | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsReportsTests.RF_REP_011_CA1_…` |
 | RF-REP-006 CA1 provisional (sin acreditar, D54) y CA2 (filtro remoto) | `ReportBuilder.Figures`, `ReportFilter` | `ReportTests.RF_REP_006_D54_interim_…`, `ReportTests.RF_REP_006_CA2_…`, `StructureEndpointsReportsTests.RF_REP_006_…` |
 | RF-REP-003 (REP-005: asistencia con totales) | `ReportBuilder`, `AttendanceMetrics` | `ReportTests.The_attendance_of_a_fortnight_…`; la matriz y su CA1, en §9 (32d-1b) |
-| SEC-002, SEC-003 | RLS de `rep` y de `org`; `FilterAsync` | `StructureEndpointsTests.SEC_002_…`, `Tst050Tests` (lista de SEC-003) |
+| SEC-002, SEC-003 | RLS de `rep` y de `org`; `FilterAsync` | `StructureEndpointsReportsTests.SEC_002_…`, `Tst050Tests` (lista de SEC-003) |
 | SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Report.View)` | `Tst050Tests` (matriz de x-roles y fixture `Reports_Get`) |
 | 07 `GET /reports/{reportCode}` (§1.5 cursor, 422 `ReportTooLarge`, S13) | `GetReportValidator`, `GetReportHandler`, `ReportBuilder.Page` | `StructureEndpointsReportsTests.The_options_without_a_source_…`, `ReportTests.The_pages_…` |
 | RN-006 (inicio de semana), S5 (cierre), S15 (subárbol), D38 (vigencia) | `ReportPeriods`, `IReportStructure` | `ReportTests.The_periods_…`, `StructureEndpointsReportStructureTests.A_report_reads_the_subtree_…` |
@@ -628,13 +628,13 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.ReportExport.cs`, 
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-REP-012 CA2 (acentos de un CSV en es-MX) | `CsvExportWriter.WriteAsync` (tabla), `ReportCsv` | `ReportExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` |
-| RF-REP-012 (separador configurable, bitácora con filtros) | `ReportExports.TryParseSeparator`, `ExportReportHandler` | `ReportExportTests.RF_REP_012_the_separator_…`, `ReportExportTests.An_export_writes_every_row_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| RF-REP-012 CA2 (acentos de un CSV en es-MX) | `CsvExportWriter.WriteAsync` (tabla), `ReportCsv` | `ReportExportTests.RF_REP_012_CA2_…`, `StructureEndpointsReportExportTests.RF_REP_012_…` |
+| RF-REP-012 (separador configurable, bitácora con filtros) | `ReportExports.TryParseSeparator`, `ExportReportHandler` | `ReportExportTests.RF_REP_012_the_separator_…`, `ReportExportTests.An_export_writes_every_row_…`, `StructureEndpointsReportExportTests.RF_REP_012_…` |
 | 10 BLK-F1-032 (síncrona ≤ 10,000 filas), 07 `ReportTooLarge` | `ExportReportHandler` | `ReportExportTests.More_than_10000_lines_…` |
-| 07 §2.2 (reautenticación para exportaciones), SEC-054 | `ReportEndpoints` (`RequireRecentAuthentication`) | `StructureEndpointsTests.RF_REP_012_…` |
-| 07 `POST /exports/reports` (roles), D40, SEC-028, SEC-029 | `Permissions.ReportExport`, `PermissionMatrix` | `PermissionMatrixTranscriptionTests`, `ReportExportTests.SEC_029_…`, `StructureEndpointsTests.RF_REP_012_…`, TST-050 (`Reports_Export`) |
-| 04 §4 (audiencia de REP-019) en la exportación | `ReportEndpoints.ScopeForAsync`, `ReportCatalog.AudienceOf` | `StructureEndpointsTests.RF_REP_012_…` (nómina 404, administrador 200) |
-| TST-091 (en su parte: el archivo suma como la pantalla) | `ReportCsv.Summary` | `ReportExportTests.TST_091_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| 07 §2.2 (reautenticación para exportaciones), SEC-054 | `ReportEndpoints` (`RequireRecentAuthentication`) | `StructureEndpointsReportExportTests.RF_REP_012_…` |
+| 07 `POST /exports/reports` (roles), D40, SEC-028, SEC-029 | `Permissions.ReportExport`, `PermissionMatrix` | `PermissionMatrixTranscriptionTests`, `ReportExportTests.SEC_029_…`, `StructureEndpointsReportExportTests.RF_REP_012_…`, TST-050 (`Reports_Export`) |
+| 04 §4 (audiencia de REP-019) en la exportación | `ReportEndpoints.ScopeForAsync`, `ReportCatalog.AudienceOf` | `StructureEndpointsReportExportTests.RF_REP_012_…` (nómina 404, administrador 200) |
+| TST-091 (en su parte: el archivo suma como la pantalla) | `ReportCsv.Summary` | `ReportExportTests.TST_091_…`, `StructureEndpointsReportExportTests.RF_REP_012_…` |
 | RNF-014 (estado con texto y abreviatura, nunca solo color) | `ReportCsv.Text` | `ReportExportTests.RNF_014_…` |
 | SEC-003 (ids de otro tenant) | `GetReportHandler` (32d-1) | TST-050 `SEC_003_…` con `Reports_Export` |
 
@@ -681,12 +681,12 @@ De integración (SQL Server, en CI), `StructureEndpointsTests.TeamTodayExport.cs
 
 | Origen | Código | Prueba |
 |---|---|---|
-| 04 REP-003 (CSV de la lista), RF-REP-012 CA2 | `TeamTodayCsv`, `CsvExportWriter.WriteAsync` (tabla) | `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| 04 REP-003 (CSV de la lista), RF-REP-012 CA2 | `TeamTodayCsv`, `CsvExportWriter.WriteAsync` (tabla) | `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTeamTodayExportTests.RF_REP_012_…` |
 | UX-050 (palabras del estado; "Exportar lista (CSV)") | `TeamTodayCsv.State` | `TeamTodayExportTests.S3_…`, `TeamTodayExportTests.A_state_or_a_work_mode_outside_the_vocabulary` |
-| RF-REP-012 (separador configurable, bitácora con filtros) | `ExportTeamTodayHandler` | `TeamTodayExportTests.An_export_reads_the_board_once_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| RF-REP-012 (separador configurable, bitácora con filtros) | `ExportTeamTodayHandler` | `TeamTodayExportTests.An_export_reads_the_board_once_…`, `StructureEndpointsTeamTodayExportTests.RF_REP_012_…` |
 | 10 BLK-F1-032 (síncrona ≤ 10,000 filas), 07 `ReportTooLarge` | `ExportTeamTodayHandler` | `TeamTodayExportTests.More_than_10000_people_…` |
-| 07 §2.2 (reautenticación para exportaciones), SEC-054 | `DashboardEndpoints` (`RequireRecentAuthentication`) | `StructureEndpointsTests.RF_REP_012_…` |
-| 07 `GET /team/today` (roles), SEC-028, SEC-029 | `Permissions.TeamExport`, `PermissionMatrix` | `PermissionMatrixTranscriptionTests`, `TeamTodayExportTests.SEC_029_…`, `StructureEndpointsTests.RF_REP_012_…`, TST-050 (`Team_TodayExport`) |
+| 07 §2.2 (reautenticación para exportaciones), SEC-054 | `DashboardEndpoints` (`RequireRecentAuthentication`) | `StructureEndpointsTeamTodayExportTests.RF_REP_012_…` |
+| 07 `GET /team/today` (roles), SEC-028, SEC-029 | `Permissions.TeamExport`, `PermissionMatrix` | `PermissionMatrixTranscriptionTests`, `TeamTodayExportTests.SEC_029_…`, `StructureEndpointsTeamTodayExportTests.RF_REP_012_…`, TST-050 (`Team_TodayExport`) |
 | OWASP, inyección de fórmulas en CSV (como el escritor de 29a) | `CsvExportWriter` (texto protegido) | `TeamTodayExportTests.SEC_a_name_that_starts_a_formula_…` |
 
 ## 12. Inicio de RH: `KpiTile` y UX-070 básico (parte 32g-1)
@@ -1006,7 +1006,7 @@ Los casos borde de 04 §3.0:
 | G4 Festivos | Probado | `MetricSetsTests.A_working_day_with_a_schedule_is_scheduled_and_a_rest_day_…`, `ReportingDailyFactTests.RN_031_a_holiday_reaches_the_daily_fact_…`; el 15 de marzo del conjunto dorado |
 | G5 Incapacidades y licencias | Pendiente: BLK-F2-010 | — |
 | G6 Exentos y exigibilidad | Exentos probados; la exigibilidad no se evalúa todavía y lo dice el aviso `EnforceabilityNotEvaluated` (§8) | `MetricSetsTests.An_exempt_worker_is_left_out_of_every_count`, `RecordQualityMetricsTests.An_exempt_worker_or_one_not_subject_…` |
-| G7 Altas, bajas y transferencias | Probado (D54 DD-1 y D63) | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` (el traslado), `StructureEndpointsReportsTests.RF_REP_003_CA1_…` (`NotInForce` antes de la primera fecha) |
+| G7 Altas, bajas y transferencias | Probado (D54 DD-1 y D63) | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsReportsTests.RF_REP_011_CA1_…` (el traslado), `StructureEndpointsReportsTests.RF_REP_003_CA1_…` (`NotInForce` antes de la primera fecha) |
 | G8 Medianoche | Probado donde se decide: el cálculo pone toda la jornada en su fecha (RN-004, BLK-F1-016/017) | `WorkdayCalculatorTests.RN_004_…`, `WorkdayEndToEndTests.RN_004_a_night_without_a_shift_entered_after_midnight_…` |
 | G9 Jornada doble | Probado | `ReportingDailyFactTests.RN_005_a_double_shift_adds_its_two_workdays_in_one_row_…` |
 | G10 Provisional y disputa | Probado | `LeonMarch2027Tests`, `StructureEndpointsGoldenReportsTests.TST_091_…` |
@@ -1017,13 +1017,13 @@ Los casos borde de 04 §3.0:
 |---|---|---|
 | RF-REP-003 CA1 (la matriz de una quincena con la leyenda y los totales de cada trabajador) | TST-090 | `AttendanceMatrixTests.RF_REP_003_CA1_…`, `StructureEndpointsReportsTests.RF_REP_003_CA1_…`; la web en `Reports.test.tsx` (la matriz de REP-004) |
 | RF-REP-010 CA1 (el centro con 12 % sin convenio, destacado con su lista) | TST-090 | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsRecordQualityTests.RF_REP_010_CA1_…`; la web en `Reports.test.tsx` (centros bajo 95 %) |
-| RF-REP-011 CA1 (RH de la razón social A ve solo a A) y CA2 (el filtro guardado "Planta — turno noche") | TST-090 | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` (2); `Reports.test.tsx`: `RF_REP_011_CA2_saves_Planta_turno_noche_…` |
+| RF-REP-011 CA1 (RH de la razón social A ve solo a A) y CA2 (el filtro guardado "Planta — turno noche") | TST-090 | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpoints{Reports,TodayBoard}Tests.RF_REP_011_CA1_…` (2); `Reports.test.tsx`: `RF_REP_011_CA2_saves_Planta_turno_noche_…` |
 
 Lo que la descripción de cada RF agrega y no es CA llega con sus bloques, como en RF-ADM-006 y RF-ADM-002. En RF-REP-003, los estados de F2 (retardo, ausencias justificadas, vacaciones) llegan con BLK-F2-005 y BLK-F2-010. En RF-REP-010, el porcentaje de resúmenes semanales confirmados es de BLK-F1-028 (D54 DD-4); las correcciones por estado, las señales de riesgo y los marcajes offline tardíos llegan con sus bloques. En RF-REP-011, la zona de visualización (Z7), los dados de baja y los filtros por grupo y por trabajador en la web llegan después; los filtros guardados viven en el navegador (S14).
 
 No se registran:
 
-- **RF-REP-001** (D54): su CA2 tiene pruebas (`StructureEndpointsTests.RF_REP_001_CA2_…`, 2), pero su CA1 ("2 con retardo avisado") necesita los avisos de BLK-F2-005, que lo registra. Mientras, 35 presentes y 5 sin registrar (`RF_REP_001_D54_interim_…`).
+- **RF-REP-001** (D54): su CA2 tiene pruebas (`StructureEndpoints{TeamToday,TodayBoard}Tests.RF_REP_001_CA2_…`, 2), pero su CA1 ("2 con retardo avisado") necesita los avisos de BLK-F2-005, que lo registra. Mientras, 35 presentes y 5 sin registrar (`RF_REP_001_D54_interim_…`).
 - **RF-REP-006** (D54): su CA2 tiene prueba (`ReportTests.RF_REP_006_CA2_…`), pero su CA1 ("de las que 1 h autorizada") necesita las horas extra autorizadas de BLK-F2-011, que lo registra. Mientras, la diferencia es lo trabajado menos lo programado (`RF_REP_006_D54_interim_…`).
 - **RF-REP-012** (D54): su CA2 tiene pruebas (`ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`), pero su CA1 (50,000 filas en segundo plano con aviso web) necesita el aviso N-29, que espera la PREGUNTA ABIERTA 9 (§17). La exportación en segundo plano ya se pide desde la web y se descarga en UX-113 (32i-1 y 32i-2), sin aviso; el CSV síncrono sigue hasta 10,000 líneas. El XLSX se pide en segundo plano desde 32j-1 (§19; la síncrona sigue en 422, 07), y el PDF espera a 29h-2 (D62).
 - **Ningún SEC ni PRV:** 10 no le asigna ninguno a este bloque. SEC-002, SEC-003, SEC-028 y SEC-029, que sus pruebas también ejercen, ya están registrados desde BLK-F0-004 y BLK-F0-007. PRV-034 ("registro no acordado" en el reporte de cumplimiento) sigue en BLK-F1-029 y BLK-F1-030 (20k); los días sin convenio de REP-019 no lo cumplen.
@@ -1074,15 +1074,15 @@ Lo que 10 BLK-F1-032 pide para terminar y dónde quedó:
 | Criterio (10 BLK-F1-032) | Partes | Prueba |
 |---|---|---|
 | RF-REP-001 CA1 (35 presentes, 2 con retardo avisado, 3 sin marcar) | 32a, 32c-2, 32g-2 | Sin acreditar (D54): `RF_REP_001_D54_interim_…` (unitaria y de integración), `PresenceClassifierTests.The_shift_of_22_00_with_40_scheduled_…` |
-| RF-REP-001 CA2 (el jefe ve solo su alcance) | 32c-1, 32c-2, 32g-2 | `StructureEndpointsTests.RF_REP_001_CA2_…` (tablero y equipo), `TeamToday.test.tsx` |
+| RF-REP-001 CA2 (el jefe ve solo su alcance) | 32c-1, 32c-2, 32g-2 | `StructureEndpoints{TeamToday,TodayBoard}Tests.RF_REP_001_CA2_…` (tablero y equipo), `TeamToday.test.tsx` |
 | RF-REP-003 CA1 (la matriz de una quincena) | 32d-1b, 32e-1, 32g-3 | `AttendanceMatrixTests.RF_REP_003_CA1_…`, `StructureEndpointsReportsTests.RF_REP_003_CA1_…`, `Reports.test.tsx` (matriz) |
 | RF-REP-006 CA1 (46 h, 47.5 h, +1.5 h de las que 1 h autorizada) | 32a, 32d-1, 32g-3 | Sin acreditar (D54): `ReportTests.RF_REP_006_D54_interim_…` |
 | RF-REP-006 CA2 (el filtro de remotos) | 32d-1, 32g-3 | `ReportTests.RF_REP_006_CA2_…`, `StructureEndpointsReportsTests.RF_REP_006_…` |
 | RF-REP-010 CA1 (el centro con 12 % sin convenio) | 32a, 32d-2, 32g-1, 32g-3 | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsRecordQualityTests.RF_REP_010_CA1_…`, `Reports.test.tsx` |
-| RF-REP-011 CA1 (RH de A ve solo a A) | 32c-1, 32c-2, 32d-1, 32d-2 | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` (2), `StructureEndpointsGoldenReportsTests.TST_091_…` |
+| RF-REP-011 CA1 (RH de A ve solo a A) | 32c-1, 32c-2, 32d-1, 32d-2 | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpoints{Reports,TodayBoard}Tests.RF_REP_011_CA1_…` (2), `StructureEndpointsGoldenReportsTests.TST_091_…` |
 | RF-REP-011 CA2 (el filtro guardado) | 32g-3 | `Reports.test.tsx`: `RF_REP_011_CA2_saves_Planta_turno_noche_…`, `savedFilters.test.ts` |
-| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso) | 32i-1, 32i-2; el aviso espera la pregunta 9 (§17) | Sin acreditar (D54). La API, las 50,048 líneas y la descarga revalidada están en `StructureEndpointsTests.A_report_exported_in_the_background_…` (§16); el botón tras el 422 `ReportTooLarge` del CSV síncrono y UX-113, en `Reports.test.tsx` y `Downloads.test.tsx` (§17). Falta el aviso web N-29 |
-| RF-REP-012 CA2 (los acentos en Excel es-MX) | 32e-1, 32e-2, 32g-2, 32g-3 | `ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` (2) |
+| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso) | 32i-1, 32i-2; el aviso espera la pregunta 9 (§17) | Sin acreditar (D54). La API, las 50,048 líneas y la descarga revalidada están en `StructureEndpointsReportExportsInBackgroundTests.A_report_exported_in_the_background_…` (§16); el botón tras el 422 `ReportTooLarge` del CSV síncrono y UX-113, en `Reports.test.tsx` y `Downloads.test.tsx` (§17). Falta el aviso web N-29 |
+| RF-REP-012 CA2 (los acentos en Excel es-MX) | 32e-1, 32e-2, 32g-2, 32g-3 | `ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpoints{ReportExport,TeamTodayExport}Tests.RF_REP_012_…` (2) |
 | RF-REP-012 (los formatos de 04 §4.0: XLSX con tipos reales) | 32j-1 | Sin acreditar: el XLSX en segundo plano, en `ReportExportTests.The_xlsx_of_…` y `StructureEndpointsReportExportsInXlsxTests.A_report_exported_in_the_background_as_xlsx_…` (§19); el PDF espera a 29h-2 (D62) |
 | Tablero del día p95 ≤ 2 s con 2,000 trabajadores (RNF-011) | 32b-2, 32c-1, 32c-2 | Evidencia parcial (D54): `TodayBoardPerformanceTests.RNF_011_…` |
 | Fórmulas de 04 probadas con datos dorados (TST-091, TST-099) | 32a, 32d-1, 32d-2, 32e-1, 32h | `LeonMarch2027Tests`, `RecordQualityReportTests`, `ReportExportTests.TST_091_…`, `StructureEndpointsGoldenReportsTests.TST_091_…`, `MetricSetsTests.TST_099_…`, `WorkdayEndToEndTests.TST_099_…` (2) |

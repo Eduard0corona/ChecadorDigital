@@ -213,10 +213,10 @@ Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/RequestAuth
 | Origen | Código | Prueba |
 |---|---|---|
 | RF-AUT-005 CA1 (sin motivo o referencia no se genera), RF-AUT-002 CA2 (lo sensible con su justificación) | `RequestAuthorityExportHandler`, `AuthorityExportRequests` | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_…` |
-| RF-AUT-001 (razón social, centros, trabajadores y periodo; parcial: la población la arma 29g) | `RequestAuthorityExportHandler.Filters` | `RequestAuthorityExportTests.The_filters_keep_identifiers_and_dates_only`, `StructureEndpointsTests.RF_AUT_005_…` |
-| RN-242, RF-AUT-006 (plantilla vigente o anterior) | `RequestAuthorityExportHandler.Template` | `RequestAuthorityExportTests.RN_242_without_a_template_…`, `StructureEndpointsTests.RF_AUT_005_…` |
-| SEC-029 (matriz y alcance: RH de un centro, auditor sin permiso explícito, nómina), SEC-002, SEC-003 (ids de otro tenant) | `ExportEndpoints`, `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `Tst050Tests` |
-| SEC-045, SEC-054, PRV-035 (la solicitud en la bitácora con quién, alcance, motivo y justificación) | `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…` |
+| RF-AUT-001 (razón social, centros, trabajadores y periodo; parcial: la población la arma 29g) | `RequestAuthorityExportHandler.Filters` | `RequestAuthorityExportTests.The_filters_keep_identifiers_and_dates_only`, `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…` |
+| RN-242, RF-AUT-006 (plantilla vigente o anterior) | `RequestAuthorityExportHandler.Template` | `RequestAuthorityExportTests.RN_242_without_a_template_…`, `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…` |
+| SEC-029 (matriz y alcance: RH de un centro, auditor sin permiso explícito, nómina), SEC-002, SEC-003 (ids de otro tenant) | `ExportEndpoints`, `RequestAuthorityExportHandler` | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…`, `Tst050Tests` |
+| SEC-045, SEC-054, PRV-035 (la solicitud en la bitácora con quién, alcance, motivo y justificación) | `RequestAuthorityExportHandler` | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…` |
 
 ## 7. Lecturas y cancelación (parte 29e-2)
 
@@ -530,9 +530,9 @@ Las pruebas unitarias son `ExportDownloadOptionsTests`: la llave efímera en Dev
 | Origen | Código | Prueba |
 |---|---|---|
 | RF-AUT-005 (descargar una exportación con su enlace; cada emisión en la bitácora), 07 `POST …/download-links` | `IssueDownloadLinkHandler`, `ExportEndpoints` | `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_…` |
-| D39, SEC-054, TST-086 (parcial: el enlace ≤ 24 h y nunca más que el archivo; la descarga con sesión y token es de 29i-2) | `DownloadLinkTokens`, `IssueDownloadLinkHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `ExportDownloadOptionsTests.RF_AUT_005_the_link_is_relative_to_the_origin_…` |
+| D39, SEC-054, TST-086 (parcial: el enlace ≤ 24 h y nunca más que el archivo; la descarga con sesión y token es de 29i-2) | `DownloadLinkTokens`, `IssueDownloadLinkHandler` | `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_…`, `ExportDownloadOptionsTests.RF_AUT_005_the_link_is_relative_to_the_origin_…` |
 | SEC-054 (la llave en Key Vault; falla cerrado sin ella) | `ExportDownloadOptionsValidator`, `ExportDownloadOptionsSetup` | `ExportDownloadOptionsTests.SEC_054_…`, `ProductionHostTests.SEC_054_without_a_key_of_the_download_links_…` |
-| 07 §1.3 (`ReauthenticationRequired` para la autoridad), 08 (autenticación reciente) | `IssueDownloadLinkHandler`, `RecentAuthenticationWindow` | `StructureEndpointsTests.RF_AUT_005_…` |
+| 07 §1.3 (`ReauthenticationRequired` para la autoridad), 08 (autenticación reciente) | `IssueDownloadLinkHandler`, `RecentAuthenticationWindow` | `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_…` |
 
 ## 16. Descarga del archivo (parte 29i-2)
 
