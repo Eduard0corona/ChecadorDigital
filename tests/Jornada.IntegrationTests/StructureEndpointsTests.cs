@@ -15,16 +15,23 @@ namespace Jornada.IntegrationTests;
 /// The structure of the organization through the API (BLK-F1-002 part 2a; RF-ADM-002, RF-ADM-003, 07 §1.6): real tokens of Jornada.Identity, the endpoints
 /// of the Organization module in Jornada.Api, the constraints of <c>org</c> and its row-level security.
 /// </summary>
-public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
+public abstract partial class StructureEndpointsTests(SqlServerFixture sql)
 {
-    private const string Employers = "/api/v1/employers";
+    // The fixture of the assembly, shared by every class of the structure endpoints: a field, so the classes that derive from this one read it
+    // without capturing their own copy (CS9107).
+    private protected readonly SqlServerFixture sql = sql;
 
-    private const string WorkSites = "/api/v1/work-sites";
+    private protected const string Employers = "/api/v1/employers";
 
-    private static readonly Guid TenantA = TestDatabase.TenantA.Value;
+    private protected const string WorkSites = "/api/v1/work-sites";
 
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private protected static readonly Guid TenantA = TestDatabase.TenantA.Value;
 
+    private protected static CancellationToken Token => TestContext.Current.CancellationToken;
+}
+
+public sealed partial class StructureEndpointsOrganizationTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_002_CA1_an_rfc_with_an_invalid_format_is_not_saved()
     {
@@ -390,8 +397,11 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
         ((string?)rest["nextCursor"]).ShouldBeNull();
         (await SendAsync(admin, HttpMethod.Get, $"{Employers}/{beta}/registrations?limit=2&cursor={numbersCursor}")).Status.ShouldBe(HttpStatusCode.BadRequest);
     }
+}
 
-    private static JsonObject EmployerDraft(string rfc, string personType, string legalName = "Comercializadora del Pacífico") => new()
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject EmployerDraft(string rfc, string personType, string legalName = "Comercializadora del Pacífico") => new()
     {
         ["legalName"] = legalName,
         ["rfc"] = rfc,
@@ -401,7 +411,7 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
         ["jurisdiction"] = "Federal",
     };
 
-    private static JsonObject WorkSiteDraft(string code, string state, string[] employerIds, string? name = null) => new()
+    private protected static JsonObject WorkSiteDraft(string code, string state, string[] employerIds, string? name = null) => new()
     {
         ["code"] = code,
         ["name"] = name ?? $"Centro {code}",
@@ -410,7 +420,7 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
         ["employerIds"] = new JsonArray([.. employerIds.Select(static id => JsonValue.Create(id))]),
     };
 
-    private static JsonObject Address(string state) => new()
+    private protected static JsonObject Address(string state) => new()
     {
         ["street"] = "Avenida Insurgentes Sur",
         ["exteriorNumber"] = "1602",
@@ -421,14 +431,14 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
     };
 
     /// <summary>Runs a statement as the owner of the database, in tenant A (a seed the API does not offer: a link that started months ago).</summary>
-    private static async Task ExecuteAsync(TestDatabase database, string sql)
+    private protected static async Task ExecuteAsync(TestDatabase database, string sql)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await RlsCoverageTests.ExecuteAsync(connection, sql);
     }
 
     /// <summary>The validity of the row of an employer at a work site.</summary>
-    private static async Task<(DateOnly From, DateOnly? To)> LinkAsync(TestDatabase database, string workSiteId, string employerId)
+    private protected static async Task<(DateOnly From, DateOnly? To)> LinkAsync(TestDatabase database, string workSiteId, string employerId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -444,7 +454,7 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
     }
 
     /// <summary>A person with the role in the tenant (with a scope when given), with their token.</summary>
-    private static async Task<HttpClient> PersonAsync(IdentityServer identity, ApiServer api, Role role, string scope = "Tenant", Guid? scopeId = null)
+    private protected static async Task<HttpClient> PersonAsync(IdentityServer identity, ApiServer api, Role role, string scope = "Tenant", Guid? scopeId = null)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
@@ -455,7 +465,7 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
     }
 
     /// <summary>Sends a request (a POST that creates with a fresh <c>Idempotency-Key</c>) and returns its status, body and <c>ETag</c>.</summary>
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? Etag)> SendAsync(
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? Etag)> SendAsync(
         HttpClient client, HttpMethod method, string path, JsonObject? body = null, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, path);
@@ -480,7 +490,7 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
     }
 
     /// <summary>A clock stopped at one instant, for what the API takes as today.</summary>
-    private sealed class FixedClock(Instant now) : IClock
+    private protected sealed class FixedClock(Instant now) : IClock
     {
         public Instant GetCurrentInstant() => now;
     }

@@ -24,12 +24,15 @@ namespace Jornada.IntegrationTests;
 /// code. The generation is the job of the worker (part 29g-3) over the real modules of the deployed API and a real Blob service (Azurite); the row of a
 /// workday of the worker carries the fields and the format of the date of the template, not the ones of the own format (MINOR of the review of #314).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string PlatformTemplates = "/api/v1/platform/authority-export-templates";
+    private protected const string PlatformTemplates = "/api/v1/platform/authority-export-templates";
 
-    private const string PlatformSets = "/api/v1/platform/regulatory-parameter-sets";
+    private protected const string PlatformSets = "/api/v1/platform/regulatory-parameter-sets";
+}
 
+public sealed partial class StructureEndpointsAuthorityExportTemplatesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code()
     {
@@ -128,9 +131,12 @@ public sealed partial class StructureEndpointsTests
             ManifestSignatureV1.Verify(Entry(archive, PackageV1.SignaturePath), manifest, jwks.Jwks.ShouldNotBeNull()).IsValid.ShouldBeTrue();
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     // The bytes of an entry of a package.
-    private static byte[] Entry(ZipArchive archive, string path)
+    private protected static byte[] Entry(ZipArchive archive, string path)
     {
         using var content = archive.GetEntry(path).ShouldNotBeNull(path).Open();
         using var copy = new MemoryStream();
@@ -139,7 +145,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // A calculated workday of 09:00 to 18:00 in Mexico City (UTC−6) on the given date, as the recalculation writes it (BLK-F1-017 part 17c-1).
-    private static async Task WorkedAsync(TestDatabase database, string employee, string employer, string site, LocalDate date)
+    private protected static async Task WorkedAsync(TestDatabase database, string employee, string employer, string site, LocalDate date)
     {
         var day = Iso(date);
         var next = Iso(date.PlusDays(1));
@@ -159,7 +165,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // A version of the catalogue that names "STPS-prueba" as the official format from the given day (RN-243).
-    private static JsonObject StpsSet(string from) => new()
+    private protected static JsonObject StpsSet(string from) => new()
     {
         ["code"] = "STPS-PRUEBA",
         ["description"] = "Formato de la autoridad de prueba",
@@ -177,7 +183,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     // "STPS-prueba" v1: one file of workdays with the number of the worker and the date, other headers and another format than the own one.
-    private static JsonObject StpsTemplate(string from, string setId) => new()
+    private protected static JsonObject StpsTemplate(string from, string setId) => new()
     {
         ["code"] = "STPS-prueba",
         ["validFrom"] = from,

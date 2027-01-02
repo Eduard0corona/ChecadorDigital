@@ -11,7 +11,7 @@ namespace Jornada.IntegrationTests;
 /// <c>GET /employees/{employeeId}/effective-policy</c>): key by key, the most specific level that sets it over the default of the platform or the law,
 /// with its origin, the tie-breaks flagged and the law of the day over a value a later reform left behind.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsEffectivePolicyTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_012_the_effective_policy_of_a_worker_says_the_value_of_each_key_and_where_it_comes_from()
@@ -116,11 +116,14 @@ public sealed partial class StructureEndpointsTests
         using var auditor = await PersonAsync(identity, api, Roles.Auditor);
         (await SendAsync(auditor, HttpMethod.Get, $"{effective}?date=2026-10-15")).Status.ShouldBe(HttpStatusCode.Forbidden, "07: HR and ADM");
     }
+}
 
-    private static JsonNode Item(JsonNode page, string policy, string key) =>
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonNode Item(JsonNode page, string policy, string key) =>
         page["items"]!.AsArray().Single(item => (string?)item!["policy"] == policy && (string?)item["key"] == key)!;
 
-    private static (string? Origin, string? ScopeId, int Value, bool Ambiguous) Origin(JsonNode page, string policy, string key)
+    private protected static (string? Origin, string? ScopeId, int Value, bool Ambiguous) Origin(JsonNode page, string policy, string key)
     {
         var item = Item(page, policy, key);
         return ((string?)item["origin"], (string?)item["scopeId"], (int)item["value"]!, (bool)item["ambiguous"]!);

@@ -14,7 +14,7 @@ namespace Jornada.IntegrationTests;
 /// Whom an escalation about a workday goes to (<see cref="IOrganizationQueries.GetEscalationRecipientAsync"/>; RN-025, D63; BLK-F1-017 part 17d-3b) over
 /// the managers that the API assigns, changes and ends: the manager now when they were also the manager of the date, HR otherwise.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsEscalationRecipientTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task D63_an_escalation_goes_to_the_manager_of_now_only_for_a_date_in_their_scope_and_to_HR_after_a_termination_or_without_one()
@@ -46,9 +46,12 @@ public sealed partial class StructureEndpointsTests
         // Another tenant sees none of these managers (SEC-002).
         (await RecipientAsync(api, TestDatabase.TenantB, ana, new LocalDate(2026, 11, 15))).ShouldBe(EscalationRecipient.Hr);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The category through the public contract, in a tenant scope as Attendance reads it, at the instant of today of these tests.</summary>
-    private static async Task<EscalationRecipient> RecipientAsync(ApiServer api, TenantId tenant, string employee, LocalDate date)
+    private protected static async Task<EscalationRecipient> RecipientAsync(ApiServer api, TenantId tenant, string employee, LocalDate date)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(tenant);

@@ -17,10 +17,13 @@ namespace Jornada.IntegrationTests;
 /// the heads the API gives, with the roots <see cref="AnchorV1"/> computes; <c>InclusionProofTests</c> anchors with the job and checks the proofs against
 /// the WORM document.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string IntegrityProofs = "/api/v1/integrity/proofs";
+    private protected const string IntegrityProofs = "/api/v1/integrity/proofs";
+}
 
+public sealed partial class StructureEndpointsProofsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     [Trait("SEC", "SEC-007")]
     public async Task SEC_007_the_proof_of_a_worker_in_scope_verifies_against_the_roots_of_the_day_and_out_of_scope_it_is_not_found()
@@ -111,12 +114,15 @@ public sealed partial class StructureEndpointsTests
             body["errors"]!.AsObject().Select(static error => error.Key).Order(StringComparer.Ordinal).ShouldBe(fields.Order(StringComparer.Ordinal), query);
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// The SQL index of an anchored day with one employer, as <c>AnchorDailyRootsJob</c> writes it: the <c>tenantRoot</c> of the element and the audit
     /// head, and the root of the element. The hash of the document is made up (<see cref="AnchorHash"/>): the proof is built from SQL only.
     /// </summary>
-    private static async Task AnchoredDayAsync(string connectionString, Guid tenant, DateOnly day, AnchorEmployerV1 element, AnchorAuditHeadV1 audit)
+    private protected static async Task AnchoredDayAsync(string connectionString, Guid tenant, DateOnly day, AnchorEmployerV1 element, AnchorAuditHeadV1 audit)
     {
         await ExecuteAsync(
             connectionString,
@@ -145,7 +151,7 @@ public sealed partial class StructureEndpointsTests
             new("@leavesSha", Hash("leaves", element.Employer, day)));
     }
 
-    private static byte[] AnchorHash(Guid tenant, DateOnly day) => Hash("anchor", tenant, day);
+    private protected static byte[] AnchorHash(Guid tenant, DateOnly day) => Hash("anchor", tenant, day);
 
-    private static byte[][] Hashes(JsonNode? path) => [.. path!.AsArray().Select(static hash => Convert.FromHexString(hash!.GetValue<string>()))];
+    private protected static byte[][] Hashes(JsonNode? path) => [.. path!.AsArray().Select(static hash => Convert.FromHexString(hash!.GetValue<string>()))];
 }

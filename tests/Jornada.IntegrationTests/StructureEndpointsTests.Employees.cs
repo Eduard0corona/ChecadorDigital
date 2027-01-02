@@ -12,15 +12,18 @@ namespace Jornada.IntegrationTests;
 /// The workers through the API (BLK-F1-002 part 2d; RF-ADM-006, RF-ADM-005, SEC-034): the personal data with CURP, RFC and NSS encrypted, the labour
 /// relation with its number unique in the employer, and the adscription with its validity.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Employees = "/api/v1/employees";
+    private protected const string Employees = "/api/v1/employees";
 
     // A CURP of RENAPO (its sample, with its check digit), an RFC of a natural person and an NSS.
-    private const string Curp = "HEGG560427MVZRRL04";
-    private const string PersonRfc = "HEGG560427AB1";
-    private const string Nss = "12345678901";
+    private protected const string Curp = "HEGG560427MVZRRL04";
+    private protected const string PersonRfc = "HEGG560427AB1";
+    private protected const string Nss = "12345678901";
+}
 
+public sealed partial class StructureEndpointsEmployeesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_006_CA1_a_worker_without_email_nor_phone_is_registered_for_the_kiosk_only_and_warned()
     {
@@ -328,9 +331,12 @@ public sealed partial class StructureEndpointsTests
         inactive.ShouldBe(HttpStatusCode.Conflict);
         ((string?)refusal["code"]).ShouldBe("ReferenceInactive");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>A worker hired on 5-jan-2026 at the employer and the work site, with only the contact given.</summary>
-    private static JsonObject Worker(string number, string employerId, string workSiteId, string? email = null, string? phone = null, bool? kioskOnly = null) => new()
+    private protected static JsonObject Worker(string number, string employerId, string workSiteId, string? email = null, string? phone = null, bool? kioskOnly = null) => new()
     {
         ["person"] = new JsonObject
         {
@@ -351,7 +357,7 @@ public sealed partial class StructureEndpointsTests
         ["assignment"] = new JsonObject { ["workSiteId"] = workSiteId },
     };
 
-    private static JsonObject Assignment(string validFrom, string workSiteId, string? departmentId = null, string? position = null) => new()
+    private protected static JsonObject Assignment(string validFrom, string workSiteId, string? departmentId = null, string? position = null) => new()
     {
         ["validFrom"] = validFrom,
         ["workSiteId"] = workSiteId,
@@ -359,24 +365,24 @@ public sealed partial class StructureEndpointsTests
         ["position"] = position,
     };
 
-    private static List<string> Ids(JsonObject page) => [.. page["items"]!.AsArray().Select(static item => (string)item!["id"]!)];
+    private protected static List<string> Ids(JsonObject page) => [.. page["items"]!.AsArray().Select(static item => (string)item!["id"]!)];
 
     /// <summary>An employer and a work site where it operates, through the API.</summary>
-    private static async Task<(string Employer, string WorkSite)> StructureAsync(HttpClient admin, string rfc, string code)
+    private protected static async Task<(string Employer, string WorkSite)> StructureAsync(HttpClient admin, string rfc, string code)
     {
         var employer = await EmployerAsync(admin, rfc);
         var (site, _) = await WorkSiteAsync(admin, code, employer);
         return (employer, site);
     }
 
-    private static async Task<string> EmployerAsync(HttpClient admin, string rfc)
+    private protected static async Task<string> EmployerAsync(HttpClient admin, string rfc)
     {
         var (status, employer, _) = await SendAsync(admin, HttpMethod.Post, Employers, EmployerDraft(rfc, "Moral", $"Razón social {rfc}"));
         status.ShouldBe(HttpStatusCode.Created, employer.ToJsonString());
         return (string)employer["id"]!;
     }
 
-    private static async Task<(string Id, string Etag)> WorkSiteAsync(HttpClient admin, string code, params string[] employerIds)
+    private protected static async Task<(string Id, string Etag)> WorkSiteAsync(HttpClient admin, string code, params string[] employerIds)
     {
         var (status, site, etag) = await SendAsync(admin, HttpMethod.Post, WorkSites, WorkSiteDraft(code, "09", employerIds));
         status.ShouldBe(HttpStatusCode.Created, site.ToJsonString());
@@ -384,7 +390,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>How many rows of <paramref name="table"/> of the worker carry no <c>SourceImportJobId</c>.</summary>
-    private static async Task<int> ProvenanceAsync(TestDatabase database, string employeeId, string table)
+    private protected static async Task<int> ProvenanceAsync(TestDatabase database, string employeeId, string table)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -395,7 +401,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Every column of the row of a worker as the owner of the database reads it (a DBA with <c>SELECT</c>, through RLS in its tenant).</summary>
-    private static async Task<Dictionary<string, object?>> RowAsync(TestDatabase database, string employeeId)
+    private protected static async Task<Dictionary<string, object?>> RowAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -406,10 +412,10 @@ public sealed partial class StructureEndpointsTests
         return Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, index => reader.IsDBNull(index) ? null : reader.GetValue(index), StringComparer.Ordinal);
     }
 
-    private static byte[] Bytes(Dictionary<string, object?> row, string column) => row[column].ShouldBeOfType<byte[]>(column);
+    private protected static byte[] Bytes(Dictionary<string, object?> row, string column) => row[column].ShouldBeOfType<byte[]>(column);
 
     /// <summary>Whether a value of a column holds a text: as text, or as its bytes in UTF-8 or in UTF-16.</summary>
-    private static bool Contains(object? value, string text) => value switch
+    private protected static bool Contains(object? value, string text) => value switch
     {
         string written => written.Contains(text, StringComparison.OrdinalIgnoreCase),
         byte[] bytes => bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0 || bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0,

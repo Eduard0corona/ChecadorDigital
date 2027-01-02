@@ -11,10 +11,13 @@ namespace Jornada.IntegrationTests;
 /// priority and its members, human resources read it, a worker is in several groups at once and never twice in the same one, the impact counts the
 /// members in force on a day, and a termination ends the groups.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string PolicyGroups = "/api/v1/policy-groups";
+    private protected const string PolicyGroups = "/api/v1/policy-groups";
+}
 
+public sealed partial class StructureEndpointsPolicyGroupsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_012_an_administrator_writes_a_group_with_its_priority_and_human_resources_read_it()
     {
@@ -259,10 +262,13 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe("EffectiveDateConflict", "a day between the termination and the rehire is no day of a member");
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{tiendas}/members", Member(ana, "2027-01-10"))).Status.ShouldBe(HttpStatusCode.Created);
     }
+}
 
-    private static JsonObject Group(string name, int priority) => new() { ["name"] = name, ["priority"] = priority };
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Group(string name, int priority) => new() { ["name"] = name, ["priority"] = priority };
 
-    private static async Task<string> PolicyGroupIdAsync(HttpClient admin, string name, int priority)
+    private protected static async Task<string> PolicyGroupIdAsync(HttpClient admin, string name, int priority)
     {
         var (status, group, _) = await SendAsync(admin, HttpMethod.Post, PolicyGroups, Group(name, priority));
         status.ShouldBe(HttpStatusCode.Created, group.ToJsonString());
@@ -270,7 +276,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The memberships of a worker in groups of policies as the database holds them: group, first day and first day out.</summary>
-    private static async Task<List<(string Group, string From, string? To)>> GroupMembershipsAsync(TestDatabase database, string employeeId)
+    private protected static async Task<List<(string Group, string From, string? To)>> GroupMembershipsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

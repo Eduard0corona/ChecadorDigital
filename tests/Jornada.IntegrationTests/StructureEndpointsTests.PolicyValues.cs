@@ -17,12 +17,15 @@ namespace Jornada.IntegrationTests;
 /// <c>PUT /policies/{policy}/{key}</c>): a value per key, level and target from a day, its history never rewritten, the legal checks of its kind, the
 /// scope of whoever reads the values of a worker, the audit log and the event of each new value.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Policies = "/api/v1/policies";
+    private protected const string Policies = "/api/v1/policies";
 
-    private const string Grace = Policies + "/Attendance/grace_in_minutes";
+    private protected const string Grace = Policies + "/Attendance/grace_in_minutes";
+}
 
+public sealed partial class StructureEndpointsPolicyValuesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_012_an_administrator_versions_a_value_of_a_key_at_a_level_and_its_history_is_never_rewritten()
     {
@@ -342,8 +345,11 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(stale, HttpMethod.Get, Policies)).Status.ShouldBe(HttpStatusCode.OK);
         (await PolicyEventsAsync(identity.Database)).Count.ShouldBe(1, "a refused change saves nothing");
     }
+}
 
-    private static JsonObject Value(string scopeType, string? scopeId, string validFrom, JsonNode? value, string reason = "Acuerdo con el comité")
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Value(string scopeType, string? scopeId, string validFrom, JsonNode? value, string reason = "Acuerdo con el comité")
     {
         var draft = new JsonObject { ["scopeType"] = scopeType, ["validFrom"] = validFrom, ["value"] = value, ["changeReason"] = reason };
         if (scopeId is not null)
@@ -355,14 +361,14 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The values of a page as their number, first day and first day out.</summary>
-    private static List<(int Value, string From, string? To)> ValuePeriods(JsonObject page) =>
+    private protected static List<(int Value, string From, string? To)> ValuePeriods(JsonObject page) =>
         [.. page["items"]!.AsArray().Select(static item => ((int)item!["value"]!, (string)item["validFrom"]!, (string?)item["validTo"]))];
 
     /// <summary>The values of a page as their level and number.</summary>
-    private static List<(string Level, int Value)> Levels(JsonObject page) =>
+    private protected static List<(string Level, int Value)> Levels(JsonObject page) =>
         [.. page["items"]!.AsArray().Select(static item => ((string)item!["scopeType"]!, (int)item["value"]!))];
 
-    private static async Task<string> VerificationRuleIdAsync(HttpClient admin)
+    private protected static async Task<string> VerificationRuleIdAsync(HttpClient admin)
     {
         var draft = new JsonObject
         {
@@ -380,7 +386,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>5b does not deactivate a rule through the API yet: the test does it in the table.</summary>
-    private static async Task DeactivateRuleAsync(TestDatabase database, string rule)
+    private protected static async Task DeactivateRuleAsync(TestDatabase database, string rule)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -389,7 +395,7 @@ public sealed partial class StructureEndpointsTests
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
-    private static async Task<List<OutboxMessageRow>> PolicyEventsAsync(TestDatabase database)
+    private protected static async Task<List<OutboxMessageRow>> PolicyEventsAsync(TestDatabase database)
     {
         var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
         await using var context = new OutboxDbContext(options);

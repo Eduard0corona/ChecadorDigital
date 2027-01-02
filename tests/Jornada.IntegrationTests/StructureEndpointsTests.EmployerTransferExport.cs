@@ -25,7 +25,7 @@ namespace Jornada.IntegrationTests;
 /// the number of the worker of its own employer. Only the clock is the test's; the signer of the manifest is the one of the API, as in the test of
 /// RF-AUT-006 CA1 (part 29l).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsEmployerTransferExportTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     [Trait("RF", "RF-ADM-015")]
@@ -151,11 +151,14 @@ public sealed partial class StructureEndpointsTests
                 row["Fin de la relación laboral"])),
         ];
     }
+}
 
-    private static Instant InMexicoCity(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
+public abstract partial class StructureEndpointsTests
+{
+    private protected static Instant InMexicoCity(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
 
     /// <summary>Every entry of the package of an export, read from the container: its single blob, under the prefix of its tenant and its export.</summary>
-    private static async Task<Dictionary<string, byte[]>> PackageAsync(BlobContainerClient container, string export)
+    private protected static async Task<Dictionary<string, byte[]>> PackageAsync(BlobContainerClient container, string export)
     {
         var prefix = $"{TestDatabase.TenantA.Value:D}/{export}/";
         var blobs = new List<string>();

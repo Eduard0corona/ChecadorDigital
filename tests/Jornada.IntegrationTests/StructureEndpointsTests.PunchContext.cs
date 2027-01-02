@@ -17,10 +17,13 @@ namespace Jornada.IntegrationTests;
 /// and falls under the employer and the work site in force at its trusted time, on the date of the zone of that work site; without a labour relation in
 /// force it is not recorded (RF-ADM-015 CA1, RF-MAR-001 CA3, RN-144). And the team of a manager goes as far as the policy of the tenant (02 §5.2).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string PunchesPath = "/api/v1/punches";
+    private protected const string PunchesPath = "/api/v1/punches";
+}
 
+public sealed partial class StructureEndpointsPunchContextTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_015_CA1_after_a_termination_effective_on_the_15th_the_punch_of_the_16th_is_not_recorded()
     {
@@ -236,7 +239,10 @@ public sealed partial class StructureEndpointsTests
         (await ProbeAsync(chain, elena)).ShouldBe(HttpStatusCode.NotFound, "outside her chain");
         (await ProbeAsync(chain, ana)).ShouldBe(HttpStatusCode.NotFound, "never herself, at any depth");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// A person whose membership is linked to the worker (what the activation of RF-ADM-008 sets up), with the role of worker unless
     /// <paramref name="asWorker"/> is false (then only the roles derived from the structure, such as the manager of their reports). A worker is remote
@@ -244,7 +250,7 @@ public sealed partial class StructureEndpointsTests
     /// a remote worker punch from the browser, and an on-site one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and these workers punch from the
     /// browser.
     /// </summary>
-    private static async Task<Guid> WorkerPersonAsync(IdentityServer identity, string employeeId, bool asWorker = true, string? workMode = "Remote")
+    private protected static async Task<Guid> WorkerPersonAsync(IdentityServer identity, string employeeId, bool asWorker = true, string? workMode = "Remote")
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
@@ -262,7 +268,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The worker has <paramref name="workMode"/> from their first hire date on (06 ENT-WorkModeAssignment), with plain SQL.</summary>
-    private static async Task WorkModeFromHireAsync(TestDatabase database, string employeeId, string workMode)
+    private protected static async Task WorkModeFromHireAsync(TestDatabase database, string employeeId, string workMode)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -276,10 +282,10 @@ public sealed partial class StructureEndpointsTests
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
-    private static JsonObject WebPunch(Guid key) => JsonSerializer.SerializeToNode(OperationFixtures.WebPunch(key.ToString()))!.AsObject();
+    private protected static JsonObject WebPunch(Guid key) => JsonSerializer.SerializeToNode(OperationFixtures.WebPunch(key.ToString()))!.AsObject();
 
     /// <summary>The worker, the employer and the work site of a punch, as the database holds them.</summary>
-    private static async Task<(string Employee, string Employer, string WorkSite)> PunchContextAsync(TestDatabase database, Guid key)
+    private protected static async Task<(string Employee, string Employer, string WorkSite)> PunchContextAsync(TestDatabase database, Guid key)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -291,7 +297,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The attempt kept for a key (RF-MAR-001 CA3): its id, its reason and the employer of its entry in the chain of the worker.</summary>
-    private static async Task<(string Id, string Reason, string Employer)> AttemptAsync(TestDatabase database, Guid key)
+    private protected static async Task<(string Id, string Reason, string Employer)> AttemptAsync(TestDatabase database, Guid key)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -307,7 +313,7 @@ public sealed partial class StructureEndpointsTests
         return (reader.GetGuid(0).ToString(), reader.GetString(1), reader.GetGuid(2).ToString());
     }
 
-    private static async Task<int> PunchCountAsync(TestDatabase database, Guid key)
+    private protected static async Task<int> PunchCountAsync(TestDatabase database, Guid key)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -317,7 +323,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The policy of a tenant that gives a manager the whole chain under them.</summary>
-    private sealed class WholeChain : IManagerReachPolicy
+    private protected sealed class WholeChain : IManagerReachPolicy
     {
         public ValueTask<ManagerReach> GetAsync(CancellationToken cancellationToken) => ValueTask.FromResult(ManagerReach.WholeChain);
     }

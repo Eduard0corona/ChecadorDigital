@@ -21,12 +21,15 @@ namespace Jornada.IntegrationTests;
 /// with the head they are read against, the bytes a verifier recomputes the chain from, and the scope of <c>Integrity.View</c> (07 §2.3: outside it, 404).
 /// It lives with the tests of the structure because the scope of a permission is the adscription of the workers those tests create.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Ledger = "/ledger";
+    private protected const string Ledger = "/ledger";
 
-    private const string IntegrityEmployees = "/api/v1/integrity/employees";
+    private protected const string IntegrityEmployees = "/api/v1/integrity/employees";
+}
 
+public sealed partial class StructureEndpointsLedgerTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task SEC_006_the_chain_of_a_worker_reads_by_pages_up_to_its_head_and_a_verifier_recomputes_it_from_the_bytes_of_the_api()
     {
@@ -177,9 +180,12 @@ public sealed partial class StructureEndpointsTests
         using var payroll = await PersonAsync(identity, api, Roles.Payroll);
         (await SendAsync(payroll, HttpMethod.Get, $"{IntegrityEmployees}/{ana}{Ledger}")).Status.ShouldBe(HttpStatusCode.Forbidden);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Chains <paramref name="facts"/> punches of a worker of tenant A, each in its own command, as the modules that record facts do.</summary>
-    private static async Task ChainAsync(ApiServer api, Guid employee, Guid employer, int facts)
+    private protected static async Task ChainAsync(ApiServer api, Guid employee, Guid employer, int facts)
     {
         for (var index = 0; index < facts; index++)
         {

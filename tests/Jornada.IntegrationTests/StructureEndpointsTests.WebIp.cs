@@ -22,14 +22,17 @@ namespace Jornada.IntegrationTests;
 /// kept apart in <c>time.PunchNetwork</c>, and the punch and its entry keep only the commitment of the address (05 §5.3). An address of a cloud, hosting,
 /// VPN or relay network (the local base of part 7d) that fails the method adds the signal <c>AnonymizerIp</c> (TST-064 part 3).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string AllowedIpRanges = "/api/v1/allowed-ip-ranges";
-    private const string Browser = "Mozilla/5.0 (X11; Linux x86_64) TST-064";
+    private protected const string AllowedIpRanges = "/api/v1/allowed-ip-ranges";
+    private protected const string Browser = "Mozilla/5.0 (X11; Linux x86_64) TST-064";
 
     /// <summary>App Service with Application Gateway in front, its subnet 10.40.0.0/24 (ADR-IMP-001, BLK-F0-008 part 8b-2).</summary>
-    private static readonly ClientAddressPolicy Gateway = new(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]);
+    private protected static readonly ClientAddressPolicy Gateway = new(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]);
+}
 
+public sealed partial class StructureEndpointsWebIpTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     [Trait("TST", "TST-064")]
     public async Task RF_VER_009_CA1_a_web_punch_from_the_office_network_is_valid_with_WebIp_and_one_that_only_claims_it_is_recorded_under_review()
@@ -163,16 +166,22 @@ public sealed partial class StructureEndpointsTests
         (await NetworkAsync(identity.Database, insideId)).IsAnonymizer.ShouldBeTrue();
         PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(bruno))).Entries.Single())["signals"]!.ToJsonString().ShouldBe("[]");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>An allowed range, created by the administrator through the API (part 7b-1).</summary>
-    private static async Task<string> RangeIdAsync(HttpClient admin, string cidr, string label, string scopeType, string? scopeId)
+    private protected static async Task<string> RangeIdAsync(HttpClient admin, string cidr, string label, string scopeType, string? scopeId)
     {
         var draft = new JsonObject { ["cidr"] = cidr, ["label"] = label, ["scopeType"] = scopeType, ["scopeId"] = scopeId, ["validFrom"] = "2026-10-01" };
         var (status, range, _) = await SendAsync(admin, HttpMethod.Post, AllowedIpRanges, draft);
         status.ShouldBe(HttpStatusCode.Created, range.ToJsonString());
         return (string)range["id"]!;
     }
+}
 
+public sealed partial class StructureEndpointsWebIpTests
+{
     /// <summary>A web punch, on time, through App Service and the gateway: <paramref name="forwardedFor"/> as the front end of App Service hands it over.</summary>
     [Fact]
     public async Task RF_MAR_016_CA1_with_the_web_allowed_without_restriction_a_punch_from_a_laptop_is_recorded_with_the_channel_Web_its_address_and_its_user_agent()
@@ -217,8 +226,11 @@ public sealed partial class StructureEndpointsTests
         entry["ipCheck"].ShouldBeNull("the rule does not ask for WebIp");
         recorded.Body.ToJsonString().ShouldNotContain("189.203.4.12", Case.Sensitive);
     }
+}
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> PunchThroughGatewayAsync(HttpClient client, string forwardedFor)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body)> PunchThroughGatewayAsync(HttpClient client, string forwardedFor)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, PunchesPath)
         {
@@ -230,13 +242,13 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Token))!.AsObject());
     }
 
-    private static async Task<(Guid? Range, byte[]? Commitment)> PunchColumnsAsync(TestDatabase database, Guid punch)
+    private protected static async Task<(Guid? Range, byte[]? Commitment)> PunchColumnsAsync(TestDatabase database, Guid punch)
     {
         var row = await PunchPipelineTests.RowAsync(database, "SELECT AllowedIpRangeId, IpCommitment FROM [time].Punch WHERE Id = @id;", punch);
         return ((Guid?)row["AllowedIpRangeId"], (byte[]?)row["IpCommitment"]);
     }
 
-    private static async Task<(IPAddress Address, byte[] Salt, string UserAgent, bool IsAnonymizer, DateTime CapturedAt, DateTime RetainUntil)> NetworkAsync(
+    private protected static async Task<(IPAddress Address, byte[] Salt, string UserAgent, bool IsAnonymizer, DateTime CapturedAt, DateTime RetainUntil)> NetworkAsync(
         TestDatabase database, Guid punch)
     {
         var row = await PunchPipelineTests.RowAsync(database, "SELECT * FROM [time].PunchNetwork WHERE PunchId = @id;", punch);

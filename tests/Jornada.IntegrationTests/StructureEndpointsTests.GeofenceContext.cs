@@ -11,7 +11,7 @@ namespace Jornada.IntegrationTests;
 /// the rule of the day asks for <c>Geofence</c>, the versions of the geofences of the work site in force now, with the GeoJSON of <c>/geofences</c> and the
 /// thresholds of RN-142 of the worker; only the thresholds when it asks only for <c>FreeLocation</c>; nothing when no method reads the location.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsGeofenceContextTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_VER_002_CA3_the_punch_context_gives_the_geofences_in_force_of_the_work_site_only_when_the_day_reads_the_location()
@@ -102,8 +102,11 @@ public sealed partial class StructureEndpointsTests
             location.ShouldNotBeNull().ToJsonString().ShouldBe("""{"maxAccuracyM":100,"marginM":0,"geofences":[]}""");
         }
     }
+}
 
-    private static async Task<JsonObject?> LocationOfAsync(HttpClient client)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<JsonObject?> LocationOfAsync(HttpClient client)
     {
         var (status, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
         status.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
@@ -112,14 +115,14 @@ public sealed partial class StructureEndpointsTests
         return context["location"]?.AsObject();
     }
 
-    private static async Task<(string Id, string Etag)> GeofenceOfAsync(HttpClient hr, string path, JsonObject draft)
+    private protected static async Task<(string Id, string Etag)> GeofenceOfAsync(HttpClient hr, string path, JsonObject draft)
     {
         var (status, geofence, etag) = await SendAsync(hr, HttpMethod.Post, path, draft);
         status.ShouldBe(HttpStatusCode.Created, geofence.ToJsonString());
         return ((string)geofence["id"]!, etag.ShouldNotBeNull());
     }
 
-    private static JsonObject ZoneCircle(string name, decimal longitude, decimal latitude, int radiusM) => new()
+    private protected static JsonObject ZoneCircle(string name, decimal longitude, decimal latitude, int radiusM) => new()
     {
         ["name"] = name,
         ["shape"] = "Circle",
@@ -127,7 +130,7 @@ public sealed partial class StructureEndpointsTests
         ["radiusM"] = radiusM,
     };
 
-    private static JsonObject ZonePolygon(string name, decimal[][] positions) => new()
+    private protected static JsonObject ZonePolygon(string name, decimal[][] positions) => new()
     {
         ["name"] = name,
         ["shape"] = "Polygon",

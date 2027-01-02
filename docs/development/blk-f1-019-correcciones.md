@@ -166,7 +166,7 @@ La parte 19c va en dos PR: **19c-1** (este apartado) trae las políticas `Correc
 | RN-160, TST-068 (la parte I en la simulación: `AddPunch(ClockOut 08:30)` tras `ClockIn` 09:00 no se admite; la secuencia de cada tipo; nada se guarda) | `CorrectionSimulationTests.RN_160_HR_sees_the_sequence_each_correction_would_leave_and_an_exit_at_08_30_before_the_entry_at_09_00_is_not_admitted_and_nothing_is_saved` |
 | RN-160, RN-180, 07 §1.3, §2.3 (forma, jornada, cambio que no cambia nada, ids fuera de alcance, marcaje invalidado) | `CorrectionSimulationTests.A_correction_is_refused_for_its_form_its_workday_a_change_that_changes_nothing_a_worker_or_punch_out_of_reach_and_an_invalidated_punch` |
 | RN-161, RN-222 (el jefe propone a su equipo solo mientras la política del trabajador en la fecha de la jornada lo permite) | `CorrectionSimulationTests.RN_161_the_direct_manager_simulates_a_correction_of_their_team_only_while_the_policy_of_the_worker_lets_them_propose`; `ScopeAuthorizationTests.A_grant_with_a_condition_reaches_only_through_the_resolution_of_that_condition_and_never_through_the_plain_one` |
-| RN-220, RN-222 (políticas `Correction` del nivel más específico en la fecha de la jornada) | `StructureEndpointsTests.The_correction_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none` |
+| RN-220, RN-222 (políticas `Correction` del nivel más específico en la fecha de la jornada) | `StructureEndpointsCorrectionPoliciesTests.The_correction_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none` |
 | SEC-002, SEC-003, SEC-028, SEC-029, TST-050 | `Tst050Tests` (fixture `Corrections_Simulate`; lista de SEC-003) |
 
 ### Pruebas

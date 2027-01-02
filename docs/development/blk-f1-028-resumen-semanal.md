@@ -443,7 +443,7 @@ Revertir el PR. No hay migración ni datos: las tablas están vacías. Al revert
 | D21 (resumen apagado) | `IssueTimesheetHandler` | `TimesheetIssuingTests.D21_…` |
 | RN-241 (exención total por fecha), 04 §2.3 | `SubjectDaysAsync`, `TimesheetSources.Profile` | `TimesheetIssuingTests.RN_241_…`, `TimesheetSourcesTests.RN_241_…` |
 | RN-006, RN-002 (semana y zona del trabajador), RN-163 (plazo) | `TimesheetSources.WeekStartDay`, `LastPlacedDate`, `ZoneOn` | `TimesheetIssuingTests.RN_006_D37_…` (Tijuana), `TimesheetSourcesTests.RN_006_…` y `PA_028_2_…` |
-| 03 §12.3, RN-220, RN-222 (las tres claves) | `TimesheetPolicyValues`, `OrganizationQueries` | `TimesheetPolicyValuesTests` (3), `StructureEndpointsTests.D21_D37_the_timesheet_policies_…` |
+| 03 §12.3, RN-220, RN-222 (las tres claves) | `TimesheetPolicyValues`, `OrganizationQueries` | `TimesheetPolicyValuesTests` (3), `StructureEndpointsTimesheetPoliciesTests.D21_D37_the_timesheet_policies_…` |
 | 07 §5.2 (`TimesheetIssuedV1`), ADR-IMP-008 | `AttendanceModule` | `TimesheetIssuingTests` (eventos del _outbox_), `WorkerIntegrationEventsTests` (Api.Tests) |
 | 05 §9.2 (`IssueTimesheetsJob` por tenant) | `IssueTimesheetsFanOut`, `IssueTimesheetsSchedule` | `TimesheetIssuingTests.The_recurring_job_…` |
 | 06 §4 (RLS), SEC-002 | `TenantJobFilter`, filtro de EF | `TimesheetIssuingTests.SEC_002_…` |

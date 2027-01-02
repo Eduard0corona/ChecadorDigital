@@ -12,12 +12,15 @@ namespace Jornada.IntegrationTests;
 /// each publication fixes the exact text with its hash and supersedes the version in force of its kind; only the administrator reaches it, and only in its
 /// tenant; the audit log keeps the contact as a digest.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string PrivacyNotices = "/api/v1/privacy-notices";
+    private protected const string PrivacyNotices = "/api/v1/privacy-notices";
 
-    private const string NoticeContact = "Oficina de datos personales, datos@empresa.example";
+    private protected const string NoticeContact = "Oficina de datos personales, datos@empresa.example";
+}
 
+public sealed partial class StructureEndpointsPrivacyNoticesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_014_an_administrator_publishes_the_privacy_notices_of_an_employer_only_with_the_data_contact_and_the_sections_of_art_15()
     {
@@ -151,10 +154,13 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(otherAdmin, HttpMethod.Get, $"{item}/versions/{v1Id}")).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherAdmin, HttpMethod.Put, item, Edit(NoticeContact, null, null), ifMatch: etag)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
+}
 
-    private static JsonObject Kind(string kind, bool? substantial = null) => new() { ["kind"] = kind, ["isSubstantial"] = substantial };
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Kind(string kind, bool? substantial = null) => new() { ["kind"] = kind, ["isSubstantial"] = substantial };
 
-    private static JsonObject Edit(string? contact, string? full, string? simplified) => new()
+    private protected static JsonObject Edit(string? contact, string? full, string? simplified) => new()
     {
         ["dataContact"] = contact,
         ["fullDraftMarkdown"] = full,

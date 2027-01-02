@@ -17,10 +17,13 @@ namespace Jornada.IntegrationTests;
 /// relation in force at the employer of the agreement, only the version pending for them and with the hash of its exact text; with the same evidence as an
 /// act of the person (who registered, the trusted time, the IP committed with the salt of the audit entry), and nothing of its reference in the chain.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string PaperReference = "Papel firmado, expediente E-001 del archivo de RH";
+    private protected const string PaperReference = "Papel firmado, expediente E-001 del archivo de RH";
+}
 
+public sealed partial class StructureEndpointsAgreementAcceptancesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RN_189_HR_registers_the_acceptance_of_the_pending_version_with_the_evidence_of_an_act_of_the_person_and_its_reference_out_of_the_chain()
     {
@@ -185,11 +188,14 @@ public sealed partial class StructureEndpointsTests
         (await LedgerEntriesAsync(identity.Database, Guid.Parse(worker))).Select(static fact => fact.EntryType).ShouldBe(["AgreementAccepted"]);
         (await StandingRowsAsync(identity.Database)).Select(static row => (row.Employee, row.Status)).ShouldBe([(worker, "Accepted")]);
     }
+}
 
-    private static string AcceptancesOf(string employee) => $"{Employees}/{employee}/agreement-acceptances";
+public abstract partial class StructureEndpointsTests
+{
+    private protected static string AcceptancesOf(string employee) => $"{Employees}/{employee}/agreement-acceptances";
 
     /// <summary>The acts of a worker in <c>compl.AgreementAcceptance</c>, read as the owner of the database in tenant A.</summary>
-    private static async Task<int> AcceptanceCountAsync(TestDatabase database, Guid employee)
+    private protected static async Task<int> AcceptanceCountAsync(TestDatabase database, Guid employee)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -198,7 +204,7 @@ public sealed partial class StructureEndpointsTests
         return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    private static JsonObject Registration(string versionId, string channel, string reference, string contentSha256) => new()
+    private protected static JsonObject Registration(string versionId, string channel, string reference, string contentSha256) => new()
     {
         ["versionId"] = versionId,
         ["channel"] = channel,
@@ -207,7 +213,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>The evidence of an act kept in its row: the reference in text and the scanned paper, read as the owner of the database in tenant A.</summary>
-    private static async Task<(string? Reference, Guid? Attachment)> EvidenceOfAsync(TestDatabase database, Guid id)
+    private protected static async Task<(string? Reference, Guid? Attachment)> EvidenceOfAsync(TestDatabase database, Guid id)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

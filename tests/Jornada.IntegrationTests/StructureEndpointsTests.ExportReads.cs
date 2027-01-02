@@ -12,10 +12,13 @@ namespace Jornada.IntegrationTests;
 /// RF-AUT-005, RF-REP-012, SEC-029, SEC-045; BLK-F1-029 part 29e-2): the requester and the administrator of the tenant read it, nobody else finds it;
 /// only the requester cancels it (404 for anybody else) and only while it waits in the queue, with its audit entry.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Exports = "/api/v1/exports";
+    private protected const string Exports = "/api/v1/exports";
+}
 
+public sealed partial class StructureEndpointsExportReadsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_AUT_005_the_requester_and_the_administrator_read_an_export_and_only_the_requester_cancels_it_while_it_waits()
     {
@@ -100,19 +103,22 @@ public sealed partial class StructureEndpointsTests
         var (_, tenantBList, _) = await SendAsync(tenantBAdmin, HttpMethod.Get, Exports);
         ExportIds(tenantBList).ShouldBeEmpty();
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Requests an authority export of the whole employer and returns its id.</summary>
-    private static async Task<string> QueuedExportAsync(HttpClient client, string employer, string from, string to)
+    private protected static async Task<string> QueuedExportAsync(HttpClient client, string employer, string from, string to)
     {
         var accepted = await RequestExportAsync(client, ExportDraft(employer, from, to), Guid.NewGuid().ToString());
         accepted.Status.ShouldBe(HttpStatusCode.Accepted, accepted.Body.ToJsonString());
         return (string)accepted.Body["exportId"]!;
     }
 
-    private static string?[] ExportIds(JsonObject page) =>
+    private protected static string?[] ExportIds(JsonObject page) =>
         [.. page["items"]!.AsArray().Select(static item => (string?)item!["exportId"])];
 
-    private static async Task ShouldNotFindAsync(HttpClient client, HttpMethod method, string path)
+    private protected static async Task ShouldNotFindAsync(HttpClient client, HttpMethod method, string path)
     {
         var (status, problem, _) = await SendAsync(client, method, path);
         status.ShouldBe(HttpStatusCode.NotFound, problem.ToJsonString());

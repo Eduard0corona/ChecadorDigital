@@ -212,11 +212,11 @@ Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/RequestAuth
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-AUT-005 CA1 (sin motivo o referencia no se genera), RF-AUT-002 CA2 (lo sensible con su justificación) | `RequestAuthorityExportHandler`, `AuthorityExportRequests` | `StructureEndpointsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_…` |
-| RF-AUT-001 (razón social, centros, trabajadores y periodo; parcial: la población la arma 29g) | `RequestAuthorityExportHandler.Filters` | `RequestAuthorityExportTests.The_filters_keep_identifiers_and_dates_only`, `StructureEndpointsTests.RF_AUT_005_…` |
-| RN-242, RF-AUT-006 (plantilla vigente o anterior) | `RequestAuthorityExportHandler.Template` | `RequestAuthorityExportTests.RN_242_without_a_template_…`, `StructureEndpointsTests.RF_AUT_005_…` |
-| SEC-029 (matriz y alcance: RH de un centro, auditor sin permiso explícito, nómina), SEC-002, SEC-003 (ids de otro tenant) | `ExportEndpoints`, `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `Tst050Tests` |
-| SEC-045, SEC-054, PRV-035 (la solicitud en la bitácora con quién, alcance, motivo y justificación) | `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…` |
+| RF-AUT-005 CA1 (sin motivo o referencia no se genera), RF-AUT-002 CA2 (lo sensible con su justificación) | `RequestAuthorityExportHandler`, `AuthorityExportRequests` | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_…` |
+| RF-AUT-001 (razón social, centros, trabajadores y periodo; parcial: la población la arma 29g) | `RequestAuthorityExportHandler.Filters` | `RequestAuthorityExportTests.The_filters_keep_identifiers_and_dates_only`, `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…` |
+| RN-242, RF-AUT-006 (plantilla vigente o anterior) | `RequestAuthorityExportHandler.Template` | `RequestAuthorityExportTests.RN_242_without_a_template_…`, `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…` |
+| SEC-029 (matriz y alcance: RH de un centro, auditor sin permiso explícito, nómina), SEC-002, SEC-003 (ids de otro tenant) | `ExportEndpoints`, `RequestAuthorityExportHandler` | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…`, `Tst050Tests` |
+| SEC-045, SEC-054, PRV-035 (la solicitud en la bitácora con quién, alcance, motivo y justificación) | `RequestAuthorityExportHandler` | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_…` |
 
 ## 7. Lecturas y cancelación (parte 29e-2)
 
@@ -247,11 +247,11 @@ Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/ExportReads
 
 | Origen | Código | Prueba |
 |---|---|---|
-| 07 API-Exports (lista y detalle para el solicitante y el administrador; cancelar solo en cola) | `ListExportsHandler`, `GetExportHandler`, `CancelExportHandler` | `StructureEndpointsTests.RF_AUT_005_the_requester_and_the_administrator_read_an_export_…` |
-| RF-AUT-005, RF-REP-012 (parcial: la lista del centro de exportaciones; UX-113 llega con la web) | `ExportReads`, `ListExportsValidator` | `ExportReadsTests`, `StructureEndpointsTests.RF_AUT_005_the_requester_…` |
+| 07 API-Exports (lista y detalle para el solicitante y el administrador; cancelar solo en cola) | `ListExportsHandler`, `GetExportHandler`, `CancelExportHandler` | `StructureEndpointsExportReadsTests.RF_AUT_005_the_requester_and_the_administrator_read_an_export_…` |
+| RF-AUT-005, RF-REP-012 (parcial: la lista del centro de exportaciones; UX-113 llega con la web) | `ExportReads`, `ListExportsValidator` | `ExportReadsTests`, `StructureEndpointsExportReadsTests.RF_AUT_005_the_requester_…` |
 | D39, SEC-054 (los archivos viven 7 días) | `ExportReads.Summary` | `ExportReadsTests` (un milisegundo antes y en la caducidad) |
-| SEC-029 (quién ve qué, IDOR con 404, la plataforma no lee el tenant), SEC-002, SEC-003 (ids de otro tenant) | `ExportReads.ViewerAsync`, `ExportEndpoints` | `StructureEndpointsTests.RF_AUT_005_the_requester_…`, `Tst050Tests` |
-| SEC-045 (la cancelación en la bitácora) | `CancelExportHandler` | `StructureEndpointsTests.RF_AUT_005_the_requester_…` |
+| SEC-029 (quién ve qué, IDOR con 404, la plataforma no lee el tenant), SEC-002, SEC-003 (ids de otro tenant) | `ExportReads.ViewerAsync`, `ExportEndpoints` | `StructureEndpointsExportReadsTests.RF_AUT_005_the_requester_…`, `Tst050Tests` |
+| SEC-045 (la cancelación en la bitácora) | `CancelExportHandler` | `StructureEndpointsExportReadsTests.RF_AUT_005_the_requester_…` |
 
 ## 8. Cuota `exports` (parte 29e-3)
 
@@ -279,10 +279,10 @@ Las pruebas están en `tests/Jornada.Api.Tests/RateLimitingTests.cs` (los límit
 
 | Origen | Código | Prueba |
 |---|---|---|
-| 07 §1.7 `exports` (20 solicitudes por hora por tenant) | `ExportsLimits`, `ExportsPolicy`, `RateLimitingSetup` | `RateLimitingTests`, `StructureEndpointsTests.Past_its_exports_in_progress_or_its_requests_of_the_hour_…` |
-| 07 §1.7 `exports` (≤ 3 en curso) | `ExportQueue`, `RequestAuthorityExportHandler` | `ExportQueueTests`, `StructureEndpointsTests.Past_its_exports_in_progress_…` |
-| 07 §1.3 (`RateLimited` con `Retry-After`), 07 §1.4 (un 429 no se guarda como respuesta de la llave) | `ErrorType.RateLimited`, `ProblemMapping`, `ExportQueue.Answer` | `ProblemCatalogTests`, `ProblemDetailsContractTests`, `StructureEndpointsTests.Past_its_exports_in_progress_…` |
-| SEC-002 (cada tenant con su cubeta y su cola) | `ExportsPolicy.PartitionOf`, `ExportQueue.Resource` | `RateLimitingTests`, `ExportQueueTests`, `StructureEndpointsTests.Past_its_exports_in_progress_…` |
+| 07 §1.7 `exports` (20 solicitudes por hora por tenant) | `ExportsLimits`, `ExportsPolicy`, `RateLimitingSetup` | `RateLimitingTests`, `StructureEndpointsExportQuotaTests.Past_its_exports_in_progress_or_its_requests_of_the_hour_…` |
+| 07 §1.7 `exports` (≤ 3 en curso) | `ExportQueue`, `RequestAuthorityExportHandler` | `ExportQueueTests`, `StructureEndpointsExportQuotaTests.Past_its_exports_in_progress_…` |
+| 07 §1.3 (`RateLimited` con `Retry-After`), 07 §1.4 (un 429 no se guarda como respuesta de la llave) | `ErrorType.RateLimited`, `ProblemMapping`, `ExportQueue.Answer` | `ProblemCatalogTests`, `ProblemDetailsContractTests`, `StructureEndpointsExportQuotaTests.Past_its_exports_in_progress_…` |
+| SEC-002 (cada tenant con su cubeta y su cola) | `ExportsPolicy.PartitionOf`, `ExportQueue.Resource` | `RateLimitingTests`, `ExportQueueTests`, `StructureEndpointsExportQuotaTests.Past_its_exports_in_progress_…` |
 
 ## 9. Contratos de Organization (parte 29f-1)
 
@@ -306,9 +306,9 @@ Las pruebas están en `tests/Jornada.Modules.Organization.Tests/EmployersAndSite
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-AUT-001 CA1 (los trabajadores del periodo, también los dados de baja; parcial: la generación llega en 29g) | `ListEmployerEmploymentsAsync` | `StructureEndpointsTests.An_export_reads_the_employer_with_its_registrations_the_work_sites_and_the_relations_of_a_period_…` |
-| RN-242 (las columnas de la razón social y del centro de la plantilla), 06 ENT-Employer, ENT-EmployerRegistration, ENT-WorkSite | `GetEmployerProfileAsync`, `EmployerProfile.RegistrationNumberFor`, `GetWorkSiteLabelsAsync` | `EmployerProfileTests`, `StructureEndpointsTests.An_export_reads_the_employer_…` |
-| SEC-002 (cada tenant lee solo lo suyo) | RLS y filtro del tenant de `OrganizationDbContext` | `StructureEndpointsTests.An_export_reads_the_employer_…` (otro tenant: nulo y vacío) |
+| RF-AUT-001 CA1 (los trabajadores del periodo, también los dados de baja; parcial: la generación llega en 29g) | `ListEmployerEmploymentsAsync` | `StructureEndpointsExportSourcesTests.An_export_reads_the_employer_with_its_registrations_the_work_sites_and_the_relations_of_a_period_…` |
+| RN-242 (las columnas de la razón social y del centro de la plantilla), 06 ENT-Employer, ENT-EmployerRegistration, ENT-WorkSite | `GetEmployerProfileAsync`, `EmployerProfile.RegistrationNumberFor`, `GetWorkSiteLabelsAsync` | `EmployerProfileTests`, `StructureEndpointsExportSourcesTests.An_export_reads_the_employer_…` |
+| SEC-002 (cada tenant lee solo lo suyo) | RLS y filtro del tenant de `OrganizationDbContext` | `StructureEndpointsExportSourcesTests.An_export_reads_the_employer_…` (otro tenant: nulo y vacío) |
 
 ## 10. Contrato de TimeTracking (parte 29f-2)
 
@@ -432,7 +432,7 @@ Las pruebas son de integración. `SnapshotReaderTests` (SQL Server): una fila qu
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| De la solicitud a la cola | `RequestAuthorityExportHandler`, `Reporting.Contracts/IntegrationEvents/ExportEvents.cs`, `ExportRequestedConsumer`, `HangfireExportGenerationJobs` | La solicitud escribe `ExportRequestedV1` (solo el id) en el outbox, en su misma transacción: la exportación llega a la cola si y solo si la solicitud se confirma (05 §9.1). El Worker lo entrega a su consumidor, que encola `GenerateExportJob.RunAsync` en `exports` con el `TenantId` como primer argumento (`TenantJobFilter`). Una entrega repetida encola otro job: si la exportación sigue en `Running` la retoma y la genera de nuevo (la generación anterior borra sus archivos, ver "Dos generaciones de la misma"); si ya terminó o se canceló, no hace nada. La prueba de la cuota (`StructureEndpointsTests.Past_its_exports_in_progress_…`) fija un `ExportRequestedV1` con su id y su tenant por cada solicitud aceptada y ninguno por un 429. |
+| De la solicitud a la cola | `RequestAuthorityExportHandler`, `Reporting.Contracts/IntegrationEvents/ExportEvents.cs`, `ExportRequestedConsumer`, `HangfireExportGenerationJobs` | La solicitud escribe `ExportRequestedV1` (solo el id) en el outbox, en su misma transacción: la exportación llega a la cola si y solo si la solicitud se confirma (05 §9.1). El Worker lo entrega a su consumidor, que encola `GenerateExportJob.RunAsync` en `exports` con el `TenantId` como primer argumento (`TenantJobFilter`). Una entrega repetida encola otro job: si la exportación sigue en `Running` la retoma y la genera de nuevo (la generación anterior borra sus archivos, ver "Dos generaciones de la misma"); si ya terminó o se canceló, no hace nada. La prueba de la cuota (`StructureEndpointsExportQuotaTests.Past_its_exports_in_progress_…`) fija un `ExportRequestedV1` con su id y su tenant por cada solicitud aceptada y ninguno por un 429. |
 | Servidor propio | `AddJornadaJobServer`, `JornadaQueues` | Dos servidores de Hangfire en cada Worker: uno con todas las colas de 05 §9.2 menos `exports`, y otro solo con `exports` y a lo más `ExportWorkerCount` = 2 workers (ADR-019: "≤ 2 trabajos por instancia de Worker"). Una exportación larga no le quita workers al recálculo ni a los avisos, y nunca corren más de dos por instancia. |
 | Tomar | `StartExportGenerationCommand` | `Queued` o `Running` → `Running` con el instante en que se toma (`ExportJobs`, 29b). La versión de fila que deja es la de esta generación. Una exportación terminada, cancelada, fallida o vencida no se genera: el job termina sin hacer nada. |
 | Generar | `GenerateExportJob.ProduceAsync` | La versión de la plantilla con la que se pidió (`IAuthorityExportTemplates.FindAsync`; una definición que ya no cabe en el vocabulario es `AuthorityExportTemplateUnfitException`, no el `InvalidOperationException` con el que EF Core envuelve una falla transitoria de SQL, que se reintenta), el plan de sus filtros (`AuthorityExportPlan`) y, dentro de una lectura `SNAPSHOT` (§13), el generador de §12 escribiendo cada archivo en el almacén (§13). El instante del corte es el de la apertura de la lectura. |
@@ -502,7 +502,7 @@ Las pruebas unitarias son `ExportGenerationsTests`: la forma del corte y su lect
 | Bitácora | `IAuditTrail`, acción `ExportDownloadLinkIssued` | Cada emisión, en la misma transacción, con quién (sin rol, como `ExportCancelled`), la exportación y en `scope` el archivo y hasta cuándo abre el enlace. El token nunca: es una credencial. |
 | Contrato | `DownloadLinkContract` | RF-AUT-005; SEC-029 (ningún archivo se sirve por URL pública: el enlace pide además la sesión, 29i-2) y SEC-054 (enlace ≤ 24 h, llave en Key Vault). |
 
-Las pruebas de integración son `StructureEndpointsTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_…`, con la API y un reloj que se mueve. Cubren:
+Las pruebas de integración son `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_…`, con la API y un reloj que se mueve. Cubren:
 
 - Una exportación en cola responde 409 `InvalidStateTransition`.
 - Otra persona de RH, un archivo que no existe y una exportación que no existe responden 404.
@@ -529,10 +529,10 @@ Las pruebas unitarias son `ExportDownloadOptionsTests`: la llave efímera en Dev
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-AUT-005 (descargar una exportación con su enlace; cada emisión en la bitácora), 07 `POST …/download-links` | `IssueDownloadLinkHandler`, `ExportEndpoints` | `StructureEndpointsTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_…` |
-| D39, SEC-054, TST-086 (parcial: el enlace ≤ 24 h y nunca más que el archivo; la descarga con sesión y token es de 29i-2) | `DownloadLinkTokens`, `IssueDownloadLinkHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `ExportDownloadOptionsTests.RF_AUT_005_the_link_is_relative_to_the_origin_…` |
+| RF-AUT-005 (descargar una exportación con su enlace; cada emisión en la bitácora), 07 `POST …/download-links` | `IssueDownloadLinkHandler`, `ExportEndpoints` | `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_…` |
+| D39, SEC-054, TST-086 (parcial: el enlace ≤ 24 h y nunca más que el archivo; la descarga con sesión y token es de 29i-2) | `DownloadLinkTokens`, `IssueDownloadLinkHandler` | `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_…`, `ExportDownloadOptionsTests.RF_AUT_005_the_link_is_relative_to_the_origin_…` |
 | SEC-054 (la llave en Key Vault; falla cerrado sin ella) | `ExportDownloadOptionsValidator`, `ExportDownloadOptionsSetup` | `ExportDownloadOptionsTests.SEC_054_…`, `ProductionHostTests.SEC_054_without_a_key_of_the_download_links_…` |
-| 07 §1.3 (`ReauthenticationRequired` para la autoridad), 08 (autenticación reciente) | `IssueDownloadLinkHandler`, `RecentAuthenticationWindow` | `StructureEndpointsTests.RF_AUT_005_…` |
+| 07 §1.3 (`ReauthenticationRequired` para la autoridad), 08 (autenticación reciente) | `IssueDownloadLinkHandler`, `RecentAuthenticationWindow` | `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_…` |
 
 ## 16. Descarga del archivo (parte 29i-2)
 
@@ -547,7 +547,7 @@ Las pruebas unitarias son `ExportDownloadOptionsTests`: la llave efímera en Dev
 | Infraestructura | `infra/main.bicep`, `infra/modules/appservice.bicep` | El contenedor `exports` tiene sus propios roles: Contributor para el Worker, que genera, y Reader para la Api, que solo lee. `readsExports` le da a la Api `Exports__ContainerUri`. |
 | Contrato | `DownloadContract` | RF-AUT-005; SEC-029 (ningún archivo se sirve por URL pública) y SEC-054 (enlace ≤ 24 h, contenedor y llave obligatorios). |
 
-Las pruebas de integración son `StructureEndpointsTests.TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_until_it_expires_and_each_download_is_in_the_log`. Corren con la API, Azurite y un reloj que se mueve, y cubren:
+Las pruebas de integración son `StructureEndpointsExportDownloadsTests.TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_until_it_expires_and_each_download_is_in_the_log`. Corren con la API, Azurite y un reloj que se mueve, y cubren:
 
 - Sin sesión, responde 401.
 - Responden 404: otra persona de RH; un `TenantAdmin` con el enlace de RH; un token alterado; sin token; y otro nombre de archivo.
@@ -581,11 +581,11 @@ TST-050 cubre `Exports_DownloadFile`. Su fixture siembra una exportación comple
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-AUT-005 (descargar con el enlace; cada descarga en la bitácora), 07 `GET …/content?token=` | `DownloadExportFileHandler`, `ExportEndpoints` | `StructureEndpointsTests.TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_…` |
-| D39, TST-086 (sesión **y** token; 410 a las 24 h y 1 s; cada descarga en la bitácora) | `DownloadExportFileHandler`, `DownloadLinkTokens` | `StructureEndpointsTests.TST_086_…` |
+| RF-AUT-005 (descargar con el enlace; cada descarga en la bitácora), 07 `GET …/content?token=` | `DownloadExportFileHandler`, `ExportEndpoints` | `StructureEndpointsExportDownloadsTests.TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_…` |
+| D39, TST-086 (sesión **y** token; 410 a las 24 h y 1 s; cada descarga en la bitácora) | `DownloadExportFileHandler`, `DownloadLinkTokens` | `StructureEndpointsExportDownloadsTests.TST_086_…` |
 | TST-052 (el archivo se lee del contenedor con el prefijo del tenant) | `BlobExportStore.OpenReadAsync` | `ExportBlobStoreTests.TST_052_…` |
 | SEC-029, SEC-054 (sin URL pública; contenedor y llave obligatorios) | `ExportDownloadOptionsValidator`, `UnconfiguredExportBlobStore`, Bicep | `ExportDownloadOptionsTests.SEC_054_anywhere_else_a_missing_container_fails_the_start`, `ProductionHostTests.SEC_054_without_the_container_…` |
-| 07 §1.3 (`DownloadLinkExpired`, 410) | `ErrorType.Gone`, `ProblemMapping` | `ProblemCatalogTests`, `StructureEndpointsTests.TST_086_…` |
+| 07 §1.3 (`DownloadLinkExpired`, 410) | `ErrorType.Gone`, `ProblemMapping` | `ProblemCatalogTests`, `StructureEndpointsExportDownloadsTests.TST_086_…` |
 | TST-050 (autorización de cada operación) | `OperationFixtures` (`Exports_DownloadFile`) | `Tst050Tests` |
 
 ## 17. Limpieza de las exportaciones vencidas (parte 29i-3)
@@ -855,8 +855,8 @@ Dudas de la API resueltas leyendo el servidor: `toInstant` es exclusivo ("antes 
 Las pruebas:
 
 - De integración (en el job `backend` de CI, con SQL Server y Azurite; no se corrieron en local):
-  - `StructureEndpointsTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
-  - `StructureEndpointsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_and_an_export_is_queued_with_its_reason_its_scope_and_its_template_and_who_asked_why` (solo el nombre).
+  - `StructureEndpointsAuthorityExportTemplatesTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
+  - `StructureEndpointsAuthorityExportsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_and_an_export_is_queued_with_its_reason_its_scope_and_its_template_and_who_asked_why` (solo el nombre).
   - `ExportGenerationTests.RNF_012_the_export_of_one_worker_for_a_year_is_measured_from_the_queue_to_its_files`.
 - Web, de los 2 MINOR de [#313](https://github.com/Eduard0corona/ChecadorDigital/pull/313): `auditLog.test.ts` (`says a day out of what the API and the zone of reference read …`: año de 5 cifras, 9999-12-31, 9998-12-31, 1899-12-31 y 0099-01-01 fuera; 1900-01-01 y 9998-12-30 dentro, con sus instantes) y `AuditLog.test.tsx` (`says a day out of range under its field …`, con el foco en "Desde" y sin pedir nada; `says when an export has more actions than the ones shown …`, que sigue el enlace hasta "Acciones" con el tipo y el folio, la dirección sin búsqueda y "Cargar más"). Sin el arreglo, las tres fallan.
 - Los gates TST-090 (`check_rf_tests.py`, 20 RF) y TST-093 (`check_sec_tests.py`) pasan con el registro nuevo.
@@ -879,9 +879,9 @@ Lo que 10 BLK-F1-029 pide para terminar y dónde quedó:
 | RF-AUT-001 CA1 (un centro con todos sus trabajadores adscritos en el periodo, también los dados de baja) | 29f-1, 29g-1, 29g-3 | `AuthorityExportGeneratorTests.RF_AUT_001_CA1_…`, `ExportGenerationTests.RF_AUT_001_CA1_and_RF_AUT_002_CA1_…` |
 | RF-AUT-002 CA1 (inicio y fin de cada jornada con su desfase) | 29a, 29f-3, 29g-1, 29g-3 | `AuthorityExportGeneratorTests.RF_AUT_002_CA1_…`, `ExportGenerationTests.RF_AUT_001_CA1_and_RF_AUT_002_CA1_…` |
 | RF-AUT-002 CA2 (coordenadas exactas solo si se piden, con justificación) | 29a, 29b, 29d, 29f-2, 29g-1, 29g-3, 29j-1 | `AuthorityExportGeneratorTests.RF_AUT_002_CA2_…`, `ExportGenerationTests.RF_AUT_002_CA2_…`, `AuthorityExport.test.tsx` (`RF_AUT_002_CA2_…`) |
-| RF-AUT-005 CA1 (sin motivo y referencia no se exporta) | 29b, 29e-1, 29j-1, 29l | `StructureEndpointsTests.RF_AUT_005_CA1_…`, `AuthorityExport.test.tsx` (`RF_AUT_005_CA1_…`) |
-| RF-AUT-006 CA1 ("STPS-prueba" publicada y usada sin despliegue) | 29c-1, 29c-2, 29g-3, 29l | `AuthorityExportTemplateEndpointsTests.A_template_the_platform_publishes_is_the_one_in_force_…`, `StructureEndpointsTests.RF_AUT_006_CA1_…` |
-| TST-086 (enlace ≤ 24 h) | 29b, 29i-1, 29i-2 | `DownloadLinkTokensTests`, `StructureEndpointsTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_…`, `StructureEndpointsTests.TST_086_…` |
+| RF-AUT-005 CA1 (sin motivo y referencia no se exporta) | 29b, 29e-1, 29j-1, 29l | `StructureEndpointsAuthorityExportsTests.RF_AUT_005_CA1_…`, `AuthorityExport.test.tsx` (`RF_AUT_005_CA1_…`) |
+| RF-AUT-006 CA1 ("STPS-prueba" publicada y usada sin despliegue) | 29c-1, 29c-2, 29g-3, 29l | `AuthorityExportTemplateEndpointsTests.A_template_the_platform_publishes_is_the_one_in_force_…`, `StructureEndpointsAuthorityExportTemplatesTests.RF_AUT_006_CA1_…` |
+| TST-086 (enlace ≤ 24 h) | 29b, 29i-1, 29i-2 | `DownloadLinkTokensTests`, `StructureEndpointsExportDownloadLinksTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_…`, `StructureEndpointsExportDownloadsTests.TST_086_…` |
 | 1 trabajador × 1 año ≤ 30 s (informativo, RNF-012) | 29l | `ExportGenerationTests.RNF_012_…` (escribe el tiempo; no lo afirma) |
 
 Y lo que el bloque implementa (10, "Implementa"):
@@ -907,7 +907,7 @@ Queda fuera del cierre: 29h (XLSX y PDF; el XLSX llegó después, con 29h-1 en �
 
 Las pruebas:
 
-- De integración (en el job `backend` de CI, con SQL Server y Azurite; no se corrieron en local): `StructureEndpointsTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
+- De integración (en el job `backend` de CI, con SQL Server y Azurite; no se corrieron en local): `StructureEndpointsAuthorityExportTemplatesTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
 
 ### Decisiones y `SUPUESTO:`
 
@@ -940,7 +940,7 @@ No cambian el código de producción, el esquema, los contratos ni `docs/normati
 
 Las pruebas:
 
-- De integración (en el job `backend` de CI, con SQL Server y Azurite): `StructureEndpointsTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B`. En local pasó cuatro veces, tres de ellas seguidas (de 39 a 43 s cada una), filtrada por método; la suite completa de integración no se corrió.
+- De integración (en el job `backend` de CI, con SQL Server y Azurite): `StructureEndpointsEmployerTransferExportTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B`. En local pasó cuatro veces, tres de ellas seguidas (de 39 a 43 s cada una), filtrada por método; la suite completa de integración no se corrió.
 - Mutaciones: cada una se aplicó sola y se revirtió, y la prueba falló con las tres.
   - `AuthorityExportGenerator` filtra las jornadas por la razón social del plan en lugar de la de cada jornada. El paquete de A recibe también las del 1 y el 2-dic.
   - `WorkdayInputsReader` pone cada jornada bajo la última relación del trabajador en lugar de la vigente en su fecha. El paquete de A queda sin jornadas.
@@ -956,7 +956,7 @@ Las pruebas:
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-ADM-015 CA2 (traslado de A a B desde el 1-dic: noviembre bajo A y diciembre bajo B en las exportaciones), TST-080 ("cada periodo bajo su patrón"), O-1 | `WorkdayInputsReader` (cada jornada bajo la relación vigente en su fecha, `EmployeePlacements.EmploymentOn`), `AuthorityExportPlan.Holds` (solo las filas de la razón social pedida), `OrganizationQueries.ListEmployerEmploymentsAsync` (solo las relaciones con esa razón social), `AuthorityExportGenerator.ExportWorker.NumberOn` (el número de la relación de ese día) | `StructureEndpointsTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B` |
+| RF-ADM-015 CA2 (traslado de A a B desde el 1-dic: noviembre bajo A y diciembre bajo B en las exportaciones), TST-080 ("cada periodo bajo su patrón"), O-1 | `WorkdayInputsReader` (cada jornada bajo la relación vigente en su fecha, `EmployeePlacements.EmploymentOn`), `AuthorityExportPlan.Holds` (solo las filas de la razón social pedida), `OrganizationQueries.ListEmployerEmploymentsAsync` (solo las relaciones con esa razón social), `AuthorityExportGenerator.ExportWorker.NumberOn` (el número de la relación de ese día) | `StructureEndpointsEmployerTransferExportTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B` |
 
 ### Por qué RF-ADM-015 sigue sin registrarse
 

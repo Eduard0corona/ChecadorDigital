@@ -10,10 +10,13 @@ namespace Jornada.IntegrationTests;
 /// The warning of a rule of verification that asks for the location in the zone (BLK-F1-010 part 10b-3; RF-ADM-003 CA2, 09 UX-096): saving the rule, or
 /// assigning it to a level, answers with the work sites it reaches without an active geofence, and saves anyway.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string VerificationRules = "/api/v1/verification-rules";
+    private protected const string VerificationRules = "/api/v1/verification-rules";
+}
 
+public sealed partial class StructureEndpointsGeofenceWarningsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_003_CA2_saving_or_assigning_a_rule_that_asks_for_the_zone_warns_about_each_work_site_it_reaches_without_an_active_geofence()
     {
@@ -81,13 +84,16 @@ public sealed partial class StructureEndpointsTests
         values["items"]!.AsArray().Count.ShouldBe(3);
         values["items"]!.AsArray().ShouldAllBe(static item => !item!.AsObject().ContainsKey("warnings"));
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The work sites of the warnings of an answer, in their order.</summary>
-    private static List<string> Warned(JsonObject answer) =>
+    private protected static List<string> Warned(JsonObject answer) =>
         [.. answer["warnings"].ShouldBeOfType<JsonArray>().Select(static warning => (string)warning!["workSiteId"]!)];
 
     /// <summary>On site, from the app, only inside the zone; remote and in the field, nothing.</summary>
-    private static JsonObject ZoneRule(string name) => new()
+    private protected static JsonObject ZoneRule(string name) => new()
     {
         ["name"] = name,
         ["expression"] = JsonNode.Parse("""
@@ -99,7 +105,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>A circle of 150 m.</summary>
-    private static JsonObject Building() => new()
+    private protected static JsonObject Building() => new()
     {
         ["name"] = "Edificio",
         ["shape"] = "Circle",

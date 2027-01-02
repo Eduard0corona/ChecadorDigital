@@ -10,7 +10,7 @@ namespace Jornada.IntegrationTests;
 /// The municipality of a work site from its coordinates (BLK-F1-010 part 10c-2; RF-ADM-003 "zona IANA sugerida por ubicación"): without a municipality
 /// captured, the local reverse geocoding gives the one its point falls in, when it is of the state of the address, and with it the zone.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsMunicipalityTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_003_CA1_the_coordinates_of_a_work_site_without_a_municipality_suggest_the_municipality_and_its_zone()
@@ -54,9 +54,12 @@ public sealed partial class StructureEndpointsTests
         updated.ShouldBe(HttpStatusCode.OK, updatedBody.ToJsonString());
         ((string?)updatedBody["municipalityCode"], (string?)updatedBody["timeZone"]).ShouldBe(("08019", "America/Chihuahua"));
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The draft with its point.</summary>
-    private static JsonObject Located(JsonObject draft, decimal latitude, decimal longitude)
+    private protected static JsonObject Located(JsonObject draft, decimal latitude, decimal longitude)
     {
         draft["latitude"] = latitude;
         draft["longitude"] = longitude;

@@ -16,11 +16,14 @@ namespace Jornada.IntegrationTests;
 /// The direct manager of a worker through the API (BLK-F1-002 part 2e-1; RF-ADM-009, O-5, D38): one at a time with history, never in a cycle, its
 /// closure follows the open assignments, and a termination ends the managers of the worker and of their reports.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
     // Today for these tests: 3-dec-2026 at noon in Mexico City, so "today or before" never depends on the day the suite runs.
-    private static readonly Instant ManagersToday = Instant.FromUtc(2026, 12, 3, 18, 0);
+    private protected static readonly Instant ManagersToday = Instant.FromUtc(2026, 12, 3, 18, 0);
+}
 
+public sealed partial class StructureEndpointsManagersTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_009_CA1_a_manager_below_the_worker_in_the_chain_is_refused_as_a_cycle()
     {
@@ -326,8 +329,11 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(bruno, "2026-03-01"))).Status
             .ShouldBe(HttpStatusCode.Created, "the same command, once the other change ends");
     }
+}
 
-    private static async Task<List<OutboxMessageRow>> ManagerEventsAsync(TestDatabase database)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<List<OutboxMessageRow>> ManagerEventsAsync(TestDatabase database)
     {
         var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
         await using var context = new OutboxDbContext(options);
@@ -335,33 +341,33 @@ public sealed partial class StructureEndpointsTests
             .ToListAsync(TestContext.Current.CancellationToken);
     }
 
-    private static string ManagerOf(string employeeId) => $"{Employees}/{employeeId}/manager";
+    private protected static string ManagerOf(string employeeId) => $"{Employees}/{employeeId}/manager";
 
-    private static JsonObject Manager(string managerEmployeeId, string validFrom) => new() { ["managerEmployeeId"] = managerEmployeeId, ["validFrom"] = validFrom };
+    private protected static JsonObject Manager(string managerEmployeeId, string validFrom) => new() { ["managerEmployeeId"] = managerEmployeeId, ["validFrom"] = validFrom };
 
-    private static Task<ApiServer> StartWithManagersTodayAsync(IdentityServer identity) =>
+    private protected static Task<ApiServer> StartWithManagersTodayAsync(IdentityServer identity) =>
         ApiServer.StartAsync(identity, static services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(ManagersToday))));
 
-    private static async Task ShouldBeCycleAsync(HttpClient hr, string employeeId, string managerEmployeeId, string validFrom)
+    private protected static async Task ShouldBeCycleAsync(HttpClient hr, string employeeId, string managerEmployeeId, string validFrom)
     {
         var (status, problem, _) = await SendAsync(hr, HttpMethod.Post, ManagerOf(employeeId), Manager(managerEmployeeId, validFrom));
         status.ShouldBe(HttpStatusCode.UnprocessableEntity, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe("ManagerCycleDetected");
     }
 
-    private static async Task ShouldConflictAsync(HttpClient hr, string employeeId, string managerEmployeeId, string validFrom, string code)
+    private protected static async Task ShouldConflictAsync(HttpClient hr, string employeeId, string managerEmployeeId, string validFrom, string code)
     {
         var (status, problem, _) = await SendAsync(hr, HttpMethod.Post, ManagerOf(employeeId), Manager(managerEmployeeId, validFrom));
         status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe(code);
     }
 
-    private static List<(string ManagerEmployeeId, string? ManagerDisplayName, string ValidFrom, string? ValidTo)> Managers(JsonObject history) =>
+    private protected static List<(string ManagerEmployeeId, string? ManagerDisplayName, string ValidFrom, string? ValidTo)> Managers(JsonObject history) =>
         [.. history["items"]!.AsArray().Select(static item =>
             ((string)item!["managerEmployeeId"]!, (string?)item["managerDisplayName"], (string)item["validFrom"]!, (string?)item["validTo"]))];
 
     /// <summary>The closure of the chain of managers of the tenant as the database holds it: ancestor, descendant and depth.</summary>
-    private static async Task<List<(string Ancestor, string Descendant, int Depth)>> ClosureAsync(TestDatabase database)
+    private protected static async Task<List<(string Ancestor, string Descendant, int Depth)>> ClosureAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -377,7 +383,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The assignments of managers of the tenant as the database holds them: worker, manager, first day and first day after.</summary>
-    private static async Task<List<(string Employee, string Manager, string From, string? To)>> AssignmentsAsync(TestDatabase database)
+    private protected static async Task<List<(string Employee, string Manager, string From, string? To)>> AssignmentsAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -394,7 +400,7 @@ public sealed partial class StructureEndpointsTests
         static string Day(DateTime value) => value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static async Task InsertOpenManagerAsync(TestDatabase database, string employeeId, string managerEmployeeId, string validFrom)
+    private protected static async Task InsertOpenManagerAsync(TestDatabase database, string employeeId, string managerEmployeeId, string validFrom)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

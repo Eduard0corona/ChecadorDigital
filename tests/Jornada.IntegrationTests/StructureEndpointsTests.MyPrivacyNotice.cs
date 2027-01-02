@@ -16,12 +16,15 @@ namespace Jornada.IntegrationTests;
 /// notice, and each event keeps its evidence (the person, the trusted time, the hash of what was read) chained in their record as <c>ConsentRecorded</c>, with
 /// the IP in the audit log.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string MyPrivacyNotice = "/api/v1/me/privacy-notice";
-    private const string AcknowledgeMyPrivacyNotice = "/api/v1/me/privacy-notice/acknowledge";
-    private const string MyConsents = "/api/v1/me/consents";
+    private protected const string MyPrivacyNotice = "/api/v1/me/privacy-notice";
+    private protected const string AcknowledgeMyPrivacyNotice = "/api/v1/me/privacy-notice/acknowledge";
+    private protected const string MyConsents = "/api/v1/me/consents";
+}
 
+public sealed partial class StructureEndpointsMyPrivacyNoticeTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_014_the_worker_sees_the_simplified_notice_before_any_capture_and_grants_and_revokes_their_consents_with_the_evidence_chained()
     {
@@ -312,8 +315,11 @@ public sealed partial class StructureEndpointsTests
         (await ConsentRowsAsync(identity.Database, employee)).Skip(rowsBefore).Select(static row => (row.Purpose, row.Action)).ShouldBe([("Location", "Granted")]);
         (await LedgerEntriesAsync(identity.Database, employee)).Count.ShouldBe(chainBefore + 1);
     }
+}
 
-    private static (string Id, string ContentSha256) VersionOf(JsonObject view, string kind)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static (string Id, string ContentSha256) VersionOf(JsonObject view, string kind)
     {
         var version = view["versions"]!.AsArray().Single(item => (string?)item!["kind"] == kind && (string?)item["status"] == "Published")!;
         return ((string)version["id"]!, (string)version["contentSha256"]!);
@@ -323,7 +329,7 @@ public sealed partial class StructureEndpointsTests
     /// The transfer of the worker to <paramref name="employer"/> as the owner of the database records it: the relation in force ends the day before yesterday
     /// and the new one starts yesterday, in the reference zone of the dates of the relations.
     /// </summary>
-    private static async Task TransferAsync(TestDatabase database, Guid employee, Guid employer)
+    private protected static async Task TransferAsync(TestDatabase database, Guid employee, Guid employer)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -340,10 +346,10 @@ public sealed partial class StructureEndpointsTests
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(2);
     }
 
-    private static List<(string Purpose, bool Granted, string? VersionId)> ConsentItems(JsonObject view) =>
+    private protected static List<(string Purpose, bool Granted, string? VersionId)> ConsentItems(JsonObject view) =>
         [.. view["items"]!.AsArray().Select(static item => ((string)item!["purpose"]!, (bool)item["granted"]!, (string?)item["privacyNoticeVersionId"]))];
 
-    private static async Task<(HttpStatusCode Status, string? ContentType, string Text, string? Digest, string? Disposition)> NoticeDownloadAsync(HttpClient client, string version)
+    private protected static async Task<(HttpStatusCode Status, string? ContentType, string Text, string? Digest, string? Disposition)> NoticeDownloadAsync(HttpClient client, string version)
     {
         using var response = await client.GetAsync($"{MyPrivacyNotice}/versions/{version}/document", Token);
         var text = await response.Content.ReadAsStringAsync(Token);
@@ -351,10 +357,10 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, response.Content.Headers.ContentType?.MediaType, text, digest, response.Content.Headers.ContentDisposition?.ToString());
     }
 
-    private sealed record ConsentRow(
+    private protected sealed record ConsentRow(
         Guid Id, string Purpose, string Action, Guid VersionId, byte[] ContentSha256, Guid? DeviceId, long LedgerSeq, Guid ActorUserId, string ActorKind);
 
-    private static async Task<List<ConsentRow>> ConsentRowsAsync(TestDatabase database, Guid employee)
+    private protected static async Task<List<ConsentRow>> ConsentRowsAsync(TestDatabase database, Guid employee)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

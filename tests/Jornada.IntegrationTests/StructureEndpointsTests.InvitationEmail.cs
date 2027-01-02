@@ -32,13 +32,16 @@ namespace Jornada.IntegrationTests;
 /// of the test (ACS is never called): human resources ask for it (202, with its <c>Idempotency-Key</c>), the API publishes only ids, the worker issues the
 /// code, sends it and forgets it, so it exists in clear only in the e-mail; a resend revokes the code before; and with e-mail off nobody is invited by e-mail.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Resend = "/api/v1/invitations/resend";
+    private protected const string Resend = "/api/v1/invitations/resend";
 
     /// <summary>A code as an e-mail or a sheet shows it.</summary>
-    private static readonly Regex DisplayedCode = new("[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private protected static readonly Regex DisplayedCode = new("[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+}
 
+public sealed partial class StructureEndpointsInvitationEmailTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_008_an_invitation_by_email_carries_its_code_only_in_the_email_and_a_resend_revokes_the_code_before()
     {
@@ -385,11 +388,14 @@ public sealed partial class StructureEndpointsTests
         (await ActivationRowsAsync(identity.Database, ana)).ShouldHaveSingleItem().Channel.ShouldBe("Printed");
         WorkerLogged(worker).ShouldContain("Invitation by e-mail: EmailOff.");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Turns e-mail on in the API (<c>Notifications:Email:Enabled</c>, D58).</summary>
-    private static void EmailOn(IServiceCollection services) => services.PostConfigure<EmailDeliveryOptions>(static options => options.Enabled = true);
+    private protected static void EmailOn(IServiceCollection services) => services.PostConfigure<EmailDeliveryOptions>(static options => options.Enabled = true);
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> InviteAsync(
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> InviteAsync(
         HttpClient client, string employeeId, string channel, string? key = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{Employees}/{employeeId}/invitations")
@@ -402,11 +408,11 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
     }
 
-    private static JsonObject ResendDraft(params string[] invitationIds) =>
+    private protected static JsonObject ResendDraft(params string[] invitationIds) =>
         new() { ["invitationIds"] = new JsonArray([.. invitationIds.Select(static id => (JsonNode?)id)]) };
 
     /// <summary>The payloads of the requests of an invitation by e-mail in the outbox, the oldest first.</summary>
-    private static async Task<List<JsonObject>> RequestedMessagesAsync(TestDatabase database)
+    private protected static async Task<List<JsonObject>> RequestedMessagesAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -426,7 +432,7 @@ public sealed partial class StructureEndpointsTests
     /// the job of Organization, with e-mail on and the pepper of the identity host (or off, without a pepper), a client of Hangfire that records the jobs,
     /// the sender of the test and its logs captured.
     /// </summary>
-    private static ServiceProvider InvitationWorker(IdentityServer identity, InvitationSender sender, out AnchorWorld.RecordingClient jobs, bool emailOn = true)
+    private protected static ServiceProvider InvitationWorker(IdentityServer identity, InvitationSender sender, out AnchorWorld.RecordingClient jobs, bool emailOn = true)
     {
         var recorded = new AnchorWorld.RecordingClient();
         jobs = recorded;
@@ -459,11 +465,11 @@ public sealed partial class StructureEndpointsTests
         });
     }
 
-    private static Task RunInvitationJobAsync(ServiceProvider worker, Hangfire.Common.Job job) =>
+    private protected static Task RunInvitationJobAsync(ServiceProvider worker, Hangfire.Common.Job job) =>
         RunInvitationJobAsync(worker, (TenantId)job.Args[0], (Guid)job.Args[1], (Guid)job.Args[2], (DateTime)job.Args[3]);
 
     /// <summary>Runs the job as Hangfire does, inside its tenant (<c>TenantJobFilter</c>).</summary>
-    private static async Task RunInvitationJobAsync(ServiceProvider worker, TenantId tenant, Guid employeeId, Guid requestedBy, DateTime requestedAtUtc)
+    private protected static async Task RunInvitationJobAsync(ServiceProvider worker, TenantId tenant, Guid employeeId, Guid requestedBy, DateTime requestedAtUtc)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = worker.CreateAsyncScope();
@@ -471,7 +477,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Everything the worker logged: the messages and the values of their parameters.</summary>
-    private static string WorkerLogged(ServiceProvider worker) =>
+    private protected static string WorkerLogged(ServiceProvider worker) =>
         string.Join(
             "\n",
             worker.GetFakeLogCollector().GetSnapshot().Select(static record =>
@@ -481,7 +487,7 @@ public sealed partial class StructureEndpointsTests
     /// The tables of the database, as tenant A sees them (the schemas without RLS whole), with a text or binary column that holds one of
     /// <paramref name="secrets"/>: as text (any case), or as the bytes of its ASCII or UTF-16 text.
     /// </summary>
-    private static async Task<List<string>> TablesHoldingAsync(TestDatabase database, string[] secrets)
+    private protected static async Task<List<string>> TablesHoldingAsync(TestDatabase database, string[] secrets)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         var columns = new List<(string Table, string Column, bool Binary)>();
@@ -532,7 +538,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The sender of the test: it records each e-mail and answers what the test says (accepted, by default).</summary>
-    private sealed class InvitationSender(Func<OutgoingEmail, EmailReceipt>? answer = null) : IEmailSender
+    private protected sealed class InvitationSender(Func<OutgoingEmail, EmailReceipt>? answer = null) : IEmailSender
     {
         private readonly ConcurrentQueue<OutgoingEmail> _sent = new();
 

@@ -241,7 +241,7 @@ Esta parte revisa contra 10 BLK-F1-015 lo que el bloque deja terminado y lo que 
 ### Registros de los gates
 
 - **RF-MAR-017** entra a `tools/gates/implemented-rf.txt`. CA1: `PunchReadTests.RF_MAR_017_CA1_no_role_edits_or_deletes_a_punch_the_api_answers_405_and_the_attempt_stays_in_the_audit_log`. CA2: `PunchPipelineTests.RF_MAR_017_CA2_a_punch_altered_in_the_database_breaks_the_chain_of_its_worker_at_its_entry_the_first_inconsistent_punch` (el verificador interno, como dice 10 BLK-F1-003), y en este bloque el job que lo corre cada día (TST-041, arriba).
-- **SEC-006** entra a `tools/gates/implemented-sec.txt` con el bloque que lo implementó (BLK-F1-003), que no lo había registrado: sus pruebas existen desde entonces (`LedgerTests.SEC_006_with_ten_thousand_entries_in_the_database_one_byte_changed_by_the_owner_breaks_the_chain_at_its_exact_seq`, el CA de 08; `GoldenVectorTests.TST_044_SEC_006_…`; `StructureEndpointsTests.SEC_006_…`).
+- **SEC-006** entra a `tools/gates/implemented-sec.txt` con el bloque que lo implementó (BLK-F1-003), que no lo había registrado: sus pruebas existen desde entonces (`LedgerTests.SEC_006_with_ten_thousand_entries_in_the_database_one_byte_changed_by_the_owner_breaks_the_chain_at_its_exact_seq`, el CA de 08; `GoldenVectorTests.TST_044_SEC_006_…`; `StructureEndpointsLedgerTests.SEC_006_…`).
 - **SEC-007** no se registra: su CA es que borrar el blob inmutable falle, que es TST-043 en `staging`.
 - **SEC-009** no se registra: este bloque hace la parte interna; su CA (un tercero corre la CLI con un paquete exportado, sin acceso a la base) llega con BLK-F1-031.
 

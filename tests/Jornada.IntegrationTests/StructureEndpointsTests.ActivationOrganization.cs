@@ -20,7 +20,7 @@ namespace Jornada.IntegrationTests;
 /// invitation becomes <c>Activated</c> at the moment of the redemption, the codes of the worker still open are revoked (part 9c) and the account gets the
 /// role <c>Employee</c> over itself, once, with both changes in the audit log.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsActivationOrganizationTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RF_ADM_008_CA2_the_worker_turns_an_activation_into_an_activated_invitation_and_the_role_Employee_once()
@@ -120,9 +120,12 @@ public sealed partial class StructureEndpointsTests
         var (status, body, _) = await PrintAsync(hr, ana);
         status.ShouldBe(HttpStatusCode.Conflict, body.ToJsonString());
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The activation codes of the worker as the owner of the database reads them, the oldest first.</summary>
-    private static async Task<List<(Guid Id, DateTime? RedeemedAtUtc, DateTime? RevokedAtUtc)>> CodesOfAsync(TestDatabase database, string employeeId)
+    private protected static async Task<List<(Guid Id, DateTime? RedeemedAtUtc, DateTime? RevokedAtUtc)>> CodesOfAsync(TestDatabase database, string employeeId)
     {
         await using var owner = await database.OpenAsync();
         await using var command = owner.CreateCommand();
@@ -142,7 +145,7 @@ public sealed partial class StructureEndpointsTests
     /// Activates the account of the worker as the app does (the printed code, the ticket, the page and its password, the authorization) and returns the
     /// new account and its access token.
     /// </summary>
-    private static async Task<(Guid User, string AccessToken)> ActivatedAccountAsync(IdentityServer identity, HttpClient hr, string employeeId, string email, string ip)
+    private protected static async Task<(Guid User, string AccessToken)> ActivatedAccountAsync(IdentityServer identity, HttpClient hr, string employeeId, string email, string ip)
     {
         var ticket = await VerifiedTicketAsync(identity, hr, employeeId, ip);
         using var browser = identity.CreateBrowser();
@@ -158,7 +161,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The services of the worker for the outbox (<c>WorkerHost</c>): the modules that consume, the audit log with the system as its actor, the dispatcher.</summary>
-    private static ServiceProvider WorkerServices(TestDatabase database) => TestDatabase.BuildServices(database.ConnectionString, services =>
+    private protected static ServiceProvider WorkerServices(TestDatabase database) => TestDatabase.BuildServices(database.ConnectionString, services =>
     {
         services.AddJornadaTime();
         services.AddLogging();
@@ -171,14 +174,14 @@ public sealed partial class StructureEndpointsTests
         services.AddOutboxDispatcher();
     });
 
-    private static async Task<JsonObject> InvitationOfAsync(HttpClient hr, string employeeId)
+    private protected static async Task<JsonObject> InvitationOfAsync(HttpClient hr, string employeeId)
     {
         var (status, page, _) = await SendAsync(hr, HttpMethod.Get, Invitations);
         status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
         return page["items"]!.AsArray().Select(static item => item!.AsObject()).Single(view => (string)view["employeeId"]! == employeeId);
     }
 
-    private static async Task<List<string>> SessionRolesAsync(HttpClient client)
+    private protected static async Task<List<string>> SessionRolesAsync(HttpClient client)
     {
         using var response = await client.GetAsync("/api/v1/me/session", Token);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -187,7 +190,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The assignments of the role <c>Employee</c> of the account in tenant A.</summary>
-    private static async Task<List<(Guid Id, string Scope, Guid GrantedBy, DateTime? RevokedAtUtc)>> EmployeeAssignmentsAsync(TestDatabase database, Guid userId)
+    private protected static async Task<List<(Guid Id, string Scope, Guid GrantedBy, DateTime? RevokedAtUtc)>> EmployeeAssignmentsAsync(TestDatabase database, Guid userId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

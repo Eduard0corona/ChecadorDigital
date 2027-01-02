@@ -15,7 +15,7 @@ namespace Jornada.IntegrationTests;
 /// <c>Approval.fallback_business_hours</c> for whoever a step waits for (03 §12.3 and RN-203, S-18; RN-220; <c>PA-F2-004-49</c>; BLK-F2-004 part 4j-2;
 /// <see cref="IFallbackBusinessHours"/>): the value of the approver at their levels, and only the value of the tenant for a group or nobody in particular.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsFallbackBusinessHoursTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task RN_203_the_fallback_of_an_approver_comes_from_their_levels_and_the_one_of_a_group_only_from_the_tenant_even_with_the_key_set_at_one_employer()
@@ -72,8 +72,11 @@ public sealed partial class StructureEndpointsTests
             status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
         }
     }
+}
 
-    private static JsonObject Hours(string start, string end, params JsonObject[] breaks) => new()
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Hours(string start, string end, params JsonObject[] breaks) => new()
     {
         ["days"] = new JsonArray("Mon", "Tue", "Wed", "Thu", "Fri"),
         ["start"] = start,
@@ -82,7 +85,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>The fallback of an approver through the public contract, in a tenant scope as Requests reads it.</summary>
-    private static async Task<FallbackBusinessHours?> ForApproverAsync(ApiServer api, TenantId tenant, string employee, LocalDate date)
+    private protected static async Task<FallbackBusinessHours?> ForApproverAsync(ApiServer api, TenantId tenant, string employee, LocalDate date)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(tenant);
@@ -90,7 +93,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The fallback of the level <c>Tenant</c> through the public contract.</summary>
-    private static async Task<FallbackBusinessHours> OfTenantAsync(ApiServer api, TenantId tenant, LocalDate date)
+    private protected static async Task<FallbackBusinessHours> OfTenantAsync(ApiServer api, TenantId tenant, LocalDate date)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(tenant);

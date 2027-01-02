@@ -15,7 +15,7 @@ namespace Jornada.IntegrationTests;
 /// The values of the three keys of the weekly summary that its issuing reads (BLK-F1-028 part 28d-1; 03 §12.3, D21, D37, RN-220, RN-222; 05 §3.4
 /// <c>IOrganizationQueries.GetTimesheetPoliciesAsync</c>): each one of the most specific level where the worker is on the date, or the default.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsTimesheetPoliciesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task D21_D37_the_timesheet_policies_of_a_date_come_from_the_most_specific_level_on_it_and_a_worker_not_placed_on_it_has_none()
@@ -51,9 +51,12 @@ public sealed partial class StructureEndpointsTests
             status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
         }
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The timesheet policies through the public contract, in a tenant scope as Attendance reads them.</summary>
-    private static async Task<TimesheetPolicies?> TimesheetPoliciesAsync(ApiServer api, TenantId tenant, string employee, LocalDate day)
+    private protected static async Task<TimesheetPolicies?> TimesheetPoliciesAsync(ApiServer api, TenantId tenant, string employee, LocalDate day)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(tenant);

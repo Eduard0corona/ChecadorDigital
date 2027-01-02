@@ -18,10 +18,13 @@ namespace Jornada.IntegrationTests;
 /// and, page by page, the labour relations that touch a period with their numbers and adscriptions, those that ended in it included
 /// (<see cref="IOrganizationQueries.ListEmployerEmploymentsAsync"/>).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private static readonly DateInterval FebruaryToMarch = new(new LocalDate(2026, 2, 1), new LocalDate(2026, 3, 31));
+    private protected static readonly DateInterval FebruaryToMarch = new(new LocalDate(2026, 2, 1), new LocalDate(2026, 3, 31));
+}
 
+public sealed partial class StructureEndpointsExportSourcesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task An_export_reads_the_employer_with_its_registrations_the_work_sites_and_the_relations_of_a_period_including_those_that_ended_in_it()
     {
@@ -126,8 +129,11 @@ public sealed partial class StructureEndpointsTests
 
         static string Day(LocalDate? date) => date is { } day ? LocalDatePattern.Iso.Format(day) : "open";
     }
+}
 
-    private static async Task<string> RegistrationAsync(HttpClient admin, string employer, string number, string? workSite)
+public abstract partial class StructureEndpointsTests
+{
+    private protected static async Task<string> RegistrationAsync(HttpClient admin, string employer, string number, string? workSite)
     {
         var (status, registration, _) = await SendAsync(
             admin, HttpMethod.Post, $"{Employers}/{employer}/registrations", new JsonObject { ["registrationNumber"] = number, ["workSiteId"] = workSite });
@@ -135,11 +141,11 @@ public sealed partial class StructureEndpointsTests
         return (string)registration["id"]!;
     }
 
-    private static Task<IReadOnlyList<EmployerEmployment>> RosterAsync(ApiServer api, TenantId tenant, string employer, EmployeeId? after, int limit) =>
+    private protected static Task<IReadOnlyList<EmployerEmployment>> RosterAsync(ApiServer api, TenantId tenant, string employer, EmployeeId? after, int limit) =>
         OrganizationAsync(api, tenant, (queries, id) => queries.ListEmployerEmploymentsAsync(id, FebruaryToMarch, after, limit, Token), Guid.Parse(employer));
 
     /// <summary>A query of the public contract, in a tenant scope as Reporting reads it.</summary>
-    private static async Task<TResult> OrganizationAsync<TInput, TResult>(
+    private protected static async Task<TResult> OrganizationAsync<TInput, TResult>(
         ApiServer api,
         TenantId tenant,
         Func<IOrganizationQueries, TInput, ValueTask<TResult>> query,

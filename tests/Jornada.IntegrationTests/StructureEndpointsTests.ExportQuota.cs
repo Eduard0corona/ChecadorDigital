@@ -19,7 +19,7 @@ namespace Jornada.IntegrationTests;
 /// being generated) a 429 <c>RateLimited</c> with <c>Retry-After</c> that queues nothing and is not kept as the answer of its key; past the requests of
 /// the hour, the 429 of the host with the policy; another tenant keeps its own room; simultaneous requests take turns under the lock of the tenant.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsExportQuotaTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task Past_its_exports_in_progress_or_its_requests_of_the_hour_a_tenant_gets_429_RateLimited_and_another_tenant_does_not()
@@ -104,13 +104,19 @@ public sealed partial class StructureEndpointsTests
         tenantBExport.Status.ShouldBe(HttpStatusCode.Accepted);
         (await ExportRequestsAsync(identity.Database)).ShouldContain((TestDatabase.TenantB.Value, Guid.Parse((string)tenantBExport.Body["exportId"]!)));
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     // The ExportRequestedV1 of the outbox, with the tenant of each message and the export it names (owner connection: every tenant).
-    private static async Task<List<(Guid Tenant, Guid Export)>> ExportRequestsAsync(TestDatabase database) =>
+    private protected static async Task<List<(Guid Tenant, Guid Export)>> ExportRequestsAsync(TestDatabase database) =>
         [.. (await PunchPipelineTests.EventsAsync(database))
             .Where(static message => message.Type == nameof(ExportRequestedV1))
             .Select(static message => (message.TenantId, PunchPipelineTests.Read<ExportRequestedV1>(message).ExportId))];
+}
 
+public sealed partial class StructureEndpointsExportQuotaTests
+{
     [Fact]
     public async Task Simultaneous_requests_of_a_tenant_with_room_for_one_take_turns_under_its_lock_and_only_one_is_queued()
     {
@@ -148,9 +154,12 @@ public sealed partial class StructureEndpointsTests
 
         (await ExportCountAsync(identity.Database)).ShouldBe(1);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Requests an export with the given <c>Idempotency-Key</c> and returns the whole response, headers included.</summary>
-    private static async Task<HttpResponseMessage> PostExportAsync(HttpClient client, JsonObject draft, string key)
+    private protected static async Task<HttpResponseMessage> PostExportAsync(HttpClient client, JsonObject draft, string key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AuthorityExports) { Content = JsonContent.Create(draft) };
         request.Headers.Add("Idempotency-Key", key);

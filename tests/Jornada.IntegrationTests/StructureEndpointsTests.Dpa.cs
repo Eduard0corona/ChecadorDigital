@@ -17,15 +17,18 @@ namespace Jornada.IntegrationTests;
 /// creates, rehires nor invites a worker (409 <c>DpaNotAccepted</c>), whatever the request names; the acceptance names the version and the hash of the
 /// text read, once per version, in the audit log with the signatory masked and the network of the request; and it is of its tenant only.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Dpa = "/api/v1/dpa";
+    private protected const string Dpa = "/api/v1/dpa";
 
-    private const string AcceptDpa = "/api/v1/dpa/accept";
+    private protected const string AcceptDpa = "/api/v1/dpa/accept";
 
     // The gateway in front of the API, so the address of the person who accepts reaches the audit log (06 ENT-AuditEntryNetwork).
-    private static readonly ClientAddressPolicy DpaGateway = new(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]);
+    private protected static readonly ClientAddressPolicy DpaGateway = new(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]);
+}
 
+public sealed partial class StructureEndpointsDpaTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task PRV_001_no_worker_is_created_rehired_nor_invited_until_an_administrator_accepts_the_dpa_in_force_once_per_tenant()
     {
@@ -115,8 +118,11 @@ public sealed partial class StructureEndpointsTests
         static (string, HttpStatusCode, JsonObject) Named(string name, (HttpStatusCode Status, JsonObject Body, string? Header) response) =>
             (name, response.Status, response.Body);
     }
+}
 
-    private static JsonObject Acceptance(string version, string hash) => new()
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Acceptance(string version, string hash) => new()
     {
         ["version"] = version,
         ["contentSha256"] = hash,
@@ -124,7 +130,7 @@ public sealed partial class StructureEndpointsTests
         ["signatoryRole"] = "Dirección general",
     };
 
-    private static JsonObject Rehire(string employerId, string workSiteId) => new()
+    private protected static JsonObject Rehire(string employerId, string workSiteId) => new()
     {
         ["employment"] = new JsonObject
         {
@@ -137,7 +143,7 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>A person with the role in another tenant, with their token for that tenant.</summary>
-    private static async Task<HttpClient> PersonInAsync(IdentityServer identity, ApiServer api, Role role, Guid tenant)
+    private protected static async Task<HttpClient> PersonInAsync(IdentityServer identity, ApiServer api, Role role, Guid tenant)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, tenant);
@@ -148,7 +154,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The acceptance of the dpa as it comes through the gateway, with the address of the person who accepts.</summary>
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> AcceptThroughGatewayAsync(HttpClient client, JsonObject body)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body)> AcceptThroughGatewayAsync(HttpClient client, JsonObject body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AcceptDpa) { Content = JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
@@ -159,7 +165,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The addresses kept beside an entry of the audit log, read as the owner of the database in tenant A.</summary>
-    private static async Task<List<byte[]>> DpaNetworkRowsAsync(TestDatabase database, long auditEntryId)
+    private protected static async Task<List<byte[]>> DpaNetworkRowsAsync(TestDatabase database, long auditEntryId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

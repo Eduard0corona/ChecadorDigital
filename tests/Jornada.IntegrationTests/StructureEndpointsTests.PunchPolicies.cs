@@ -13,7 +13,7 @@ namespace Jornada.IntegrationTests;
 /// <c>IOrganizationQueries.GetPunchContextAsync</c>), the name of the work site of the receipt (07 <c>WorkSiteRef</c>) and the window of RN-023 that the
 /// web reads with <c>GET /me/punch-context</c> (part 6i-2).
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public sealed partial class StructureEndpointsPunchPoliciesTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
 {
     [Fact]
     public async Task The_context_of_a_punch_carries_the_values_of_the_punch_of_the_most_specific_level_and_the_name_of_the_work_site()

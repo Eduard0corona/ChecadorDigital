@@ -132,7 +132,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 
 | ID | Prueba(s) |
 |---|---|
-| RN-220, RN-222 (cada política del nivel más específico en la fecha, o la de omisión; nada si el trabajador no está colocado o es de otro tenant) | `WorkdayPolicyValuesTests` (4); `StructureEndpointsTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_…` (integración, en CI) |
+| RN-220, RN-222 (cada política del nivel más específico en la fecha, o la de omisión; nada si el trabajador no está colocado o es de otro tenant) | `WorkdayPolicyValuesTests` (4); `StructureEndpointsWorkdayPoliciesTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_…` (integración, en CI) |
 | RN-222 (valores legales de la fecha de la jornada) | `WorkdayInputsReaderTests.RN_222_the_values_are_the_policies_of_the_worker_and_the_legal_values_in_force_on_the_date` |
 | RN-024, RN-004 (días `d−2..d+2`, marcajes `d−1..d+1`, cambio de zona) | `RN_024_the_days_go_from_d_minus_2_to_d_plus_2_…`, `A_change_of_zone_between_two_days_narrows_the_punches_read_…` |
 | RN-026 (tipos de pausa del horario y del marcaje) | `RN_026_each_type_of_break_of_the_schedule_and_of_a_punch_is_the_kind_of_the_same_name_in_the_engine` (5 casos) |
@@ -146,7 +146,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 - `Jornada.Modules.Attendance.Tests`: 297 (12 nuevas).
 - `Jornada.Modules.Organization.Tests`: 529 (4 nuevas).
 - `Jornada.Modules.TimeTracking.Tests`: 268 (los *fakes* de `IOrganizationQueries` suman el método nuevo).
-- `Jornada.IntegrationTests`: `StructureEndpointsTests.The_policies_of_a_workday_…` (1 nueva) y una aserción nueva en `TimeTrackingQueriesTests`; corren en CI.
+- `Jornada.IntegrationTests`: `StructureEndpointsWorkdayPoliciesTests.The_policies_of_a_workday_…` (1 nueva) y una aserción nueva en `TimeTrackingQueriesTests`; corren en CI.
 
 ### Cambios a docs propuestos
 
@@ -741,7 +741,7 @@ Para apagarlo se quita la variable (o se pone `false`) y se reinicia el worker: 
 | ID | Prueba(s) |
 |---|---|
 | RN-025, D59 (plazo de 48 h por defecto desde `DetectedAtUtc`: no a las 47:59, sí a las 48:00, una sola vez) | `MissingPunchEscalationTests.RN_025_with_the_default_of_2_days_a_missing_punch_is_due_48_h_after_its_detection_and_not_a_minute_before` (unitaria, 3 casos); `MissingPunchEscalationTests.RN_025_with_the_default_of_2_days_a_missing_punch_escalates_at_48_h_from_its_detection_not_at_47_59_and_only_once` (integración) |
-| RN-025 (valor 3 del tenant: no a las 48 h, sí a las 72 h) | `…RN_025_with_3_days_of_the_tenant_it_is_not_due_at_48_h_and_is_at_72_h` (unitaria); `…RN_025_with_3_days_of_the_tenant_a_missing_punch_does_not_escalate_at_48_h_and_does_at_72_h` (integración); `StructureEndpointsTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none` (valor 3 por empresa); `WorkdayPolicyValuesTests` |
+| RN-025 (valor 3 del tenant: no a las 48 h, sí a las 72 h) | `…RN_025_with_3_days_of_the_tenant_it_is_not_due_at_48_h_and_is_at_72_h` (unitaria); `…RN_025_with_3_days_of_the_tenant_a_missing_punch_does_not_escalate_at_48_h_and_does_at_72_h` (integración); `StructureEndpointsWorkdayPoliciesTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none` (valor 3 por empresa); `WorkdayPolicyValuesTests` |
 | RN-025 (24 h exactas sobre UTC, no días de calendario; 0 días) | `…RN_025_the_deadline_counts_periods_of_24_h_over_UTC_instants_never_days_of_the_calendar_of_the_worker` (Tijuana, cambio de horario); `…RN_025_zero_days_make_the_detection_itself_the_deadline`; `WorkdayPolicyValuesTests.RN_025_an_escalation_of_zero_days_is_a_deadline_equal_to_the_detection` |
 | RN-025 (corrida a las 48 h + 4 min: base `DetectedAtUtc`, `EscalatedAtUtc` = instante de la corrida) | `MissingPunchEscalationTests.RN_025_a_run_4_minutes_after_the_deadline_counts_it_from_the_detection_and_records_the_instant_of_the_run` |
 | 06 ENT-MissingPunch (interruptor de plataforma apagado: nada escala ni se publica) | `MissingPunchEscalationTests.RN_025_while_the_switch_of_the_platform_is_off_nothing_escalates_and_nothing_is_published`; `…RN_025_the_switch_of_the_platform_is_off_without_configuration_and_on_only_when_the_configuration_turns_it_on` (unitaria) |
@@ -751,9 +751,9 @@ Para apagarlo se quita la variable (o se pone `false`) y se reinicia el worker: 
 | 10 BLK-F1-017 (dos faltantes del mismo tipo y día: dos ocurrencias, dos eventos) | `MissingPunchEscalationTests.RN_025_two_missing_punches_of_the_same_type_and_day_are_two_occurrences_and_escalate_twice` |
 | RN-025, 06 (una reapertura es otra ocurrencia y escala otra vez desde su nueva detección) | `MissingPunchEscalationTests.RN_025_a_missing_punch_that_opens_again_is_another_occurrence_and_escalates_again_from_its_new_detection` |
 | 06 (versiones mezcladas: una fila `NULL` no escala; tras el *backfill*, exactamente un evento) | `MissingPunchEscalationTests.RN_025_a_row_the_previous_version_left_without_an_occurrence_waits_for_the_backfill_and_then_escalates_once` |
-| D63, RN-025 (jefe con alcance → `Manager`; jefe que llegó después de la fecha, baja o sin jefe → `Hr`) | `EscalationRecipientsTests` (unitarias de Organization); `MissingPunchEscalationTests.D63_the_escalation_goes_to_the_direct_manager_whose_scope_covers_the_date_of_the_workday_and_otherwise_to_HR` (4 casos); `StructureEndpointsTests.D63_an_escalation_goes_to_the_manager_of_now_only_for_a_date_in_their_scope_and_to_HR_after_a_termination_or_without_one` (consulta real con asignaciones, cambio de jefe y baja por la API); `…D63_the_category_of_the_event_is_the_one_Organization_decides_with_the_same_values` (unitaria) |
+| D63, RN-025 (jefe con alcance → `Manager`; jefe que llegó después de la fecha, baja o sin jefe → `Hr`) | `EscalationRecipientsTests` (unitarias de Organization); `MissingPunchEscalationTests.D63_the_escalation_goes_to_the_direct_manager_whose_scope_covers_the_date_of_the_workday_and_otherwise_to_HR` (4 casos); `StructureEndpointsEscalationRecipientTests.D63_an_escalation_goes_to_the_manager_of_now_only_for_a_date_in_their_scope_and_to_HR_after_a_termination_or_without_one` (consulta real con asignaciones, cambio de jefe y baja por la API); `…D63_the_category_of_the_event_is_the_one_Organization_decides_with_the_same_values` (unitaria) |
 | RN-025 (una baja escala a RH, no se omite), con los módulos reales | `WorkdayEndToEndTests.RN_025_a_missing_exit_escalates_48_h_after_its_detection_to_the_manager_of_its_date_and_the_one_of_a_terminated_worker_to_HR` |
-| SEC-002 | `MissingPunchEscalationTests.SEC_002_each_tenant_escalates_only_its_own_missing_punches`; el caso del tenant B en `StructureEndpointsTests.D63_…` |
+| SEC-002 | `MissingPunchEscalationTests.SEC_002_each_tenant_escalates_only_its_own_missing_punches`; el caso del tenant B en `StructureEndpointsEscalationRecipientTests.D63_…` |
 | 07 §5.2, 08 (evento sin datos personales) | `…RN_025_the_escalation_carries_identifiers_a_date_a_kind_an_instant_and_a_category_and_no_personal_data` (unitaria); cada prueba de integración comprueba que el *payload* tiene exactamente los siete campos; `ArchitectureRules` R7 |
 | ADR-IMP-008 (evento sin consumidor hasta 21g-1) | `WorkerIntegrationEventsTests` (`Jornada.Api.Tests`); la prueba con los módulos reales ve los mensajes procesados sin error |
 
@@ -766,7 +766,7 @@ No se acredita ningún CA: los nombres de las pruebas no llevan ids `RF_…`, y 
 - `Jornada.Modules.TimeTracking.Tests` (475) y `Jornada.Modules.Reporting.Tests` (558): sus dobles de `IOrganizationQueries` agregan la consulta nueva, que no usan.
 - `Jornada.ArchitectureTests`: 233, con los dos parámetros de log nuevos en `ReviewedLogParameters`. `Jornada.Api.Tests`: 311, con `WorkerIntegrationEventsTests` (el evento declarado sin consumidor).
 - `Jornada.IntegrationTests`, en local con SQL Server 2022 (Testcontainers):
-  - Nuevas: 16 en `MissingPunchEscalationTests` (12 métodos; el de D63 tiene 4 casos), 1 en `WorkdayEndToEndTests` (con los módulos reales: jefe asignado y baja por la API) y 1 en `StructureEndpointsTests` (la consulta de Organization con asignaciones, cambio de jefe, baja y otro tenant). `StructureEndpointsTests.The_policies_of_a_workday_…` lee además el valor 3 de la empresa. `WorkdayWorld` lee el plazo de `EscalationDays` y responde el jefe directo de `Managers`.
+  - Nuevas: 16 en `MissingPunchEscalationTests` (12 métodos; el de D63 tiene 4 casos), 1 en `WorkdayEndToEndTests` (con los módulos reales: jefe asignado y baja por la API) y 1 en `StructureEndpointsTests` (la consulta de Organization con asignaciones, cambio de jefe, baja y otro tenant). `StructureEndpointsWorkdayPoliciesTests.The_policies_of_a_workday_…` lee además el valor 3 de la empresa. `WorkdayWorld` lee el plazo de `EscalationDays` y responde el jefe directo de `Managers`.
   - Las de `MissingPunchEscalationTests` leen el *outbox* y comprueban que cada `MissingPunchEscalatedV1` tiene exactamente los siete campos.
   - Clases de Attendance, del outbox y de RLS: `MissingPunchEscalationTests`, `MissingPunchTests`, `MissingPunchDetectionTests`, `MissingPunchOccurrenceBackfillTests`, `OutboxTests`, `OutboxPermissionsTests`, `RlsCoverageTests`, `AttendanceSchemaTests`, `WorkdayEndToEndTests`, `RecalcQueueTests` y `RecalculateWorkdayTests`: 113 de 113. Después de mover la regla del destinatario a Organization: `MissingPunchEscalationTests`, la prueba con los módulos reales, la de D63 y la de las políticas, 19 de 19.
   - La suite completa, sobre `main` con 17d-3c: 1203 de 1203 (38 min 49 s).
@@ -781,7 +781,7 @@ No se acredita ningún CA: los nombres de las pruebas no llevan ids `RF_…`, y 
   | (c2) El evento lleva el instante de la corrida como `detectedAt` | Integración: 6 (2 días, 3 días, 48 h + 4 min, el traslado, la reapertura, la fila de la versión anterior) |
   | (d) Sin la revalidación | Integración: 2 (`RN_025_a_missing_punch_whose_exit_arrived_before_the_run_…`, `RN_025_a_move_keeps_…`, que espera el traslado hecho por la revalidación) |
   | (e) Sin el interruptor | Integración: 1 (`RN_025_while_the_switch_of_the_platform_is_off_…`) |
-  | (f) Organization devuelve `Manager` siempre que hay un jefe ahora | Unitarias: 1 (`EscalationRecipientsTests.D63_…`). Integración: 2 (el caso "arrived after the date" de `MissingPunchEscalationTests.D63_…` y `StructureEndpointsTests.D63_…`); la de los módulos reales pasa, porque sus dos casos no distinguen la mutación |
+  | (f) Organization devuelve `Manager` siempre que hay un jefe ahora | Unitarias: 1 (`EscalationRecipientsTests.D63_…`). Integración: 2 (el caso "arrived after the date" de `MissingPunchEscalationTests.D63_…` y `StructureEndpointsEscalationRecipientTests.D63_…`); la de los módulos reales pasa, porque sus dos casos no distinguen la mutación |
 
 - Comandos:
 

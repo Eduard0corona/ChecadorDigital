@@ -19,11 +19,14 @@ namespace Jornada.IntegrationTests;
 /// <c>IOrganizationQueries.GetPunchContextAsync</c>): <c>Verification.rule_id</c> of the most specific level, with its version and its origin, or the rule by
 /// default of the platform.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
     /// <summary>15-oct-2026, 09:00 in Mexico City.</summary>
-    private static readonly Instant MidOctober = Instant.FromUtc(2026, 10, 15, 15, 0);
+    private protected static readonly Instant MidOctober = Instant.FromUtc(2026, 10, 15, 15, 0);
+}
 
+public sealed partial class StructureEndpointsEffectiveRuleTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task PRV_016_a_new_remote_worker_without_a_rule_of_the_tenant_gets_the_rule_by_default_which_captures_no_coordinates()
     {
@@ -118,9 +121,12 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe((Guid.Parse((string)office["id"]!), 1, PolicyValueScope.Employee, Guid.Parse(ana)));
         november.VerificationRule.Definition.Allows(RuleWorkMode.OnSite, PunchChannel.Web).ShouldBeTrue();
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>The context of a punch of the worker at an instant, and their context of that day, as TimeTracking reads them.</summary>
-    private static async Task<(PunchContext Punch, DayContext Day)> PunchAndDayAsync(ApiServer api, string employee, Instant instant)
+    private protected static async Task<(PunchContext Punch, DayContext Day)> PunchAndDayAsync(ApiServer api, string employee, Instant instant)
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);

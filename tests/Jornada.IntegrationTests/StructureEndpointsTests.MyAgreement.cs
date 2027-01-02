@@ -18,13 +18,16 @@ namespace Jornada.IntegrationTests;
 /// force, accepts or declines the exact version pending, and the act keeps its evidence (the person, the trusted time, the IP committed with the salt of
 /// the audit entry, the hash of the text) chained in their record as <c>AgreementAccepted</c>; what they accepted stays downloadable as the exact text.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string MyAgreement = "/api/v1/me/agreement";
-    private const string AcceptMyAgreement = "/api/v1/me/agreement/accept";
-    private const string DeclineMyAgreement = "/api/v1/me/agreement/decline";
-    private const string GatewayAddress = "189.203.4.12";
+    private protected const string MyAgreement = "/api/v1/me/agreement";
+    private protected const string AcceptMyAgreement = "/api/v1/me/agreement/accept";
+    private protected const string DeclineMyAgreement = "/api/v1/me/agreement/decline";
+    private protected const string GatewayAddress = "189.203.4.12";
+}
 
+public sealed partial class StructureEndpointsMyAgreementTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_013_the_worker_answers_the_exact_version_pending_and_the_act_keeps_its_evidence_chained_in_their_record()
     {
@@ -178,11 +181,14 @@ public sealed partial class StructureEndpointsTests
         (await DownloadAsync(otherWorker, v1)).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherWorker, HttpMethod.Post, AcceptMyAgreement, Answer(v2, hash))).Status.ShouldBe(HttpStatusCode.NotFound);
     }
+}
 
-    private static JsonObject Answer(string versionId, string contentSha256) => new() { ["versionId"] = versionId, ["contentSha256"] = contentSha256 };
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Answer(string versionId, string contentSha256) => new() { ["versionId"] = versionId, ["contentSha256"] = contentSha256 };
 
     /// <summary>A person hired in the tenant (a relation in force since 2000) with the role of worker, with their token for that tenant.</summary>
-    private static async Task<(Guid User, Guid Employee, HttpClient Client)> WorkerInAsync(IdentityServer identity, ApiServer api, Guid tenant)
+    private protected static async Task<(Guid User, Guid Employee, HttpClient Client)> WorkerInAsync(IdentityServer identity, ApiServer api, Guid tenant)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, tenant);
@@ -193,7 +199,7 @@ public sealed partial class StructureEndpointsTests
         return (user, employee, api.CreateClient(tokens.AccessToken!));
     }
 
-    private static async Task<string> EmployerOfAsync(TestDatabase database, Guid employee)
+    private protected static async Task<string> EmployerOfAsync(TestDatabase database, Guid employee)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -203,7 +209,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>An answer as it comes through the gateway, with the address of the worker and the given <c>Idempotency-Key</c>.</summary>
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> AnswerThroughGatewayAsync(HttpClient client, string path, JsonObject body, string key)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body)> AnswerThroughGatewayAsync(HttpClient client, string path, JsonObject body, string key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", key);
@@ -213,7 +219,7 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
     }
 
-    private static async Task<(HttpStatusCode Status, string? ContentType, string Text, string? Digest, string? Disposition)> DownloadAsync(HttpClient client, string version)
+    private protected static async Task<(HttpStatusCode Status, string? ContentType, string Text, string? Digest, string? Disposition)> DownloadAsync(HttpClient client, string version)
     {
         using var response = await client.GetAsync($"{MyAgreement}/versions/{version}/document", Token);
         var text = await response.Content.ReadAsStringAsync(Token);
@@ -221,10 +227,10 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, response.Content.Headers.ContentType?.MediaType, text, digest, response.Content.Headers.ContentDisposition?.ToString());
     }
 
-    private sealed record AcceptanceRow(
+    private protected sealed record AcceptanceRow(
         string Action, string Channel, byte[] ContentSha256, byte[]? IpCommitment, Guid? DeviceId, DateTime? ReauthAtUtc, long LedgerSeq, Guid ActorUserId, string ActorKind);
 
-    private static async Task<AcceptanceRow> AcceptanceRowAsync(TestDatabase database, Guid id)
+    private protected static async Task<AcceptanceRow> AcceptanceRowAsync(TestDatabase database, Guid id)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -248,7 +254,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The address and the salt kept beside an entry of the audit log, read as the owner of the database in tenant A.</summary>
-    private static async Task<(byte[] Address, byte[] Salt)?> AuditNetworkAsync(TestDatabase database, long auditEntryId)
+    private protected static async Task<(byte[] Address, byte[] Salt)?> AuditNetworkAsync(TestDatabase database, long auditEntryId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -258,7 +264,7 @@ public sealed partial class StructureEndpointsTests
         return await reader.ReadAsync(Token) ? ((byte[])reader[0], (byte[])reader[1]) : null;
     }
 
-    private static async Task<List<(long Seq, string EntryType, Guid SourceId, string Canonical)>> LedgerEntriesAsync(TestDatabase database, Guid employee)
+    private protected static async Task<List<(long Seq, string EntryType, Guid SourceId, string Canonical)>> LedgerEntriesAsync(TestDatabase database, Guid employee)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -274,7 +280,7 @@ public sealed partial class StructureEndpointsTests
         return entries;
     }
 
-    private static async Task<List<string>> AgreementAcceptedMessagesAsync(TestDatabase database)
+    private protected static async Task<List<string>> AgreementAcceptedMessagesAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();

@@ -105,10 +105,10 @@ Valen para todas las partes; cada una se aplica en la parte que la usa.
 
 ### Trazabilidad (parte 9b)
 
-- RF-ADM-008 (imprimir; un código abierto por trabajador; HMAC; 7 días; recordatorio; auditoría): `StructureEndpointsTests.RF_ADM_008_human_resources_print_a_code_of_7_days_per_worker_and_printing_again_revokes_the_one_before`.
-- RF-ADM-008 y RF-ADM-006 CA1 (kiosco, baja, ya activada, todo o nada, forma): `StructureEndpointsTests.RF_ADM_008_a_worker_of_the_kiosk_only_terminated_or_already_active_gets_no_code_and_then_nobody_does`.
-- RF-ADM-008 CA2 (filtros y páginas): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
-- SEC-029 (matriz y alcance): `StructureEndpointsTests.RF_ADM_008_SEC_029_printing_and_the_follow_up_need_Organization_Manage_and_stay_in_the_scope_of_the_caller`; el generador TST-050 cubre las dos rutas nuevas.
+- RF-ADM-008 (imprimir; un código abierto por trabajador; HMAC; 7 días; recordatorio; auditoría): `StructureEndpointsInvitationsTests.RF_ADM_008_human_resources_print_a_code_of_7_days_per_worker_and_printing_again_revokes_the_one_before`.
+- RF-ADM-008 y RF-ADM-006 CA1 (kiosco, baja, ya activada, todo o nada, forma): `StructureEndpointsInvitationsTests.RF_ADM_008_a_worker_of_the_kiosk_only_terminated_or_already_active_gets_no_code_and_then_nobody_does`.
+- RF-ADM-008 CA2 (filtros y páginas): `StructureEndpointsInvitationsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
+- SEC-029 (matriz y alcance): `StructureEndpointsInvitationsTests.RF_ADM_008_SEC_029_printing_and_the_follow_up_need_Organization_Manage_and_stay_in_the_scope_of_the_caller`; el generador TST-050 cubre las dos rutas nuevas.
 - Pimienta que falla cerrada: `ProductionHostTests.Without_a_pepper_of_the_activation_codes_the_Production_host_refuses_to_start`.
 
 ### Cambios a docs propuestos (parte 9b)
@@ -153,17 +153,17 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 ### Trazabilidad (parte 9d-1)
 
-- RF-ADM-008 (código impreso sin canal que entregue): `StructureEndpointsTests.RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof`.
-- RF-ADM-008 y SEC-027 (OTP de 5 min, ≤ 5 intentos que cuentan envíos y tecleos): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts`, `ActivationTicketsTests` (la vida del boleto) y `StructureEndpointsTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` (9d-2).
-- RF-ADM-008 (el canal del código y el respaldo por correo): `StructureEndpointsTests.RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email`.
-- SEC-027 (mensajes genéricos sin enumeración): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_wrong_number_or_code_a_revoked_expired_redeemed_or_spent_code_and_a_worker_who_left_get_the_same_answer`.
-- 07 §1.7 (`auth-sensitive`): `StructureEndpointsTests.SEC_027_the_activation_takes_10_requests_per_15_minutes_per_IP_and_code_so_workers_behind_one_address_do_not_block_each_other`.
-- SEC-004 (Identity solo ve al trabajador de un código abierto y nunca `org`): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
+- RF-ADM-008 (código impreso sin canal que entregue): `StructureEndpointsActivationTests.RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof`.
+- RF-ADM-008 y SEC-027 (OTP de 5 min, ≤ 5 intentos que cuentan envíos y tecleos): `StructureEndpointsActivationTests.RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts`, `ActivationTicketsTests` (la vida del boleto) y `StructureEndpointsActivationTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` (9d-2).
+- RF-ADM-008 (el canal del código y el respaldo por correo): `StructureEndpointsActivationTests.RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email`.
+- SEC-027 (mensajes genéricos sin enumeración): `StructureEndpointsActivationTests.RF_ADM_008_SEC_027_a_wrong_number_or_code_a_revoked_expired_redeemed_or_spent_code_and_a_worker_who_left_get_the_same_answer`.
+- 07 §1.7 (`auth-sensitive`): `StructureEndpointsActivationTests.SEC_027_the_activation_takes_10_requests_per_15_minutes_per_IP_and_code_so_workers_behind_one_address_do_not_block_each_other`.
+- SEC-004 (Identity solo ve al trabajador de un código abierto y nunca `org`): `StructureEndpointsActivationTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
 - SEC-004 (Identity lee los códigos y solo cuenta sus intentos: sin `INSERT`, `DELETE` ni `UPDATE` de otra columna): `ActivationCodeSchemaTests.SEC_004_the_api_inserts_and_revokes_codes_without_reading_their_hash_and_the_identity_host_only_counts_their_attempts`.
-- Pimienta que falla cerrada en Identity: `StructureEndpointsTests.SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start`.
-- RF-ADM-008 (el número vigente hoy, con un traslado programado y un ingreso futuro): `StructureEndpointsTests.RF_ADM_008_the_sheet_carries_the_employee_number_in_force_today_never_the_one_of_a_transfer_on_a_later_day`.
-- RF-ADM-008 CA2 (una invitación vencida se lee `Expired`): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
-- RF-ADM-008 (el código y la invitación se confirman juntos; guardas del emisor): `StructureEndpointsTests.RF_ADM_008_a_print_that_fails_after_issuing_leaves_the_codes_as_they_were_and_the_issuer_works_only_inside_a_command`.
+- Pimienta que falla cerrada en Identity: `StructureEndpointsActivationTests.SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start`.
+- RF-ADM-008 (el número vigente hoy, con un traslado programado y un ingreso futuro): `StructureEndpointsInvitationsTests.RF_ADM_008_the_sheet_carries_the_employee_number_in_force_today_never_the_one_of_a_transfer_on_a_later_day`.
+- RF-ADM-008 CA2 (una invitación vencida se lee `Expired`): `StructureEndpointsInvitationsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
+- RF-ADM-008 (el código y la invitación se confirman juntos; guardas del emisor): `StructureEndpointsInvitationsTests.RF_ADM_008_a_print_that_fails_after_issuing_leaves_the_codes_as_they_were_and_the_issuer_works_only_inside_a_command`.
 
 ### Cambios a docs propuestos (parte 9d-1)
 
@@ -202,16 +202,16 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 ### Trazabilidad (parte 9d-2)
 
-- SEC-024 (MFA para Jefe, RH, Admin, Auditor y Superadmin, no para el trabajador): `StructureEndpointsTests.SEC_024_only_a_worker_signs_in_without_a_second_factor_and_a_role_over_others_or_a_team_asks_for_it`. Cubre:
+- SEC-024 (MFA para Jefe, RH, Admin, Auditor y Superadmin, no para el trabajador): `StructureEndpointsMfaTests.SEC_024_only_a_worker_signs_in_without_a_second_factor_and_a_role_over_others_or_a_team_asks_for_it`. Cubre:
   - la base solo de identidad;
   - el trabajador que entra solo con contraseña hasta el código de autorización;
   - la cuenta sin membresía y la membresía sin trabajador;
   - el rol vigente, revocado, vencido, que vence hoy y futuro;
   - el jefe directo;
   - otra membresía, activa o suspendida.
-- SEC-004 (Identity solo ejecuta el procedimiento, no lee `org` y no deja el tenant en la sesión; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_learns_whether_an_account_needs_a_second_factor_through_its_procedure_and_never_reads_the_roles`.
-- SEC-027 (los 5 intentos con peticiones a la vez): `StructureEndpointsTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` y `StructureEndpointsTests.SEC_027_starts_at_the_same_time_from_many_addresses_never_send_more_passwords_than_the_attempts_of_the_code_leave_to_type`.
-- SEC-004 (el contacto solo por un código abierto de un trabajador activo): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
+- SEC-004 (Identity solo ejecuta el procedimiento, no lee `org` y no deja el tenant en la sesión; la API no lo ejecuta): `StructureEndpointsMfaTests.SEC_004_the_identity_host_learns_whether_an_account_needs_a_second_factor_through_its_procedure_and_never_reads_the_roles`.
+- SEC-027 (los 5 intentos con peticiones a la vez): `StructureEndpointsActivationTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` y `StructureEndpointsActivationTests.SEC_027_starts_at_the_same_time_from_many_addresses_never_send_more_passwords_than_the_attempts_of_the_code_leave_to_type`.
+- SEC-004 (el contacto solo por un código abierto de un trabajador activo): `StructureEndpointsActivationTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
 - SEC-024 y TST-111 de punta a punta: `web-sign-in.spec.ts` (trabajador sin factor) y `web-admin.spec.ts` (enrolamiento, códigos de recuperación y segundo inicio con el código de la app, con axe).
 
 ### Cambios a docs propuestos (parte 9d-2)
@@ -247,9 +247,9 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 ### Trazabilidad (parte 9d-3)
 
-- RF-ADM-008, 05 §8.4 paso 3 (la página, la cuenta, la membresía, el canje, el código de autorización): `StructureEndpointsTests.RF_ADM_008_the_verified_ticket_opens_the_activation_and_the_password_creates_the_account_its_membership_and_the_redemption_in_one_step`. Cubre las contraseñas que no coinciden o son cortas (SEC-023), el mensaje de `MembershipActivatedV1` solo con IDs, el boleto gastado y que el boleto nunca viaja en otra URL.
-- RF-ADM-008 y SEC-027 (cuenta existente, baja entre el boleto y la contraseña, página sin boleto, boleto falso): `StructureEndpointsTests.RF_ADM_008_an_email_that_already_has_an_account_or_a_ticket_that_stopped_working_leave_no_account_and_the_code_open`.
-- SEC-004 (Identity no escribe `outbox`; el procedimiento exige transacción y la membresía del trabajador del código, canjea una sola vez y no canjea un código vencido; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_publishes_the_activation_only_through_its_procedure_inside_the_transaction_of_the_account`.
+- RF-ADM-008, 05 §8.4 paso 3 (la página, la cuenta, la membresía, el canje, el código de autorización): `StructureEndpointsActivationAccountTests.RF_ADM_008_the_verified_ticket_opens_the_activation_and_the_password_creates_the_account_its_membership_and_the_redemption_in_one_step`. Cubre las contraseñas que no coinciden o son cortas (SEC-023), el mensaje de `MembershipActivatedV1` solo con IDs, el boleto gastado y que el boleto nunca viaja en otra URL.
+- RF-ADM-008 y SEC-027 (cuenta existente, baja entre el boleto y la contraseña, página sin boleto, boleto falso): `StructureEndpointsActivationAccountTests.RF_ADM_008_an_email_that_already_has_an_account_or_a_ticket_that_stopped_working_leave_no_account_and_the_code_open`.
+- SEC-004 (Identity no escribe `outbox`; el procedimiento exige transacción y la membresía del trabajador del código, canjea una sola vez y no canjea un código vencido; la API no lo ejecuta): `StructureEndpointsActivationAccountTests.SEC_004_the_identity_host_publishes_the_activation_only_through_its_procedure_inside_the_transaction_of_the_account`.
 
 ### Cambios a docs propuestos (parte 9d-3)
 
@@ -275,7 +275,7 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 ### Trazabilidad (parte 9d-4)
 
-- RF-ADM-008 CA2 (estado `Activated`), 07 §5.2 (`MembershipActivatedV1` → Organización) y 05 §4.6 (el rol `Employee` sobre sí mismo): `StructureEndpointsTests.RF_ADM_008_CA2_the_worker_turns_an_activation_into_an_activated_invitation_and_the_role_Employee_once`. Cubre:
+- RF-ADM-008 CA2 (estado `Activated`), 07 §5.2 (`MembershipActivatedV1` → Organización) y 05 §4.6 (el rol `Employee` sobre sí mismo): `StructureEndpointsActivationOrganizationTests.RF_ADM_008_CA2_the_worker_turns_an_activation_into_an_activated_invitation_and_the_role_Employee_once`. Cubre:
   - la activación de punta a punta y el despachador real del *outbox*;
   - la invitación activada y la de otro trabajador intacta;
   - el rol `Self` otorgado por quien imprimió el código, visible en `/me/session`;
@@ -537,7 +537,7 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. El
 
 ### Trazabilidad (parte 9e)
 
-- RF-ADM-008, de punta a punta: `StructureEndpointsTests.RF_ADM_008_an_invitation_by_email_carries_its_code_only_in_the_email_and_a_resend_revokes_the_code_before`. Cubre:
+- RF-ADM-008, de punta a punta: `StructureEndpointsInvitationEmailTests.RF_ADM_008_an_invitation_by_email_carries_its_code_only_in_the_email_and_a_resend_revokes_the_code_before`. Cubre:
   - el 202 sin código y la llave de idempotencia (repetición y reúso con otro cuerpo);
   - el mensaje con ids y el trabajo con ids;
   - el correo con el código, el HMAC de canal `Email` e Identity sin OTP;
@@ -903,7 +903,7 @@ Vinculante. Lo escribió el asistente autorizado por el dueño sobre `94190cad`.
   - el *replay* como una sola admisión;
   - el 400 de `ScheduleAssignments` en el campo `kind`, con los tipos admitidos y sin trabajo.
 - Arreglos de la última ronda de revisión:
-  - `StructureEndpointsTests.RF_ADM_007_uploads_are_off_by_default_and_then_an_upload_reads_nothing_reserves_nothing_and_counts_no_admission` (interruptor apagado: 503 sin reserva, *blob*, trabajo ni clave);
+  - `StructureEndpointsImportsTests.RF_ADM_007_uploads_are_off_by_default_and_then_an_upload_reads_nothing_reserves_nothing_and_counts_no_admission` (interruptor apagado: 503 sin reserva, *blob*, trabajo ni clave);
   - `StructureEndpointsTests.ImportsAbandon.cs` (resolución 8067920878; Azurite y SQL Server, con *wrappers* donde el emulador no puede fallar a pedido):
     - `…_a_completion_committed_in_sql_whose_answer_is_lost_keeps_its_job_its_file_and_its_answer`: el commit de SQL se aplica y luego lanza. Quedan el trabajo, la reserva `Completed`, el CSV y sus bloques, sin ninguna llamada de limpieza, y la misma clave repite el 202 con el mismo id.
     - `…_a_completion_that_never_reached_sql_is_aborted_and_its_file_cleaned_verified_and_recorded`: sin trabajo, limpieza verificada, constancia y clave libre.
@@ -1071,7 +1071,7 @@ Una por regla nueva: copia con `cp`, la mutación, la prueba, la restauración y
 | La versión exacta (`FileSha256`) | sin comparar el SHA-256 | `…_a_file_missing_changed_or_unreadable_…` |
 | Razón social inactiva | no se comprueba el estado | `ImportRowResolverTests` (1 de 6) |
 | Un ciclo de jefes del archivo queda `Valid` | sin la detección de ciclos | `…_a_cycle_of_managers_inside_the_file_…` |
-| La subida encola su validación | sin `outbox.Add` | `StructureEndpointsTests.RF_ADM_007_an_upload_streams_the_file_…` |
+| La subida encola su validación | sin `outbox.Add` | `StructureEndpointsImportsTests.RF_ADM_007_an_upload_streams_the_file_…` |
 | MINOR 5055889464 | `return false` | `ImportAdmissionTests.RF_ADM_007_an_abort_whose_lock_…` |
 
 ### Cambios a docs propuestos (parte 9f-2b-1)
@@ -1147,7 +1147,7 @@ Segunda y última parte de 9f-2b (§ plan, punto 6). Aplica la resolución del d
   - `…_the_take_waits_for_the_lock_of_the_tenant_…` (nueva, 5056835272).
   - `…_when_the_abandon_did_not_reach_the_database_…`: el `@@ROWCOUNT` (1).
   - La retoma vieja, la entrega duplicada y el otro tenant siguen cubiertos por las pruebas de 9f-2b-1.
-- `StructureEndpointsTests.RF_ADM_007_the_errors_of_an_import_are_its_rows_with_errors_by_pages_and_a_failed_file_is_one_problem_without_an_invented_row` (HTTP, nueva): páginas de 1 con su cursor y la última sin él, columna y mensaje de cada error, la fila válida fuera, el `Failed` con `failureCode`, `failureMessage` y `fileProblem` sin filas, el legado con su fila 1 oculta y sin código, `Validating` sin filas, los 400 de `limit` y `cursor` (también el de otra importación) y los 404 de otro tenant, de un alcance más estrecho y de un id que no existe.
+- `StructureEndpointsImportErrorsTests.RF_ADM_007_the_errors_of_an_import_are_its_rows_with_errors_by_pages_and_a_failed_file_is_one_problem_without_an_invented_row` (HTTP, nueva): páginas de 1 con su cursor y la última sin él, columna y mensaje de cada error, la fila válida fuera, el `Failed` con `failureCode`, `failureMessage` y `fileProblem` sin filas, el legado con su fila 1 oculta y sin código, `Validating` sin filas, los 400 de `limit` y `cursor` (también el de otra importación) y los 404 de otro tenant, de un alcance más estrecho y de un id que no existe.
 - `ImportSchemaTests.RF_ADM_007_the_failure_code_is_a_nullable_bounded_column_without_a_check_…` (nueva): el `INSERT` del código anterior escribe un `Failed` con el código nulo; la columna es `varchar(64)`, nula, con la intercalación binaria y sin CHECK que la nombre.
 - `ImportBlobStoreTests.RF_ADM_007_a_read_answers_no_file_only_when_the_blob_is_not_found_…` (nueva, Azurite): `BlobNotFound` es nulo y `ContainerNotFound` lanza.
 - TST-050: `Imports_ListErrors` en las compuertas de cada operación y en la de aislamiento entre tenants.

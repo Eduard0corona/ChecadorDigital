@@ -17,12 +17,15 @@ namespace Jornada.IntegrationTests;
 /// order of their UTC day, with the root of each employer, the paths of the WORM blobs and the state of the verification, and the scope it takes
 /// (<c>Integrity.View</c> over the whole tenant). The rows are written as <c>AnchorDailyRootsJob</c> writes them, with the role of the application.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string IntegrityAnchors = "/api/v1/integrity/anchors";
+    private protected const string IntegrityAnchors = "/api/v1/integrity/anchors";
 
-    private static readonly DateOnly AnchorDay = new(2027, 1, 15);
+    private protected static readonly DateOnly AnchorDay = new(2027, 1, 15);
+}
 
+public sealed partial class StructureEndpointsAnchorsTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     [Trait("SEC", "SEC-007")]
     public async Task SEC_007_the_anchors_of_the_tenant_read_by_pages_in_the_order_of_their_day_with_the_roots_of_their_employers_and_their_verification()
@@ -180,12 +183,15 @@ public sealed partial class StructureEndpointsTests
         using var payroll = await PersonAsync(identity, api, Roles.Payroll);
         (await SendAsync(payroll, HttpMethod.Get, IntegrityAnchors)).Status.ShouldBe(HttpStatusCode.Forbidden);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>
     /// Writes the anchor of <paramref name="day"/> for <paramref name="tenant"/> with one root per employer, as <c>AnchorDailyRootsJob</c> does, with hashes
     /// a test recomputes (<see cref="Hash"/>) and the paths of the WORM blobs.
     /// </summary>
-    private static async Task AnchorAsync(string connectionString, Guid tenant, DateOnly day, params Guid[] employers)
+    private protected static async Task AnchorAsync(string connectionString, Guid tenant, DateOnly day, params Guid[] employers)
     {
         var text = new StringBuilder("""
             INSERT INTO integ.DailyAnchor (TenantId, AnchorDate, AnchorSha256, PrevAnchorSha256, TenantRoot, AuditSeq, AuditEntryHash, LeafTotal, BlobPath,
@@ -217,7 +223,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     // A statement inside the tenant: SESSION_CONTEXT as the requests set it (SEC-003).
-    private static async Task ExecuteAsync(string connectionString, Guid tenant, string statement, params SqlParameter[] parameters)
+    private protected static async Task ExecuteAsync(string connectionString, Guid tenant, string statement, params SqlParameter[] parameters)
     {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(Token);
@@ -228,8 +234,8 @@ public sealed partial class StructureEndpointsTests
         await command.ExecuteNonQueryAsync(Token);
     }
 
-    private static byte[] Hash(string field, Guid id, DateOnly day) =>
+    private protected static byte[] Hash(string field, Guid id, DateOnly day) =>
         SHA256.HashData(Encoding.UTF8.GetBytes($"{field}/{id:D}/{day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"));
 
-    private static string Hex(string field, Guid id, DateOnly day) => Convert.ToHexStringLower(Hash(field, id, day));
+    private protected static string Hex(string field, Guid id, DateOnly day) => Convert.ToHexStringLower(Hash(field, id, day));
 }

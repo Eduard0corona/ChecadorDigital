@@ -7,12 +7,15 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>The tree of departments and the teams through the API (BLK-F1-002 part 2b; RF-ADM-005, 06 ENT-Department, ENT-Team, 05 §4.6).</summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string Departments = "/api/v1/departments";
+    private protected const string Departments = "/api/v1/departments";
 
-    private const string Teams = "/api/v1/teams";
+    private protected const string Teams = "/api/v1/teams";
+}
 
+public sealed partial class StructureEndpointsTreeTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task A_department_moves_with_its_subtree_and_its_closure_follows_it()
     {
@@ -232,13 +235,16 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(auditor, HttpMethod.Get, $"{Teams}/{teamId}")).Status.ShouldBe(HttpStatusCode.OK);
         (await SendAsync(auditor, HttpMethod.Post, Teams, new JsonObject { ["name"] = "No" })).Status.ShouldBe(HttpStatusCode.Forbidden);
     }
+}
 
-    private static JsonObject Department(string code, string name, string? parentId = null) => new() { ["code"] = code, ["name"] = name, ["parentId"] = parentId };
+public abstract partial class StructureEndpointsTests
+{
+    private protected static JsonObject Department(string code, string name, string? parentId = null) => new() { ["code"] = code, ["name"] = name, ["parentId"] = parentId };
 
-    private static JsonObject Move(string parentId) => new() { ["parentId"] = parentId };
+    private protected static JsonObject Move(string parentId) => new() { ["parentId"] = parentId };
 
     /// <summary>Creates a department and returns its id and version.</summary>
-    private static async Task<(string Id, string Etag)> DepartmentAsync(HttpClient client, string code, string name, string? parentId = null)
+    private protected static async Task<(string Id, string Etag)> DepartmentAsync(HttpClient client, string code, string name, string? parentId = null)
     {
         var (status, body, etag) = await SendAsync(client, HttpMethod.Post, Departments, Department(code, name, parentId));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
@@ -246,7 +252,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The ancestors of a department in <c>org.DepartmentClosure</c>, nearest first, with their depth.</summary>
-    private static async Task<List<(string Ancestor, int Depth)>> ClosureAsync(TestDatabase database, string departmentId)
+    private protected static async Task<List<(string Ancestor, int Depth)>> ClosureAsync(TestDatabase database, string departmentId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

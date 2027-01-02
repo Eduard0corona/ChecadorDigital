@@ -16,10 +16,13 @@ namespace Jornada.IntegrationTests;
 /// the result, the version and the distance outside the edge rounded to 100 m, and the reading keeps the one rounded to 10 m for the reviewer. Outside, or
 /// without a reading, the punch is recorded "en revisión", never refused.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private static readonly Guid BuildingVersion = Guid.Parse("0193a0b1-0000-7000-8000-0000000010d2");
+    private protected static readonly Guid BuildingVersion = Guid.Parse("0193a0b1-0000-7000-8000-0000000010d2");
+}
 
+public sealed partial class StructureEndpointsGeofenceTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_coarse_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34()
     {
@@ -219,9 +222,12 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe($$"""{"distanceM":0,"geofenceVersion":"{{wide:D}}","result":"Inside"}""");
         ChainVerifier.Verify(TenantA, Guid.Parse(ana), anaAfter.Entries, anaAfter.Head).IsValid.ShouldBeTrue();
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     // The columns of the geofence in the punch and in its reading, and the element of the method in MethodResultsJson (06: the distance at 100 m).
-    private static async Task ExpectGeofenceAsync(TestDatabase database, Guid punch, string result, Guid version, int recordM, int reviewerM)
+    private protected static async Task ExpectGeofenceAsync(TestDatabase database, Guid punch, string result, Guid version, int recordM, int reviewerM)
     {
         var row = await PunchPipelineTests.RowAsync(
             database, "SELECT GeofenceResult, GeofenceVersionId, GeofenceDistanceM, MethodResultsJson FROM [time].Punch WHERE Id = @id;", punch);

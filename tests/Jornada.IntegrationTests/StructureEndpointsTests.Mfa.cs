@@ -18,10 +18,13 @@ namespace Jornada.IntegrationTests;
 /// sign in with a second factor. Only a worker in each of its active memberships signs in with the password alone; a role over data of others, a team, a
 /// membership without a worker or no membership at all ask for it. The host never reads <c>org</c> itself.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string MfaPassword = "Correcaminos-del-2026";
+    private protected const string MfaPassword = "Correcaminos-del-2026";
+}
 
+public sealed partial class StructureEndpointsMfaTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task SEC_024_only_a_worker_signs_in_without_a_second_factor_and_a_role_over_others_or_a_team_asks_for_it()
     {
@@ -163,9 +166,12 @@ public sealed partial class StructureEndpointsTests
         refused.Parameters.AddWithValue("@at", TimeProvider.System.GetUtcNow().UtcDateTime);
         (await Should.ThrowAsync<SqlException>(() => refused.ExecuteScalarAsync(TestContext.Current.CancellationToken))).Number.ShouldBe(229);
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>An account of a worker: its password, an active membership linked to its worker, and the role Employee over itself.</summary>
-    private static async Task<Guid> WorkerAccountAsync(IdentityServer identity, string email, string employeeId)
+    private protected static async Task<Guid> WorkerAccountAsync(IdentityServer identity, string email, string employeeId)
     {
         var user = await identity.CreateUserAsync(email: email, password: MfaPassword, confirmed: true);
         await identity.AddMembershipAsync(user, TenantA, employeeId: Guid.Parse(employeeId));
@@ -174,7 +180,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Whether the policy of the identity host asks the account for a second factor now.</summary>
-    private static async Task<bool> RequiresMfaAsync(IdentityServer identity, Guid userId)
+    private protected static async Task<bool> RequiresMfaAsync(IdentityServer identity, Guid userId)
     {
         await using var scope = identity.Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
@@ -183,7 +189,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A role over the whole tenant for the account, between two dates given as SQL expressions (the end may be <c>NULL</c>).</summary>
-    private static Task AssignmentAsync(TestDatabase database, Guid userId, string role, string validFrom, string validTo) => ExecuteAsync(database, $"""
+    private protected static Task AssignmentAsync(TestDatabase database, Guid userId, string role, string validFrom, string validTo) => ExecuteAsync(database, $"""
         INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
         VALUES (NEWID(), '{TenantA}', '{userId}', '{role}', 'Tenant', NULL, {validFrom}, {validTo}, '{userId}', SYSUTCDATETIME());
         """);

@@ -22,15 +22,18 @@ namespace Jornada.IntegrationTests;
 /// and every password sent or typed spends one of the 5 attempts of the code; every failure answers the same; the host reads the worker only through its
 /// procedure, and only for an open code.
 /// </summary>
-public sealed partial class StructureEndpointsTests
+public abstract partial class StructureEndpointsTests
 {
-    private const string StartActivation = "/api/activation/start";
+    private protected const string StartActivation = "/api/activation/start";
 
-    private const string VerifyActivationOtp = "/api/activation/verify-otp";
+    private protected const string VerifyActivationOtp = "/api/activation/verify-otp";
 
     /// <summary>The letters of an opaque token (a ticket, an antiforgery token): base64url, with no room for a word of its own.</summary>
-    private const string TokenLetter = @"[\p{L}\p{N}_\-]";
+    private protected const string TokenLetter = @"[\p{L}\p{N}_\-]";
+}
 
+public sealed partial class StructureEndpointsActivationTests(SqlServerFixture fixture) : StructureEndpointsTests(fixture)
+{
     [Fact]
     public async Task RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof()
     {
@@ -434,9 +437,12 @@ public sealed partial class StructureEndpointsTests
         var failure = Should.Throw<Exception>(() => identity.CreateBrowser());
         failure.ToString().ShouldContain("Activation:CodePepper");
     }
+}
 
+public abstract partial class StructureEndpointsTests
+{
     /// <summary>Prints the code of one worker through the API, as human resources do, and returns it with the employee number of the sheet.</summary>
-    private static async Task<(string Code, string Number)> PrintedCodeAsync(HttpClient hr, string employeeId)
+    private protected static async Task<(string Code, string Number)> PrintedCodeAsync(HttpClient hr, string employeeId)
     {
         var (status, body, _) = await PrintAsync(hr, employeeId);
         status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
@@ -445,7 +451,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The app as the identity host sees it: no cookies, from its own address (the quota of <c>auth-sensitive</c> is per IP and code).</summary>
-    private static HttpClient ActivationClient(IdentityServer identity, string ip)
+    private protected static HttpClient ActivationClient(IdentityServer identity, string ip)
     {
         var client = identity.Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -457,7 +463,7 @@ public sealed partial class StructureEndpointsTests
         return client;
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PostActivationAsync(HttpClient client, string path, object body)
+    private protected static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PostActivationAsync(HttpClient client, string path, object body)
     {
         using var response = await client.PostAsJsonAsync(path, body, Token);
         var text = await response.Content.ReadAsStringAsync(Token);
@@ -468,7 +474,7 @@ public sealed partial class StructureEndpointsTests
     /// The one-time passwords sent and typed for the code of the worker issued last: the one that expires last (every code lives 7 days from its issue),
     /// never by its id, which SQL Server does not order by time (a uniqueidentifier compares its random bytes first).
     /// </summary>
-    private static async Task<int> ActivationAttemptsAsync(TestDatabase database, string employeeId)
+    private protected static async Task<int> ActivationAttemptsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -478,7 +484,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>Runs <c>[identity].ActivationContact</c> on a connection, as the identity host does.</summary>
-    private static async Task<(string Name, string? Email, string? Phone, bool Employed)?> ContactAsync(SqlConnection connection, Guid codeId, DateTime atUtc)
+    private protected static async Task<(string Name, string? Email, string? Phone, bool Employed)?> ContactAsync(SqlConnection connection, Guid codeId, DateTime atUtc)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = "[identity].ActivationContact";
@@ -499,7 +505,7 @@ public sealed partial class StructureEndpointsTests
     /// may carry its letters by chance (the ticket "…Q8ANALaC…" carries "ana"), so a bare search for the letters fails at random; a name the response
     /// shows stands alone, between spaces or marks such as "@", "." or quotes, while a token, far longer than a name, always has more of its letters on one side.
     /// </summary>
-    private static void ShouldNotName(string text, string name) =>
+    private protected static void ShouldNotName(string text, string name) =>
         Regex.IsMatch(text, $"(?<!{TokenLetter}){Regex.Escape(name)}(?!{TokenLetter})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .ShouldBeFalse($"\"{name}\" appears in: {text}");
 }
