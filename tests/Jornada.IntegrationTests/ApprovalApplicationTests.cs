@@ -288,9 +288,45 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
         Pick(brunoCounter, "Origin", "ProposedByUserId", "Status").ShouldBe(["Manager", brunoBossUser, "PendingEmployee"]);
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", anaCorrection), "Status").ShouldBe(["Withdrawn"]);
 
-        // A redelivery changes nothing: one counterproposal each.
+        // The same decision of Ana's step delivered again (review 8296601574): the very ApprovalDecidedV1 that Requests published, sent once more through
+        // the outbox, finds the request withdrawn, so it adds nothing: one child of the mother with the same id, origin, author and state, the mother
+        // withdrawn once, and no event besides the one sent again.
+        var anaDecision = (await EventsAsync(identity.Database))
+            .Where(static message => message.Type == nameof(ApprovalDecidedV1))
+            .Select(static message => Read<ApprovalDecidedV1>(message))
+            .Single(decision => decision.StepId == anaStep);
+        var motherSteps = (await StepsAsync(identity.Database, anaCorrection)).Count;
+        var childSteps = (await StepsAsync(identity.Database, (Guid)anaCounter["Id"]!)).Count;
+        var events = (await EventsAsync(identity.Database)).Count;
+        await using (var worker = ApprovalInboxTests.Worker(identity.Database, clock))
+        {
+            await ApprovalInboxTests.SendAsync(worker, anaDecision);
+        }
+
         await AppliedAsync(identity.Database, clock);
-        (await StepsAsync(identity.Database, (Guid)anaCounter["Id"]!)).ShouldHaveSingleItem();
+        var children = await RowsAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE ParentCorrectionId = @id;", anaCorrection);
+        Pick(children.ShouldHaveSingleItem(), "Id", "Origin", "ProposedByUserId", "Status").ShouldBe([anaCounter["Id"], "Hr", anaBossUser, "PendingEmployee"]);
+        (await StepsAsync(identity.Database, anaCorrection)).Count.ShouldBe(motherSteps, "the mother is withdrawn once");
+        (await StepsAsync(identity.Database, anaCorrection)).Count(static step => (string?)step["ToStatus"] == "Withdrawn").ShouldBe(1);
+        (await StepsAsync(identity.Database, (Guid)anaCounter["Id"]!)).Count.ShouldBe(childSteps);
+        (await EventsAsync(identity.Database)).Count.ShouldBe(events + 1, "only the decision sent again");
+    }
+
+    // Every row of a query over one id.
+    private static async Task<List<Dictionary<string, object?>>> RowsAsync(TestDatabase database, string query, Guid id)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        command.Parameters.AddWithValue("@id", id);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var rows = new List<Dictionary<string, object?>>();
+        while (await reader.ReadAsync(Token))
+        {
+            rows.Add(Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, index => reader.IsDBNull(index) ? null : reader.GetValue(index)));
+        }
+
+        return rows;
     }
 
     [Fact]
